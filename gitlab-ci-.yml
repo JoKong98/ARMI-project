@@ -1,13 +1,14 @@
 send-commit-list-to-mattermost:
   stage: notify
   image: alpine/git:v2.45.2
+  tags:
+    - 활성화된_정상_러너_태그명  # 이 부분을 실제 동작하는 러너의 태그로 변경하세요.
   variables:
-    GIT_DEPTH: 0  # Git log 비교 시 누락 방지를 위해 전체 히스토리 가져오기
+    GIT_DEPTH: 0
   rules:
     - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
   before_script:
     - apk add --no-cache curl jq || true
-  script:
     - |
       echo "🚀 Mattermost 알림 전송 시작"
 
