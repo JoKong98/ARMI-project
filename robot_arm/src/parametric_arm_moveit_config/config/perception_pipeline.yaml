@@ -1,0 +1,16 @@
+camera:
+  model: d435if
+  mount_link: d435if_mount_link
+  camera_body_link: d435if_camera_link
+  realsense_base_link: camera_link
+  realsense_camera_name: camera
+  realsense_camera_namespace: camera
+  realsense_base_frame_id: link
+  point_cloud_topic: /camera/camera/depth/color/points
+  filtered_cloud_topic: /d435if/filtered_points
+
+notes:
+  - Update camera_mount_x/y/z and camera_mount_roll/pitch/yaw in the launch arguments after the physical bracket is designed.
+  - The RealSense wrapper default root TF is camera_link because camera_name is camera and base_frame_id is link.
+  - The URDF attaches camera_link under d435if_camera_link so the point cloud can transform into base_link.
+  - If the RealSense driver publishes a different point cloud topic, update sensors_3d.yaml.

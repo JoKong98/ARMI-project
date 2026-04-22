@@ -1,0 +1,36 @@
+joint_names:
+  - base_yaw_joint
+  - shoulder_pitch_joint
+  - upper_arm_roll_joint
+  - elbow_pitch_joint
+  - forearm_roll_joint
+  - wrist_pitch_joint
+  - wrist_yaw_joint
+  - gripper_finger_joint
+
+poses:
+  ready:
+    positions: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+  home:
+    positions: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+  stow:
+    positions: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+  straight_reach:
+    positions: [0.0, 0.65, 0.0, -1.25, 0.0, 0.60, 0.0, 0.0]
+  folded:
+    positions: [0.0, -0.35, 0.0, 0.55, 0.0, -0.20, 0.0, 0.0]
+  sweep_left:
+    positions: [1.15, -0.10, 0.35, -0.10, 0.0, 0.15, 0.25, 0.015]
+  sweep_center_high:
+    positions: [0.0, 0.30, 0.0, -0.30, 0.0, -0.15, 0.0, 0.015]
+  sweep_right:
+    positions: [-1.15, -0.10, -0.35, -0.10, 0.0, 0.15, -0.25, 0.015]
+  open:
+    joint_names: [gripper_finger_joint]
+    positions: [0.025]
+  pregrasp:
+    joint_names: [gripper_finger_joint]
+    positions: [0.015]
+  closed:
+    joint_names: [gripper_finger_joint]
+    positions: [0.0]

@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>parametric_arm_description</name>
+  <version>0.1.0</version>
+  <description>Parametric URDF/Xacro description for a simple MoveIt 2 arm prototype.</description>
+  <maintainer email="ascroid@example.com">ascroid</maintainer>
+  <license>Apache-2.0</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <exec_depend>xacro</exec_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

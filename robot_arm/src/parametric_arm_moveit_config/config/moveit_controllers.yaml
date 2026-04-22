@@ -1,0 +1,25 @@
+trajectory_execution:
+  allowed_execution_duration_scaling: 1.2
+  allowed_goal_duration_margin: 0.5
+  allowed_start_tolerance: 0.01
+  execution_duration_monitoring: true
+
+moveit_controller_manager: moveit_simple_controller_manager/MoveItSimpleControllerManager
+
+moveit_simple_controller_manager:
+  controller_names:
+    - arm_controller
+
+  arm_controller:
+    action_ns: follow_joint_trajectory
+    type: FollowJointTrajectory
+    default: true
+    joints:
+      - base_yaw_joint
+      - shoulder_pitch_joint
+      - upper_arm_roll_joint
+      - elbow_pitch_joint
+      - forearm_roll_joint
+      - wrist_pitch_joint
+      - wrist_yaw_joint
+      - gripper_finger_joint

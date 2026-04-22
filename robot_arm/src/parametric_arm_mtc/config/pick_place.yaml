@@ -1,0 +1,60 @@
+parametric_pick_place_task:
+  ros__parameters:
+    execute: false
+    max_solutions: 8
+
+    arm_group_name: arm
+    eef_name: gripper
+    hand_group_name: gripper
+    hand_frame: gripper_tcp_link
+    hand_open_pose: open
+    hand_pregrasp_pose: pregrasp
+    hand_close_pose: closed
+    arm_home_pose: ready
+    hand_collision_links: [gripper_palm_link, left_finger_link, right_finger_link, gripper_tcp_link]
+    allow_placeholder_support_surface_collisions: false
+    support_surface_name: work_surface
+    support_surface_collision_links: [
+      gripper_palm_link, left_finger_link, right_finger_link, gripper_tcp_link,
+      d435if_mount_link, d435if_camera_link, camera_link
+    ]
+
+    world_frame: base_link
+    object_name: sample_object
+    object_height: 0.070
+    object_radius: 0.018
+    # Object/place poses are object-center poses. With workspace_table_z=-0.021
+    # and thickness 0.040, the tabletop is about z=-0.001, so 0.035 gives the
+    # 70 mm tall sample cylinder about 1 mm of clearance above the tabletop.
+    object_pose: [0.300, 0.160, 0.035, 0.0, 0.0, 0.0]
+
+    table_name: sample_table
+    spawn_table: false
+    table_dimensions: [0.360, 0.280, 0.030]
+    table_pose: [0.360, 0.000, 0.015, 0.0, 0.0, 0.0]
+
+    place_pose: [0.320, 0.300, 0.035, 0.0, 0.0, 0.0]
+    place_surface_offset: 0.0
+
+    # Transform from gripper_tcp_link to the generated object grasp frame.
+    # Use grasp_mode: top_down for tabletop trials, front for a simple horizontal
+    # candidate, or custom to use grasp_frame_transform directly.
+    grasp_mode: top_down
+    top_down_grasp_frame_transform: [0.0, 0.0, 0.0, 0.0, -1.5708, 0.0]
+    front_grasp_frame_transform: [0.0, 0.0, 0.0, 0.0, 0.0, 3.14159]
+    grasp_frame_transform: [0.0, 0.0, 0.0, 0.0, -1.5708, 0.0]
+
+    # GenerateGraspPose samples around the object by this angle step. 6.283185
+    # means one yaw candidate; 1.5708 means four; 0.785398 means eight.
+    angle_delta: 6.283185
+    max_ik_solutions: 8
+    ignore_grasp_ik_collisions: true
+    ignore_place_ik_collisions: true
+    approach_object_min_dist: 0.0
+    approach_object_max_dist: 0.0
+    lift_object_min_dist: 0.030
+    lift_object_max_dist: 0.100
+    lower_object_min_dist: 0.0
+    lower_object_max_dist: 0.0
+    retreat_min_dist: 0.0
+    retreat_max_dist: 0.0

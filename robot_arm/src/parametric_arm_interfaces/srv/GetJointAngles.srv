@@ -1,0 +1,6 @@
+string[] joint_names
+---
+bool success
+string message
+string[] joint_names
+float64[] positions

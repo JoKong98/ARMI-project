@@ -1,0 +1,48 @@
+control_task_manager:
+  ros__parameters:
+    service_name: /control_task
+    event_topic: /control_task_events
+    detection_topic: /recognized_objects
+    grasp_candidate_topic: /grasp_candidates
+    pick_place_service: /pick_place_to_pose
+    named_pose_service: /go_to_named_pose
+    stop_service: /stop_motion
+    diagnostics_topic: /dynamixel_diagnostics
+    safety_status_topics:
+      - /link_z_guard_status
+      - /safety_status
+    safety_abort_keywords:
+      - violation
+      - collision
+      - emergency
+      - abort
+      - danger
+      - limit
+    auto_stop_on_safety_abort: true
+
+    view_pose_name: ready
+    view_pose_duration: 5.0
+    home_pose_name: ready
+    home_pose_duration: 5.0
+    detection_timeout: 3.0
+    min_score: 0.40
+    fail_on_ambiguous_target: false
+
+    grasp_mode: top_down
+    use_grasp_candidates: true
+    grasp_candidate_timeout: 0.5
+    min_grasp_quality: 0.0
+    max_grasp_position_distance: 0.18
+    angle_delta: 6.283185
+    max_solutions: 1
+    publish_solution: true
+    execute_delay: 0.0
+    event_log_enabled: true
+    event_log_dir: /home/ascroid/robot_ws/task_logs
+    snapshot_enabled: true
+    snapshot_image_topic: /recognized_objects/annotated_image
+    snapshot_dir: /home/ascroid/robot_ws/task_logs/snapshots
+
+    default_delivery_x: 0.32
+    default_delivery_y: 0.30
+    default_delivery_z: -0.001

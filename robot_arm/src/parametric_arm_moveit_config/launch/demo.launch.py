@@ -1,0 +1,726 @@
+import os
+
+from ament_index_python.packages import get_package_share_directory, PackageNotFoundError
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, LogInfo, OpaqueFunction
+from launch.conditions import IfCondition
+from launch.substitutions import LaunchConfiguration
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
+from moveit_configs_utils import MoveItConfigsBuilder
+
+
+def optional_realsense_launch(context, *args, **kwargs):
+    use_realsense = LaunchConfiguration("use_realsense_camera").perform(context)
+    if use_realsense.lower() not in ("1", "true", "yes", "on"):
+        return []
+
+    try:
+        realsense_share = get_package_share_directory("realsense2_camera")
+    except PackageNotFoundError:
+        return [
+            LogInfo(
+                msg=(
+                    "use_realsense_camera:=true was requested, but package "
+                    "'realsense2_camera' is not installed. Install the RealSense ROS 2 "
+                    "driver or keep use_realsense_camera:=false."
+                )
+            )
+        ]
+
+    return [
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(
+                os.path.join(realsense_share, "launch", "rs_launch.py")
+            ),
+            launch_arguments={
+                "camera_name": "camera",
+                "camera_namespace": "camera",
+                "base_frame_id": "link",
+                "serial_no": LaunchConfiguration("realsense_serial_no"),
+                "enable_depth": "true",
+                "enable_color": "true",
+                "depth_module.depth_profile": LaunchConfiguration(
+                    "realsense_depth_profile"
+                ),
+                "rgb_camera.color_profile": LaunchConfiguration(
+                    "realsense_color_profile"
+                ),
+                "pointcloud.enable": "true",
+                "pointcloud.ordered_pc": LaunchConfiguration(
+                    "realsense_ordered_pointcloud"
+                ),
+                "pointcloud.allow_no_texture_points": LaunchConfiguration(
+                    "realsense_allow_no_texture_points"
+                ),
+                "align_depth.enable": "true",
+                "enable_sync": "true",
+                "publish_tf": "true",
+                "log_level": LaunchConfiguration("realsense_log_level"),
+            }.items(),
+        )
+    ]
+
+
+def generate_launch_description():
+    upper_arm_length_arg = DeclareLaunchArgument(
+        "upper_arm_length",
+        default_value="0.280",
+        description="Distance from shoulder pitch joint to elbow pitch joint, in meters.",
+    )
+    forearm_to_ee_length_arg = DeclareLaunchArgument(
+        "forearm_to_ee_length",
+        default_value="0.220",
+        description="Distance from elbow pitch joint to end-effector center, in meters.",
+    )
+    use_command_server_arg = DeclareLaunchArgument(
+        "use_command_server",
+        default_value="true",
+        description="Start the ROS 2 command service bridge for agent/external inputs.",
+    )
+    use_rviz_arg = DeclareLaunchArgument(
+        "use_rviz",
+        default_value="true",
+        description="Start RViz with the MoveIt motion planning display.",
+    )
+    use_dummy_hardware_arg = DeclareLaunchArgument(
+        "use_dummy_hardware",
+        default_value="true",
+        description="Use the dummy Dynamixel hardware loop instead of real serial communication.",
+    )
+    gripper_opening_arg = DeclareLaunchArgument(
+        "gripper_opening",
+        default_value="0.025",
+        description="Maximum commanded travel of the actuated gripper finger joint, in meters.",
+    )
+    gripper_pregrasp_arg = DeclareLaunchArgument(
+        "gripper_pregrasp",
+        default_value="0.015",
+        description="Default pregrasp opening for the placeholder gripper, in meters.",
+    )
+    port_name_arg = DeclareLaunchArgument(
+        "port_name",
+        default_value="/dev/ttyUSB0",
+        description="Dynamixel serial device path used when real hardware is enabled.",
+    )
+    baudrate_arg = DeclareLaunchArgument(
+        "baudrate",
+        default_value="57600",
+        description="Dynamixel bus baudrate used when real hardware is enabled.",
+    )
+    use_ros2_control_arg = DeclareLaunchArgument(
+        "use_ros2_control",
+        default_value="true",
+        description=(
+            "Start ros2_control controllers. Set false when using the Arduino "
+            "serial bridge as the arm_controller backend."
+        ),
+    )
+    use_arduino_bridge_arg = DeclareLaunchArgument(
+        "use_arduino_bridge",
+        default_value="false",
+        description=(
+            "Start the Arduino serial trajectory bridge on /arm_controller. "
+            "Use together with use_ros2_control:=false to avoid duplicate controllers."
+        ),
+    )
+    arduino_serial_port_arg = DeclareLaunchArgument(
+        "arduino_serial_port",
+        default_value="/dev/ttyACM0",
+        description="USB serial device for the Arduino command console.",
+    )
+    arduino_serial_baudrate_arg = DeclareLaunchArgument(
+        "arduino_serial_baudrate",
+        default_value="115200",
+        description="USB serial baudrate for the Arduino command console.",
+    )
+    arduino_dry_run_arg = DeclareLaunchArgument(
+        "arduino_dry_run",
+        default_value="false",
+        description="Print Arduino commands without opening a serial port.",
+    )
+    arduino_trajectory_mode_arg = DeclareLaunchArgument(
+        "arduino_trajectory_mode",
+        default_value="timed_points",
+        description="Arduino bridge mode: timed_points or final_point.",
+    )
+    arduino_command_interval_sec_arg = DeclareLaunchArgument(
+        "arduino_command_interval_sec",
+        default_value="1.0",
+        description="Minimum interval between Arduino angles commands in timed_points mode.",
+    )
+    arduino_state_feedback_required_arg = DeclareLaunchArgument(
+        "arduino_state_feedback_required",
+        default_value="true",
+        description=(
+            "Require Arduino state stream packets before accepting trajectory goals. "
+            "Set false for pre-assembly open-loop motor smoke tests."
+        ),
+    )
+    arduino_ready_state_packets_required_arg = DeclareLaunchArgument(
+        "arduino_ready_state_packets_required",
+        default_value="3",
+        description="How many valid Arduino state packets are required before the bridge reports ready.",
+    )
+    arduino_use_joint_offsets_arg = DeclareLaunchArgument(
+        "arduino_use_joint_offsets",
+        default_value="true",
+        description=(
+            "Apply joint offset mapping so motor 0 deg matches the assembled neutral pose. "
+            "Set false for direct 1:1 motor-degree bench calibration."
+        ),
+    )
+    arduino_open_loop_joint_state_tracking_arg = DeclareLaunchArgument(
+        "arduino_open_loop_joint_state_tracking",
+        default_value="true",
+        description=(
+            "When state feedback is disabled, update /joint_states from commanded samples. "
+            "Set false if you want RViz to stop pretending the arm reached the target."
+        ),
+    )
+    initial_base_yaw_arg = DeclareLaunchArgument(
+        "initial_base_yaw",
+        default_value="0.0",
+        description="Initial dummy-hardware base yaw position, in radians.",
+    )
+    initial_shoulder_pitch_arg = DeclareLaunchArgument(
+        "initial_shoulder_pitch",
+        default_value="0.0",
+        description="Initial dummy-hardware shoulder pitch position, in radians.",
+    )
+    initial_upper_arm_roll_arg = DeclareLaunchArgument(
+        "initial_upper_arm_roll",
+        default_value="0.0",
+        description="Initial dummy-hardware upper-arm roll position, in radians.",
+    )
+    initial_elbow_pitch_arg = DeclareLaunchArgument(
+        "initial_elbow_pitch",
+        default_value="0.0",
+        description="Initial dummy-hardware elbow pitch position, in radians.",
+    )
+    initial_forearm_roll_arg = DeclareLaunchArgument(
+        "initial_forearm_roll",
+        default_value="0.0",
+        description="Initial dummy-hardware forearm roll position, in radians.",
+    )
+    initial_wrist_pitch_arg = DeclareLaunchArgument(
+        "initial_wrist_pitch",
+        default_value="0.0",
+        description="Initial dummy-hardware wrist pitch position, in radians.",
+    )
+    initial_wrist_yaw_arg = DeclareLaunchArgument(
+        "initial_wrist_yaw",
+        default_value="0.0",
+        description="Initial dummy-hardware wrist yaw position, in radians.",
+    )
+    initial_gripper_finger_arg = DeclareLaunchArgument(
+        "initial_gripper_finger",
+        default_value="0.0",
+        description="Initial dummy-hardware gripper finger position, in meters.",
+    )
+    include_camera_arg = DeclareLaunchArgument(
+        "include_camera",
+        default_value="true",
+        description="Add the D435if placeholder links to the robot description.",
+    )
+    camera_parent_link_arg = DeclareLaunchArgument(
+        "camera_parent_link",
+        default_value="ee_center_link",
+        description="Parent link for the placeholder camera mount.",
+    )
+    camera_mount_x_arg = DeclareLaunchArgument(
+        "camera_mount_x",
+        default_value="0.0",
+        description="Placeholder D435if mount x translation relative to camera_parent_link.",
+    )
+    camera_mount_y_arg = DeclareLaunchArgument(
+        "camera_mount_y",
+        default_value="0.0",
+        description="Placeholder D435if mount y translation relative to camera_parent_link.",
+    )
+    camera_mount_z_arg = DeclareLaunchArgument(
+        "camera_mount_z",
+        default_value="0.060",
+        description="Placeholder D435if mount z translation relative to camera_parent_link.",
+    )
+    camera_mount_roll_arg = DeclareLaunchArgument(
+        "camera_mount_roll",
+        default_value="0.0",
+        description="Placeholder D435if mount roll relative to camera_parent_link.",
+    )
+    camera_mount_pitch_arg = DeclareLaunchArgument(
+        "camera_mount_pitch",
+        default_value="0.0",
+        description="Placeholder D435if mount pitch relative to camera_parent_link.",
+    )
+    camera_mount_yaw_arg = DeclareLaunchArgument(
+        "camera_mount_yaw",
+        default_value="0.0",
+        description="Placeholder D435if mount yaw relative to camera_parent_link.",
+    )
+    use_realsense_camera_arg = DeclareLaunchArgument(
+        "use_realsense_camera",
+        default_value="false",
+        description="Try to start the RealSense ROS 2 driver if realsense2_camera is installed.",
+    )
+    realsense_base_link_arg = DeclareLaunchArgument(
+        "realsense_base_link",
+        default_value="camera_link",
+        description=(
+            "URDF link that matches the RealSense driver's root TF. With the "
+            "default camera_name:=camera and base_frame_id:=link this is camera_link."
+        ),
+    )
+    realsense_serial_no_arg = DeclareLaunchArgument(
+        "realsense_serial_no",
+        default_value="''",
+        description=(
+            "Optional RealSense serial number. Leave as two single quotes to use "
+            "the first detected camera."
+        ),
+    )
+    realsense_depth_profile_arg = DeclareLaunchArgument(
+        "realsense_depth_profile",
+        default_value="640,480,15",
+        description="Depth stream profile for lightweight obstacle point clouds.",
+    )
+    realsense_color_profile_arg = DeclareLaunchArgument(
+        "realsense_color_profile",
+        default_value="640,480,15",
+        description="Color stream profile used for aligned depth and point cloud texture.",
+    )
+    realsense_ordered_pointcloud_arg = DeclareLaunchArgument(
+        "realsense_ordered_pointcloud",
+        default_value="false",
+        description="Publish an ordered point cloud from the RealSense driver.",
+    )
+    realsense_allow_no_texture_points_arg = DeclareLaunchArgument(
+        "realsense_allow_no_texture_points",
+        default_value="false",
+        description="Allow point cloud points without matching texture data.",
+    )
+    realsense_log_level_arg = DeclareLaunchArgument(
+        "realsense_log_level",
+        default_value="info",
+        description="Log level passed to the RealSense ROS 2 driver.",
+    )
+    use_workspace_table_arg = DeclareLaunchArgument(
+        "use_workspace_table",
+        default_value="true",
+        description="Publish a fixed tabletop collision object under the robot base.",
+    )
+    workspace_table_frame_arg = DeclareLaunchArgument(
+        "workspace_table_frame",
+        default_value="base_link",
+        description="Frame used for the tabletop collision object pose.",
+    )
+    workspace_table_name_arg = DeclareLaunchArgument(
+        "workspace_table_name",
+        default_value="work_surface",
+        description="Collision object id for the tabletop/work surface.",
+    )
+    workspace_table_size_x_arg = DeclareLaunchArgument(
+        "workspace_table_size_x",
+        default_value="0.800",
+        description="Tabletop collision box size in x, in meters.",
+    )
+    workspace_table_size_y_arg = DeclareLaunchArgument(
+        "workspace_table_size_y",
+        default_value="0.700",
+        description="Tabletop collision box size in y, in meters.",
+    )
+    workspace_table_thickness_arg = DeclareLaunchArgument(
+        "workspace_table_thickness",
+        default_value="0.040",
+        description="Tabletop collision box thickness, in meters.",
+    )
+    workspace_table_x_arg = DeclareLaunchArgument(
+        "workspace_table_x",
+        default_value="0.300",
+        description="Tabletop collision box center x relative to workspace_table_frame.",
+    )
+    workspace_table_y_arg = DeclareLaunchArgument(
+        "workspace_table_y",
+        default_value="0.250",
+        description="Tabletop collision box center y relative to workspace_table_frame.",
+    )
+    workspace_table_z_arg = DeclareLaunchArgument(
+        "workspace_table_z",
+        default_value="-0.021",
+        description=(
+            "Tabletop collision box center z relative to workspace_table_frame. "
+            "With the default thickness, the top surface sits just below z=0."
+        ),
+    )
+    workspace_floor_enabled_arg = DeclareLaunchArgument(
+        "workspace_floor_enabled",
+        default_value="true",
+        description="Publish a wide guard plane below the robot so plans cannot pass through the floor.",
+    )
+    workspace_floor_name_arg = DeclareLaunchArgument(
+        "workspace_floor_name",
+        default_value="floor_guard",
+        description="Collision object id for the wide lower guard plane.",
+    )
+    workspace_floor_size_x_arg = DeclareLaunchArgument(
+        "workspace_floor_size_x",
+        default_value="3.000",
+        description="Floor guard collision box size in x, in meters.",
+    )
+    workspace_floor_size_y_arg = DeclareLaunchArgument(
+        "workspace_floor_size_y",
+        default_value="3.000",
+        description="Floor guard collision box size in y, in meters.",
+    )
+    workspace_floor_thickness_arg = DeclareLaunchArgument(
+        "workspace_floor_thickness",
+        default_value="0.040",
+        description="Floor guard collision box thickness, in meters.",
+    )
+    workspace_floor_x_arg = DeclareLaunchArgument(
+        "workspace_floor_x",
+        default_value="0.000",
+        description="Floor guard collision box center x relative to workspace_table_frame.",
+    )
+    workspace_floor_y_arg = DeclareLaunchArgument(
+        "workspace_floor_y",
+        default_value="0.000",
+        description="Floor guard collision box center y relative to workspace_table_frame.",
+    )
+    workspace_floor_z_arg = DeclareLaunchArgument(
+        "workspace_floor_z",
+        default_value="-0.021",
+        description=(
+            "Floor guard collision box center z relative to workspace_table_frame. "
+            "With the default thickness, the top surface is at z=-0.001."
+        ),
+    )
+
+    mappings = {
+        "upper_arm_length": LaunchConfiguration("upper_arm_length"),
+        "forearm_to_ee_length": LaunchConfiguration("forearm_to_ee_length"),
+        "use_dummy_hardware": LaunchConfiguration("use_dummy_hardware"),
+        "gripper_opening": LaunchConfiguration("gripper_opening"),
+        "gripper_pregrasp": LaunchConfiguration("gripper_pregrasp"),
+        "port_name": LaunchConfiguration("port_name"),
+        "baudrate": LaunchConfiguration("baudrate"),
+        "initial_base_yaw": LaunchConfiguration("initial_base_yaw"),
+        "initial_shoulder_pitch": LaunchConfiguration("initial_shoulder_pitch"),
+        "initial_upper_arm_roll": LaunchConfiguration("initial_upper_arm_roll"),
+        "initial_elbow_pitch": LaunchConfiguration("initial_elbow_pitch"),
+        "initial_forearm_roll": LaunchConfiguration("initial_forearm_roll"),
+        "initial_wrist_pitch": LaunchConfiguration("initial_wrist_pitch"),
+        "initial_wrist_yaw": LaunchConfiguration("initial_wrist_yaw"),
+        "initial_gripper_finger": LaunchConfiguration("initial_gripper_finger"),
+        "include_camera": LaunchConfiguration("include_camera"),
+        "camera_parent_link": LaunchConfiguration("camera_parent_link"),
+        "camera_mount_x": LaunchConfiguration("camera_mount_x"),
+        "camera_mount_y": LaunchConfiguration("camera_mount_y"),
+        "camera_mount_z": LaunchConfiguration("camera_mount_z"),
+        "camera_mount_roll": LaunchConfiguration("camera_mount_roll"),
+        "camera_mount_pitch": LaunchConfiguration("camera_mount_pitch"),
+        "camera_mount_yaw": LaunchConfiguration("camera_mount_yaw"),
+        "realsense_base_link": LaunchConfiguration("realsense_base_link"),
+    }
+
+    moveit_config = (
+        MoveItConfigsBuilder(
+            "parametric_arm", package_name="parametric_arm_moveit_config"
+        )
+        .robot_description(
+            file_path="config/parametric_arm.urdf.xacro",
+            mappings=mappings,
+        )
+        .robot_description_semantic(file_path="config/parametric_arm.srdf")
+        .trajectory_execution(file_path="config/moveit_controllers.yaml")
+        .planning_pipelines(pipelines=["ompl"])
+        .sensors_3d(file_path="config/sensors_3d.yaml")
+        .planning_scene_monitor(
+            publish_robot_description=True,
+            publish_robot_description_semantic=True,
+        )
+        .to_moveit_configs()
+    )
+
+    move_group_node = Node(
+        package="moveit_ros_move_group",
+        executable="move_group",
+        output="screen",
+        parameters=[
+            moveit_config.to_dict(),
+            {"capabilities": "move_group/ExecuteTaskSolutionCapability"},
+        ],
+    )
+
+    rviz_config = os.path.join(
+        get_package_share_directory("parametric_arm_moveit_config"),
+        "launch",
+        "moveit.rviz",
+    )
+    rviz_node = Node(
+        package="rviz2",
+        executable="rviz2",
+        name="rviz2",
+        output="log",
+        prefix=(
+            "env -u SNAP -u SNAP_NAME -u SNAP_VERSION -u SNAP_REVISION "
+            "-u SNAP_ARCH -u SNAP_LIBRARY_PATH -u GTK_PATH"
+        ),
+        arguments=["-d", rviz_config],
+        parameters=[
+            moveit_config.robot_description,
+            moveit_config.robot_description_semantic,
+            moveit_config.planning_pipelines,
+            moveit_config.robot_description_kinematics,
+            moveit_config.joint_limits,
+        ],
+        condition=IfCondition(LaunchConfiguration("use_rviz")),
+    )
+
+    static_tf_node = Node(
+        package="tf2_ros",
+        executable="static_transform_publisher",
+        name="static_transform_publisher",
+        output="log",
+        arguments=["--frame-id", "world", "--child-frame-id", "base_link"],
+    )
+
+    robot_state_publisher = Node(
+        package="robot_state_publisher",
+        executable="robot_state_publisher",
+        output="both",
+        parameters=[moveit_config.robot_description],
+    )
+
+    ros2_controllers_path = os.path.join(
+        get_package_share_directory("parametric_arm_moveit_config"),
+        "config",
+        "ros2_controllers.yaml",
+    )
+    ros2_control_node = Node(
+        package="controller_manager",
+        executable="ros2_control_node",
+        parameters=[ros2_controllers_path],
+        remappings=[
+            ("/controller_manager/robot_description", "/robot_description"),
+        ],
+        output="both",
+        condition=IfCondition(LaunchConfiguration("use_ros2_control")),
+    )
+
+    joint_state_broadcaster_spawner = Node(
+        package="controller_manager",
+        executable="spawner",
+        arguments=[
+            "joint_state_broadcaster",
+            "--controller-manager",
+            "/controller_manager",
+        ],
+        condition=IfCondition(LaunchConfiguration("use_ros2_control")),
+    )
+
+    arm_controller_spawner = Node(
+        package="controller_manager",
+        executable="spawner",
+        arguments=[
+            "arm_controller",
+            "--controller-manager",
+            "/controller_manager",
+        ],
+        condition=IfCondition(LaunchConfiguration("use_ros2_control")),
+    )
+
+    arduino_bridge_node = Node(
+        package="parametric_arm_control",
+        executable="arduino_trajectory_bridge",
+        name="arduino_trajectory_bridge",
+        output="screen",
+        parameters=[
+            os.path.join(
+                get_package_share_directory("parametric_arm_control"),
+                "config",
+                "arduino_bridge.yaml",
+            ),
+            {
+                "serial_port": LaunchConfiguration("arduino_serial_port"),
+                "serial_baudrate": ParameterValue(
+                    LaunchConfiguration("arduino_serial_baudrate"), value_type=int
+                ),
+                "dry_run": ParameterValue(
+                    LaunchConfiguration("arduino_dry_run"), value_type=bool
+                ),
+                "trajectory_mode": LaunchConfiguration("arduino_trajectory_mode"),
+                "command_interval_sec": ParameterValue(
+                    LaunchConfiguration("arduino_command_interval_sec"),
+                    value_type=float,
+                ),
+                "state_feedback_required": ParameterValue(
+                    LaunchConfiguration("arduino_state_feedback_required"),
+                    value_type=bool,
+                ),
+                "ready_state_packets_required": ParameterValue(
+                    LaunchConfiguration("arduino_ready_state_packets_required"),
+                    value_type=int,
+                ),
+                "use_joint_offsets": ParameterValue(
+                    LaunchConfiguration("arduino_use_joint_offsets"),
+                    value_type=bool,
+                ),
+                "open_loop_joint_state_tracking": ParameterValue(
+                    LaunchConfiguration("arduino_open_loop_joint_state_tracking"),
+                    value_type=bool,
+                ),
+            },
+        ],
+        condition=IfCondition(LaunchConfiguration("use_arduino_bridge")),
+    )
+
+    command_server_config = os.path.join(
+        get_package_share_directory("parametric_arm_control"),
+        "config",
+        "command_server.yaml",
+    )
+    command_server_node = Node(
+        package="parametric_arm_control",
+        executable="arm_command_server",
+        name="parametric_arm_command_server",
+        output="screen",
+        parameters=[command_server_config],
+        condition=IfCondition(LaunchConfiguration("use_command_server")),
+    )
+    workspace_scene_node = Node(
+        package="parametric_arm_moveit_config",
+        executable="workspace_scene_publisher",
+        name="workspace_scene_publisher",
+        output="screen",
+        parameters=[
+            {
+                "frame_id": LaunchConfiguration("workspace_table_frame"),
+                "table_name": LaunchConfiguration("workspace_table_name"),
+                "table_size_x": ParameterValue(
+                    LaunchConfiguration("workspace_table_size_x"), value_type=float
+                ),
+                "table_size_y": ParameterValue(
+                    LaunchConfiguration("workspace_table_size_y"), value_type=float
+                ),
+                "table_thickness": ParameterValue(
+                    LaunchConfiguration("workspace_table_thickness"), value_type=float
+                ),
+                "table_x": ParameterValue(
+                    LaunchConfiguration("workspace_table_x"), value_type=float
+                ),
+                "table_y": ParameterValue(
+                    LaunchConfiguration("workspace_table_y"), value_type=float
+                ),
+                "table_z": ParameterValue(
+                    LaunchConfiguration("workspace_table_z"), value_type=float
+                ),
+                "floor_enabled": ParameterValue(
+                    LaunchConfiguration("workspace_floor_enabled"), value_type=bool
+                ),
+                "floor_name": LaunchConfiguration("workspace_floor_name"),
+                "floor_size_x": ParameterValue(
+                    LaunchConfiguration("workspace_floor_size_x"), value_type=float
+                ),
+                "floor_size_y": ParameterValue(
+                    LaunchConfiguration("workspace_floor_size_y"), value_type=float
+                ),
+                "floor_thickness": ParameterValue(
+                    LaunchConfiguration("workspace_floor_thickness"), value_type=float
+                ),
+                "floor_x": ParameterValue(
+                    LaunchConfiguration("workspace_floor_x"), value_type=float
+                ),
+                "floor_y": ParameterValue(
+                    LaunchConfiguration("workspace_floor_y"), value_type=float
+                ),
+                "floor_z": ParameterValue(
+                    LaunchConfiguration("workspace_floor_z"), value_type=float
+                ),
+                "collision_object_topic": "/collision_object",
+                "direct_publish_repetitions": 20,
+                "direct_publish_delay": 0.200,
+                "keep_publishing": True,
+                "keep_publish_period": 2.000,
+            }
+        ],
+        condition=IfCondition(LaunchConfiguration("use_workspace_table")),
+    )
+
+    return LaunchDescription(
+        [
+            upper_arm_length_arg,
+            forearm_to_ee_length_arg,
+            use_command_server_arg,
+            use_rviz_arg,
+            use_dummy_hardware_arg,
+            gripper_opening_arg,
+            gripper_pregrasp_arg,
+            port_name_arg,
+            baudrate_arg,
+            use_ros2_control_arg,
+            use_arduino_bridge_arg,
+            arduino_serial_port_arg,
+            arduino_serial_baudrate_arg,
+            arduino_dry_run_arg,
+            arduino_trajectory_mode_arg,
+            arduino_command_interval_sec_arg,
+            arduino_state_feedback_required_arg,
+            arduino_ready_state_packets_required_arg,
+            arduino_use_joint_offsets_arg,
+            arduino_open_loop_joint_state_tracking_arg,
+            initial_base_yaw_arg,
+            initial_shoulder_pitch_arg,
+            initial_upper_arm_roll_arg,
+            initial_elbow_pitch_arg,
+            initial_forearm_roll_arg,
+            initial_wrist_pitch_arg,
+            initial_wrist_yaw_arg,
+            initial_gripper_finger_arg,
+            include_camera_arg,
+            camera_parent_link_arg,
+            camera_mount_x_arg,
+            camera_mount_y_arg,
+            camera_mount_z_arg,
+            camera_mount_roll_arg,
+            camera_mount_pitch_arg,
+            camera_mount_yaw_arg,
+            use_realsense_camera_arg,
+            realsense_base_link_arg,
+            realsense_serial_no_arg,
+            realsense_depth_profile_arg,
+            realsense_color_profile_arg,
+            realsense_ordered_pointcloud_arg,
+            realsense_allow_no_texture_points_arg,
+            realsense_log_level_arg,
+            use_workspace_table_arg,
+            workspace_table_frame_arg,
+            workspace_table_name_arg,
+            workspace_table_size_x_arg,
+            workspace_table_size_y_arg,
+            workspace_table_thickness_arg,
+            workspace_table_x_arg,
+            workspace_table_y_arg,
+            workspace_table_z_arg,
+            workspace_floor_enabled_arg,
+            workspace_floor_name_arg,
+            workspace_floor_size_x_arg,
+            workspace_floor_size_y_arg,
+            workspace_floor_thickness_arg,
+            workspace_floor_x_arg,
+            workspace_floor_y_arg,
+            workspace_floor_z_arg,
+            rviz_node,
+            static_tf_node,
+            robot_state_publisher,
+            move_group_node,
+            ros2_control_node,
+            joint_state_broadcaster_spawner,
+            arm_controller_spawner,
+            arduino_bridge_node,
+            command_server_node,
+            workspace_scene_node,
+            OpaqueFunction(function=optional_realsense_launch),
+        ]
+    )
