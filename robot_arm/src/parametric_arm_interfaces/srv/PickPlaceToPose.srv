@@ -7,6 +7,9 @@ bool execute
 float64 execute_delay
 bool publish_solution
 string grasp_mode
+bool override_grasp_pose
+geometry_msgs/PoseStamped grasp_pose
+geometry_msgs/PoseStamped pre_grasp_pose
 float64 angle_delta
 int32 max_solutions
 ---

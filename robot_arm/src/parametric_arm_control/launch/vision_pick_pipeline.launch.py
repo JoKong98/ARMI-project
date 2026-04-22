@@ -103,6 +103,11 @@ def generate_launch_description():
         default_value="true",
         description="Publish rule-based grasp candidates from YOLO/depth results.",
     )
+    use_exact_grasp_pose_arg = DeclareLaunchArgument(
+        "use_exact_grasp_pose",
+        default_value="true",
+        description="Forward the selected grasp candidate pose to MTC pick/place.",
+    )
     confidence_threshold_arg = DeclareLaunchArgument(
         "confidence_threshold",
         default_value="0.40",
@@ -163,8 +168,8 @@ def generate_launch_description():
         default_value="true",
         description="Print recognized object poses in target_frame while testing.",
     )
-    use_obstacle_monitor_arg = DeclareLaunchArgument(
-        "use_obstacle_monitor",
+    use_pipeline_obstacle_monitor_arg = DeclareLaunchArgument(
+        "use_pipeline_obstacle_monitor",
         default_value="false",
         description="Publish simple point-cloud obstacle status and RViz markers.",
     )
@@ -193,12 +198,22 @@ def generate_launch_description():
         default_value="base_link",
         description="Target frame for obstacle monitoring. Use camera_color_optical_frame for camera-only tests.",
     )
-    obstacle_roi_x_min_arg = DeclareLaunchArgument("obstacle_roi_x_min", default_value="-0.15")
-    obstacle_roi_x_max_arg = DeclareLaunchArgument("obstacle_roi_x_max", default_value="0.75")
-    obstacle_roi_y_min_arg = DeclareLaunchArgument("obstacle_roi_y_min", default_value="-0.45")
-    obstacle_roi_y_max_arg = DeclareLaunchArgument("obstacle_roi_y_max", default_value="0.65")
+    obstacle_roi_x_min_arg = DeclareLaunchArgument("obstacle_roi_x_min", default_value="-0.10")
+    obstacle_roi_x_max_arg = DeclareLaunchArgument("obstacle_roi_x_max", default_value="0.65")
+    obstacle_roi_y_min_arg = DeclareLaunchArgument("obstacle_roi_y_min", default_value="-0.55")
+    obstacle_roi_y_max_arg = DeclareLaunchArgument("obstacle_roi_y_max", default_value="0.55")
     obstacle_roi_z_min_arg = DeclareLaunchArgument("obstacle_roi_z_min", default_value="0.015")
-    obstacle_roi_z_max_arg = DeclareLaunchArgument("obstacle_roi_z_max", default_value="0.70")
+    obstacle_roi_z_max_arg = DeclareLaunchArgument("obstacle_roi_z_max", default_value="0.65")
+    obstacle_max_xy_radius_arg = DeclareLaunchArgument(
+        "obstacle_max_xy_radius",
+        default_value="0.65",
+        description="Maximum horizontal obstacle distance from obstacle_target_frame.",
+    )
+    obstacle_max_3d_radius_arg = DeclareLaunchArgument(
+        "obstacle_max_3d_radius",
+        default_value="0.75",
+        description="Maximum 3D obstacle distance from obstacle_target_frame.",
+    )
 
     yolo = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(yolo_launch),
@@ -221,8 +236,10 @@ def generate_launch_description():
         PythonLaunchDescriptionSource(bridge_launch),
         launch_arguments={
             "detection_topic": LaunchConfiguration("detection_topic"),
+            "pick_service_name": "/pick_detected_object",
             "grasp_candidate_topic": LaunchConfiguration("grasp_candidate_topic"),
             "use_grasp_candidates": LaunchConfiguration("publish_grasp_candidates"),
+            "use_exact_grasp_pose": LaunchConfiguration("use_exact_grasp_pose"),
         }.items(),
     )
     task_manager = IncludeLaunchDescription(
@@ -231,6 +248,8 @@ def generate_launch_description():
             "detection_topic": LaunchConfiguration("detection_topic"),
             "grasp_candidate_topic": LaunchConfiguration("grasp_candidate_topic"),
             "snapshot_image_topic": LaunchConfiguration("annotated_image_topic"),
+            "use_grasp_candidates": LaunchConfiguration("publish_grasp_candidates"),
+            "use_exact_grasp_pose": LaunchConfiguration("use_exact_grasp_pose"),
         }.items(),
         condition=IfCondition(LaunchConfiguration("use_task_manager")),
     )
@@ -271,8 +290,10 @@ def generate_launch_description():
             "roi_y_max": LaunchConfiguration("obstacle_roi_y_max"),
             "roi_z_min": LaunchConfiguration("obstacle_roi_z_min"),
             "roi_z_max": LaunchConfiguration("obstacle_roi_z_max"),
+            "max_xy_radius": LaunchConfiguration("obstacle_max_xy_radius"),
+            "max_3d_radius": LaunchConfiguration("obstacle_max_3d_radius"),
         }.items(),
-        condition=IfCondition(LaunchConfiguration("use_obstacle_monitor")),
+        condition=IfCondition(LaunchConfiguration("use_pipeline_obstacle_monitor")),
     )
 
     return LaunchDescription(
@@ -286,6 +307,7 @@ def generate_launch_description():
             annotated_image_topic_arg,
             grasp_candidate_topic_arg,
             publish_grasp_candidates_arg,
+            use_exact_grasp_pose_arg,
             confidence_threshold_arg,
             publish_rate_hz_arg,
             max_depth_m_arg,
@@ -298,7 +320,7 @@ def generate_launch_description():
             realsense_log_level_arg,
             use_image_viewer_arg,
             use_tf_monitor_arg,
-            use_obstacle_monitor_arg,
+            use_pipeline_obstacle_monitor_arg,
             use_task_manager_arg,
             use_grpc_task_server_arg,
             grpc_port_arg,
@@ -310,6 +332,8 @@ def generate_launch_description():
             obstacle_roi_y_max_arg,
             obstacle_roi_z_min_arg,
             obstacle_roi_z_max_arg,
+            obstacle_max_xy_radius_arg,
+            obstacle_max_3d_radius_arg,
             OpaqueFunction(function=optional_realsense_launch),
             yolo,
             bridge,

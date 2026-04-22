@@ -113,7 +113,8 @@ rule-based provider; a learned grasp detector can later publish the same message
 shape.
 
 Task Manager and `/pick_detected_object` can use these candidates to choose the
-MTC grasp mode automatically:
+MTC grasp mode automatically and, by default, forward the selected
+`grasp_pose`/`pre_grasp_pose` into `/pick_place_to_pose`:
 
 ```bash
 ros2 launch parametric_arm_control vision_pick_pipeline.launch.py \
@@ -125,7 +126,9 @@ ros2 launch parametric_arm_control vision_pick_pipeline.launch.py \
 ```
 
 Candidate `top_down` maps to MTC `grasp_mode=top_down`; `front` and `side` map
-to MTC `grasp_mode=front` until the MTC service accepts exact grasp poses.
+to MTC `grasp_mode=front`. When `use_exact_grasp_pose:=true`, the MTC service
+uses the selected candidate pose as the desired gripper/object relationship
+instead of relying only on sampled grasp yaw.
 
 Or start both in one terminal:
 
@@ -213,11 +216,57 @@ ros2 run parametric_arm_control grpc_task_client stream \
   --duration 20
 ```
 
+For the normal Spring-style flow, use `submit-watch` during development. It
+opens `StreamTaskEvents`, submits one task, prints each event, then prints the
+final response:
+
+```bash
+ros2 run parametric_arm_control grpc_task_client submit-watch \
+  --request-id grpc-demo-001 \
+  --session-id patient-room-demo \
+  --task-type PICK_AND_DELIVER \
+  --target-item cup \
+  --delivery-zone patient_hand_zone \
+  --timeout-sec 45 \
+  --max-retries 1 \
+  --plan-only
+```
+
+The hardware-free gRPC E2E smoke test starts Task Manager, the gRPC adapter,
+mock vision inputs, mock motion services, and verifies both `SubmitTask` and
+`StreamTaskEvents`:
+
+```bash
+ros2 launch parametric_arm_control grpc_control_task_e2e_smoke.launch.py \
+  test_mode:=success
+
+ros2 launch parametric_arm_control grpc_control_task_e2e_smoke.launch.py \
+  test_mode:=target_not_found
+
+ros2 launch parametric_arm_control grpc_control_task_e2e_smoke.launch.py \
+  test_mode:=detection_timeout
+
+ros2 launch parametric_arm_control grpc_control_task_e2e_smoke.launch.py \
+  test_mode:=motion_failed
+
+ros2 launch parametric_arm_control grpc_control_task_e2e_smoke.launch.py \
+  test_mode:=safety_abort
+```
+
+Failure smoke modes verify both `SubmitTask` and `StreamTaskEvents`:
+`TARGET_NOT_FOUND`, `DETECTION_TIMEOUT`, `MOTION_FAILED`, and `SAFETY_ABORT`.
+
 The gRPC service is `parametric_arm.control.v1.ControlTaskService`:
 
 - `SubmitTask(ControlTaskRequest) -> ControlTaskResponse`
 - `StreamTaskEvents(TaskEventFilter) -> stream ControlTaskEvent`
 - `Health(HealthRequest) -> HealthResponse`
+
+The Spring/Control PC contract is documented in:
+
+```bash
+~/robot_ws/src/parametric_arm_control/docs/spring_control_pc_grpc.md
+```
 
 The gRPC adapter requires `grpcio` on the control PC:
 
@@ -313,6 +362,11 @@ Obstacle handling path:
 - `vision_arm_demo.launch.py` also starts a lightweight obstacle monitor by
   default. It publishes `/obstacle_status`, `/nearest_obstacle_pose`, and
   `/obstacle_markers` so you can verify the point cloud ROI in logs and RViz.
+  The default obstacle ROI is intentionally cropped for this prototype arm:
+  roughly 0.65 m horizontal radius and 0.75 m 3D radius from `base_link`.
+  Points outside the reachable workspace are ignored before voxel markers are
+  published. Because the cropped region is small, live RViz obstacle markers use
+  0.025 m voxels by default.
 - It also starts static obstacle snapshot services by default. Use this when
   the workspace is visible once and you want fixed obstacles to remain in the
   MoveIt planning scene even if they later leave the camera view.
@@ -336,11 +390,12 @@ For camera-only tests without the arm TF chain:
 ros2 launch parametric_arm_control vision_pick_pipeline.launch.py \
   use_realsense:=true \
   target_frame:=camera_color_optical_frame \
-  use_obstacle_monitor:=true \
+  use_pipeline_obstacle_monitor:=true \
   obstacle_target_frame:=camera_color_optical_frame \
   obstacle_roi_x_min:=-1.0 obstacle_roi_x_max:=1.0 \
   obstacle_roi_y_min:=-1.0 obstacle_roi_y_max:=1.0 \
-  obstacle_roi_z_min:=0.05 obstacle_roi_z_max:=3.0
+  obstacle_roi_z_min:=0.05 obstacle_roi_z_max:=3.0 \
+  obstacle_max_xy_radius:=0.65 obstacle_max_3d_radius:=0.75
 ```
 
 If you want to inspect MoveIt's filtered cloud instead of the raw RealSense
@@ -638,6 +693,17 @@ request:
   execute_delay: 0.0
   publish_solution: false
   grasp_mode: top_down
+  override_grasp_pose: false
+  grasp_pose:
+    header: {frame_id: base_link}
+    pose:
+      position: {x: 0.30, y: 0.16, z: 0.09}
+      orientation: {w: 1.0}
+  pre_grasp_pose:
+    header: {frame_id: base_link}
+    pose:
+      position: {x: 0.20, y: 0.16, z: 0.09}
+      orientation: {w: 1.0}
   angle_delta: 6.283185
   max_solutions: 1
 response:

@@ -1,4 +1,5 @@
 #include <chrono>
+#include <cmath>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -19,6 +20,7 @@
 #include <moveit/task_constructor/stages/connect.h>
 #include <moveit/task_constructor/stages/current_state.h>
 #include <moveit/task_constructor/stages/generate_grasp_pose.h>
+#include <moveit/task_constructor/stages/generate_pose.h>
 #include <moveit/task_constructor/stages/generate_place_pose.h>
 #include <moveit/task_constructor/stages/modify_planning_scene.h>
 #include <moveit/task_constructor/stages/move_relative.h>
@@ -82,6 +84,9 @@ struct TaskParams
   std::vector<double> top_down_grasp_frame_transform = { 0.0, 0.0, 0.0, 0.0, -1.5708, 0.0 };
   std::vector<double> front_grasp_frame_transform = { 0.0, 0.0, 0.0, 0.0, 0.0, 3.14159 };
   std::vector<double> grasp_frame_transform = top_down_grasp_frame_transform;
+  bool override_grasp_pose = false;
+  geometry_msgs::msg::PoseStamped grasp_pose;
+  geometry_msgs::msg::PoseStamped pre_grasp_pose;
 
   double angle_delta = 6.283185;
   int max_ik_solutions = 8;
@@ -118,6 +123,20 @@ Eigen::Isometry3d vectorToEigen(const std::vector<double>& values)
          Eigen::AngleAxisd(values[5], Eigen::Vector3d::UnitZ());
 }
 
+Eigen::Isometry3d poseToEigen(const geometry_msgs::msg::Pose& pose)
+{
+  Eigen::Quaterniond quaternion(pose.orientation.w, pose.orientation.x, pose.orientation.y, pose.orientation.z);
+  if (quaternion.squaredNorm() < 1e-9)
+  {
+    quaternion = Eigen::Quaterniond::Identity();
+  }
+  else
+  {
+    quaternion.normalize();
+  }
+  return Eigen::Translation3d(pose.position.x, pose.position.y, pose.position.z) * quaternion;
+}
+
 geometry_msgs::msg::Pose vectorToPose(const std::vector<double>& values)
 {
   const Eigen::Isometry3d transform = vectorToEigen(values);
@@ -130,6 +149,27 @@ geometry_msgs::msg::Pose vectorToPose(const std::vector<double>& values)
   pose.orientation.y = quat.y();
   pose.orientation.z = quat.z();
   pose.orientation.w = quat.w();
+  return pose;
+}
+
+bool validQuaternion(const geometry_msgs::msg::Quaternion& quaternion)
+{
+  const double norm = quaternion.x * quaternion.x + quaternion.y * quaternion.y +
+                      quaternion.z * quaternion.z + quaternion.w * quaternion.w;
+  return std::isfinite(norm) && norm > 1e-9;
+}
+
+geometry_msgs::msg::PoseStamped normalizePoseStamped(geometry_msgs::msg::PoseStamped pose,
+                                                     const std::string& fallback_frame)
+{
+  if (pose.header.frame_id.empty())
+  {
+    pose.header.frame_id = fallback_frame;
+  }
+  if (!validQuaternion(pose.pose.orientation))
+  {
+    pose.pose.orientation.w = 1.0;
+  }
   return pose;
 }
 
@@ -307,7 +347,16 @@ mtc::Task createPickPlaceTask(const rclcpp::Node::SharedPtr& node, const TaskPar
   mtc::Task task;
   task.stages()->setName("parametric arm pick/place");
   task.loadRobotModel(node);
-  const Eigen::Isometry3d grasp_frame_transform = vectorToEigen(resolveGraspFrameTransform(params));
+  Eigen::Isometry3d grasp_frame_transform = Eigen::Isometry3d::Identity();
+  if (params.override_grasp_pose)
+  {
+    const geometry_msgs::msg::PoseStamped grasp_pose = normalizePoseStamped(params.grasp_pose, params.world_frame);
+    grasp_frame_transform = poseToEigen(grasp_pose.pose).inverse() * vectorToEigen(params.object_pose);
+  }
+  else
+  {
+    grasp_frame_transform = vectorToEigen(resolveGraspFrameTransform(params));
+  }
 
   auto sampling_planner = std::make_shared<mtc::solvers::PipelinePlanner>(node);
   sampling_planner->setProperty("goal_joint_tolerance", 1e-4);
@@ -388,6 +437,27 @@ mtc::Task createPickPlaceTask(const rclcpp::Node::SharedPtr& node, const TaskPar
       pick->insert(std::move(stage));
     }
 
+    if (params.override_grasp_pose)
+    {
+      auto generator = std::make_unique<mtc::stages::GeneratePose>("candidate grasp pose");
+      generator->properties().configureInitFrom(mtc::Stage::PARENT);
+      generator->properties().set("marker_ns", "candidate_grasp_pose");
+      geometry_msgs::msg::PoseStamped object_pose;
+      object_pose.header.frame_id = params.world_frame;
+      object_pose.pose = vectorToPose(params.object_pose);
+      generator->setPose(object_pose);
+      generator->setMonitoredStage(current_state_ptr);
+
+      auto wrapper = std::make_unique<mtc::stages::ComputeIK>("candidate grasp pose IK", std::move(generator));
+      wrapper->setMaxIKSolutions(static_cast<uint32_t>(params.max_ik_solutions));
+      wrapper->setIgnoreCollisions(params.ignore_grasp_ik_collisions);
+      wrapper->setMinSolutionDistance(0.10);
+      wrapper->setIKFrame(grasp_frame_transform, params.hand_frame);
+      wrapper->properties().configureInitFrom(mtc::Stage::PARENT, { "eef", "group" });
+      wrapper->properties().configureInitFrom(mtc::Stage::INTERFACE, { "target_pose" });
+      pick->insert(std::move(wrapper));
+    }
+    else
     {
       auto generator = std::make_unique<mtc::stages::GenerateGraspPose>("sample grasp poses");
       generator->properties().configureInitFrom(mtc::Stage::PARENT);
@@ -594,6 +664,12 @@ TaskParams paramsFromRequest(const TaskParams& defaults,
   if (!request.grasp_mode.empty())
   {
     params.grasp_mode = request.grasp_mode;
+  }
+  if (request.override_grasp_pose)
+  {
+    params.override_grasp_pose = true;
+    params.grasp_pose = normalizePoseStamped(request.grasp_pose, params.world_frame);
+    params.pre_grasp_pose = normalizePoseStamped(request.pre_grasp_pose, params.world_frame);
   }
   if (request.angle_delta > 0.0)
   {

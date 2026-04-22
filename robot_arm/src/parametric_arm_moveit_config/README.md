@@ -136,6 +136,12 @@ ros2 launch parametric_arm_moveit_config demo.launch.py use_realsense_camera:=tr
 
 This workspace has the Jazzy `realsense2_camera` wrapper available. The MoveIt Octomap point cloud topic is currently configured for the wrapper defaults at `/camera/camera/depth/color/points`.
 
+The prototype arm reach is short, so `config/sensors_3d.yaml` keeps MoveIt
+Octomap updates focused on the reachable workspace: `max_range` is 0.75 m,
+`octomap_resolution` is 0.035 m, point clouds are subsampled, and the update
+rate is capped. This avoids spending planning scene work on obstacles the arm
+cannot reach while keeping nearby obstacles reasonably detailed.
+
 The launch defaults use lighter RealSense profiles for obstacle point clouds:
 
 ```bash

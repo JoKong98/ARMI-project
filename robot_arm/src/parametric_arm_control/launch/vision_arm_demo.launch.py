@@ -186,6 +186,11 @@ def generate_launch_description():
         default_value="true",
         description="Publish rule-based grasp candidates from YOLO/depth results.",
     )
+    use_exact_grasp_pose_arg = DeclareLaunchArgument(
+        "use_exact_grasp_pose",
+        default_value="true",
+        description="Forward selected grasp candidate poses to MTC pick/place.",
+    )
     target_frame_arg = DeclareLaunchArgument(
         "target_frame",
         default_value="base_link",
@@ -287,24 +292,34 @@ def generate_launch_description():
             "to inspect MoveIt's filtered cloud."
         ),
     )
-    obstacle_roi_x_min_arg = DeclareLaunchArgument("obstacle_roi_x_min", default_value="-0.15")
-    obstacle_roi_x_max_arg = DeclareLaunchArgument("obstacle_roi_x_max", default_value="0.75")
-    obstacle_roi_y_min_arg = DeclareLaunchArgument("obstacle_roi_y_min", default_value="-0.45")
-    obstacle_roi_y_max_arg = DeclareLaunchArgument("obstacle_roi_y_max", default_value="0.65")
+    obstacle_roi_x_min_arg = DeclareLaunchArgument("obstacle_roi_x_min", default_value="-0.10")
+    obstacle_roi_x_max_arg = DeclareLaunchArgument("obstacle_roi_x_max", default_value="0.65")
+    obstacle_roi_y_min_arg = DeclareLaunchArgument("obstacle_roi_y_min", default_value="-0.55")
+    obstacle_roi_y_max_arg = DeclareLaunchArgument("obstacle_roi_y_max", default_value="0.55")
     obstacle_roi_z_min_arg = DeclareLaunchArgument(
         "obstacle_roi_z_min",
         default_value="0.015",
         description="Obstacle ROI lower z in base_link; keep just above the tabletop.",
     )
-    obstacle_roi_z_max_arg = DeclareLaunchArgument("obstacle_roi_z_max", default_value="0.70")
+    obstacle_roi_z_max_arg = DeclareLaunchArgument("obstacle_roi_z_max", default_value="0.65")
+    obstacle_max_xy_radius_arg = DeclareLaunchArgument(
+        "obstacle_max_xy_radius",
+        default_value="0.65",
+        description="Maximum horizontal obstacle distance from base_link.",
+    )
+    obstacle_max_3d_radius_arg = DeclareLaunchArgument(
+        "obstacle_max_3d_radius",
+        default_value="0.75",
+        description="Maximum 3D obstacle distance from base_link.",
+    )
     static_obstacle_voxel_size_arg = DeclareLaunchArgument(
         "static_obstacle_voxel_size",
-        default_value="0.080",
+        default_value="0.050",
         description="Collision box voxel size for the static obstacle snapshot.",
     )
     static_obstacle_max_boxes_arg = DeclareLaunchArgument(
         "static_obstacle_max_boxes",
-        default_value="220",
+        default_value="160",
         description="Maximum number of boxes in the static obstacle snapshot.",
     )
 
@@ -358,12 +373,13 @@ def generate_launch_description():
             "target_labels": LaunchConfiguration("target_labels"),
             "detection_mode": LaunchConfiguration("detection_mode"),
             "publish_grasp_candidates": LaunchConfiguration("publish_grasp_candidates"),
+            "use_exact_grasp_pose": LaunchConfiguration("use_exact_grasp_pose"),
             "target_frame": LaunchConfiguration("target_frame"),
             "confidence_threshold": LaunchConfiguration("confidence_threshold"),
             "publish_rate_hz": LaunchConfiguration("publish_rate_hz"),
             "use_image_viewer": LaunchConfiguration("use_image_viewer"),
             "use_tf_monitor": "true",
-            "use_obstacle_monitor": "false",
+            "use_pipeline_obstacle_monitor": "false",
         }.items(),
         condition=IfCondition(LaunchConfiguration("use_perception")),
     )
@@ -391,6 +407,8 @@ def generate_launch_description():
             "roi_y_max": LaunchConfiguration("obstacle_roi_y_max"),
             "roi_z_min": LaunchConfiguration("obstacle_roi_z_min"),
             "roi_z_max": LaunchConfiguration("obstacle_roi_z_max"),
+            "max_xy_radius": LaunchConfiguration("obstacle_max_xy_radius"),
+            "max_3d_radius": LaunchConfiguration("obstacle_max_3d_radius"),
         }.items(),
         condition=IfCondition(LaunchConfiguration("use_obstacle_monitor")),
     )
@@ -405,6 +423,8 @@ def generate_launch_description():
             "roi_y_max": LaunchConfiguration("obstacle_roi_y_max"),
             "roi_z_min": LaunchConfiguration("obstacle_roi_z_min"),
             "roi_z_max": LaunchConfiguration("obstacle_roi_z_max"),
+            "max_xy_radius": LaunchConfiguration("obstacle_max_xy_radius"),
+            "max_3d_radius": LaunchConfiguration("obstacle_max_3d_radius"),
             "voxel_size": LaunchConfiguration("static_obstacle_voxel_size"),
             "max_boxes": LaunchConfiguration("static_obstacle_max_boxes"),
         }.items(),
@@ -462,6 +482,7 @@ def generate_launch_description():
             target_labels_arg,
             detection_mode_arg,
             publish_grasp_candidates_arg,
+            use_exact_grasp_pose_arg,
             target_frame_arg,
             confidence_threshold_arg,
             publish_rate_hz_arg,
@@ -487,6 +508,8 @@ def generate_launch_description():
             obstacle_roi_y_max_arg,
             obstacle_roi_z_min_arg,
             obstacle_roi_z_max_arg,
+            obstacle_max_xy_radius_arg,
+            obstacle_max_3d_radius_arg,
             static_obstacle_voxel_size_arg,
             static_obstacle_max_boxes_arg,
             moveit,

@@ -37,7 +37,10 @@ Useful launch arguments:
 
 Tune placeholder grasp settings in `config/pick_place.yaml`. The default
 `grasp_mode` uses a top-down grasp; a simple front grasp candidate is also
-configured there for later tuning.
+configured there for later tuning. Perception can now override the sampled MTC
+grasp with `PickPlaceToPose.override_grasp_pose=true` and a candidate
+`grasp_pose`; MTC then computes the gripper/object transform from that pose and
+uses the same relationship for place planning.
 
 Current limitations:
 
@@ -72,3 +75,7 @@ ros2 run parametric_arm_control arm_agent_client pick-place \
   --object-x 0.30 --object-y 0.16 --object-z -0.001 \
   --x 0.32 --y 0.30 --z -0.001
 ```
+
+For the normal vision flow, `Task Manager` and `/pick_detected_object` fill the
+exact grasp pose automatically from `/grasp_candidates` when
+`use_exact_grasp_pose:=true`.

@@ -6,6 +6,7 @@ import rclpy
 from geometry_msgs.msg import PoseStamped
 from parametric_arm_interfaces.msg import DetectedObjectArray
 from rclpy.duration import Duration
+from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.time import Time
 from tf2_ros import Buffer, TransformException, TransformListener
@@ -122,9 +123,12 @@ def main(args: Optional[list[str]] = None) -> int:
     node = RecognizedObjectTfMonitor()
     try:
         rclpy.spin(node)
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
     finally:
         node.destroy_node()
-        rclpy.shutdown()
+        if rclpy.ok():
+            rclpy.shutdown()
     return 0
 
 

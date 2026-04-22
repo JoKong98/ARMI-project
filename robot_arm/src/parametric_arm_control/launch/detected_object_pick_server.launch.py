@@ -11,8 +11,8 @@ def generate_launch_description():
         default_value="/recognized_objects",
         description="DetectedObjectArray topic published by the YOLO/depth detector.",
     )
-    service_name_arg = DeclareLaunchArgument(
-        "service_name",
+    pick_service_name_arg = DeclareLaunchArgument(
+        "pick_service_name",
         default_value="/pick_detected_object",
         description="Agent-facing service for picking a recognized object.",
     )
@@ -25,6 +25,11 @@ def generate_launch_description():
         "use_grasp_candidates",
         default_value="true",
         description="Use grasp candidates to choose the MTC grasp mode.",
+    )
+    use_exact_grasp_pose_arg = DeclareLaunchArgument(
+        "use_exact_grasp_pose",
+        default_value="true",
+        description="Forward the selected grasp candidate pose to the MTC pick/place service.",
     )
     grasp_candidate_timeout_arg = DeclareLaunchArgument(
         "grasp_candidate_timeout",
@@ -39,11 +44,16 @@ def generate_launch_description():
         output="screen",
         parameters=[
             {"detection_topic": LaunchConfiguration("detection_topic")},
-            {"service_name": LaunchConfiguration("service_name")},
+            {"service_name": LaunchConfiguration("pick_service_name")},
             {"grasp_candidate_topic": LaunchConfiguration("grasp_candidate_topic")},
             {
                 "use_grasp_candidates": ParameterValue(
                     LaunchConfiguration("use_grasp_candidates"), value_type=bool
+                )
+            },
+            {
+                "use_exact_grasp_pose": ParameterValue(
+                    LaunchConfiguration("use_exact_grasp_pose"), value_type=bool
                 )
             },
             {
@@ -57,9 +67,10 @@ def generate_launch_description():
     return LaunchDescription(
         [
             detection_topic_arg,
-            service_name_arg,
+            pick_service_name_arg,
             grasp_candidate_topic_arg,
             use_grasp_candidates_arg,
+            use_exact_grasp_pose_arg,
             grasp_candidate_timeout_arg,
             node,
         ]

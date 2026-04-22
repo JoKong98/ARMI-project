@@ -16,7 +16,7 @@ from parametric_arm_interfaces.srv import (
 )
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.duration import Duration
-from rclpy.executors import MultiThreadedExecutor
+from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.node import Node
 
 from parametric_arm_control.grasp_candidate_selector import GraspCandidateSelector
@@ -44,6 +44,9 @@ class DetectedObjectPickServer(Node):
         ).value
         self.use_grasp_candidates = bool(
             self.declare_parameter("use_grasp_candidates", True).value
+        )
+        self.use_exact_grasp_pose = bool(
+            self.declare_parameter("use_exact_grasp_pose", True).value
         )
         self.grasp_candidate_timeout = float(
             self.declare_parameter("grasp_candidate_timeout", 0.5).value
@@ -247,6 +250,10 @@ class DetectedObjectPickServer(Node):
         pick_request.grasp_mode = self.grasp_selector.to_mtc_grasp_mode(
             grasp_candidate, request.grasp_mode
         )
+        if self.use_exact_grasp_pose and grasp_candidate is not None:
+            pick_request.override_grasp_pose = True
+            pick_request.grasp_pose = grasp_candidate.grasp_pose
+            pick_request.pre_grasp_pose = grasp_candidate.pre_grasp_pose
         pick_request.angle_delta = request.angle_delta
         pick_request.max_solutions = request.max_solutions
         return self._call_service(self.pick_place_client, pick_request, 120.0)
@@ -296,10 +303,13 @@ def main(args: Optional[list[str]] = None) -> int:
     executor.add_node(node)
     try:
         executor.spin()
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
     finally:
         executor.remove_node(node)
         node.destroy_node()
-        rclpy.shutdown()
+        if rclpy.ok():
+            rclpy.shutdown()
     return 0
 
 

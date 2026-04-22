@@ -25,6 +25,8 @@ from sensor_msgs.msg import Image
 from std_msgs.msg import String
 from std_srvs.srv import Trigger
 
+from parametric_arm_control import grpc_control_task_proto as grpc_proto
+
 
 class ControlTaskE2ESmoke(Node):
     def __init__(self):
@@ -32,6 +34,19 @@ class ControlTaskE2ESmoke(Node):
         self.callback_group = ReentrantCallbackGroup()
 
         self.test_mode = self.declare_parameter("test_mode", "success").value
+        self.transport = self.declare_parameter("transport", "ros").value
+        self.grpc_address = self.declare_parameter(
+            "grpc_address", "localhost:50051"
+        ).value
+        self.grpc_rpc_timeout = float(
+            self.declare_parameter("grpc_rpc_timeout", 20.0).value
+        )
+        self.grpc_ready_timeout = float(
+            self.declare_parameter("grpc_ready_timeout", 8.0).value
+        )
+        self.grpc_stream_warmup_sec = float(
+            self.declare_parameter("grpc_stream_warmup_sec", 0.2).value
+        )
         self.control_task_service = self.declare_parameter(
             "control_task_service", "/control_task"
         ).value
@@ -52,6 +67,8 @@ class ControlTaskE2ESmoke(Node):
         ).value
         self.target_item = self.declare_parameter("target_item", "bottle").value
         self.detected_label = self.declare_parameter("detected_label", "bottle").value
+        if self.test_mode == "target_not_found" and self.detected_label == self.target_item:
+            self.detected_label = "remote"
         self.timeout_sec = float(self.declare_parameter("timeout_sec", 8.0).value)
         self.request_id = self.declare_parameter("request_id", "").value
         self.session_id = self.declare_parameter("session_id", "smoke-test").value
@@ -61,6 +78,11 @@ class ControlTaskE2ESmoke(Node):
         self.mock_pick_delay_sec = float(
             self.declare_parameter("mock_pick_delay_sec", 0.0).value
         )
+        self.mock_pick_success = bool(
+            self.declare_parameter("mock_pick_success", True).value
+        )
+        if self.test_mode == "motion_failed":
+            self.mock_pick_success = False
         self.effective_view_delay_sec = self.mock_view_delay_sec
         if self.test_mode == "safety_abort" and self.effective_view_delay_sec <= 0.0:
             self.effective_view_delay_sec = 1.0
@@ -114,21 +136,21 @@ class ControlTaskE2ESmoke(Node):
         self.timer = self.create_timer(0.1, self._publish_mock_inputs)
 
     def run(self) -> int:
+        transport = self.transport.strip().casefold()
+        if transport == "grpc":
+            return self._run_grpc()
+        if transport not in {"", "ros"}:
+            self.get_logger().error(f"Unknown transport: {self.transport}")
+            return 2
+        return self._run_ros()
+
+    def _run_ros(self) -> int:
         if not self.control_task_client.wait_for_service(timeout_sec=5.0):
             self.get_logger().error(f"Service unavailable: {self.control_task_service}")
             return 2
 
         request_id = self.request_id or f"smoke-{self.test_mode}-{int(time.time())}"
-        request = ControlTask.Request()
-        request.request_id = request_id
-        request.session_id = self.session_id
-        request.task_type = "PICK_AND_DELIVER"
-        request.target_item = self.target_item
-        request.delivery_zone = "patient_hand_zone"
-        request.timeout_sec = self.timeout_sec
-        request.max_retries = 0
-        request.execute = False
-        request.delivery_z_is_surface = True
+        request = self._make_ros_request(request_id)
 
         if self.test_mode == "safety_abort":
             threading.Thread(
@@ -147,6 +169,18 @@ class ControlTaskE2ESmoke(Node):
         response = future.result()
         self.get_logger().info(f"ControlTask response: {response}")
 
+        expected_error = self._expected_error_code()
+        if expected_error:
+            if response.success or response.error_code != expected_error:
+                self.get_logger().error(
+                    f"Expected {expected_error} failure response, got "
+                    f"success={response.success} error_code={response.error_code}"
+                )
+                return 2
+            if not self._events_include_terminal(expected_error):
+                return 2
+            return 0
+
         if self.test_mode == "success":
             if not response.success:
                 self.get_logger().error("Expected success response")
@@ -161,18 +195,188 @@ class ControlTaskE2ESmoke(Node):
                     f"Expected snapshot file, got {response.snapshot_path!r}"
                 )
                 return 2
-            return 0
-
-        if self.test_mode == "safety_abort":
-            if response.success or response.error_code != "SAFETY_ABORT":
-                self.get_logger().error("Expected SAFETY_ABORT failure response")
+            if not self._events_include_success_flow():
                 return 2
             return 0
 
         self.get_logger().error(f"Unknown test_mode: {self.test_mode}")
         return 2
 
+    def _run_grpc(self) -> int:
+        try:
+            import grpc
+        except ImportError:
+            self.get_logger().error("grpcio is not installed.")
+            return 2
+
+        request_id = self.request_id or f"grpc-smoke-{self.test_mode}-{int(time.time())}"
+        request = self._make_grpc_request(request_id)
+        events = []
+        stream_error = []
+        stop_stream = threading.Event()
+        stream_call_holder = {"call": None}
+
+        with grpc.insecure_channel(self.grpc_address) as stream_channel, grpc.insecure_channel(
+            self.grpc_address
+        ) as submit_channel:
+            if not self._wait_for_grpc_ready(grpc, submit_channel):
+                return 2
+
+            def stream_worker() -> None:
+                event_filter = grpc_proto.TaskEventFilter()
+                event_filter.request_id = request_id
+                event_filter.session_id = self.session_id
+                call = stream_channel.unary_stream(
+                    f"/{grpc_proto.SERVICE_NAME}/StreamTaskEvents",
+                    request_serializer=lambda message: message.SerializeToString(),
+                    response_deserializer=grpc_proto.ControlTaskEvent.FromString,
+                )
+                try:
+                    stream_call = call(
+                        event_filter,
+                        timeout=max(self.grpc_rpc_timeout, self.timeout_sec + 10.0),
+                    )
+                    stream_call_holder["call"] = stream_call
+                    for event in stream_call:
+                        events.append(event)
+                        self.get_logger().info(
+                            "gRPC event: "
+                            f"{event.task_status}/{event.current_step} {event.message}"
+                        )
+                        if stop_stream.is_set():
+                            break
+                except grpc.RpcError as error:
+                    if stop_stream.is_set() or error.code() == grpc.StatusCode.CANCELLED:
+                        return
+                    if error.code() == grpc.StatusCode.DEADLINE_EXCEEDED:
+                        return
+                    stream_error.append(error)
+
+            stream_thread = threading.Thread(target=stream_worker, daemon=True)
+            stream_thread.start()
+            time.sleep(max(0.0, self.grpc_stream_warmup_sec))
+
+            if self.test_mode == "safety_abort":
+                threading.Thread(
+                    target=self._delayed_safety_violation,
+                    args=(0.3,),
+                    daemon=True,
+                ).start()
+
+            call = submit_channel.unary_unary(
+                f"/{grpc_proto.SERVICE_NAME}/SubmitTask",
+                request_serializer=lambda message: message.SerializeToString(),
+                response_deserializer=grpc_proto.ControlTaskResponse.FromString,
+            )
+            try:
+                response = call(request, timeout=self.grpc_rpc_timeout)
+            except grpc.RpcError as error:
+                self.get_logger().error(f"SubmitTask RPC failed: {error}")
+                stop_stream.set()
+                stream_call = stream_call_holder.get("call")
+                if stream_call is not None:
+                    stream_call.cancel()
+                stream_thread.join(timeout=1.0)
+                return 2
+
+            time.sleep(0.2)
+            stop_stream.set()
+            stream_call = stream_call_holder.get("call")
+            if stream_call is not None:
+                stream_call.cancel()
+            stream_thread.join(timeout=1.0)
+
+        if stream_error:
+            self.get_logger().error(f"StreamTaskEvents RPC failed: {stream_error[0]}")
+            return 2
+        if not events:
+            self.get_logger().error("Expected at least one gRPC task event.")
+            return 2
+
+        self.get_logger().info(f"gRPC ControlTask response: {response}")
+        expected_error = self._expected_error_code()
+        if expected_error:
+            if response.success or response.error_code != expected_error:
+                self.get_logger().error(
+                    f"Expected {expected_error} failure response, got "
+                    f"success={response.success} error_code={response.error_code}"
+                )
+                return 2
+            if not self._grpc_events_include_terminal(events, expected_error):
+                return 2
+            return 0
+
+        if self.test_mode == "success":
+            if not response.success:
+                self.get_logger().error("Expected success response")
+                return 2
+            if response.selected_label != self.detected_label:
+                self.get_logger().error(
+                    f"Expected selected_label={self.detected_label}, got {response.selected_label}"
+                )
+                return 2
+            if self.expect_snapshot and not self._snapshot_ok(response.snapshot_path):
+                self.get_logger().error(
+                    f"Expected snapshot file, got {response.snapshot_path!r}"
+                )
+                return 2
+            if not self._grpc_events_include_success_flow(events):
+                return 2
+            return 0
+
+        self.get_logger().error(f"Unknown test_mode: {self.test_mode}")
+        return 2
+
+    def _wait_for_grpc_ready(self, grpc, channel) -> bool:
+        call = channel.unary_unary(
+            f"/{grpc_proto.SERVICE_NAME}/Health",
+            request_serializer=lambda message: message.SerializeToString(),
+            response_deserializer=grpc_proto.HealthResponse.FromString,
+        )
+        deadline = time.monotonic() + max(0.1, self.grpc_ready_timeout)
+        last_error = None
+        while time.monotonic() < deadline:
+            try:
+                response = call(grpc_proto.HealthRequest(), timeout=1.0)
+                if response.ready:
+                    return True
+                last_error = response.message
+            except grpc.RpcError as error:
+                last_error = str(error)
+            time.sleep(0.2)
+        self.get_logger().error(f"gRPC server is not ready: {last_error}")
+        return False
+
+    def _make_ros_request(self, request_id: str) -> ControlTask.Request:
+        request = ControlTask.Request()
+        request.request_id = request_id
+        request.session_id = self.session_id
+        request.task_type = "PICK_AND_DELIVER"
+        request.target_item = self.target_item
+        request.delivery_zone = "patient_hand_zone"
+        request.timeout_sec = self.timeout_sec
+        request.max_retries = 0
+        request.execute = False
+        request.delivery_z_is_surface = True
+        return request
+
+    def _make_grpc_request(self, request_id: str):
+        request = grpc_proto.ControlTaskRequest()
+        request.request_id = request_id
+        request.session_id = self.session_id
+        request.task_type = "PICK_AND_DELIVER"
+        request.target_item = self.target_item
+        request.delivery_zone = "patient_hand_zone"
+        request.timeout_sec = self.timeout_sec
+        request.max_retries = 0
+        request.execute = False
+        request.delivery_z_is_surface = True
+        return request
+
     def _publish_mock_inputs(self) -> None:
+        if self.test_mode == "detection_timeout":
+            return
+
         now = self.get_clock().now().to_msg()
 
         detection = DetectedObject()
@@ -255,8 +459,14 @@ class ControlTaskE2ESmoke(Node):
     def _handle_pick_place(self, request, response):
         if self.mock_pick_delay_sec > 0.0:
             time.sleep(self.mock_pick_delay_sec)
-        response.success = True
-        response.message = f"mock pick/place succeeded grasp_mode={request.grasp_mode}"
+        response.success = self.mock_pick_success
+        if response.success:
+            response.message = (
+                f"mock pick/place succeeded grasp_mode={request.grasp_mode} "
+                f"override_grasp_pose={request.override_grasp_pose}"
+            )
+        else:
+            response.message = "mock pick/place failed"
         return response
 
     def _handle_stop_motion(self, request, response):
@@ -268,6 +478,66 @@ class ControlTaskE2ESmoke(Node):
         with self.event_condition:
             self.events.append(event)
             self.event_condition.notify_all()
+
+    def _expected_error_code(self) -> str:
+        return {
+            "safety_abort": "SAFETY_ABORT",
+            "target_not_found": "TARGET_NOT_FOUND",
+            "detection_timeout": "DETECTION_TIMEOUT",
+            "motion_failed": "MOTION_FAILED",
+        }.get(self.test_mode, "")
+
+    def _events_include_success_flow(self) -> bool:
+        statuses = [event.task_status for event in self.events]
+        required = [
+            "RECEIVED",
+            "VALIDATED",
+            "DETECTING",
+            "TARGET_SELECTED",
+            "PLANNING",
+            "COMPLETED",
+        ]
+        missing = [status for status in required if status not in statuses]
+        if missing:
+            self.get_logger().error(f"Missing expected ROS events: {missing}; got {statuses}")
+            return False
+        return True
+
+    def _events_include_terminal(self, error_code: str) -> bool:
+        matches = [event for event in self.events if event.error_code == error_code]
+        if not matches:
+            self.get_logger().error(
+                f"Missing terminal ROS event with error_code={error_code}; "
+                f"got {[event.error_code for event in self.events]}"
+            )
+            return False
+        return True
+
+    def _grpc_events_include_success_flow(self, events) -> bool:
+        statuses = [event.task_status for event in events]
+        required = [
+            "RECEIVED",
+            "VALIDATED",
+            "DETECTING",
+            "TARGET_SELECTED",
+            "PLANNING",
+            "COMPLETED",
+        ]
+        missing = [status for status in required if status not in statuses]
+        if missing:
+            self.get_logger().error(f"Missing expected gRPC events: {missing}; got {statuses}")
+            return False
+        return True
+
+    def _grpc_events_include_terminal(self, events, error_code: str) -> bool:
+        matches = [event for event in events if event.error_code == error_code]
+        if not matches:
+            self.get_logger().error(
+                f"Missing terminal gRPC event with error_code={error_code}; "
+                f"got {[event.error_code for event in events]}"
+            )
+            return False
+        return True
 
     @staticmethod
     def _snapshot_ok(path: str) -> bool:

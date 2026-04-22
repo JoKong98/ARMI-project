@@ -81,6 +81,9 @@ class TaskManager(Node):
         self.use_grasp_candidates = bool(
             self.declare_parameter("use_grasp_candidates", True).value
         )
+        self.use_exact_grasp_pose = bool(
+            self.declare_parameter("use_exact_grasp_pose", True).value
+        )
         self.grasp_candidate_timeout = float(
             self.declare_parameter("grasp_candidate_timeout", 0.5).value
         )
@@ -268,11 +271,20 @@ class TaskManager(Node):
 
         delivery_position = self._resolve_delivery_position(context)
         last_message = ""
+        last_error_code = ErrorCode.TARGET_NOT_FOUND
         for attempt in range(context.max_retries + 1):
             context.retry_count = attempt
             failure = self._blocking_failure(context, "precheck")
             if failure is not None:
                 return failure
+            if attempt > 0:
+                self.result_publisher.publish(
+                    context,
+                    TaskState.DETECTING,
+                    "retry",
+                    min(20.0 + attempt * 5.0, 35.0),
+                    f"Retrying task attempt {attempt + 1}/{context.max_retries + 1}.",
+                )
 
             if self.view_pose_name:
                 self.result_publisher.publish(
@@ -291,6 +303,11 @@ class TaskManager(Node):
                         view_response.message
                         if view_response is not None
                         else f"Service is not available: {self.named_pose_service}"
+                    )
+                    last_error_code = (
+                        ErrorCode.MOTION_FAILED
+                        if view_response is not None
+                        else ErrorCode.SERVICE_UNAVAILABLE
                     )
                     continue
 
@@ -312,11 +329,13 @@ class TaskManager(Node):
                 return failure
             if detections is None:
                 last_message = f"No fresh detections received within {self.detection_timeout:.1f}s."
+                last_error_code = ErrorCode.DETECTION_TIMEOUT
                 continue
 
             selection = self.selector.select(detections, context.target_item, self.min_score)
             if selection.selected is None:
                 last_message = selection.reason
+                last_error_code = ErrorCode.TARGET_NOT_FOUND
                 continue
             if selection.ambiguous and self.fail_on_ambiguous_target:
                 context.selected_target = selection.selected
@@ -373,7 +392,7 @@ class TaskManager(Node):
                 75.0,
                 "Sending selected target to pick/place planner.",
             )
-            pick_response = self._call_pick_place(
+            pick_response, pick_error_code, pick_error_message = self._call_pick_place(
                 context,
                 delivery_position,
                 grasp_result.selected,
@@ -391,22 +410,18 @@ class TaskManager(Node):
                     pick_response.message or "Task completed.",
                 )
                 return context.make_result(True, pick_response.message or "Task completed.")
-            last_message = (
-                pick_response.message
-                if pick_response is not None
-                else f"Service is not available: {self.pick_place_service}"
-            )
+            if pick_response is not None:
+                last_message = pick_response.message or "Pick/place planner failed."
+                last_error_code = ErrorCode.MOTION_FAILED
+            else:
+                last_message = pick_error_message
+                last_error_code = pick_error_code
 
         message = last_message or "No target could be selected for pick/deliver."
-        error_code = (
-            ErrorCode.TARGET_NOT_FOUND
-            if context.selected_target is None
-            else ErrorCode.MOTION_FAILED
-        )
         self.result_publisher.publish(
-            context, TaskState.FAILED, "failed", 100.0, message, error_code
+            context, TaskState.FAILED, "failed", 100.0, message, last_error_code
         )
-        return context.make_result(False, message, error_code)
+        return context.make_result(False, message, last_error_code)
 
     def _run_return_home(self, context: TaskContext):
         self.result_publisher.publish(
@@ -505,9 +520,13 @@ class TaskManager(Node):
         timeout_sec: float,
     ):
         if context.selected_target is None:
-            return None
+            return None, ErrorCode.TARGET_NOT_FOUND, "No selected target is available."
         if not self.pick_place_client.wait_for_service(timeout_sec=2.0):
-            return None
+            return (
+                None,
+                ErrorCode.SERVICE_UNAVAILABLE,
+                f"Service is not available: {self.pick_place_service}",
+            )
         request = PickPlaceToPose.Request()
         request.place_position = delivery_position
         request.place_z_is_surface = context.delivery_z_is_surface
@@ -520,9 +539,20 @@ class TaskManager(Node):
         request.grasp_mode = self.grasp_selector.to_mtc_grasp_mode(
             grasp_candidate, self.grasp_mode
         )
+        if self.use_exact_grasp_pose and grasp_candidate is not None:
+            request.override_grasp_pose = True
+            request.grasp_pose = grasp_candidate.grasp_pose
+            request.pre_grasp_pose = grasp_candidate.pre_grasp_pose
         request.angle_delta = self.angle_delta
         request.max_solutions = self.max_solutions
-        return self._call_service(self.pick_place_client, request, timeout_sec, context)
+        response = self._call_service(self.pick_place_client, request, timeout_sec, context)
+        if response is None:
+            return (
+                None,
+                ErrorCode.CONTROL_TIMEOUT,
+                f"Timed out waiting for {self.pick_place_service}.",
+            )
+        return response, ErrorCode.NONE, ""
 
     def _select_grasp_candidate(self, context: TaskContext, request_time):
         if not self.use_grasp_candidates:
@@ -600,13 +630,13 @@ class TaskManager(Node):
             message = f"Safety abort: {safety_message}"
             self.result_publisher.publish(
                 context,
-                TaskState.CANCELED,
+                TaskState.SAFETY_STOP,
                 step,
                 100.0,
                 message,
                 ErrorCode.SAFETY_ABORT,
             )
-            return context.make_result(False, message, ErrorCode.SAFETY_ABORT, TaskState.CANCELED)
+            return context.make_result(False, message, ErrorCode.SAFETY_ABORT, TaskState.SAFETY_STOP)
 
         hardware_message = self.safety_monitor.hardware_error()
         if hardware_message:

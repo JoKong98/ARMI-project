@@ -96,6 +96,11 @@ class GrpcControlTaskServer(Node):
             self._server = None
 
     def submit_task(self, request, context):
+        validation_error = self._validate_request(request)
+        if validation_error is not None:
+            error_code, message = validation_error
+            return self._failure_response(error_code, message)
+
         if not self.control_task_client.wait_for_service(
             timeout_sec=self.wait_for_service_timeout_sec
         ):
@@ -166,6 +171,39 @@ class GrpcControlTaskServer(Node):
                 else f"waiting for ROS service: {self.control_task_service}"
             ),
         )
+
+    @staticmethod
+    def _validate_request(request):
+        request_id = request.request_id.strip()
+        session_id = request.session_id.strip()
+        task_type = request.task_type.strip().upper()
+        target_item = request.target_item.strip()
+        delivery_zone = request.delivery_zone.strip()
+        has_delivery_position = (
+            abs(float(request.delivery_position.x)) > 1e-9
+            or abs(float(request.delivery_position.y)) > 1e-9
+            or abs(float(request.delivery_position.z)) > 1e-9
+        )
+
+        if not request_id:
+            return "INVALID_REQUEST", "request_id is required."
+        if not session_id:
+            return "INVALID_REQUEST", "session_id is required."
+        if not task_type:
+            return "INVALID_REQUEST", "task_type is required."
+        if task_type not in {"PICK_AND_DELIVER", "RETURN_HOME", "EMERGENCY_STOP"}:
+            return "UNSUPPORTED_TASK", f"Unsupported task_type: {request.task_type}."
+        if request.max_retries < 0:
+            return "INVALID_REQUEST", "max_retries must be >= 0."
+        if task_type == "PICK_AND_DELIVER":
+            if not target_item:
+                return "INVALID_REQUEST", "target_item is required for PICK_AND_DELIVER."
+            if not delivery_zone and not has_delivery_position:
+                return (
+                    "INVALID_REQUEST",
+                    "delivery_zone or delivery_position is required for PICK_AND_DELIVER.",
+                )
+        return None
 
     def _handle_task_event(self, event: RosControlTaskEvent) -> None:
         grpc_event = self._ros_event_to_grpc(event)

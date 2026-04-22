@@ -31,24 +31,34 @@ def generate_launch_description():
         default_value="/clear_static_obstacles",
         description="Trigger service that removes the snapshot collision object.",
     )
-    roi_x_min_arg = DeclareLaunchArgument("roi_x_min", default_value="-0.15")
-    roi_x_max_arg = DeclareLaunchArgument("roi_x_max", default_value="0.75")
-    roi_y_min_arg = DeclareLaunchArgument("roi_y_min", default_value="-0.45")
-    roi_y_max_arg = DeclareLaunchArgument("roi_y_max", default_value="0.65")
+    roi_x_min_arg = DeclareLaunchArgument("roi_x_min", default_value="-0.10")
+    roi_x_max_arg = DeclareLaunchArgument("roi_x_max", default_value="0.65")
+    roi_y_min_arg = DeclareLaunchArgument("roi_y_min", default_value="-0.55")
+    roi_y_max_arg = DeclareLaunchArgument("roi_y_max", default_value="0.55")
     roi_z_min_arg = DeclareLaunchArgument(
         "roi_z_min",
         default_value="0.015",
         description="Minimum z in target_frame; keep this above the tabletop surface.",
     )
-    roi_z_max_arg = DeclareLaunchArgument("roi_z_max", default_value="0.60")
+    roi_z_max_arg = DeclareLaunchArgument("roi_z_max", default_value="0.65")
+    max_xy_radius_arg = DeclareLaunchArgument(
+        "max_xy_radius",
+        default_value="0.65",
+        description="Maximum horizontal obstacle distance from target_frame origin. <=0 disables.",
+    )
+    max_3d_radius_arg = DeclareLaunchArgument(
+        "max_3d_radius",
+        default_value="0.75",
+        description="Maximum 3D obstacle distance from target_frame origin. <=0 disables.",
+    )
     voxel_size_arg = DeclareLaunchArgument(
         "voxel_size",
-        default_value="0.080",
+        default_value="0.050",
         description="Collision box voxel size in meters.",
     )
     max_boxes_arg = DeclareLaunchArgument(
         "max_boxes",
-        default_value="60",
+        default_value="160",
         description="Maximum number of collision boxes in the snapshot.",
     )
     min_points_arg = DeclareLaunchArgument(
@@ -75,6 +85,12 @@ def generate_launch_description():
                 "roi_y_max": ParameterValue(LaunchConfiguration("roi_y_max"), value_type=float),
                 "roi_z_min": ParameterValue(LaunchConfiguration("roi_z_min"), value_type=float),
                 "roi_z_max": ParameterValue(LaunchConfiguration("roi_z_max"), value_type=float),
+                "max_xy_radius": ParameterValue(
+                    LaunchConfiguration("max_xy_radius"), value_type=float
+                ),
+                "max_3d_radius": ParameterValue(
+                    LaunchConfiguration("max_3d_radius"), value_type=float
+                ),
                 "voxel_size": ParameterValue(LaunchConfiguration("voxel_size"), value_type=float),
                 "max_boxes": ParameterValue(LaunchConfiguration("max_boxes"), value_type=int),
                 "min_points": ParameterValue(LaunchConfiguration("min_points"), value_type=int),
@@ -95,6 +111,8 @@ def generate_launch_description():
             roi_y_max_arg,
             roi_z_min_arg,
             roi_z_max_arg,
+            max_xy_radius_arg,
+            max_3d_radius_arg,
             voxel_size_arg,
             max_boxes_arg,
             min_points_arg,

@@ -30,6 +30,7 @@ control_task_manager:
 
     grasp_mode: top_down
     use_grasp_candidates: true
+    use_exact_grasp_pose: true
     grasp_candidate_timeout: 0.5
     min_grasp_quality: 0.0
     max_grasp_position_distance: 0.18

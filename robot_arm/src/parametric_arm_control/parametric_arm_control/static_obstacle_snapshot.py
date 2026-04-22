@@ -77,6 +77,8 @@ class StaticObstacleSnapshot(Node):
         self.roi_y_max = float(self.declare_parameter("roi_y_max", 0.65).value)
         self.roi_z_min = float(self.declare_parameter("roi_z_min", 0.015).value)
         self.roi_z_max = float(self.declare_parameter("roi_z_max", 0.70).value)
+        self.max_xy_radius = float(self.declare_parameter("max_xy_radius", 0.65).value)
+        self.max_3d_radius = float(self.declare_parameter("max_3d_radius", 0.75).value)
         self.max_input_points = int(self.declare_parameter("max_input_points", 60000).value)
         self.min_points = int(self.declare_parameter("min_points", 50).value)
         self.voxel_size = float(self.declare_parameter("voxel_size", 0.080).value)
@@ -225,6 +227,10 @@ class StaticObstacleSnapshot(Node):
             & (points[:, 2] >= self.roi_z_min)
             & (points[:, 2] <= self.roi_z_max)
         )
+        if self.max_xy_radius > 0.0:
+            mask &= np.linalg.norm(points[:, :2], axis=1) <= self.max_xy_radius
+        if self.max_3d_radius > 0.0:
+            mask &= np.linalg.norm(points, axis=1) <= self.max_3d_radius
         return points[mask]
 
     def _voxelize(self, points: np.ndarray) -> np.ndarray:

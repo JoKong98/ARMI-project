@@ -47,6 +47,11 @@ def generate_launch_description():
         default_value="true",
         description="Use grasp candidates to choose the MTC grasp mode.",
     )
+    use_exact_grasp_pose_arg = DeclareLaunchArgument(
+        "use_exact_grasp_pose",
+        default_value="true",
+        description="Forward the selected grasp candidate pose to the MTC pick/place service.",
+    )
     grasp_candidate_timeout_arg = DeclareLaunchArgument(
         "grasp_candidate_timeout",
         default_value="0.5",
@@ -84,6 +89,9 @@ def generate_launch_description():
                 "use_grasp_candidates": ParameterValue(
                     LaunchConfiguration("use_grasp_candidates"), value_type=bool
                 ),
+                "use_exact_grasp_pose": ParameterValue(
+                    LaunchConfiguration("use_exact_grasp_pose"), value_type=bool
+                ),
                 "grasp_candidate_timeout": ParameterValue(
                     LaunchConfiguration("grasp_candidate_timeout"), value_type=float
                 ),
@@ -102,6 +110,7 @@ def generate_launch_description():
             execute_delay_arg,
             min_score_arg,
             use_grasp_candidates_arg,
+            use_exact_grasp_pose_arg,
             grasp_candidate_timeout_arg,
             snapshot_image_topic_arg,
             snapshot_dir_arg,

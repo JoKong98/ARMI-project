@@ -12,6 +12,7 @@ from parametric_arm_interfaces.msg import (
     GraspCandidateArray,
 )
 from rclpy.duration import Duration
+from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.time import Time
 from sensor_msgs.msg import CameraInfo, Image
@@ -840,9 +841,12 @@ def main(args: Optional[list[str]] = None) -> int:
     node = YoloDepthDetector()
     try:
         rclpy.spin(node)
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
     finally:
         node.destroy_node()
-        rclpy.shutdown()
+        if rclpy.ok():
+            rclpy.shutdown()
     return 0
 
 
