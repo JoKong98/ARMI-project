@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash([ -x /c/Users/SSAFY/Desktop/S14P31A208/Backend/gradlew ])",
+      "Bash([ -f /c/Users/SSAFY/Desktop/S14P31A208/Backend/gradlew.bat ])",
+      "Bash(gradle --version)",
+      "Bash(curl:*)",
+      "Bash(file:*)"
+    ]
+  }
+}
