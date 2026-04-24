@@ -1,0 +1,1384 @@
+#!/usr/bin/env python3
+from dataclasses import dataclass
+import threading
+import time
+from typing import Optional
+
+import rclpy
+from geometry_msgs.msg import Point
+from parametric_arm_interfaces.msg import (
+    DetectedObject,
+    DetectedObjectArray,
+    GraspCandidateArray,
+)
+from parametric_arm_interfaces.srv import ControlTask, GoToNamedPose, PickPlaceToPose
+from rclpy.callback_groups import ReentrantCallbackGroup
+from rclpy.duration import Duration
+from rclpy.executors import MultiThreadedExecutor
+from rclpy.node import Node
+from std_srvs.srv import Trigger
+
+from parametric_arm_control.grasp_candidate_selector import GraspCandidateSelector
+from parametric_arm_control.result_publisher import ResultPublisher
+from parametric_arm_control.safety_monitor import SafetyMonitor
+from parametric_arm_control.snapshot_recorder import SnapshotRecorder
+from parametric_arm_control.target_selector import TargetSelector
+from parametric_arm_control.task_types import (
+    ErrorCode,
+    TaskContext,
+    TaskState,
+    TaskStep,
+    TaskType,
+)
+
+
+@dataclass
+class GraspAttempt:
+    grasp_mode: str
+    grasp_candidate: object | None
+    use_exact_grasp_pose: bool
+    description: str
+
+
+@dataclass(frozen=True)
+class RetryStrategy:
+    retryable: bool
+    category: str
+    reason: str
+    next_action: str
+
+
+class TaskManager(Node):
+    def __init__(self):
+        super().__init__("control_task_manager")
+        self.callback_group = ReentrantCallbackGroup()
+
+        self.service_name = self.declare_parameter("service_name", "/control_task").value
+        self.event_topic = self.declare_parameter(
+            "event_topic", "/control_task_events"
+        ).value
+        self.detection_topic = self.declare_parameter(
+            "detection_topic", "/recognized_objects"
+        ).value
+        self.grasp_candidate_topic = self.declare_parameter(
+            "grasp_candidate_topic", "/grasp_candidates"
+        ).value
+        self.pick_place_service = self.declare_parameter(
+            "pick_place_service", "/pick_place_to_pose"
+        ).value
+        self.named_pose_service = self.declare_parameter(
+            "named_pose_service", "/go_to_named_pose"
+        ).value
+        self.stop_service = self.declare_parameter("stop_service", "/stop_motion").value
+        self.diagnostics_topic = self.declare_parameter(
+            "diagnostics_topic", "/dynamixel_diagnostics"
+        ).value
+        self.safety_status_topics = list(
+            self.declare_parameter(
+                "safety_status_topics",
+                ["/link_z_guard_status", "/safety_status"],
+            ).value
+        )
+        self.safety_abort_keywords = list(
+            self.declare_parameter(
+                "safety_abort_keywords",
+                ["violation", "collision", "emergency", "abort", "danger", "limit"],
+            ).value
+        )
+        self.auto_stop_on_safety_abort = bool(
+            self.declare_parameter("auto_stop_on_safety_abort", True).value
+        )
+
+        self.view_pose_name = self.declare_parameter("view_pose_name", "ready").value
+        self.view_pose_duration = float(
+            self.declare_parameter("view_pose_duration", 5.0).value
+        )
+        self.enable_active_perception = bool(
+            self.declare_parameter("enable_active_perception", False).value
+        )
+        self.active_view_pose_names = str(
+            self.declare_parameter("active_view_pose_names", "").value
+        )
+        self.active_view_pose_duration = float(
+            self.declare_parameter("active_view_pose_duration", 5.0).value
+        )
+        self.active_view_detection_timeout = float(
+            self.declare_parameter("active_view_detection_timeout", 1.5).value
+        )
+        self.active_view_fail_on_motion_error = bool(
+            self.declare_parameter("active_view_fail_on_motion_error", False).value
+        )
+        self.active_view_rotate_on_retry = bool(
+            self.declare_parameter("active_view_rotate_on_retry", True).value
+        )
+        self.home_pose_name = self.declare_parameter("home_pose_name", "ready").value
+        self.home_pose_duration = float(
+            self.declare_parameter("home_pose_duration", 5.0).value
+        )
+        self.detection_timeout = float(
+            self.declare_parameter("detection_timeout", 3.0).value
+        )
+        self.min_score = float(self.declare_parameter("min_score", 0.40).value)
+        self.fail_on_ambiguous_target = bool(
+            self.declare_parameter("fail_on_ambiguous_target", False).value
+        )
+        self.retry_on_perception_errors = bool(
+            self.declare_parameter("retry_on_perception_errors", True).value
+        )
+        self.retry_on_grasp_errors = bool(
+            self.declare_parameter("retry_on_grasp_errors", True).value
+        )
+        self.retry_on_planning_errors = bool(
+            self.declare_parameter("retry_on_planning_errors", True).value
+        )
+        self.retry_on_infrastructure_errors = bool(
+            self.declare_parameter("retry_on_infrastructure_errors", True).value
+        )
+        self.min_detection_hits = max(
+            1, int(self.declare_parameter("min_detection_hits", 1).value)
+        )
+        self.detection_settle_time = max(
+            0.0, float(self.declare_parameter("detection_settle_time", 0.8).value)
+        )
+        self.grasp_mode = self.declare_parameter("grasp_mode", "top_down").value
+        self.use_grasp_candidates = bool(
+            self.declare_parameter("use_grasp_candidates", True).value
+        )
+        self.use_exact_grasp_pose = bool(
+            self.declare_parameter("use_exact_grasp_pose", True).value
+        )
+        self.enable_grasp_fallback = bool(
+            self.declare_parameter("enable_grasp_fallback", True).value
+        )
+        self.fallback_grasp_modes = str(
+            self.declare_parameter("fallback_grasp_modes", "front,top_down").value
+        )
+        self.fallback_to_sampled_grasps = bool(
+            self.declare_parameter("fallback_to_sampled_grasps", True).value
+        )
+        self.max_grasp_attempts = max(
+            1, int(self.declare_parameter("max_grasp_attempts", 3).value)
+        )
+        self.grasp_candidate_timeout = float(
+            self.declare_parameter("grasp_candidate_timeout", 0.5).value
+        )
+        self.min_grasp_quality = float(
+            self.declare_parameter("min_grasp_quality", 0.0).value
+        )
+        self.max_grasp_position_distance = float(
+            self.declare_parameter("max_grasp_position_distance", 0.18).value
+        )
+        self.angle_delta = float(self.declare_parameter("angle_delta", 6.283185).value)
+        self.max_solutions = int(self.declare_parameter("max_solutions", 1).value)
+        self.publish_solution = bool(
+            self.declare_parameter("publish_solution", True).value
+        )
+        self.execute_delay = float(self.declare_parameter("execute_delay", 0.0).value)
+        self.event_log_enabled = bool(
+            self.declare_parameter("event_log_enabled", True).value
+        )
+        self.event_log_dir = self.declare_parameter(
+            "event_log_dir", "/home/ascroid/robot_ws/task_logs"
+        ).value
+        self.snapshot_enabled = bool(
+            self.declare_parameter("snapshot_enabled", True).value
+        )
+        self.snapshot_image_topic = self.declare_parameter(
+            "snapshot_image_topic", "/recognized_objects/annotated_image"
+        ).value
+        self.snapshot_dir = self.declare_parameter(
+            "snapshot_dir", "/home/ascroid/robot_ws/task_logs/snapshots"
+        ).value
+        self.default_delivery_position = self._point_from_params(
+            "default_delivery", 0.32, 0.30, -0.001
+        )
+
+        self.latest_detections: Optional[DetectedObjectArray] = None
+        self.latest_detection_time = None
+        self.detections_condition = threading.Condition()
+        self.latest_grasp_candidates: Optional[GraspCandidateArray] = None
+        self.latest_grasp_candidate_time = None
+        self.grasp_candidates_condition = threading.Condition()
+        self.active_task_lock = threading.Lock()
+
+        self.selector = TargetSelector(min_score=self.min_score)
+        self.grasp_selector = GraspCandidateSelector(
+            min_quality=self.min_grasp_quality,
+            max_position_distance=self.max_grasp_position_distance,
+        )
+        self.result_publisher = ResultPublisher(
+            self,
+            self.event_topic,
+            log_enabled=self.event_log_enabled,
+            log_dir=self.event_log_dir,
+        )
+        self.snapshot_recorder = SnapshotRecorder(
+            self,
+            image_topic=self.snapshot_image_topic,
+            snapshot_dir=self.snapshot_dir,
+            enabled=self.snapshot_enabled,
+        )
+
+        self.pick_place_client = self.create_client(
+            PickPlaceToPose, self.pick_place_service, callback_group=self.callback_group
+        )
+        self.named_pose_client = self.create_client(
+            GoToNamedPose, self.named_pose_service, callback_group=self.callback_group
+        )
+        self.stop_client = self.create_client(
+            Trigger, self.stop_service, callback_group=self.callback_group
+        )
+        self.safety_monitor = SafetyMonitor(
+            self,
+            diagnostics_topic=self.diagnostics_topic,
+            safety_status_topics=self.safety_status_topics,
+            stop_service=self.stop_service,
+            abort_keywords=self.safety_abort_keywords,
+            auto_stop_on_abort=self.auto_stop_on_safety_abort,
+        )
+
+        self.create_subscription(
+            DetectedObjectArray,
+            self.detection_topic,
+            self._handle_detections,
+            10,
+            callback_group=self.callback_group,
+        )
+        self.create_subscription(
+            GraspCandidateArray,
+            self.grasp_candidate_topic,
+            self._handle_grasp_candidates,
+            10,
+            callback_group=self.callback_group,
+        )
+        self.create_service(
+            ControlTask,
+            self.service_name,
+            self._handle_task,
+            callback_group=self.callback_group,
+        )
+
+        self.get_logger().info(
+            f"Task Manager ready on {self.service_name}; events={self.event_topic}, "
+            f"detections={self.detection_topic}, grasps={self.grasp_candidate_topic}"
+        )
+
+    def _publish_event(
+        self,
+        context: TaskContext,
+        state: TaskState,
+        step: TaskStep | str,
+        progress: float,
+        message: str,
+        error_code: ErrorCode = ErrorCode.NONE,
+    ) -> None:
+        step_name = step.value if isinstance(step, TaskStep) else step
+        self.result_publisher.publish(
+            context, state, step_name, progress, message, error_code
+        )
+
+    @staticmethod
+    def _step_name(step: TaskStep | str) -> str:
+        return step.value if isinstance(step, TaskStep) else step
+
+    def _handle_task(self, request: ControlTask.Request, response: ControlTask.Response):
+        try:
+            context = TaskContext.from_request(request)
+        except ValueError as error:
+            return self._fill_response(
+                response,
+                None,
+                success=False,
+                result="FAIL",
+                status=TaskState.FAILED,
+                error_code=ErrorCode.UNSUPPORTED_TASK,
+                message=f"Unsupported task_type: {request.task_type}. {error}",
+            )
+
+        if not self.active_task_lock.acquire(blocking=False):
+            return self._fill_response(
+                response,
+                context,
+                success=False,
+                result="FAIL",
+                status=TaskState.FAILED,
+                error_code=ErrorCode.ROBOT_NOT_READY,
+                message="Another task is already running.",
+            )
+
+        try:
+            self.safety_monitor.begin_task()
+            self._publish_event(
+                context, TaskState.RECEIVED, TaskStep.REQUEST_RECEIVED, 0.0, "Task received."
+            )
+            task_result = self._run_task(context)
+            snapshot_path = self.snapshot_recorder.save_snapshot(context, task_result.status)
+            context.snapshot_path = snapshot_path
+            task_result.snapshot_path = snapshot_path
+            self.result_publisher.publish_result(context, task_result)
+            return self._fill_response(
+                response,
+                context,
+                success=task_result.success,
+                result=task_result.result,
+                status=task_result.status,
+                error_code=task_result.error_code,
+                message=task_result.message,
+                selected_label=task_result.selected_label,
+                selected_score=task_result.selected_score,
+                selected_position=task_result.selected_position,
+                snapshot_path=task_result.snapshot_path,
+                retry_count=task_result.retry_count,
+                execution_time_ms=task_result.execution_time_ms,
+                selected_grasp_type=task_result.selected_grasp_type,
+                selected_grasp_quality=task_result.selected_grasp_quality,
+                selected_grasp_source=task_result.selected_grasp_source,
+                plan_mode=task_result.plan_mode,
+            )
+        finally:
+            self.active_task_lock.release()
+
+    def _run_task(self, context: TaskContext):
+        validation_error = self._validate_context(context)
+        if validation_error:
+            self._publish_event(
+                context,
+                TaskState.FAILED,
+                TaskStep.VALIDATION_FAILED,
+                100.0,
+                validation_error[1],
+                validation_error[0],
+            )
+            return context.make_result(False, validation_error[1], validation_error[0])
+
+        self._publish_event(
+            context, TaskState.VALIDATED, TaskStep.VALIDATED, 5.0, "Task request validated."
+        )
+
+        if context.task_type == TaskType.EMERGENCY_STOP:
+            return self._run_emergency_stop(context)
+        if context.task_type == TaskType.RETURN_HOME:
+            return self._run_return_home(context)
+        return self._run_pick_and_deliver(context)
+
+    def _run_pick_and_deliver(self, context: TaskContext):
+        if context.target_item == "":
+            message = "PICK_AND_DELIVER needs target_item."
+            return context.make_result(False, message, ErrorCode.INVALID_REQUEST)
+
+        delivery_position = self._resolve_delivery_position(context)
+        last_message = ""
+        last_error_code = ErrorCode.TARGET_NOT_FOUND
+        for attempt in range(context.max_retries + 1):
+            context.retry_count = attempt
+            failure = self._blocking_failure(context, TaskStep.PRECHECK)
+            if failure is not None:
+                return failure
+
+            if self.view_pose_name and not (
+                self.enable_active_perception and self._active_view_pose_names()
+            ):
+                self._publish_event(
+                    context,
+                    TaskState.MOVING_TO_VIEW,
+                    TaskStep.MOVE_TO_VIEW_POSE,
+                    15.0,
+                    f"Moving to view pose '{self.view_pose_name}'.",
+                )
+                view_response = self._move_named_pose(self.view_pose_name, self.view_pose_duration)
+                failure = self._blocking_failure(context, TaskStep.MOVE_TO_VIEW_POSE)
+                if failure is not None:
+                    return failure
+                if view_response is None or not view_response.success:
+                    last_message = (
+                        view_response.message
+                        if view_response is not None
+                        else f"Service is not available: {self.named_pose_service}"
+                    )
+                    last_error_code = (
+                        ErrorCode.MOTION_FAILED
+                        if view_response is not None
+                        else ErrorCode.SERVICE_UNAVAILABLE
+                    )
+                    if self._retry_or_stop(context, attempt, last_error_code, last_message):
+                        continue
+                    break
+
+            selection, request_time, detection_message, detection_error_code = self._select_target_for_context(
+                context
+            )
+            failure = self._blocking_failure(context, TaskStep.DETECT_TARGET)
+            if failure is not None:
+                return failure
+            if selection is None or selection.selected is None:
+                last_message = detection_message
+                last_error_code = detection_error_code
+                if self._retry_or_stop(context, attempt, last_error_code, last_message):
+                    continue
+                break
+
+            if selection.ambiguous and self.fail_on_ambiguous_target:
+                context.selected_target = selection.selected
+                context.alternative_targets = selection.alternatives
+                self._publish_event(
+                    context,
+                    TaskState.PENDING,
+                    TaskStep.TARGET_AMBIGUOUS,
+                    45.0,
+                    selection.reason,
+                    ErrorCode.TARGET_AMBIGUOUS,
+                )
+                return context.make_result(False, selection.reason, ErrorCode.TARGET_AMBIGUOUS, TaskState.PENDING)
+
+            context.selected_target = selection.selected
+            context.alternative_targets = selection.alternatives
+            self._publish_event(
+                context,
+                TaskState.TARGET_SELECTED,
+                TaskStep.TARGET_SELECTED,
+                45.0,
+                selection.reason,
+            )
+
+            grasp_result = self._select_grasp_candidate(context, request_time)
+            attempts = self._build_grasp_attempts(context, grasp_result)
+            if grasp_result.selected is not None:
+                self._publish_event(
+                    context,
+                    TaskState.TARGET_SELECTED,
+                    TaskStep.GRASP_CANDIDATE_SELECTED,
+                    52.0,
+                    grasp_result.reason,
+                )
+            elif self.use_grasp_candidates:
+                self._publish_event(
+                    context,
+                    TaskState.TARGET_SELECTED,
+                    TaskStep.GRASP_CANDIDATE_FALLBACK,
+                    52.0,
+                    f"{grasp_result.reason} Falling back to grasp_mode={self.grasp_mode}.",
+                )
+
+            attempt_failures = []
+            attempt_error_codes = []
+            for attempt_index, attempt in enumerate(attempts, start=1):
+                self._set_context_grasp_metadata(context, attempt)
+                self._publish_event(
+                    context,
+                    TaskState.PLANNING,
+                    TaskStep.PLAN_PICK_PLACE,
+                    60.0,
+                    f"Generating pick/place motion plan "
+                    f"({attempt_index}/{len(attempts)}: {attempt.description}).",
+                )
+                self._publish_event(
+                    context,
+                    TaskState.EXECUTING if context.execute else TaskState.PLANNING,
+                    TaskStep.EXECUTE_PICK_PLACE if context.execute else TaskStep.PLAN_ONLY_PICK_PLACE,
+                    75.0,
+                    f"Sending selected target to pick/place planner "
+                    f"({attempt.description}).",
+                )
+                pick_response, pick_error_code, pick_error_message = self._call_pick_place(
+                    context,
+                    delivery_position,
+                    attempt,
+                    timeout_sec=max(5.0, context.deadline() - time.monotonic()),
+                )
+                failure = self._blocking_failure(context, TaskStep.EXECUTE_PICK_PLACE)
+                if failure is not None:
+                    return failure
+                if pick_response is not None and pick_response.success:
+                    message = pick_response.message or "Task completed."
+                    self._publish_event(
+                        context,
+                        TaskState.COMPLETED,
+                        TaskStep.COMPLETED,
+                        100.0,
+                        f"{message} (grasp attempt: {attempt.description})",
+                    )
+                    return context.make_result(
+                        True, f"{message} (grasp attempt: {attempt.description})"
+                    )
+
+                if pick_response is not None:
+                    error_message = pick_response.message or "Pick/place planner failed."
+                    error_code = self._classify_pick_failure(error_message)
+                else:
+                    error_message = pick_error_message
+                    error_code = pick_error_code
+                attempt_failures.append(f"{attempt.description}: {error_message}")
+                attempt_error_codes.append(error_code)
+                last_message = error_message
+                last_error_code = error_code
+                self._publish_event(
+                    context,
+                    TaskState.PLANNING,
+                    TaskStep.GRASP_ATTEMPT_FAILED,
+                    min(82.0 + attempt_index * 3.0, 95.0),
+                    f"Grasp attempt failed: {attempt.description}. {error_message}",
+                    error_code,
+                )
+
+            if attempt_failures:
+                last_message = "All grasp attempts failed. " + " | ".join(attempt_failures)
+                last_error_code = self._aggregate_attempt_error_codes(attempt_error_codes)
+                if self._retry_or_stop(context, attempt, last_error_code, last_message):
+                    continue
+                break
+
+        message = last_message or "No target could be selected for pick/deliver."
+        self._publish_event(
+            context, TaskState.FAILED, TaskStep.FAILED, 100.0, message, last_error_code
+        )
+        return context.make_result(False, message, last_error_code)
+
+    def _run_return_home(self, context: TaskContext):
+        self._publish_event(
+            context,
+            TaskState.EXECUTING,
+            TaskStep.RETURN_HOME,
+            50.0,
+            f"Moving to home pose '{self.home_pose_name}'.",
+        )
+        failure = self._blocking_failure(context, TaskStep.RETURN_HOME)
+        if failure is not None:
+            return failure
+        home_response = self._move_named_pose(self.home_pose_name, self.home_pose_duration)
+        failure = self._blocking_failure(context, TaskStep.RETURN_HOME)
+        if failure is not None:
+            return failure
+        if home_response is None:
+            message = f"Service is not available: {self.named_pose_service}"
+            self._publish_event(
+                context, TaskState.FAILED, TaskStep.RETURN_HOME_FAILED, 100.0, message, ErrorCode.SERVICE_UNAVAILABLE
+            )
+            return context.make_result(False, message, ErrorCode.SERVICE_UNAVAILABLE)
+        if not home_response.success:
+            self._publish_event(
+                context,
+                TaskState.FAILED,
+                TaskStep.RETURN_HOME_FAILED,
+                100.0,
+                home_response.message,
+                ErrorCode.MOTION_FAILED,
+            )
+            return context.make_result(False, home_response.message, ErrorCode.MOTION_FAILED)
+        self._publish_event(
+            context, TaskState.COMPLETED, TaskStep.COMPLETED, 100.0, home_response.message
+        )
+        return context.make_result(True, home_response.message or "Returned home.")
+
+    def _run_emergency_stop(self, context: TaskContext):
+        self._publish_event(
+            context,
+            TaskState.CANCELED,
+            TaskStep.EMERGENCY_STOP,
+            50.0,
+            "Requesting motion stop.",
+        )
+        if not self.stop_client.wait_for_service(timeout_sec=1.0):
+            message = f"Service is not available: {self.stop_service}"
+            return context.make_result(False, message, ErrorCode.SERVICE_UNAVAILABLE, TaskState.FAILED)
+        stop_response = self._call_service(self.stop_client, Trigger.Request(), 2.0, None)
+        if stop_response is None or not stop_response.success:
+            message = stop_response.message if stop_response is not None else "Stop request timed out."
+            return context.make_result(False, message, ErrorCode.SAFETY_ABORT, TaskState.FAILED)
+        self._publish_event(
+            context, TaskState.CANCELED, TaskStep.EMERGENCY_STOP_SENT, 100.0, stop_response.message
+        )
+        return context.make_result(True, stop_response.message, ErrorCode.NONE, TaskState.CANCELED)
+
+    def _validate_context(self, context: TaskContext):
+        if context.task_type == TaskType.PICK_AND_DELIVER:
+            if not context.target_item:
+                return ErrorCode.INVALID_REQUEST, "targetItem is required."
+            if not context.delivery_zone and self._is_zero_point(context.delivery_position):
+                context.delivery_position = self._copy_point(self.default_delivery_position)
+                context.delivery_z_is_surface = True
+        return None
+
+    def _resolve_delivery_position(self, context: TaskContext) -> Point:
+        if not self._is_zero_point(context.delivery_position):
+            return context.delivery_position
+        return self._delivery_zone_position(context.delivery_zone)
+
+    def _delivery_zone_position(self, zone: str) -> Point:
+        normalized = zone.strip().casefold()
+        presets = {
+            "patient_hand_zone": self._make_point(0.32, 0.30, -0.001),
+            "bed_left_side": self._make_point(0.30, 0.38, -0.001),
+            "bed_right_side": self._make_point(0.30, -0.38, -0.001),
+            "tray_zone": self._make_point(0.35, 0.00, -0.001),
+        }
+        return self._copy_point(presets.get(normalized, self.default_delivery_position))
+
+    def _move_named_pose(self, name: str, duration: float):
+        if not self.named_pose_client.wait_for_service(timeout_sec=2.0):
+            return None
+        request = GoToNamedPose.Request()
+        request.name = name
+        request.duration = duration
+        request.wait = True
+        return self._call_service(self.named_pose_client, request, duration + 10.0, None)
+
+    def _select_target_for_context(self, context: TaskContext):
+        timeout_sec = min(
+            self.detection_timeout, max(0.1, context.deadline() - time.monotonic())
+        )
+        if self.enable_active_perception and self._active_view_pose_names():
+            return self._select_target_from_active_views(context, timeout_sec)
+
+        self._publish_event(
+            context,
+            TaskState.DETECTING,
+            TaskStep.DETECT_TARGET,
+            30.0,
+            f"Waiting for YOLO/depth detections for '{context.target_item}'.",
+        )
+        request_time = self.get_clock().now()
+        selection, summary = self._wait_for_best_selection(
+            request_time, timeout_sec, context
+        )
+        if selection is None or selection.selected is None:
+            error_code = (
+                ErrorCode.DETECTION_TIMEOUT
+                if "Observed 0 fresh detection" in summary
+                else ErrorCode.TARGET_NOT_FOUND
+            )
+            return None, request_time, summary, error_code
+        return selection, request_time, summary, ErrorCode.NONE
+
+    def _select_target_from_active_views(self, context: TaskContext, timeout_sec: float):
+        best_selection = None
+        best_request_time = self.get_clock().now()
+        best_score = -1.0
+        summaries = []
+        per_view_timeout = (
+            self.active_view_detection_timeout
+            if self.active_view_detection_timeout > 0.0
+            else timeout_sec
+        )
+        view_duration = self.active_view_pose_duration
+
+        view_names = self._ordered_active_view_pose_names(context)
+        self._publish_event(
+            context,
+            TaskState.MOVING_TO_VIEW,
+            TaskStep.ACTIVE_PERCEPTION_START,
+            12.0,
+            f"Active perception across views: {', '.join(view_names)}",
+        )
+
+        for pose_name in view_names:
+            view_response = self._move_named_pose(pose_name, view_duration)
+            failure = self._blocking_failure(context, TaskStep.MOVE_TO_VIEW_POSE)
+            if failure is not None:
+                return None, self.get_clock().now(), failure.message, failure.error_code
+            if view_response is None or not view_response.success:
+                message = (
+                    view_response.message
+                    if view_response is not None
+                    else f"Service is not available: {self.named_pose_service}"
+                )
+                summaries.append(f"{pose_name}: motion failed ({message})")
+                if self.active_view_fail_on_motion_error:
+                    return None, self.get_clock().now(), message, ErrorCode.MOTION_FAILED
+                continue
+
+            self._publish_event(
+                context,
+                TaskState.DETECTING,
+                TaskStep.DETECT_TARGET,
+                30.0,
+                f"Observing target '{context.target_item}' from view '{pose_name}'.",
+            )
+            request_time = self.get_clock().now()
+            selection, summary = self._wait_for_best_selection(
+                request_time,
+                min(per_view_timeout, max(0.1, context.deadline() - time.monotonic())),
+                context,
+            )
+            summaries.append(f"{pose_name}: {summary}")
+            if selection is None or selection.selected is None:
+                continue
+            score = float(selection.selected.score)
+            if score > best_score:
+                best_selection = selection
+                best_request_time = request_time
+                best_score = score
+
+        if best_selection is not None:
+            return (
+                best_selection,
+                best_request_time,
+                " | ".join(summaries) if summaries else "Active perception selected target.",
+                ErrorCode.NONE,
+            )
+        message = "Active perception found no target. " + " | ".join(summaries)
+        return None, self.get_clock().now(), message, ErrorCode.TARGET_NOT_FOUND
+
+    def _wait_for_best_selection(self, request_time, timeout_sec: float, context: Optional[TaskContext] = None):
+        deadline = self.get_clock().now() + Duration(seconds=timeout_sec)
+        settle_deadline = self.get_clock().now() + Duration(
+            seconds=min(self.detection_settle_time, timeout_sec)
+        )
+        best_selection = None
+        best_score = -1.0
+        fresh_messages = 0
+        matching_hits = 0
+        last_processed_stamp_ns: Optional[int] = None
+
+        with self.detections_condition:
+            while rclpy.ok():
+                now = self.get_clock().now()
+                if context is not None and self._blocking_failure(context, TaskStep.DETECT_TARGET) is not None:
+                    return None, "Detection interrupted by safety or timeout."
+                if (
+                    self.latest_detections is not None
+                    and self.latest_detection_time is not None
+                    and self.latest_detection_time >= request_time
+                    and self.latest_detection_time.nanoseconds != last_processed_stamp_ns
+                ):
+                    fresh_messages += 1
+                    last_processed_stamp_ns = self.latest_detection_time.nanoseconds
+                    selection = self.selector.select(
+                        self.latest_detections, context.target_item if context else "", self.min_score
+                    )
+                    if selection.selected is not None:
+                        matching_hits += 1
+                        score = float(selection.selected.score)
+                        if best_selection is None or score > best_score:
+                            best_selection = selection
+                            best_score = score
+
+                    if (
+                        best_selection is not None
+                        and matching_hits >= self.min_detection_hits
+                        and now >= settle_deadline
+                    ):
+                        break
+
+                remaining = (deadline - now).nanoseconds / 1e9
+                if remaining <= 0.0:
+                    break
+                self.detections_condition.wait(timeout=min(remaining, 0.1))
+
+        summary = (
+            f"Observed {fresh_messages} fresh detection message(s), "
+            f"{matching_hits} matching hit(s) over {timeout_sec:.1f}s "
+            f"(min_hits={self.min_detection_hits}, settle={self.detection_settle_time:.1f}s)."
+        )
+        if best_selection is not None:
+            summary = f"{best_selection.reason} {summary}"
+        return best_selection, summary
+
+    def _call_pick_place(
+        self,
+        context: TaskContext,
+        delivery_position: Point,
+        attempt: GraspAttempt,
+        timeout_sec: float,
+    ):
+        if context.selected_target is None:
+            return None, ErrorCode.TARGET_NOT_FOUND, "No selected target is available."
+        if not self.pick_place_client.wait_for_service(timeout_sec=2.0):
+            return (
+                None,
+                ErrorCode.SERVICE_UNAVAILABLE,
+                f"Service is not available: {self.pick_place_service}",
+            )
+        request = PickPlaceToPose.Request()
+        request.place_position = delivery_position
+        request.place_z_is_surface = context.delivery_z_is_surface
+        request.override_object_position = True
+        request.object_position = context.selected_target.pose.pose.position
+        request.object_z_is_surface = False
+        request.execute = context.execute
+        request.execute_delay = self.execute_delay
+        request.publish_solution = self.publish_solution
+        request.grasp_mode = attempt.grasp_mode
+        if attempt.use_exact_grasp_pose and attempt.grasp_candidate is not None:
+            request.override_grasp_pose = True
+            request.grasp_pose = attempt.grasp_candidate.grasp_pose
+            request.pre_grasp_pose = attempt.grasp_candidate.pre_grasp_pose
+        request.angle_delta = self.angle_delta
+        request.max_solutions = self.max_solutions
+        response = self._call_service(self.pick_place_client, request, timeout_sec, context)
+        if response is None:
+            return (
+                None,
+                ErrorCode.CONTROL_TIMEOUT,
+                f"Timed out waiting for {self.pick_place_service}.",
+            )
+        return response, ErrorCode.NONE, ""
+
+    @staticmethod
+    def _classify_pick_failure(message: str) -> ErrorCode:
+        normalized = " ".join((message or "").strip().casefold().split())
+        if not normalized:
+            return ErrorCode.MOTION_FAILED
+
+        if "target not found" in normalized:
+            return ErrorCode.TARGET_NOT_FOUND
+        if any(
+            keyword in normalized
+            for keyword in (
+                "service is not available",
+                "service unavailable",
+            )
+        ):
+            return ErrorCode.SERVICE_UNAVAILABLE
+        if any(
+            keyword in normalized
+            for keyword in (
+                "timed out",
+                "timeout",
+            )
+        ):
+            return ErrorCode.CONTROL_TIMEOUT
+        if any(
+            keyword in normalized
+            for keyword in (
+                "in collision",
+                "colliding",
+                "collision",
+            )
+        ):
+            if any(
+                keyword in normalized
+                for keyword in (
+                    "attach object",
+                    "approach object",
+                    "close gripper",
+                    "grasp",
+                    "finger_link",
+                    "left_finger_link",
+                    "right_finger_link",
+                )
+            ):
+                return ErrorCode.GRASP_FAILED
+            return ErrorCode.COLLISION_RISK
+        if any(
+            keyword in normalized
+            for keyword in (
+                "place pose",
+                "move to place",
+                "delivery pose",
+                "support surface",
+                "release",
+            )
+        ):
+            return ErrorCode.DELIVERY_POSE_INVALID
+        if any(
+            keyword in normalized
+            for keyword in (
+                "unreachable",
+                "out of bounds",
+                "outside bounds",
+                "no ik",
+                "ik failed",
+                "ik solution",
+                "could not find ik",
+                "min_distance not reached",
+                "cartesianpath: min_fraction not met",
+            )
+        ):
+            return ErrorCode.UNREACHABLE_TARGET
+        if any(
+            keyword in normalized
+            for keyword in (
+                "attach object",
+                "approach object",
+                "lift object",
+                "close gripper",
+                "grasp",
+            )
+        ):
+            return ErrorCode.GRASP_FAILED
+        return ErrorCode.MOTION_FAILED
+
+    @staticmethod
+    def _aggregate_attempt_error_codes(error_codes: list[ErrorCode]) -> ErrorCode:
+        if not error_codes:
+            return ErrorCode.GRASP_FAILED
+        for preferred in (
+            ErrorCode.SERVICE_UNAVAILABLE,
+            ErrorCode.CONTROL_TIMEOUT,
+            ErrorCode.COLLISION_RISK,
+            ErrorCode.UNREACHABLE_TARGET,
+            ErrorCode.DELIVERY_POSE_INVALID,
+            ErrorCode.GRASP_FAILED,
+            ErrorCode.TARGET_NOT_FOUND,
+            ErrorCode.MOTION_FAILED,
+        ):
+            if preferred in error_codes:
+                return preferred
+        return error_codes[-1]
+
+    def _retry_strategy_for_error(self, error_code: ErrorCode) -> RetryStrategy:
+        if error_code in {
+            ErrorCode.DETECTION_TIMEOUT,
+            ErrorCode.TARGET_NOT_FOUND,
+            ErrorCode.DEPTH_ESTIMATION_FAILED,
+        }:
+            return RetryStrategy(
+                retryable=self.retry_on_perception_errors,
+                category="perception",
+                reason={
+                    ErrorCode.DETECTION_TIMEOUT: "No fresh detections arrived in time",
+                    ErrorCode.TARGET_NOT_FOUND: "The target was not found in the latest observation",
+                    ErrorCode.DEPTH_ESTIMATION_FAILED: "Depth estimation was unstable",
+                }[error_code],
+                next_action="Refresh camera observations and rerun target selection.",
+            )
+        if error_code in {
+            ErrorCode.UNREACHABLE_TARGET,
+            ErrorCode.GRASP_FAILED,
+        }:
+            return RetryStrategy(
+                retryable=self.retry_on_grasp_errors,
+                category="grasp",
+                reason={
+                    ErrorCode.UNREACHABLE_TARGET: "The current grasp or approach was unreachable",
+                    ErrorCode.GRASP_FAILED: "The current grasp attempt was not feasible",
+                }[error_code],
+                next_action="Refresh perception, rebuild grasp candidates, and try alternate grasp modes.",
+            )
+        if error_code in {
+            ErrorCode.COLLISION_RISK,
+            ErrorCode.MOTION_FAILED,
+        }:
+            return RetryStrategy(
+                retryable=self.retry_on_planning_errors,
+                category="planning",
+                reason={
+                    ErrorCode.COLLISION_RISK: "The current plan was blocked by collision risk",
+                    ErrorCode.MOTION_FAILED: "Motion planning failed for the current attempt",
+                }[error_code],
+                next_action="Replan from a fresh observation and try a different motion/grasp combination.",
+            )
+        if error_code in {
+            ErrorCode.ROBOT_NOT_READY,
+            ErrorCode.CONTROL_TIMEOUT,
+            ErrorCode.SERVICE_UNAVAILABLE,
+            ErrorCode.ROS_ERROR,
+        }:
+            return RetryStrategy(
+                retryable=self.retry_on_infrastructure_errors,
+                category="infrastructure",
+                reason={
+                    ErrorCode.ROBOT_NOT_READY: "The robot was not ready for a new attempt",
+                    ErrorCode.CONTROL_TIMEOUT: "A planner or controller call timed out",
+                    ErrorCode.SERVICE_UNAVAILABLE: "A required service was temporarily unavailable",
+                    ErrorCode.ROS_ERROR: "An internal ROS-side error occurred",
+                }[error_code],
+                next_action="Retry the full task loop after a short reset of services and state.",
+            )
+        return RetryStrategy(
+            retryable=False,
+            category="terminal",
+            reason="The previous attempt failed with a non-retryable error",
+            next_action="Stop retrying and return the failure to the caller.",
+        )
+
+    def _retry_message_for_error(
+        self, error_code: ErrorCode, attempt_index: int, total_attempts: int, message: str
+    ) -> str:
+        strategy = self._retry_strategy_for_error(error_code)
+        return (
+            f"Retrying task attempt {attempt_index + 2}/{total_attempts}. "
+            f"[{strategy.category}] {strategy.reason}. {strategy.next_action} "
+            f"Last detail: {message}"
+        )
+
+    def _retry_or_stop(
+        self, context: TaskContext, attempt_index: int, error_code: ErrorCode, message: str
+    ) -> bool:
+        total_attempts = context.max_retries + 1
+        has_more_attempts = attempt_index < context.max_retries
+        strategy = self._retry_strategy_for_error(error_code)
+        if not has_more_attempts or not strategy.retryable:
+            return False
+        self._reset_task_selection_state(context)
+        self._publish_event(
+            context,
+            TaskState.DETECTING,
+            TaskStep.TASK_RETRY,
+            min(20.0 + (attempt_index + 1) * 5.0, 35.0),
+            self._retry_message_for_error(error_code, attempt_index, total_attempts, message),
+            error_code,
+        )
+        return True
+
+    @staticmethod
+    def _reset_task_selection_state(context: TaskContext) -> None:
+        context.selected_target = None
+        context.alternative_targets = []
+        context.selected_grasp_type = ""
+        context.selected_grasp_quality = 0.0
+        context.selected_grasp_source = ""
+
+    def _select_grasp_candidate(self, context: TaskContext, request_time):
+        if not self.use_grasp_candidates:
+            return self.grasp_selector.select(None, context.target_item, context.selected_target)
+        candidates = self._wait_for_fresh_grasp_candidates(
+            request_time,
+            min(
+                self.grasp_candidate_timeout,
+                max(0.05, context.deadline() - time.monotonic()),
+            ),
+            context,
+        )
+        return self.grasp_selector.select(
+            candidates,
+            context.target_item,
+            context.selected_target,
+            self.grasp_mode,
+        )
+
+    def _build_grasp_attempts(self, context: TaskContext, grasp_result):
+        modes = self._attempt_modes(self.grasp_mode)
+        attempts: list[GraspAttempt] = []
+        seen: set[tuple[str, str, bool]] = set()
+
+        if self.use_exact_grasp_pose and self.use_grasp_candidates:
+            candidate = grasp_result.selected
+            if candidate is not None:
+                candidate_mode = self.grasp_selector.to_mtc_grasp_mode(candidate, self.grasp_mode)
+                self._append_grasp_attempt(
+                    attempts,
+                    seen,
+                    candidate_mode,
+                    candidate,
+                    True,
+                    f"exact {candidate.grasp_type} grasp quality={candidate.quality:.2f} mode={candidate_mode}",
+                )
+                if self.enable_grasp_fallback:
+                    for alternative in grasp_result.alternatives:
+                        alternative_mode = self.grasp_selector.to_mtc_grasp_mode(
+                            alternative, alternative.grasp_type
+                        )
+                        self._append_grasp_attempt(
+                            attempts,
+                            seen,
+                            alternative_mode,
+                            alternative,
+                            True,
+                            f"exact {alternative.grasp_type} grasp quality={alternative.quality:.2f} mode={alternative_mode}",
+                        )
+
+        if self.fallback_to_sampled_grasps:
+            for mode in modes:
+                self._append_grasp_attempt(
+                    attempts,
+                    seen,
+                    mode,
+                    None,
+                    False,
+                    f"sampled {mode} grasp",
+                )
+
+        if not attempts:
+            mode = self._normalize_grasp_mode(self.grasp_mode) or "top_down"
+            self._append_grasp_attempt(
+                attempts, seen, mode, None, False, f"sampled {mode} grasp"
+            )
+
+        if not self.enable_grasp_fallback:
+            return attempts[:1]
+        return attempts[: self.max_grasp_attempts]
+
+    def _set_context_grasp_metadata(self, context: TaskContext, attempt: GraspAttempt):
+        if attempt.grasp_candidate is not None:
+            context.selected_grasp_type = attempt.grasp_candidate.grasp_type
+            context.selected_grasp_quality = float(attempt.grasp_candidate.quality)
+            context.selected_grasp_source = attempt.grasp_candidate.source
+        else:
+            context.selected_grasp_type = f"sampled_{attempt.grasp_mode}"
+            context.selected_grasp_quality = 0.0
+            context.selected_grasp_source = "mtc_sampled"
+
+    @staticmethod
+    def _append_grasp_attempt(
+        attempts: list[GraspAttempt],
+        seen: set[tuple[str, str, bool]],
+        grasp_mode: str,
+        candidate,
+        use_exact_grasp_pose: bool,
+        description: str,
+    ):
+        candidate_type = candidate.grasp_type if candidate is not None else "sampled"
+        key = (grasp_mode, candidate_type, use_exact_grasp_pose)
+        if key in seen:
+            return
+        seen.add(key)
+        attempts.append(
+            GraspAttempt(
+                grasp_mode=grasp_mode,
+                grasp_candidate=candidate,
+                use_exact_grasp_pose=use_exact_grasp_pose,
+                description=description,
+            )
+        )
+
+    def _attempt_modes(self, requested_grasp_mode: str) -> list[str]:
+        modes = []
+        requested = self._normalize_grasp_mode(requested_grasp_mode)
+        if requested:
+            modes.append(requested)
+        if self.enable_grasp_fallback:
+            for token in self.fallback_grasp_modes.split(","):
+                mode = self._normalize_grasp_mode(token)
+                if mode:
+                    modes.append(mode)
+        if not modes:
+            modes.append("top_down")
+        unique_modes = []
+        for mode in modes:
+            if mode not in unique_modes:
+                unique_modes.append(mode)
+        return unique_modes
+
+    def _active_view_pose_names(self) -> list[str]:
+        names = []
+        if self.view_pose_name:
+            names.append(self.view_pose_name.strip())
+        for token in self.active_view_pose_names.split(","):
+            name = token.strip()
+            if name:
+                names.append(name)
+        unique_names = []
+        for name in names:
+            if name and name not in unique_names:
+                unique_names.append(name)
+        return unique_names
+
+    def _ordered_active_view_pose_names(self, context: Optional[TaskContext]) -> list[str]:
+        names = self._active_view_pose_names()
+        if (
+            not names
+            or context is None
+            or not self.active_view_rotate_on_retry
+            or context.retry_count <= 0
+        ):
+            return names
+        offset = context.retry_count % len(names)
+        return names[offset:] + names[:offset]
+
+    @staticmethod
+    def _normalize_grasp_mode(grasp_mode: str) -> str:
+        mode = grasp_mode.strip().casefold()
+        if mode == "side":
+            return "front"
+        if mode in {"front", "top_down", "custom"}:
+            return mode
+        return ""
+
+    def _wait_for_fresh_detections(
+        self, request_time, timeout_sec: float, context: Optional[TaskContext] = None
+    ) -> Optional[DetectedObjectArray]:
+        deadline = self.get_clock().now() + Duration(seconds=timeout_sec)
+        with self.detections_condition:
+            while rclpy.ok():
+                if context is not None and self._blocking_failure(context, TaskStep.DETECT_TARGET) is not None:
+                    return None
+                if (
+                    self.latest_detections is not None
+                    and self.latest_detection_time is not None
+                    and self.latest_detection_time >= request_time
+                ):
+                    return self.latest_detections
+                remaining = (deadline - self.get_clock().now()).nanoseconds / 1e9
+                if remaining <= 0.0:
+                    return None
+                self.detections_condition.wait(timeout=min(remaining, 0.1))
+        return None
+
+    def _wait_for_fresh_grasp_candidates(
+        self, request_time, timeout_sec: float, context: Optional[TaskContext] = None
+    ) -> Optional[GraspCandidateArray]:
+        deadline = self.get_clock().now() + Duration(seconds=timeout_sec)
+        with self.grasp_candidates_condition:
+            while rclpy.ok():
+                if context is not None and self._blocking_failure(context, TaskStep.SELECT_GRASP) is not None:
+                    return None
+                if (
+                    self.latest_grasp_candidates is not None
+                    and self.latest_grasp_candidate_time is not None
+                    and self.latest_grasp_candidate_time >= request_time
+                ):
+                    return self.latest_grasp_candidates
+                remaining = (deadline - self.get_clock().now()).nanoseconds / 1e9
+                if remaining <= 0.0:
+                    return None
+                self.grasp_candidates_condition.wait(timeout=min(remaining, 0.05))
+        return None
+
+    def _handle_detections(self, detections: DetectedObjectArray) -> None:
+        with self.detections_condition:
+            self.latest_detections = detections
+            self.latest_detection_time = self.get_clock().now()
+            self.detections_condition.notify_all()
+
+    def _handle_grasp_candidates(self, candidates: GraspCandidateArray) -> None:
+        with self.grasp_candidates_condition:
+            self.latest_grasp_candidates = candidates
+            self.latest_grasp_candidate_time = self.get_clock().now()
+            self.grasp_candidates_condition.notify_all()
+
+    def _blocking_failure(self, context: TaskContext, step: TaskStep | str):
+        step_name = self._step_name(step)
+        safety_message = self.safety_monitor.abort_message()
+        if safety_message:
+            self.safety_monitor.request_stop()
+            message = f"Safety abort: {safety_message}"
+            self._publish_event(
+                context,
+                TaskState.SAFETY_STOP,
+                step_name,
+                100.0,
+                message,
+                ErrorCode.SAFETY_ABORT,
+            )
+            return context.make_result(False, message, ErrorCode.SAFETY_ABORT, TaskState.SAFETY_STOP)
+
+        hardware_message = self.safety_monitor.hardware_error()
+        if hardware_message:
+            message = f"Hardware error reported: {hardware_message}"
+            self._publish_event(
+                context,
+                TaskState.HW_ERROR,
+                TaskStep.HARDWARE_ERROR,
+                100.0,
+                message,
+                ErrorCode.HARDWARE_ERROR,
+            )
+            return context.make_result(False, message, ErrorCode.HARDWARE_ERROR, TaskState.HW_ERROR)
+
+        if context.timed_out():
+            message = "Task timed out before completion."
+            self._publish_event(
+                context,
+                TaskState.FAILED,
+                TaskStep.TIMEOUT,
+                100.0,
+                message,
+                ErrorCode.CONTROL_TIMEOUT,
+            )
+            return context.make_result(False, message, ErrorCode.CONTROL_TIMEOUT)
+
+        return None
+
+    def _call_service(
+        self,
+        client,
+        request,
+        timeout_sec: float,
+        context: Optional[TaskContext] = None,
+    ):
+        done = threading.Event()
+        future = client.call_async(request)
+        future.add_done_callback(lambda _future: done.set())
+
+        deadline = time.monotonic() + max(0.1, timeout_sec)
+        while time.monotonic() < deadline:
+            if done.wait(timeout=0.05):
+                break
+            if context is not None and self._blocking_failure(context, TaskStep.SERVICE_CALL) is not None:
+                return None
+        if not done.is_set():
+            return None
+        try:
+            return future.result()
+        except Exception:
+            return None
+
+    def _point_from_params(self, prefix: str, x: float, y: float, z: float) -> Point:
+        return self._make_point(
+            float(self.declare_parameter(f"{prefix}_x", x).value),
+            float(self.declare_parameter(f"{prefix}_y", y).value),
+            float(self.declare_parameter(f"{prefix}_z", z).value),
+        )
+
+    @staticmethod
+    def _fill_response(
+        response,
+        context: Optional[TaskContext],
+        success: bool,
+        result: str,
+        status: TaskState,
+        error_code: ErrorCode,
+        message: str,
+        selected_label: str = "",
+        selected_score: float = 0.0,
+        selected_position: Optional[Point] = None,
+        snapshot_path: str = "",
+        retry_count: int = 0,
+        execution_time_ms: int = 0,
+        selected_grasp_type: str = "",
+        selected_grasp_quality: float = 0.0,
+        selected_grasp_source: str = "",
+        plan_mode: str = "",
+    ):
+        response.success = bool(success)
+        response.result = result
+        response.task_status = status.value
+        response.error_code = error_code.value
+        response.message = message
+        response.selected_label = selected_label
+        response.selected_score = float(selected_score)
+        response.selected_position = selected_position if selected_position is not None else Point()
+        response.snapshot_path = snapshot_path
+        response.retry_count = int(retry_count if context is None else context.retry_count)
+        response.execution_time_ms = int(
+            execution_time_ms if context is None else context.elapsed_ms()
+        )
+        response.selected_grasp_type = selected_grasp_type
+        response.selected_grasp_quality = float(selected_grasp_quality)
+        response.selected_grasp_source = selected_grasp_source
+        response.plan_mode = plan_mode or (
+            ("execute" if context.execute else "plan_only") if context is not None else ""
+        )
+        return response
+
+    @staticmethod
+    def _make_point(x: float, y: float, z: float) -> Point:
+        point = Point()
+        point.x = float(x)
+        point.y = float(y)
+        point.z = float(z)
+        return point
+
+    @staticmethod
+    def _copy_point(point: Point) -> Point:
+        copied = Point()
+        copied.x = point.x
+        copied.y = point.y
+        copied.z = point.z
+        return copied
+
+    @staticmethod
+    def _is_zero_point(point: Point) -> bool:
+        return abs(point.x) < 1e-9 and abs(point.y) < 1e-9 and abs(point.z) < 1e-9
+
+
+def main(args: Optional[list[str]] = None) -> int:
+    rclpy.init(args=args)
+    node = TaskManager()
+    executor = MultiThreadedExecutor(num_threads=6)
+    executor.add_node(node)
+    try:
+        executor.spin()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        executor.remove_node(node)
+        node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

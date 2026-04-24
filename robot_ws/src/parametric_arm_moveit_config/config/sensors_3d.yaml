@@ -1,0 +1,15 @@
+sensors:
+  - d435if_pointcloud
+
+octomap_frame: base_link
+octomap_resolution: 0.020
+
+d435if_pointcloud:
+  sensor_plugin: occupancy_map_monitor/PointCloudOctomapUpdater
+  point_cloud_topic: /d435if/planning_points
+  max_range: 0.65
+  point_subsample: 1
+  padding_offset: 0.005
+  padding_scale: 1.0
+  max_update_rate: 1.5
+  filtered_cloud_topic: /d435if/filtered_points

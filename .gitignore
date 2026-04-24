@@ -1,0 +1,21 @@
+# ROS 2 workspace outputs
+robot_ws/build/
+robot_ws/install/
+robot_ws/log/
+
+# Local virtual environments and runtime logs
+robot_ws/.venv*/
+robot_ws/task_logs/
+robot_ws/.task_logs/
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Local ML models can be large; keep only explicitly tracked models.
+robot_ws/models/*.pt
+
+# ROS bag/log artifacts
+*.bag
+*.db3
+*.mcap

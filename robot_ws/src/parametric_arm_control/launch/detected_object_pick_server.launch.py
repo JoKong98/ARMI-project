@@ -1,0 +1,190 @@
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
+
+
+def generate_launch_description():
+    detection_topic_arg = DeclareLaunchArgument(
+        "detection_topic",
+        default_value="/recognized_objects",
+        description="DetectedObjectArray topic published by the YOLO/depth detector.",
+    )
+    pick_service_name_arg = DeclareLaunchArgument(
+        "pick_service_name",
+        default_value="/pick_detected_object",
+        description="Agent-facing service for picking a recognized object.",
+    )
+    grasp_candidate_topic_arg = DeclareLaunchArgument(
+        "grasp_candidate_topic",
+        default_value="/grasp_candidates",
+        description="GraspCandidateArray topic published by the YOLO/depth detector.",
+    )
+    use_grasp_candidates_arg = DeclareLaunchArgument(
+        "use_grasp_candidates",
+        default_value="true",
+        description="Use grasp candidates to choose the MTC grasp mode.",
+    )
+    use_exact_grasp_pose_arg = DeclareLaunchArgument(
+        "use_exact_grasp_pose",
+        default_value="true",
+        description="Forward the selected grasp candidate pose to the MTC pick/place service.",
+    )
+    enable_active_perception_arg = DeclareLaunchArgument(
+        "enable_active_perception",
+        default_value="false",
+        description="Move through named view poses and select the best detection before picking.",
+    )
+    active_view_pose_names_arg = DeclareLaunchArgument(
+        "active_view_pose_names",
+        default_value="",
+        description="Comma-separated named poses to use for active perception.",
+    )
+    active_view_pose_duration_arg = DeclareLaunchArgument(
+        "active_view_pose_duration",
+        default_value="5.0",
+        description="Seconds to wait for each named view pose motion.",
+    )
+    active_view_detection_timeout_arg = DeclareLaunchArgument(
+        "active_view_detection_timeout",
+        default_value="1.5",
+        description="Seconds to observe detections from each active perception view.",
+    )
+    active_view_fail_on_motion_error_arg = DeclareLaunchArgument(
+        "active_view_fail_on_motion_error",
+        default_value="false",
+        description="Abort active perception if a named view pose cannot be reached.",
+    )
+    enable_grasp_fallback_arg = DeclareLaunchArgument(
+        "enable_grasp_fallback",
+        default_value="true",
+        description="Try alternate grasp modes when the first MTC pick/place plan fails.",
+    )
+    fallback_grasp_modes_arg = DeclareLaunchArgument(
+        "fallback_grasp_modes",
+        default_value="front,top_down",
+        description="Comma-separated fallback grasp modes after the requested mode.",
+    )
+    fallback_to_sampled_grasps_arg = DeclareLaunchArgument(
+        "fallback_to_sampled_grasps",
+        default_value="true",
+        description="Try sampled MTC grasps if exact YOLO grasp poses fail.",
+    )
+    max_grasp_attempts_arg = DeclareLaunchArgument(
+        "max_grasp_attempts",
+        default_value="3",
+        description="Maximum grasp planning attempts per detected object request.",
+    )
+    grasp_candidate_timeout_arg = DeclareLaunchArgument(
+        "grasp_candidate_timeout",
+        default_value="0.5",
+        description="Seconds to wait for a fresh grasp candidate.",
+    )
+    min_detection_hits_arg = DeclareLaunchArgument(
+        "min_detection_hits",
+        default_value="1",
+        description="Minimum matching detection frames before selecting a target.",
+    )
+    detection_settle_time_arg = DeclareLaunchArgument(
+        "detection_settle_time",
+        default_value="0.8",
+        description="Minimum seconds to observe detections before early selection.",
+    )
+
+    node = Node(
+        package="parametric_arm_control",
+        executable="detected_object_pick_server",
+        name="detected_object_pick_server",
+        output="screen",
+        parameters=[
+            {"detection_topic": LaunchConfiguration("detection_topic")},
+            {"service_name": LaunchConfiguration("pick_service_name")},
+            {"grasp_candidate_topic": LaunchConfiguration("grasp_candidate_topic")},
+            {
+                "use_grasp_candidates": ParameterValue(
+                    LaunchConfiguration("use_grasp_candidates"), value_type=bool
+                )
+            },
+            {
+                "use_exact_grasp_pose": ParameterValue(
+                    LaunchConfiguration("use_exact_grasp_pose"), value_type=bool
+                )
+            },
+            {
+                "enable_active_perception": ParameterValue(
+                    LaunchConfiguration("enable_active_perception"), value_type=bool
+                )
+            },
+            {"active_view_pose_names": LaunchConfiguration("active_view_pose_names")},
+            {
+                "active_view_pose_duration": ParameterValue(
+                    LaunchConfiguration("active_view_pose_duration"), value_type=float
+                )
+            },
+            {
+                "active_view_detection_timeout": ParameterValue(
+                    LaunchConfiguration("active_view_detection_timeout"), value_type=float
+                )
+            },
+            {
+                "active_view_fail_on_motion_error": ParameterValue(
+                    LaunchConfiguration("active_view_fail_on_motion_error"), value_type=bool
+                )
+            },
+            {
+                "enable_grasp_fallback": ParameterValue(
+                    LaunchConfiguration("enable_grasp_fallback"), value_type=bool
+                )
+            },
+            {"fallback_grasp_modes": LaunchConfiguration("fallback_grasp_modes")},
+            {
+                "fallback_to_sampled_grasps": ParameterValue(
+                    LaunchConfiguration("fallback_to_sampled_grasps"), value_type=bool
+                )
+            },
+            {
+                "max_grasp_attempts": ParameterValue(
+                    LaunchConfiguration("max_grasp_attempts"), value_type=int
+                )
+            },
+            {
+                "grasp_candidate_timeout": ParameterValue(
+                    LaunchConfiguration("grasp_candidate_timeout"), value_type=float
+                )
+            },
+            {
+                "min_detection_hits": ParameterValue(
+                    LaunchConfiguration("min_detection_hits"), value_type=int
+                )
+            },
+            {
+                "detection_settle_time": ParameterValue(
+                    LaunchConfiguration("detection_settle_time"), value_type=float
+                )
+            },
+        ],
+    )
+
+    return LaunchDescription(
+        [
+            detection_topic_arg,
+            pick_service_name_arg,
+            grasp_candidate_topic_arg,
+            use_grasp_candidates_arg,
+            use_exact_grasp_pose_arg,
+            enable_active_perception_arg,
+            active_view_pose_names_arg,
+            active_view_pose_duration_arg,
+            active_view_detection_timeout_arg,
+            active_view_fail_on_motion_error_arg,
+            enable_grasp_fallback_arg,
+            fallback_grasp_modes_arg,
+            fallback_to_sampled_grasps_arg,
+            max_grasp_attempts_arg,
+            grasp_candidate_timeout_arg,
+            min_detection_hits_arg,
+            detection_settle_time_arg,
+            node,
+        ]
+    )
