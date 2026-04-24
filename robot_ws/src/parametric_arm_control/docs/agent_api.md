@@ -183,8 +183,18 @@ ros2 launch parametric_arm_control vision_pick_pipeline.launch.py \
   enable_active_perception:=true \
   active_view_pose_names:=scan_left,scan_center,scan_right \
   active_view_pose_duration:=5.0 \
-  active_view_detection_timeout:=1.5
+  active_view_detection_timeout:=1.5 \
+  active_view_detection_weight:=1.0 \
+  active_view_grasp_weight:=0.7
 ```
+
+When active perception is enabled, Task Manager visits each named view pose,
+observes fresh detections, waits for matching grasp candidates, and scores the
+view with detection confidence, selected grasp quality, object distance, and a
+small segment-mask bonus. The highest-scoring view supplies both the selected
+object and the grasp candidate used by pick/place. This is not full 3D object
+fusion yet; it is a conservative bridge toward wrist-camera inspection before
+adding TSDF/point-cloud fusion later.
 
 Or start both in one terminal:
 
@@ -217,7 +227,8 @@ Task Manager uses the same detection stabilization and grasp fallback knobs as
 `/pick_detected_object`: `min_detection_hits`, `detection_settle_time`,
 `enable_grasp_fallback`, `fallback_grasp_modes`,
 `fallback_to_sampled_grasps`, `max_grasp_attempts`, and the active perception
-options above.
+options above. Grasp dataset rows include an `activeView` object with the
+selected view, score, summary, and per-view observation records.
 
 Task Manager currently wraps the existing perception and motion services:
 Vision Manager publishes `/recognized_objects`, Target Selector chooses the

@@ -28,6 +28,10 @@ control_task_manager:
     active_view_detection_timeout: 1.5
     active_view_fail_on_motion_error: false
     active_view_rotate_on_retry: true
+    active_view_detection_weight: 1.0
+    active_view_grasp_weight: 0.7
+    active_view_distance_weight: 0.15
+    active_view_segment_bonus: 0.15
     home_pose_name: ready
     home_pose_duration: 5.0
     detection_timeout: 3.0

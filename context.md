@@ -145,6 +145,35 @@ What remains:
 - Train a first model that scores existing grasp candidates before trying a full
   grasp generator.
 
+## Active Perception / Multi-View Grasp Scoring State
+
+Active perception is an opt-in path for later wrist-camera inspection. It does
+not do full 3D reconstruction yet. Instead, Task Manager can visit multiple
+named view poses, observe YOLO/depth detections from each view, collect matching
+grasp candidates, and score the view before pick/place.
+
+Important launch knobs:
+
+```bash
+enable_active_perception:=true
+active_view_pose_names:=scan_left,scan_center,scan_right
+active_view_detection_timeout:=1.5
+active_view_detection_weight:=1.0
+active_view_grasp_weight:=0.7
+active_view_distance_weight:=0.15
+active_view_segment_bonus:=0.15
+```
+
+The highest scoring view supplies both:
+
+- the selected object pose in `base_link`,
+- the grasp candidate array used for final grasp selection.
+
+Each grasp dataset row includes an `activeView` object with selected view,
+selected score, summary text, and per-view observation records. This gives us a
+clean path to compare view policies once the wrist camera and hardware are
+ready.
+
 ## Hybrid Planning State
 
 Launch the visible full sim without camera/perception:

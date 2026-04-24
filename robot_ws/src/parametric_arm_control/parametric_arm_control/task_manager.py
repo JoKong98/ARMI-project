@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 from dataclasses import dataclass
+import math
 import threading
 import time
 from typing import Optional
@@ -39,6 +40,17 @@ class GraspAttempt:
     grasp_candidate: object | None
     use_exact_grasp_pose: bool
     description: str
+
+
+@dataclass
+class ActiveViewObservation:
+    pose_name: str
+    request_time: object
+    selection: object | None
+    grasp_candidates: GraspCandidateArray | None
+    grasp_result: object | None
+    score: float
+    summary: str
 
 
 @dataclass(frozen=True)
@@ -111,6 +123,18 @@ class TaskManager(Node):
         )
         self.active_view_rotate_on_retry = bool(
             self.declare_parameter("active_view_rotate_on_retry", True).value
+        )
+        self.active_view_detection_weight = float(
+            self.declare_parameter("active_view_detection_weight", 1.0).value
+        )
+        self.active_view_grasp_weight = float(
+            self.declare_parameter("active_view_grasp_weight", 0.7).value
+        )
+        self.active_view_distance_weight = float(
+            self.declare_parameter("active_view_distance_weight", 0.15).value
+        )
+        self.active_view_segment_bonus = float(
+            self.declare_parameter("active_view_segment_bonus", 0.15).value
         )
         self.home_pose_name = self.declare_parameter("home_pose_name", "ready").value
         self.home_pose_duration = float(
@@ -682,10 +706,8 @@ class TaskManager(Node):
         return selection, request_time, summary, ErrorCode.NONE
 
     def _select_target_from_active_views(self, context: TaskContext, timeout_sec: float):
-        best_selection = None
-        best_request_time = self.get_clock().now()
-        best_score = -1.0
         summaries = []
+        observations: list[ActiveViewObservation] = []
         per_view_timeout = (
             self.active_view_detection_timeout
             if self.active_view_detection_timeout > 0.0
@@ -718,37 +740,127 @@ class TaskManager(Node):
                     return None, self.get_clock().now(), message, ErrorCode.MOTION_FAILED
                 continue
 
-            self._publish_event(
+            observation = self._observe_active_view(
                 context,
-                TaskState.DETECTING,
-                TaskStep.DETECT_TARGET,
-                30.0,
-                f"Observing target '{context.target_item}' from view '{pose_name}'.",
-            )
-            request_time = self.get_clock().now()
-            selection, summary = self._wait_for_best_selection(
-                request_time,
+                pose_name,
                 min(per_view_timeout, max(0.1, context.deadline() - time.monotonic())),
-                context,
             )
-            summaries.append(f"{pose_name}: {summary}")
-            if selection is None or selection.selected is None:
-                continue
-            score = float(selection.selected.score)
-            if score > best_score:
-                best_selection = selection
-                best_request_time = request_time
-                best_score = score
+            observations.append(observation)
+            summaries.append(f"{pose_name}: {observation.summary}")
 
-        if best_selection is not None:
+        valid_observations = [
+            observation
+            for observation in observations
+            if observation.selection is not None and observation.selection.selected is not None
+        ]
+        if valid_observations:
+            best_observation = max(valid_observations, key=lambda item: item.score)
+            context.active_view_name = best_observation.pose_name
+            context.active_view_score = best_observation.score
+            context.active_view_summary = " | ".join(summaries)
+            context.active_view_observations = [
+                self._active_view_observation_to_dict(observation)
+                for observation in observations
+            ]
+            context.active_view_grasp_candidates = best_observation.grasp_candidates
             return (
-                best_selection,
-                best_request_time,
-                " | ".join(summaries) if summaries else "Active perception selected target.",
+                best_observation.selection,
+                best_observation.request_time,
+                (
+                    f"Active perception selected view '{best_observation.pose_name}' "
+                    f"score={best_observation.score:.2f}. "
+                    + (" | ".join(summaries) if summaries else "")
+                ),
                 ErrorCode.NONE,
             )
         message = "Active perception found no target. " + " | ".join(summaries)
+        context.active_view_summary = message
+        context.active_view_observations = [
+            self._active_view_observation_to_dict(observation)
+            for observation in observations
+        ]
         return None, self.get_clock().now(), message, ErrorCode.TARGET_NOT_FOUND
+
+    def _observe_active_view(
+        self,
+        context: TaskContext,
+        pose_name: str,
+        timeout_sec: float,
+    ) -> ActiveViewObservation:
+        self._publish_event(
+            context,
+            TaskState.DETECTING,
+            TaskStep.DETECT_TARGET,
+            30.0,
+            f"Observing target '{context.target_item}' from view '{pose_name}'.",
+        )
+        request_time = self.get_clock().now()
+        selection, detection_summary = self._wait_for_best_selection(
+            request_time,
+            timeout_sec,
+            context,
+        )
+        if selection is None or selection.selected is None:
+            return ActiveViewObservation(
+                pose_name=pose_name,
+                request_time=request_time,
+                selection=selection,
+                grasp_candidates=None,
+                grasp_result=None,
+                score=-1.0,
+                summary=detection_summary,
+            )
+
+        grasp_candidates = None
+        grasp_result = None
+        if self.use_grasp_candidates:
+            grasp_candidates = self._wait_for_fresh_grasp_candidates(
+                request_time,
+                min(
+                    self.grasp_candidate_timeout,
+                    max(0.05, context.deadline() - time.monotonic()),
+                ),
+                context,
+            )
+            grasp_result = self.grasp_selector.select(
+                grasp_candidates,
+                context.target_item,
+                selection.selected,
+                self.grasp_mode,
+            )
+
+        score = self._score_active_view(selection, grasp_result)
+        grasp_summary = ""
+        if grasp_result is not None:
+            grasp_summary = f" {grasp_result.reason}"
+        return ActiveViewObservation(
+            pose_name=pose_name,
+            request_time=request_time,
+            selection=selection,
+            grasp_candidates=grasp_candidates,
+            grasp_result=grasp_result,
+            score=score,
+            summary=f"{detection_summary}{grasp_summary} view_score={score:.2f}.",
+        )
+
+    def _score_active_view(self, selection, grasp_result) -> float:
+        if selection is None or selection.selected is None:
+            return -1.0
+        detection = selection.selected
+        distance = TargetSelector._distance(detection)
+        distance_score = max(0.0, 1.0 - min(distance / 0.75, 1.0))
+        grasp_quality = 0.0
+        segment_bonus = 0.0
+        if grasp_result is not None and grasp_result.selected is not None:
+            grasp_quality = float(grasp_result.selected.quality)
+            if grasp_result.selected.source == "segment_mask":
+                segment_bonus = 1.0
+        return (
+            self.active_view_detection_weight * float(detection.score)
+            + self.active_view_grasp_weight * grasp_quality
+            + self.active_view_distance_weight * distance_score
+            + self.active_view_segment_bonus * segment_bonus
+        )
 
     def _wait_for_best_selection(self, request_time, timeout_sec: float, context: Optional[TaskContext] = None):
         deadline = self.get_clock().now() + Duration(seconds=timeout_sec)
@@ -1050,10 +1162,25 @@ class TaskManager(Node):
         context.selected_grasp_type = ""
         context.selected_grasp_quality = 0.0
         context.selected_grasp_source = ""
+        context.active_view_name = ""
+        context.active_view_score = 0.0
+        context.active_view_summary = ""
+        context.active_view_observations = []
+        context.active_view_grasp_candidates = None
 
     def _select_grasp_candidate(self, context: TaskContext, request_time):
         if not self.use_grasp_candidates:
             return self.grasp_selector.select(None, context.target_item, context.selected_target)
+        if (
+            self.enable_active_perception
+            and context.active_view_grasp_candidates is not None
+        ):
+            return self.grasp_selector.select(
+                context.active_view_grasp_candidates,
+                context.target_item,
+                context.selected_target,
+                self.grasp_mode,
+            )
         candidates = self._wait_for_fresh_grasp_candidates(
             request_time,
             min(
@@ -1169,9 +1296,54 @@ class TaskManager(Node):
                 "planMode": "execute" if context.execute else "plan_only",
                 "useGraspCandidates": self.use_grasp_candidates,
                 "fallbackEnabled": self.enable_grasp_fallback,
+                "activeView": {
+                    "enabled": self.enable_active_perception,
+                    "selectedView": context.active_view_name,
+                    "selectedScore": context.active_view_score,
+                    "summary": context.active_view_summary,
+                    "observations": context.active_view_observations,
+                },
             },
         )
         self.get_logger().info(f"Recorded grasp dataset attempt {attempt_id}")
+
+    @staticmethod
+    def _active_view_observation_to_dict(observation: ActiveViewObservation) -> dict:
+        selected = None
+        if observation.selection is not None and observation.selection.selected is not None:
+            detection = observation.selection.selected
+            position = detection.pose.pose.position
+            selected = {
+                "label": detection.label,
+                "score": float(detection.score),
+                "position": {
+                    "x": float(position.x),
+                    "y": float(position.y),
+                    "z": float(position.z),
+                },
+                "distance": TargetSelector._distance(detection),
+            }
+
+        grasp = None
+        if (
+            observation.grasp_result is not None
+            and observation.grasp_result.selected is not None
+        ):
+            candidate = observation.grasp_result.selected
+            grasp = {
+                "type": candidate.grasp_type,
+                "quality": float(candidate.quality),
+                "source": candidate.source,
+                "score": float(candidate.score),
+            }
+
+        return {
+            "view": observation.pose_name,
+            "score": float(observation.score),
+            "selectedObject": selected,
+            "selectedGrasp": grasp,
+            "summary": observation.summary,
+        }
 
     @staticmethod
     def _append_grasp_attempt(

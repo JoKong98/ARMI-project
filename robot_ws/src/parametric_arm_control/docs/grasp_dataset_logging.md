@@ -97,6 +97,11 @@ Each row in `grasp_attempts.jsonl` contains:
 - `plannerSuccess`
 - `plannerMessage`
 - `errorCode`
+- `extra.activeView`
+  - enabled
+  - selectedView
+  - selectedScore
+  - per-view observations
 - empty hardware label fields:
   - `labelStatus: unlabeled`
   - `humanLabel`

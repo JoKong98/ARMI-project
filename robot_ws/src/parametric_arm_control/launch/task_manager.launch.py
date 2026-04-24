@@ -82,6 +82,26 @@ def generate_launch_description():
         default_value="true",
         description="Start active perception from the next named view pose on each task retry.",
     )
+    active_view_detection_weight_arg = DeclareLaunchArgument(
+        "active_view_detection_weight",
+        default_value="1.0",
+        description="Active perception score weight for detection confidence.",
+    )
+    active_view_grasp_weight_arg = DeclareLaunchArgument(
+        "active_view_grasp_weight",
+        default_value="0.7",
+        description="Active perception score weight for selected grasp quality.",
+    )
+    active_view_distance_weight_arg = DeclareLaunchArgument(
+        "active_view_distance_weight",
+        default_value="0.15",
+        description="Active perception score weight for nearer base_link target positions.",
+    )
+    active_view_segment_bonus_arg = DeclareLaunchArgument(
+        "active_view_segment_bonus",
+        default_value="0.15",
+        description="Active perception score bonus for segment-mask grasp candidates.",
+    )
     enable_grasp_fallback_arg = DeclareLaunchArgument(
         "enable_grasp_fallback",
         default_value="true",
@@ -178,6 +198,18 @@ def generate_launch_description():
                 "active_view_rotate_on_retry": ParameterValue(
                     LaunchConfiguration("active_view_rotate_on_retry"), value_type=bool
                 ),
+                "active_view_detection_weight": ParameterValue(
+                    LaunchConfiguration("active_view_detection_weight"), value_type=float
+                ),
+                "active_view_grasp_weight": ParameterValue(
+                    LaunchConfiguration("active_view_grasp_weight"), value_type=float
+                ),
+                "active_view_distance_weight": ParameterValue(
+                    LaunchConfiguration("active_view_distance_weight"), value_type=float
+                ),
+                "active_view_segment_bonus": ParameterValue(
+                    LaunchConfiguration("active_view_segment_bonus"), value_type=float
+                ),
                 "enable_grasp_fallback": ParameterValue(
                     LaunchConfiguration("enable_grasp_fallback"), value_type=bool
                 ),
@@ -220,10 +252,14 @@ def generate_launch_description():
             enable_active_perception_arg,
             active_view_pose_names_arg,
             active_view_pose_duration_arg,
-            active_view_detection_timeout_arg,
-            active_view_fail_on_motion_error_arg,
-            active_view_rotate_on_retry_arg,
-            enable_grasp_fallback_arg,
+        active_view_detection_timeout_arg,
+        active_view_fail_on_motion_error_arg,
+        active_view_rotate_on_retry_arg,
+        active_view_detection_weight_arg,
+        active_view_grasp_weight_arg,
+        active_view_distance_weight_arg,
+        active_view_segment_bonus_arg,
+        enable_grasp_fallback_arg,
             fallback_grasp_modes_arg,
             fallback_to_sampled_grasps_arg,
             max_grasp_attempts_arg,

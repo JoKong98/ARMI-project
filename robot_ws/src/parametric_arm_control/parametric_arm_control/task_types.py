@@ -3,7 +3,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import List, Optional
+from typing import Any, List, Optional
 
 from geometry_msgs.msg import Point
 from parametric_arm_interfaces.msg import DetectedObject
@@ -214,6 +214,11 @@ class TaskContext:
     selected_grasp_type: str = ""
     selected_grasp_quality: float = 0.0
     selected_grasp_source: str = ""
+    active_view_name: str = ""
+    active_view_score: float = 0.0
+    active_view_summary: str = ""
+    active_view_observations: List[dict[str, Any]] = field(default_factory=list)
+    active_view_grasp_candidates: Any = None
     start_time: float = field(default_factory=time.monotonic)
 
     @classmethod
