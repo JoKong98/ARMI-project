@@ -1,8 +1,14 @@
 # Robot Arm MoveIt 2 Context
 
-Last updated: 2026-04-21, Asia/Seoul
+Last updated: 2026-04-24, Asia/Seoul
 
 Workspace: `/home/ascroid/robot_ws`
+
+Git repo: `/home/ascroid/ssafy/S14P31A208`
+
+Current development branch for grasp dataset work:
+
+- `feat/grasp-dataset-logging`
 
 ## Current Goal
 
@@ -78,6 +84,66 @@ Likely future candidates:
 - Static obstacle snapshot service exists:
   - `/snapshot_static_obstacles`
   - `/clear_static_obstacles`
+
+## Grasp Dataset Logging State
+
+The stack now records grasp planning attempts for future learned grasp scoring.
+This works without hardware because it logs perception, selected grasp candidate,
+and MoveIt/MTC planner result first. Real hardware success/failure labels can be
+added later by `attemptId`.
+
+Default attempt log:
+
+```bash
+~/robot_ws/task_logs/grasp_dataset/grasp_attempts.jsonl
+```
+
+Default label log:
+
+```bash
+~/robot_ws/task_logs/grasp_dataset/grasp_labels.jsonl
+```
+
+Watch attempts:
+
+```bash
+tail -f ~/robot_ws/task_logs/grasp_dataset/grasp_attempts.jsonl
+```
+
+Add a real hardware label later:
+
+```bash
+ros2 run parametric_arm_control grasp_dataset_labeler \
+  --attempt-id <attempt-id> \
+  --label success \
+  --notes "cup lifted without slip" \
+  --operator ascroid
+```
+
+Detailed document:
+
+```bash
+less ~/robot_ws/src/parametric_arm_control/docs/grasp_dataset_logging.md
+```
+
+What is done:
+
+- `GraspDatasetLogger` writes append-only JSONL samples.
+- Task Manager `/control_task` logs each grasp attempt.
+- Direct `/pick_detected_object` logs each grasp attempt.
+- `grasp_dataset_labeler` appends post-hoc labels without modifying raw samples.
+- Launch options:
+  - `grasp_dataset_log_enabled`
+  - `grasp_dataset_dir`
+
+What remains:
+
+- Add a dataset summary/export helper.
+- Optionally save RGB/depth crops per attempt.
+- After hardware exists, add motor/gripper feedback and real success/failure
+  labels.
+- Train a first model that scores existing grasp candidates before trying a full
+  grasp generator.
 
 ## Hybrid Planning State
 
