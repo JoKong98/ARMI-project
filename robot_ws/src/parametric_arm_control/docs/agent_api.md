@@ -146,6 +146,31 @@ ros2 launch parametric_arm_control vision_pick_pipeline.launch.py \
   max_grasp_attempts:=3
 ```
 
+Every grasp attempt can also be logged as a training sample for a future learned
+grasp scorer. The log is append-only JSONL and is enabled by default in the
+vision demo and Task Manager launches:
+
+```bash
+tail -f ~/robot_ws/task_logs/grasp_dataset/grasp_attempts.jsonl
+```
+
+Each row has an `attemptId`, detected object pose/bbox, selected grasp candidate
+pose, approach vector, object size estimate, planner result, and empty hardware
+label fields. After the real arm tries a grasp, add a human label without
+rewriting the raw attempt log:
+
+```bash
+ros2 run parametric_arm_control grasp_dataset_labeler \
+  --attempt-id <attempt-id-from-jsonl> \
+  --label success \
+  --notes "cup lifted without slip" \
+  --operator ascroid
+```
+
+Labels are stored in
+`~/robot_ws/task_logs/grasp_dataset/grasp_labels.jsonl`. A later training script
+can join `grasp_attempts.jsonl` and `grasp_labels.jsonl` by `attemptId`.
+
 For later wrist-camera work, active perception is available as an opt-in path.
 It is disabled by default and only becomes useful after named scan poses and
 camera placement are finalized:

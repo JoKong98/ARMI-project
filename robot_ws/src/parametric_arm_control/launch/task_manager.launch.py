@@ -127,6 +127,16 @@ def generate_launch_description():
         default_value="/home/ascroid/robot_ws/task_logs/snapshots",
         description="Directory where task evidence snapshots are stored.",
     )
+    grasp_dataset_log_enabled_arg = DeclareLaunchArgument(
+        "grasp_dataset_log_enabled",
+        default_value="true",
+        description="Write grasp attempt samples for later hardware success/failure labeling.",
+    )
+    grasp_dataset_dir_arg = DeclareLaunchArgument(
+        "grasp_dataset_dir",
+        default_value="/home/ascroid/robot_ws/task_logs/grasp_dataset",
+        description="Directory where grasp learning JSONL samples are stored.",
+    )
 
     node = Node(
         package="parametric_arm_control",
@@ -189,6 +199,10 @@ def generate_launch_description():
                 ),
                 "snapshot_image_topic": LaunchConfiguration("snapshot_image_topic"),
                 "snapshot_dir": LaunchConfiguration("snapshot_dir"),
+                "grasp_dataset_log_enabled": ParameterValue(
+                    LaunchConfiguration("grasp_dataset_log_enabled"), value_type=bool
+                ),
+                "grasp_dataset_dir": LaunchConfiguration("grasp_dataset_dir"),
             },
         ],
     )
@@ -218,6 +232,8 @@ def generate_launch_description():
             detection_settle_time_arg,
             snapshot_image_topic_arg,
             snapshot_dir_arg,
+            grasp_dataset_log_enabled_arg,
+            grasp_dataset_dir_arg,
             node,
         ]
     )

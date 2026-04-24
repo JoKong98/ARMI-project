@@ -18,6 +18,7 @@ from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from std_srvs.srv import Trigger
 
+from parametric_arm_control.grasp_dataset_logger import GraspDatasetLogger
 from parametric_arm_control.grasp_candidate_selector import GraspCandidateSelector
 from parametric_arm_control.result_publisher import ResultPublisher
 from parametric_arm_control.safety_monitor import SafetyMonitor
@@ -189,6 +190,12 @@ class TaskManager(Node):
         self.snapshot_dir = self.declare_parameter(
             "snapshot_dir", "/home/ascroid/robot_ws/task_logs/snapshots"
         ).value
+        self.grasp_dataset_log_enabled = bool(
+            self.declare_parameter("grasp_dataset_log_enabled", True).value
+        )
+        self.grasp_dataset_dir = self.declare_parameter(
+            "grasp_dataset_dir", "/home/ascroid/robot_ws/task_logs/grasp_dataset"
+        ).value
         self.default_delivery_position = self._point_from_params(
             "default_delivery", 0.32, 0.30, -0.001
         )
@@ -217,6 +224,11 @@ class TaskManager(Node):
             image_topic=self.snapshot_image_topic,
             snapshot_dir=self.snapshot_dir,
             enabled=self.snapshot_enabled,
+        )
+        self.grasp_dataset_logger = GraspDatasetLogger(
+            self,
+            enabled=self.grasp_dataset_log_enabled,
+            dataset_dir=self.grasp_dataset_dir,
         )
 
         self.pick_place_client = self.create_client(
@@ -490,6 +502,16 @@ class TaskManager(Node):
                     return failure
                 if pick_response is not None and pick_response.success:
                     message = pick_response.message or "Task completed."
+                    self._record_grasp_dataset_attempt(
+                        context,
+                        delivery_position,
+                        attempt,
+                        attempt_index,
+                        len(attempts),
+                        True,
+                        message,
+                        ErrorCode.NONE,
+                    )
                     self._publish_event(
                         context,
                         TaskState.COMPLETED,
@@ -511,6 +533,16 @@ class TaskManager(Node):
                 attempt_error_codes.append(error_code)
                 last_message = error_message
                 last_error_code = error_code
+                self._record_grasp_dataset_attempt(
+                    context,
+                    delivery_position,
+                    attempt,
+                    attempt_index,
+                    len(attempts),
+                    False,
+                    error_message,
+                    error_code,
+                )
                 self._publish_event(
                     context,
                     TaskState.PLANNING,
@@ -1098,6 +1130,48 @@ class TaskManager(Node):
             context.selected_grasp_type = f"sampled_{attempt.grasp_mode}"
             context.selected_grasp_quality = 0.0
             context.selected_grasp_source = "mtc_sampled"
+
+    def _record_grasp_dataset_attempt(
+        self,
+        context: TaskContext,
+        delivery_position: Point,
+        attempt: GraspAttempt,
+        attempt_index: int,
+        total_attempts: int,
+        planner_success: bool,
+        planner_message: str,
+        error_code: ErrorCode,
+    ) -> None:
+        if context.selected_target is None:
+            return
+        attempt_id = self.grasp_dataset_logger.record_attempt(
+            source_node=self.get_name(),
+            request_id=context.request_id,
+            session_id=context.session_id,
+            task_type=context.task_type.value,
+            target_item=context.target_item,
+            delivery_zone=context.delivery_zone,
+            delivery_position=delivery_position,
+            execute=context.execute,
+            retry_count=context.retry_count,
+            attempt_index=attempt_index,
+            total_attempts=total_attempts,
+            attempt_description=attempt.description,
+            grasp_mode=attempt.grasp_mode,
+            use_exact_grasp_pose=attempt.use_exact_grasp_pose,
+            detection=context.selected_target,
+            grasp_candidate=attempt.grasp_candidate,
+            planner_success=planner_success,
+            planner_message=planner_message,
+            error_code=error_code.value,
+            snapshot_path=context.snapshot_path,
+            extra={
+                "planMode": "execute" if context.execute else "plan_only",
+                "useGraspCandidates": self.use_grasp_candidates,
+                "fallbackEnabled": self.enable_grasp_fallback,
+            },
+        )
+        self.get_logger().info(f"Recorded grasp dataset attempt {attempt_id}")
 
     @staticmethod
     def _append_grasp_attempt(

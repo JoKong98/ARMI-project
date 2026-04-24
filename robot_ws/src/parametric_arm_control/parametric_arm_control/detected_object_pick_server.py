@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 import threading
 from typing import Optional
+import uuid
 
 import rclpy
 from geometry_msgs.msg import Point
@@ -20,6 +21,7 @@ from rclpy.duration import Duration
 from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.node import Node
 
+from parametric_arm_control.grasp_dataset_logger import GraspDatasetLogger
 from parametric_arm_control.grasp_candidate_selector import GraspCandidateSelector
 
 
@@ -99,6 +101,12 @@ class DetectedObjectPickServer(Node):
         self.max_grasp_position_distance = float(
             self.declare_parameter("max_grasp_position_distance", 0.18).value
         )
+        self.grasp_dataset_log_enabled = bool(
+            self.declare_parameter("grasp_dataset_log_enabled", True).value
+        )
+        self.grasp_dataset_dir = self.declare_parameter(
+            "grasp_dataset_dir", "/home/ascroid/robot_ws/task_logs/grasp_dataset"
+        ).value
 
         self.latest_detections: Optional[DetectedObjectArray] = None
         self.latest_detection_time = None
@@ -109,6 +117,11 @@ class DetectedObjectPickServer(Node):
         self.grasp_selector = GraspCandidateSelector(
             min_quality=self.min_grasp_quality,
             max_position_distance=self.max_grasp_position_distance,
+        )
+        self.grasp_dataset_logger = GraspDatasetLogger(
+            self,
+            enabled=self.grasp_dataset_log_enabled,
+            dataset_dir=self.grasp_dataset_dir,
         )
 
         self.detection_subscription = self.create_subscription(
@@ -158,6 +171,7 @@ class DetectedObjectPickServer(Node):
     def _handle_pick_request(
         self, request: PickDetectedObject.Request, response: PickDetectedObject.Response
     ) -> PickDetectedObject.Response:
+        request_id = f"direct-pick-{uuid.uuid4()}"
         requested_label = request.label.strip()
         detection_timeout = request.detection_timeout if request.detection_timeout > 0.0 else 3.0
 
@@ -216,21 +230,100 @@ class DetectedObjectPickServer(Node):
             )
             pick_response = self._call_pick_place(request, match, attempt)
             if pick_response is None:
+                self._record_grasp_dataset_attempt(
+                    request_id,
+                    request,
+                    requested_label,
+                    match,
+                    attempt,
+                    index,
+                    len(attempts),
+                    False,
+                    f"Service is not available: {self.pick_place_service}",
+                    "SERVICE_UNAVAILABLE",
+                )
                 response.success = False
                 response.message = f"Service is not available: {self.pick_place_service}"
                 return response
             if pick_response.success:
+                self._record_grasp_dataset_attempt(
+                    request_id,
+                    request,
+                    requested_label,
+                    match,
+                    attempt,
+                    index,
+                    len(attempts),
+                    True,
+                    pick_response.message,
+                    "",
+                )
                 response.success = True
                 response.message = (
                     f"{pick_response.message} "
                     f"(grasp attempt: {attempt.description})"
                 )
                 return response
+            self._record_grasp_dataset_attempt(
+                request_id,
+                request,
+                requested_label,
+                match,
+                attempt,
+                index,
+                len(attempts),
+                False,
+                pick_response.message,
+                "MOTION_FAILED",
+            )
             failure_messages.append(f"{attempt.description}: {pick_response.message}")
 
         response.success = False
         response.message = "All grasp attempts failed. " + " | ".join(failure_messages)
         return response
+
+    def _record_grasp_dataset_attempt(
+        self,
+        request_id: str,
+        request: PickDetectedObject.Request,
+        requested_label: str,
+        detection: DetectedObject,
+        attempt: GraspAttempt,
+        attempt_index: int,
+        total_attempts: int,
+        planner_success: bool,
+        planner_message: str,
+        error_code: str,
+    ) -> None:
+        attempt_id = self.grasp_dataset_logger.record_attempt(
+            source_node=self.get_name(),
+            request_id=request_id,
+            session_id="",
+            task_type="PICK_DETECTED_OBJECT",
+            target_item=requested_label,
+            delivery_zone="",
+            delivery_position=request.place_position,
+            execute=request.execute,
+            retry_count=0,
+            attempt_index=attempt_index,
+            total_attempts=total_attempts,
+            attempt_description=attempt.description,
+            grasp_mode=attempt.grasp_mode,
+            use_exact_grasp_pose=attempt.use_exact_grasp_pose,
+            detection=detection,
+            grasp_candidate=attempt.grasp_candidate,
+            planner_success=planner_success,
+            planner_message=planner_message,
+            error_code=error_code,
+            extra={
+                "placeZIsSurface": bool(request.place_z_is_surface),
+                "objectZIsSurface": bool(request.object_z_is_surface),
+                "publishSolution": bool(request.publish_solution),
+                "angleDelta": float(request.angle_delta),
+                "maxSolutions": int(request.max_solutions),
+            },
+        )
+        self.get_logger().info(f"Recorded grasp dataset attempt {attempt_id}")
 
     def _move_to_named_pose(self, pose_name: str, duration: float):
         if not self.named_pose_client.wait_for_service(timeout_sec=2.0):

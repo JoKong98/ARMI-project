@@ -61,6 +61,8 @@ control_task_manager:
     execute_delay: 0.0
     event_log_enabled: true
     event_log_dir: /home/ascroid/robot_ws/task_logs
+    grasp_dataset_log_enabled: true
+    grasp_dataset_dir: /home/ascroid/robot_ws/task_logs/grasp_dataset
     snapshot_enabled: true
     snapshot_image_topic: /recognized_objects/annotated_image
     snapshot_dir: /home/ascroid/robot_ws/task_logs/snapshots

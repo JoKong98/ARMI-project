@@ -168,6 +168,16 @@ def generate_launch_description():
         default_value="0.8",
         description="Minimum seconds to observe detections before early pick target selection.",
     )
+    grasp_dataset_log_enabled_arg = DeclareLaunchArgument(
+        "grasp_dataset_log_enabled",
+        default_value="true",
+        description="Write grasp attempt JSONL samples for later real-world labeling.",
+    )
+    grasp_dataset_dir_arg = DeclareLaunchArgument(
+        "grasp_dataset_dir",
+        default_value="/home/ascroid/robot_ws/task_logs/grasp_dataset",
+        description="Directory where grasp learning samples are stored.",
+    )
     confidence_threshold_arg = DeclareLaunchArgument(
         "confidence_threshold",
         default_value="0.40",
@@ -311,6 +321,8 @@ def generate_launch_description():
             "max_grasp_attempts": LaunchConfiguration("max_grasp_attempts"),
             "min_detection_hits": LaunchConfiguration("min_detection_hits"),
             "detection_settle_time": LaunchConfiguration("detection_settle_time"),
+            "grasp_dataset_log_enabled": LaunchConfiguration("grasp_dataset_log_enabled"),
+            "grasp_dataset_dir": LaunchConfiguration("grasp_dataset_dir"),
         }.items(),
     )
     task_manager = IncludeLaunchDescription(
@@ -333,6 +345,8 @@ def generate_launch_description():
             "max_grasp_attempts": LaunchConfiguration("max_grasp_attempts"),
             "min_detection_hits": LaunchConfiguration("min_detection_hits"),
             "detection_settle_time": LaunchConfiguration("detection_settle_time"),
+            "grasp_dataset_log_enabled": LaunchConfiguration("grasp_dataset_log_enabled"),
+            "grasp_dataset_dir": LaunchConfiguration("grasp_dataset_dir"),
         }.items(),
         condition=IfCondition(LaunchConfiguration("use_task_manager")),
     )
@@ -403,6 +417,8 @@ def generate_launch_description():
             max_grasp_attempts_arg,
             min_detection_hits_arg,
             detection_settle_time_arg,
+            grasp_dataset_log_enabled_arg,
+            grasp_dataset_dir_arg,
             confidence_threshold_arg,
             publish_rate_hz_arg,
             max_depth_m_arg,

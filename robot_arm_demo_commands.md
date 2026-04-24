@@ -763,7 +763,37 @@ ros2 service list
 ros2 node list
 ```
 
-## 14. GIF/영상 녹화 팁
+## 14. Grasp 학습 데이터 로그
+
+실물 로봇팔이 나오면 pick/place 시도마다 grasp 학습용 JSONL이 쌓인다.
+
+```bash
+tail -f ~/robot_ws/task_logs/grasp_dataset/grasp_attempts.jsonl
+```
+
+각 row의 `attemptId`를 확인한 뒤 실제 파지 결과를 라벨링한다.
+
+```bash
+ros2 run parametric_arm_control grasp_dataset_labeler \
+  --attempt-id <attempt-id> \
+  --label success \
+  --notes "cup lifted without slip" \
+  --operator ascroid
+```
+
+라벨은 별도 파일에 누적된다.
+
+```bash
+tail -f ~/robot_ws/task_logs/grasp_dataset/grasp_labels.jsonl
+```
+
+로그를 끄고 싶으면 launch에 아래 옵션을 추가한다.
+
+```bash
+grasp_dataset_log_enabled:=false
+```
+
+## 15. GIF/영상 녹화 팁
 
 화면 녹화는 OBS Studio를 쓰는 것이 가장 안정적이다. 녹화 파일을 `mp4`로 만든 뒤 GIF로 변환한다.
 
@@ -794,7 +824,7 @@ ffmpeg -i demo.mp4 \
 5. `--carry-upright`로 컵 자세 유지 constraint 설명하기.
 6. Mock E2E 또는 gRPC task request로 제어 PC 요청 처리 흐름 보여주기.
 
-## 15. 발표용 한 줄 설명
+## 16. 발표용 한 줄 설명
 
 7DOF 구조:
 

@@ -29,6 +29,7 @@ setup(
             "collision_box_client = parametric_arm_control.collision_box_client:main",
             "control_task_e2e_smoke = parametric_arm_control.control_task_e2e_smoke:main",
             "detected_object_pick_server = parametric_arm_control.detected_object_pick_server:main",
+            "grasp_dataset_labeler = parametric_arm_control.grasp_dataset_logger:main",
             "grpc_task_client = parametric_arm_control.grpc_task_client:main",
             "grpc_task_server = parametric_arm_control.grpc_task_server:main",
             "hybrid_named_pose_client = parametric_arm_control.hybrid_named_pose_client:main",
