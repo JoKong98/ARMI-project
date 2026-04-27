@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -20,29 +19,11 @@ class ArmiHomeScreen extends StatefulWidget {
 class _ArmiHomeScreenState extends State<ArmiHomeScreen> {
   ArmiFlowScreen _currentScreen = ArmiFlowScreen.home;
   QuickRequest? _selectedRequest;
-  AssistantUiState _previewState = AssistantUiState.idle;
-  late DateTime _now;
-  Timer? _timer;
-
-  static const _actions = QuickRequest.values;
-
-  @override
-  void initState() {
-    super.initState();
-    _now = DateTime.now();
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!mounted) {
-        return;
-      }
-      setState(() {
-        _now = DateTime.now();
-      });
-    });
-  }
+  final TextEditingController _noteController = TextEditingController();
 
   @override
   void dispose() {
-    _timer?.cancel();
+    _noteController.dispose();
     super.dispose();
   }
 
@@ -65,16 +46,15 @@ class _ArmiHomeScreenState extends State<ArmiHomeScreen> {
     });
   }
 
-  void _openMedicalNote({QuickRequest? request}) {
+  void _openDirectInput() {
     setState(() {
-      _selectedRequest = request ?? _selectedRequest ?? QuickRequest.directInput;
-      _currentScreen = ArmiFlowScreen.medicalNote;
+      _currentScreen = ArmiFlowScreen.directInput;
     });
   }
 
-  void _openEmotionPreview() {
+  void _openRetry() {
     setState(() {
-      _currentScreen = ArmiFlowScreen.emotionPreview;
+      _currentScreen = ArmiFlowScreen.retry;
     });
   }
 
@@ -84,115 +64,68 @@ class _ArmiHomeScreenState extends State<ArmiHomeScreen> {
     });
   }
 
-  void _handleQuickAction(QuickRequest request) {
-    if (request == QuickRequest.directInput) {
-      _openMedicalNote(request: request);
+  void _submitDirectInput() {
+    final text = _noteController.text.trim();
+    if (text.isEmpty) {
+      _openRetry();
       return;
     }
-    _openProgress(request);
+
+    _openProgress(QuickRequest.directInput);
   }
 
-  void _handleFlowNavigation(ArmiFlowScreen screen) {
-    switch (screen) {
-      case ArmiFlowScreen.home:
-        _goHome();
-      case ArmiFlowScreen.listening:
-        _openListening();
-      case ArmiFlowScreen.progress:
-        _openProgress(_selectedRequest ?? QuickRequest.phone);
-      case ArmiFlowScreen.medicalNote:
-        _openMedicalNote(
-          request: _selectedRequest ?? QuickRequest.directInput,
-        );
-      case ArmiFlowScreen.emotionPreview:
-        _openEmotionPreview();
-      case ArmiFlowScreen.emergency:
-        _openEmergency();
-    }
-  }
+  QuickRequest get _activeRequest => _selectedRequest ?? QuickRequest.water;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: ArmiColors.pageBackground,
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final metrics = _TabletMetrics.fromConstraints(constraints);
+            final metrics = _ScreenMetrics.fromConstraints(constraints);
 
-            return Container(
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Color(0xFFFFFFFF),
-                    Color(0xFFF9FCFF),
-                  ],
-                ),
-              ),
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                  metrics.horizontalPadding,
-                  metrics.verticalPadding,
-                  metrics.horizontalPadding,
-                  metrics.verticalPadding,
-                ),
-                child: Column(
-                  children: [
-                    _TopBar(
-                      metrics: metrics,
-                      now: _now,
-                      onEmergencyTap: _openEmergency,
-                    ),
-                    SizedBox(height: metrics.headerGap),
-                    SizedBox(
-                      height: metrics.flowNavHeight,
-                      child: _FlowStageNav(
-                        currentScreen: _currentScreen,
-                        onSelect: _handleFlowNavigation,
-                      ),
-                    ),
-                    SizedBox(height: metrics.flowNavGap),
-                    Expanded(
-                      child: AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 260),
-                        switchInCurve: Curves.easeOutCubic,
-                        switchOutCurve: Curves.easeInCubic,
-                        child: KeyedSubtree(
-                          key: ValueKey(_currentScreen),
-                          child: _buildScreenContent(metrics),
+            return Padding(
+              padding: EdgeInsets.all(metrics.outerPadding),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(metrics.panelRadius),
+                child: Container(
+                  decoration: const BoxDecoration(
+                    color: ArmiColors.background,
+                  ),
+                  child: Stack(
+                    children: [
+                      _BackgroundDecor(metrics: metrics),
+                      Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          metrics.innerPadding,
+                          metrics.innerPadding,
+                          metrics.innerPadding,
+                          metrics.innerPadding,
                         ),
-                      ),
-                    ),
-                    SizedBox(height: metrics.bottomGap),
-                    SizedBox(
-                      height: metrics.quickActionsHeight,
-                      child: Row(
-                        children: [
-                          for (var i = 0; i < _actions.length; i++) ...[
+                        child: Column(
+                          children: [
+                            _TopBar(
+                              metrics: metrics,
+                              onNurseCallTap: _openEmergency,
+                            ),
+                            SizedBox(height: metrics.topGap),
                             Expanded(
-                              child: QuickActionButton(
-                                label: _actions[i].label,
-                                icon: _actions[i].icon,
-                                accentColor: _actions[i].accentColor,
-                                backgroundColor: _actions[i].backgroundColor,
-                                isSelected: _selectedRequest == _actions[i] &&
-                                    (_currentScreen == ArmiFlowScreen.progress ||
-                                        _currentScreen == ArmiFlowScreen.medicalNote),
-                                size: Size(
-                                  metrics.quickActionWidth,
-                                  metrics.quickActionsHeight,
+                              child: AnimatedSwitcher(
+                                duration: const Duration(milliseconds: 260),
+                                switchInCurve: Curves.easeOutCubic,
+                                switchOutCurve: Curves.easeInCubic,
+                                child: KeyedSubtree(
+                                  key: ValueKey(_currentScreen),
+                                  child: _buildCurrentScreen(metrics),
                                 ),
-                                onTap: () => _handleQuickAction(_actions[i]),
                               ),
                             ),
-                            if (i != _actions.length - 1)
-                              SizedBox(width: metrics.quickActionGap),
                           ],
-                        ],
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             );
@@ -202,528 +135,217 @@ class _ArmiHomeScreenState extends State<ArmiHomeScreen> {
     );
   }
 
-  Widget _buildScreenContent(_TabletMetrics metrics) {
+  Widget _buildCurrentScreen(_ScreenMetrics metrics) {
     switch (_currentScreen) {
       case ArmiFlowScreen.home:
-        return _buildHomeContent(metrics);
+        return _buildHomeScreen(metrics);
       case ArmiFlowScreen.listening:
-        return _buildListeningContent(metrics);
+        return _buildListeningScreen(metrics);
       case ArmiFlowScreen.progress:
-        return _buildProgressContent(metrics);
-      case ArmiFlowScreen.medicalNote:
-        return _buildMedicalNoteContent(metrics);
-      case ArmiFlowScreen.emotionPreview:
-        return _buildEmotionPreviewContent(metrics);
+        return _buildProgressScreen(metrics, _activeRequest);
+      case ArmiFlowScreen.directInput:
+        return _buildDirectInputScreen(metrics);
+      case ArmiFlowScreen.retry:
+        return _buildRetryScreen(metrics);
       case ArmiFlowScreen.emergency:
-        return _buildEmergencyContent(metrics);
+        return _buildEmergencyScreen(metrics);
     }
   }
 
-  Widget _buildHomeContent(_TabletMetrics metrics) {
-    return _CenteredScrollable(
-      maxWidth: metrics.centerMaxWidth,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: _openListening,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            AdaptiveAiCore(
-              state: AssistantUiState.idle,
-              size: metrics.coreDiameter,
-            ),
-            SizedBox(height: metrics.subMessageGap),
-            Text(
-              '기본 대기 화면',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: metrics.subtitleSize,
-                fontWeight: FontWeight.w700,
-                color: ArmiColors.primary,
-              ),
-            ),
-            SizedBox(height: metrics.messageGap),
-            Text(
-              '무엇을 도와드릴까요?',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: metrics.titleSize,
-                height: 1.08,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -1.1,
-                color: ArmiColors.textPrimary,
-              ),
-            ),
-            SizedBox(height: metrics.subMessageGap),
-            Text(
-              '화면을 눌러 말씀하시거나 아래 버튼으로 바로 요청할 수 있어요',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: metrics.subtitleSize,
-                height: 1.3,
-                fontWeight: FontWeight.w600,
-                color: ArmiColors.textSecondary,
-              ),
-            ),
-            SizedBox(height: metrics.contextButtonGap),
-            Wrap(
-              alignment: WrapAlignment.center,
-              spacing: metrics.contextButtonGap,
-              runSpacing: metrics.contextButtonGap,
-              children: [
-                _ContextActionButton(
-                  label: '듣는 화면 보기',
-                  icon: Icons.mic_none_rounded,
-                  onTap: _openListening,
-                ),
-                _ContextActionButton(
-                  label: '감정 프리뷰 보기',
-                  icon: Icons.auto_awesome_rounded,
-                  onTap: _openEmotionPreview,
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildListeningContent(_TabletMetrics metrics) {
-    return _CenteredScrollable(
-      maxWidth: metrics.centerMaxWidth,
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          AdaptiveAiCore(
-            state: AssistantUiState.listening,
-            size: metrics.coreDiameter * 0.94,
-          ),
-          SizedBox(height: metrics.subMessageGap),
-          Text(
-            '음성 인식 상태',
-            style: TextStyle(
-              fontSize: metrics.subtitleSize,
-              fontWeight: FontWeight.w700,
-              color: ArmiColors.primary,
-            ),
-          ),
-          SizedBox(height: metrics.messageGap),
-          Text(
-            '듣고 있어요',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: metrics.titleSize,
-              fontWeight: FontWeight.w800,
-              color: ArmiColors.textPrimary,
-              letterSpacing: -1.0,
-            ),
-          ),
-          SizedBox(height: metrics.subMessageGap),
-          Text(
-            '"아미야"라고 부르시면 요청을 듣고 다음 화면으로 넘길 수 있어요',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: metrics.subtitleSize,
-              fontWeight: FontWeight.w600,
-              color: ArmiColors.textSecondary,
-            ),
-          ),
-          SizedBox(height: metrics.contextButtonGap),
-          Wrap(
-            alignment: WrapAlignment.center,
-            spacing: metrics.contextButtonGap,
-            runSpacing: metrics.contextButtonGap,
-            children: [
-              _ContextActionButton(
-                label: '진행 화면 보기',
-                icon: Icons.local_shipping_outlined,
-                onTap: () => _openProgress(_selectedRequest ?? QuickRequest.phone),
-              ),
-              _ContextActionButton(
-                label: '의료 전달 보기',
-                icon: Icons.assignment_turned_in_outlined,
-                onTap: () => _openMedicalNote(
-                  request: _selectedRequest ?? QuickRequest.directInput,
-                ),
-              ),
-              _ContextActionButton(
-                label: '홈으로',
-                icon: Icons.home_outlined,
-                onTap: _goHome,
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildProgressContent(_TabletMetrics metrics) {
-    final request = _selectedRequest ?? QuickRequest.phone;
-
-    return Center(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: metrics.contentMaxWidth),
-        child: SingleChildScrollView(
-          child: Column(
-            children: [
-              _SurfaceCard(
-                padding: EdgeInsets.all(metrics.contentCardPadding),
-                child: Row(
-                  children: [
-                    SizedBox(
-                      width: metrics.progressCoreSize,
-                      height: metrics.progressCoreSize,
-                      child: AdaptiveAiCore(
-                        state: AssistantUiState.speaking,
-                        size: metrics.progressCoreSize,
-                      ),
-                    ),
-                    SizedBox(width: metrics.sectionGap),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '작업 진행 화면',
-                            style: TextStyle(
-                              fontSize: metrics.cardEyebrowSize,
-                              fontWeight: FontWeight.w700,
-                              color: request.accentColor,
-                            ),
-                          ),
-                          SizedBox(height: metrics.cardLabelGap),
-                          Text(
-                            request.progressTitle,
-                            style: TextStyle(
-                              fontSize: metrics.cardTitleSize,
-                              fontWeight: FontWeight.w800,
-                              height: 1.15,
-                              color: ArmiColors.textPrimary,
-                              letterSpacing: -0.8,
-                            ),
-                          ),
-                          SizedBox(height: metrics.cardLabelGap),
-                          Text(
-                            request.progressSubtitle,
-                            style: TextStyle(
-                              fontSize: metrics.cardBodySize,
-                              fontWeight: FontWeight.w600,
-                              color: ArmiColors.textSecondary,
-                            ),
-                          ),
-                          SizedBox(height: metrics.cardLabelGap * 1.3),
-                          Container(
-                            padding: EdgeInsets.symmetric(
-                              horizontal: metrics.contentCardPadding * 0.8,
-                              vertical: metrics.contentCardPadding * 0.45,
-                            ),
-                            decoration: BoxDecoration(
-                              color: request.backgroundColor,
-                              borderRadius: BorderRadius.circular(18),
-                            ),
-                            child: Text(
-                              '예상 완료 시간 41초',
-                              style: TextStyle(
-                                fontSize: metrics.cardBodySize * 0.94,
-                                fontWeight: FontWeight.w800,
-                                color: request.accentColor,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    SizedBox(width: metrics.sectionGap),
-                    _ProgressBadge(metrics: metrics, progress: 0.7),
-                  ],
-                ),
-              ),
-              SizedBox(height: metrics.sectionGap),
-              _SurfaceCard(
-                padding: EdgeInsets.all(metrics.contentCardPadding),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _StepItem(
-                            label: '요청 확인',
-                            icon: Icons.check_rounded,
-                            isDone: true,
-                            isActive: false,
-                            accentColor: request.accentColor,
-                          ),
-                        ),
-                        _StepDivider(accentColor: request.accentColor),
-                        Expanded(
-                          child: _StepItem(
-                            label: '물건 찾는 중',
-                            icon: Icons.search_rounded,
-                            isDone: true,
-                            isActive: false,
-                            accentColor: request.accentColor,
-                          ),
-                        ),
-                        _StepDivider(accentColor: request.accentColor),
-                        Expanded(
-                          child: _StepItem(
-                            label: '이동 중',
-                            icon: Icons.local_shipping_outlined,
-                            isDone: false,
-                            isActive: true,
-                            accentColor: request.accentColor,
-                          ),
-                        ),
-                      ],
-                    ),
-                    SizedBox(height: metrics.cardLabelGap * 1.8),
-                    Row(
-                      children: [
-                        Text(
-                          '진행률',
-                          style: TextStyle(
-                            fontSize: metrics.cardBodySize * 0.9,
-                            fontWeight: FontWeight.w700,
-                            color: ArmiColors.textSecondary,
-                          ),
-                        ),
-                        SizedBox(width: metrics.cardLabelGap),
-                        Expanded(
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(999),
-                            child: LinearProgressIndicator(
-                              value: 0.7,
-                              minHeight: metrics.progressBarHeight,
-                              backgroundColor: request.backgroundColor,
-                              valueColor:
-                                  AlwaysStoppedAnimation(request.accentColor),
-                            ),
-                          ),
-                        ),
-                        SizedBox(width: metrics.cardLabelGap),
-                        Text(
-                          '70%',
-                          style: TextStyle(
-                            fontSize: metrics.cardBodySize,
-                            fontWeight: FontWeight.w800,
-                            color: request.accentColor,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              SizedBox(height: metrics.sectionGap),
-              Wrap(
-                alignment: WrapAlignment.center,
-                spacing: metrics.contextButtonGap,
-                runSpacing: metrics.contextButtonGap,
-                children: [
-                  _ContextActionButton(
-                    label: '의료 전달 보기',
-                    icon: Icons.assignment_turned_in_outlined,
-                    onTap: () => _openMedicalNote(request: request),
-                  ),
-                  _ContextActionButton(
-                    label: '듣는 화면',
-                    icon: Icons.graphic_eq_rounded,
-                    onTap: _openListening,
-                  ),
-                  _ContextActionButton(
-                    label: '홈으로',
-                    icon: Icons.home_outlined,
-                    onTap: _goHome,
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildMedicalNoteContent(_TabletMetrics metrics) {
-    return Center(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: metrics.contentMaxWidth),
-        child: SingleChildScrollView(
-          child: Column(
-            children: [
-              Align(
-                alignment: Alignment.centerRight,
-                child: ConstrainedBox(
-                  constraints:
-                      BoxConstraints(maxWidth: metrics.chatBubbleMaxWidth),
-                  child: const _SpeechBubbleCard(
-                    title: '사용자',
-                    message: '나 어제 수술했던 부위가 조금씩 통증이 있어',
-                    footerType: _BubbleFooterType.waveform,
-                    alignRight: true,
-                  ),
-                ),
-              ),
-              SizedBox(height: metrics.sectionGap),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(
-                    width: metrics.chatCoreSize,
-                    height: metrics.chatCoreSize,
-                    child: AdaptiveAiCore(
-                      state: AssistantUiState.speaking,
-                      size: metrics.chatCoreSize,
-                    ),
-                  ),
-                  SizedBox(width: metrics.sectionGap),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _AssistantReplyBubble(metrics: metrics),
-                        SizedBox(height: metrics.sectionGap),
-                        _MedicalSummaryCard(metrics: metrics),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildEmotionPreviewContent(_TabletMetrics metrics) {
+  Widget _buildHomeScreen(_ScreenMetrics metrics) {
     return Column(
       children: [
-        // 상태 이름
-        Text(
-          _previewState.debugLabel,
-          style: TextStyle(
-            fontSize: metrics.subtitleSize,
-            fontWeight: FontWeight.w700,
-            color: ArmiColors.primary,
-          ),
-        ),
-        SizedBox(height: metrics.subMessageGap),
-        // 애니메이션 (중앙)
         Expanded(
-          child: Center(
-            child: AdaptiveAiCore(
-              state: _previewState,
-              size: metrics.coreDiameter * 0.75,
-            ),
+          child: _HeroSection(
+            metrics: metrics,
+            state: AssistantUiState.idle,
+            headline: '무엇을\n도와드릴까요?',
+            subtitle: '말로 요청하거나 버튼을 눌러주세요',
           ),
         ),
-        SizedBox(height: metrics.subMessageGap),
-        // 상태 제목
-        Text(
-          _previewState.title,
-          style: TextStyle(
-            fontSize: metrics.titleSize * 0.7,
-            fontWeight: FontWeight.w800,
-            color: ArmiColors.textPrimary,
+        SizedBox(height: metrics.sectionGap),
+        SizedBox(
+          height: metrics.requestCardHeight,
+          child: Row(
+            children: [
+              for (final request in [
+                QuickRequest.water,
+                QuickRequest.phone,
+                QuickRequest.tissue,
+                QuickRequest.towel,
+              ]) ...[
+                Expanded(
+                  child: QuickActionButton(
+                    label: request.label,
+                    icon: request.icon,
+                    size: Size(metrics.requestCardWidth, metrics.requestCardHeight),
+                    isSelected: _selectedRequest == request,
+                    onTap: () => _openProgress(request),
+                  ),
+                ),
+                if (request != QuickRequest.towel)
+                  SizedBox(width: metrics.cardGap),
+              ],
+            ],
           ),
         ),
-        SizedBox(height: metrics.subMessageGap * 0.6),
-        // 상태 설명
-        Text(
-          _previewState.subtitle,
-          style: TextStyle(
-            fontSize: metrics.subtitleSize * 0.85,
-            fontWeight: FontWeight.w600,
-            color: ArmiColors.textSecondary,
-          ),
+        SizedBox(height: metrics.sectionGap),
+        _ActionRow(
+          metrics: metrics,
+          primaryLabel: '말로 요청하기',
+          primaryIcon: Icons.mic_none_rounded,
+          onPrimaryTap: _openListening,
+          secondaryLabel: '직접 입력',
+          secondaryIcon: Icons.keyboard_alt_outlined,
+          onSecondaryTap: _openDirectInput,
         ),
-        SizedBox(height: metrics.contextButtonGap),
-        // 이전/다음 내비게이션
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            IconButton(
-              onPressed: () => setState(() => _previewState = _previewState.previous),
-              icon: const Icon(Icons.arrow_back_ios_rounded),
-              iconSize: 32,
-              color: ArmiColors.primary,
-            ),
-            SizedBox(width: metrics.contextButtonGap),
-            IconButton(
-              onPressed: () => setState(() => _previewState = _previewState.next),
-              icon: const Icon(Icons.arrow_forward_ios_rounded),
-              iconSize: 32,
-              color: ArmiColors.primary,
-            ),
-          ],
-        ),
-        SizedBox(height: metrics.subMessageGap),
       ],
     );
   }
 
-  Widget _buildEmergencyContent(_TabletMetrics metrics) {
-    return _CenteredScrollable(
-      maxWidth: metrics.centerMaxWidth,
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Container(
-            width: metrics.emergencyVisualSize,
-            height: metrics.emergencyVisualSize,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: ArmiColors.emergency.withAlphaValue(0.1),
-              border: Border.all(
-                color: ArmiColors.emergency.withAlphaValue(0.2),
-                width: 2,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: ArmiColors.emergency.withAlphaValue(0.16),
-                  blurRadius: 28,
-                  spreadRadius: 4,
-                ),
-              ],
-            ),
-            child: Icon(
-              Icons.warning_amber_rounded,
-              size: metrics.emergencyVisualSize * 0.45,
-              color: ArmiColors.emergency,
+  Widget _buildListeningScreen(_ScreenMetrics metrics) {
+    return Column(
+      children: [
+        Expanded(
+          child: _HeroSection(
+            metrics: metrics,
+            state: AssistantUiState.listening,
+            headline: '듣고 있어요',
+            subtitle: '원하시는 내용을 말씀해 주세요',
+            helper: _HelperChip(
+              metrics: metrics,
+              label: '예: 물 가져다줘',
+              icon: Icons.chat_bubble_outline_rounded,
             ),
           ),
-          SizedBox(height: metrics.messageGap),
-          Text(
-            '긴급 호출이 준비되어 있어요',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: metrics.titleSize * 0.92,
-              fontWeight: FontWeight.w800,
-              color: ArmiColors.textPrimary,
-            ),
+        ),
+        SizedBox(height: metrics.sectionGap),
+        _ActionRow(
+          metrics: metrics,
+          primaryLabel: '취소',
+          primaryIcon: Icons.mic_none_rounded,
+          onPrimaryTap: _goHome,
+          secondaryLabel: '직접 입력',
+          secondaryIcon: Icons.keyboard_alt_outlined,
+          onSecondaryTap: _openDirectInput,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildProgressScreen(_ScreenMetrics metrics, QuickRequest request) {
+    return Column(
+      children: [
+        Expanded(
+          child: _HeroSection(
+            metrics: metrics,
+            state: request == QuickRequest.directInput
+                ? AssistantUiState.speaking
+                : AssistantUiState.yes,
+            headline: request.progressHeadline,
+            subtitle: request.progressSubtitle,
+            compactCharacter: true,
           ),
-          SizedBox(height: metrics.subMessageGap),
-          Text(
-            '도움이 필요하시면 우측 상단의 긴급 호출 버튼을 바로 눌러 주세요',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: metrics.subtitleSize,
-              fontWeight: FontWeight.w600,
-              color: ArmiColors.textSecondary,
-            ),
+        ),
+        SizedBox(height: metrics.sectionGap),
+        _ProgressCard(
+          metrics: metrics,
+          request: request,
+        ),
+        SizedBox(height: metrics.sectionGap),
+        _SingleActionButton(
+          metrics: metrics,
+          label: '확인',
+          onTap: _goHome,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildDirectInputScreen(_ScreenMetrics metrics) {
+    return Column(
+      children: [
+        Expanded(
+          child: _HeroSection(
+            metrics: metrics,
+            state: AssistantUiState.thinking,
+            headline: '직접 입력',
+            subtitle: '원하시는 내용을 천천히 적어 주세요',
+            compactCharacter: true,
           ),
-          SizedBox(height: metrics.contextButtonGap),
-          _ContextActionButton(
-            label: '홈으로 돌아가기',
-            icon: Icons.home_outlined,
-            onTap: _goHome,
+        ),
+        SizedBox(height: metrics.sectionGap),
+        _InputCard(
+          metrics: metrics,
+          controller: _noteController,
+        ),
+        SizedBox(height: metrics.sectionGap),
+        _ActionRow(
+          metrics: metrics,
+          primaryLabel: '전달하기',
+          primaryIcon: Icons.send_rounded,
+          onPrimaryTap: _submitDirectInput,
+          secondaryLabel: '홈으로',
+          secondaryIcon: Icons.home_outlined,
+          onSecondaryTap: _goHome,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildRetryScreen(_ScreenMetrics metrics) {
+    return Column(
+      children: [
+        Expanded(
+          child: _HeroSection(
+            metrics: metrics,
+            state: AssistantUiState.jump,
+            headline: '다시\n말씀해 주세요',
+            subtitle: '잘 듣지 못했어요',
+            compactCharacter: true,
           ),
-        ],
-      ),
+        ),
+        SizedBox(height: metrics.sectionGap),
+        _PromptCard(
+          metrics: metrics,
+          label: '천천히 다시 말씀해 주세요',
+          icon: Icons.mic_none_rounded,
+        ),
+        SizedBox(height: metrics.sectionGap),
+        _ActionRow(
+          metrics: metrics,
+          primaryLabel: '다시 말하기',
+          primaryIcon: Icons.mic_none_rounded,
+          onPrimaryTap: _openListening,
+          secondaryLabel: '직접 입력',
+          secondaryIcon: Icons.keyboard_alt_outlined,
+          onSecondaryTap: _openDirectInput,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildEmergencyScreen(_ScreenMetrics metrics) {
+    return Column(
+      children: [
+        Expanded(
+          child: _HeroSection(
+            metrics: metrics,
+            state: AssistantUiState.alert,
+            headline: '간호사를\n호출하고 있어요',
+            subtitle: '가장 가까운 병동으로 알림을 보내고 있어요',
+            compactCharacter: true,
+          ),
+        ),
+        SizedBox(height: metrics.sectionGap),
+        _EmergencyCard(metrics: metrics),
+        SizedBox(height: metrics.sectionGap),
+        _SingleActionButton(
+          metrics: metrics,
+          label: '홈으로',
+          onTap: _goHome,
+        ),
+      ],
     );
   }
 }
@@ -731,96 +353,649 @@ class _ArmiHomeScreenState extends State<ArmiHomeScreen> {
 class _TopBar extends StatelessWidget {
   const _TopBar({
     required this.metrics,
-    required this.now,
-    required this.onEmergencyTap,
+    required this.onNurseCallTap,
   });
 
-  final _TabletMetrics metrics;
-  final DateTime now;
-  final VoidCallback onEmergencyTap;
+  final _ScreenMetrics metrics;
+  final VoidCallback onNurseCallTap;
 
-  String get _formattedTime {
-    final hour = now.hour > 12 ? now.hour - 12 : (now.hour == 0 ? 12 : now.hour);
-    final period = now.hour >= 12 ? 'PM' : 'AM';
-    final minute = now.minute.toString().padLeft(2, '0');
-    return '$hour:$minute $period';
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Container(
+          width: metrics.hospitalBadgeSize,
+          height: metrics.hospitalBadgeSize,
+          decoration: BoxDecoration(
+            color: ArmiColors.primaryTint,
+            borderRadius: BorderRadius.circular(metrics.hospitalBadgeSize * 0.28),
+          ),
+          child: Icon(
+            Icons.add_rounded,
+            color: ArmiColors.primary,
+            size: metrics.hospitalBadgeSize * 0.52,
+          ),
+        ),
+        SizedBox(width: metrics.smallGap),
+        Text(
+          '행복병원 | 501호',
+          style: TextStyle(
+            fontSize: metrics.topLabelSize,
+            fontWeight: FontWeight.w700,
+            color: ArmiColors.textPrimary,
+            letterSpacing: -0.4,
+          ),
+        ),
+        const Spacer(),
+        _NurseCallButton(
+          metrics: metrics,
+          onTap: onNurseCallTap,
+        ),
+      ],
+    );
   }
+}
+
+class _HeroSection extends StatelessWidget {
+  const _HeroSection({
+    required this.metrics,
+    required this.state,
+    required this.headline,
+    required this.subtitle,
+    this.helper,
+    this.compactCharacter = false,
+  });
+
+  final _ScreenMetrics metrics;
+  final AssistantUiState state;
+  final String headline;
+  final String subtitle;
+  final Widget? helper;
+  final bool compactCharacter;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Expanded(
+          flex: 42,
+          child: Padding(
+            padding: EdgeInsets.only(left: metrics.heroInset),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  headline,
+                  style: TextStyle(
+                    fontSize: metrics.heroTitleSize,
+                    fontWeight: FontWeight.w800,
+                    height: 1.04,
+                    color: ArmiColors.primary,
+                    letterSpacing: -1.8,
+                  ),
+                ),
+                SizedBox(height: metrics.textGap),
+                Text(
+                  subtitle,
+                  style: TextStyle(
+                    fontSize: metrics.heroSubtitleSize,
+                    fontWeight: FontWeight.w600,
+                    color: ArmiColors.textPrimary,
+                    letterSpacing: -0.4,
+                  ),
+                ),
+                if (helper != null) ...[
+                  SizedBox(height: metrics.helperGap),
+                  helper!,
+                ],
+              ],
+            ),
+          ),
+        ),
+        Expanded(
+          flex: 34,
+          child: Center(
+            child: SizedBox(
+              width: compactCharacter
+                  ? metrics.characterSize * 0.86
+                  : metrics.characterSize,
+              height: compactCharacter
+                  ? metrics.characterSize * 0.86
+                  : metrics.characterSize,
+              child: AdaptiveAiCore(
+                state: state,
+                size: compactCharacter
+                    ? metrics.characterSize * 0.86
+                    : metrics.characterSize,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _HelperChip extends StatelessWidget {
+  const _HelperChip({
+    required this.metrics,
+    required this.label,
+    required this.icon,
+  });
+
+  final _ScreenMetrics metrics;
+  final String label;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: metrics.helperHorizontalPadding,
+        vertical: metrics.helperVerticalPadding,
+      ),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: ArmiColors.border),
+        boxShadow: [
+          BoxShadow(
+            color: ArmiColors.shadow.withAlphaValue(0.11),
+            blurRadius: 20,
+            offset: const Offset(0, 10),
+          ),
+        ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: metrics.helperIconCircle,
+            height: metrics.helperIconCircle,
+            decoration: const BoxDecoration(
+              shape: BoxShape.circle,
+              color: ArmiColors.iconCircle,
+            ),
+            child: Icon(
+              icon,
+              color: ArmiColors.primary,
+              size: metrics.helperIconCircle * 0.52,
+            ),
+          ),
+          SizedBox(width: metrics.smallGap),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: metrics.helperTextSize,
+              fontWeight: FontWeight.w800,
+              color: ArmiColors.primaryDeep,
+              letterSpacing: -0.4,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ActionRow extends StatelessWidget {
+  const _ActionRow({
+    required this.metrics,
+    required this.primaryLabel,
+    required this.primaryIcon,
+    required this.onPrimaryTap,
+    required this.secondaryLabel,
+    required this.secondaryIcon,
+    required this.onSecondaryTap,
+  });
+
+  final _ScreenMetrics metrics;
+  final String primaryLabel;
+  final IconData primaryIcon;
+  final VoidCallback onPrimaryTap;
+  final String secondaryLabel;
+  final IconData secondaryIcon;
+  final VoidCallback onSecondaryTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          flex: 5,
+          child: _PrimaryActionButton(
+            metrics: metrics,
+            label: primaryLabel,
+            icon: primaryIcon,
+            onTap: onPrimaryTap,
+          ),
+        ),
+        SizedBox(width: metrics.cardGap),
+        Expanded(
+          flex: 3,
+          child: _SecondaryActionButton(
+            metrics: metrics,
+            label: secondaryLabel,
+            icon: secondaryIcon,
+            onTap: onSecondaryTap,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _PrimaryActionButton extends StatelessWidget {
+  const _PrimaryActionButton({
+    required this.metrics,
+    required this.label,
+    required this.icon,
+    required this.onTap,
+  });
+
+  final _ScreenMetrics metrics;
+  final String label;
+  final IconData icon;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: metrics.topBarHeight,
-      child: Row(
-        children: [
-          SizedBox(
-            width: metrics.brandBlockWidth,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  'ARMI',
-                  style: TextStyle(
-                    fontSize: metrics.brandSize,
-                    fontWeight: FontWeight.w800,
-                    color: ArmiColors.textPrimary,
-                    letterSpacing: -1.1,
-                  ),
-                ),
-                Text(
-                  'SMART HOSPITAL ASSISTANT',
-                  style: TextStyle(
-                    fontSize: metrics.brandSubtitleSize,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.0,
-                    color: ArmiColors.textSecondary,
-                  ),
-                ),
-              ],
-            ),
+      height: metrics.actionHeight,
+      child: ElevatedButton(
+        onPressed: onTap,
+        style: ElevatedButton.styleFrom(
+          backgroundColor: ArmiColors.primary,
+          foregroundColor: Colors.white,
+          elevation: 0,
+          padding: EdgeInsets.symmetric(horizontal: metrics.actionHorizontalPadding),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(metrics.actionHeight * 0.5),
           ),
-          Expanded(
-            child: Center(
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              width: metrics.actionIconCircle,
+              height: metrics.actionIconCircle,
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                icon,
+                color: ArmiColors.primary,
+                size: metrics.actionIconCircle * 0.52,
+              ),
+            ),
+            SizedBox(width: metrics.smallGap),
+            Flexible(
               child: Text(
-                _formattedTime,
+                label,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: metrics.timeSize,
+                  fontSize: metrics.actionTextSize,
                   fontWeight: FontWeight.w800,
-                  color: ArmiColors.textPrimary,
                   letterSpacing: -0.8,
                 ),
               ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SecondaryActionButton extends StatelessWidget {
+  const _SecondaryActionButton({
+    required this.metrics,
+    required this.label,
+    required this.icon,
+    required this.onTap,
+  });
+
+  final _ScreenMetrics metrics;
+  final String label;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: metrics.actionHeight,
+      child: OutlinedButton(
+        onPressed: onTap,
+        style: OutlinedButton.styleFrom(
+          side: BorderSide(color: ArmiColors.primaryLight, width: 2),
+          backgroundColor: Colors.white,
+          foregroundColor: ArmiColors.primary,
+          padding: EdgeInsets.symmetric(horizontal: metrics.actionHorizontalPadding),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(metrics.actionHeight * 0.5),
           ),
-          SizedBox(
-            width: metrics.emergencyBlockWidth,
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: ElevatedButton.icon(
-                onPressed: onEmergencyTap,
-                icon: Icon(
-                  Icons.warning_amber_rounded,
-                  size: metrics.emergencyIconSize,
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              icon,
+              size: metrics.secondaryIconSize,
+            ),
+            SizedBox(width: metrics.smallGap),
+            Flexible(
+              child: Text(
+                label,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: metrics.actionTextSize * 0.92,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.7,
                 ),
-                label: Text(
-                  '긴급 호출',
-                  style: TextStyle(
-                    fontSize: metrics.emergencyLabelSize,
-                    fontWeight: FontWeight.w800,
-                  ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SingleActionButton extends StatelessWidget {
+  const _SingleActionButton({
+    required this.metrics,
+    required this.label,
+    required this.onTap,
+  });
+
+  final _ScreenMetrics metrics;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: double.infinity,
+      height: metrics.singleActionHeight,
+      child: OutlinedButton(
+        onPressed: onTap,
+        style: OutlinedButton.styleFrom(
+          side: BorderSide(color: ArmiColors.primaryLight, width: 2),
+          backgroundColor: Colors.white,
+          foregroundColor: ArmiColors.primary,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(metrics.singleActionHeight * 0.5),
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: metrics.actionTextSize,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ProgressCard extends StatelessWidget {
+  const _ProgressCard({
+    required this.metrics,
+    required this.request,
+  });
+
+  final _ScreenMetrics metrics;
+  final QuickRequest request;
+
+  @override
+  Widget build(BuildContext context) {
+    final steps = request.progressSteps;
+
+    return _SurfaceCard(
+      metrics: metrics,
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: _ProgressNode(
+                  metrics: metrics,
+                  label: '1. ${steps[0]}',
+                  state: _ProgressNodeState.done,
                 ),
-                style: ElevatedButton.styleFrom(
-                  minimumSize: Size(
-                    metrics.emergencyBlockWidth * 0.82,
-                    metrics.emergencyHeight,
-                  ),
-                  backgroundColor: ArmiColors.emergency,
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(999),
-                  ),
+              ),
+              _ProgressLine(metrics: metrics, active: true),
+              Expanded(
+                child: _ProgressNode(
+                  metrics: metrics,
+                  label: '2. ${steps[1]}',
+                  state: _ProgressNodeState.active,
                 ),
+              ),
+              _ProgressLine(metrics: metrics, active: false),
+              Expanded(
+                child: _ProgressNode(
+                  metrics: metrics,
+                  label: '3. ${steps[2]}',
+                  state: _ProgressNodeState.pending,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ProgressNode extends StatelessWidget {
+  const _ProgressNode({
+    required this.metrics,
+    required this.label,
+    required this.state,
+  });
+
+  final _ScreenMetrics metrics;
+  final String label;
+  final _ProgressNodeState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDone = state == _ProgressNodeState.done;
+    final isActive = state == _ProgressNodeState.active;
+
+    return Column(
+      children: [
+        Container(
+          width: metrics.progressNodeSize,
+          height: metrics.progressNodeSize,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: isDone ? ArmiColors.primary : Colors.white,
+            border: Border.all(
+              color: isActive || isDone ? ArmiColors.primary : ArmiColors.primaryLight,
+              width: isActive ? 4 : 2.4,
+            ),
+          ),
+          child: Center(
+            child: isDone
+                ? Icon(
+                    Icons.check_rounded,
+                    color: Colors.white,
+                    size: metrics.progressNodeSize * 0.46,
+                  )
+                : Container(
+                    width: metrics.progressNodeSize * (isActive ? 0.34 : 0.3),
+                    height: metrics.progressNodeSize * (isActive ? 0.34 : 0.3),
+                    decoration: BoxDecoration(
+                      color: isActive
+                          ? ArmiColors.primary
+                          : ArmiColors.primaryLight.withAlphaValue(0.65),
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+          ),
+        ),
+        SizedBox(height: metrics.smallGap),
+        Text(
+          label,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: metrics.progressLabelSize,
+            fontWeight: FontWeight.w800,
+            color: isActive ? ArmiColors.primary : ArmiColors.textPrimary,
+            letterSpacing: -0.5,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ProgressLine extends StatelessWidget {
+  const _ProgressLine({
+    required this.metrics,
+    required this.active,
+  });
+
+  final _ScreenMetrics metrics;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Container(
+        height: active ? 4 : 2,
+        margin: EdgeInsets.only(bottom: metrics.progressNodeSize * 0.58),
+        color: active ? ArmiColors.primary : ArmiColors.primaryLight,
+      ),
+    );
+  }
+}
+
+class _InputCard extends StatelessWidget {
+  const _InputCard({
+    required this.metrics,
+    required this.controller,
+  });
+
+  final _ScreenMetrics metrics;
+  final TextEditingController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    return _SurfaceCard(
+      metrics: metrics,
+      child: TextField(
+        controller: controller,
+        maxLines: 4,
+        style: TextStyle(
+          fontSize: metrics.inputTextSize,
+          fontWeight: FontWeight.w600,
+          color: ArmiColors.textPrimary,
+          height: 1.4,
+        ),
+        decoration: InputDecoration(
+          border: InputBorder.none,
+          hintText: '예: 어제 수술한 부위가 조금 아파요',
+          hintStyle: TextStyle(
+            fontSize: metrics.inputTextSize,
+            fontWeight: FontWeight.w500,
+            color: ArmiColors.textMuted,
+            height: 1.4,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PromptCard extends StatelessWidget {
+  const _PromptCard({
+    required this.metrics,
+    required this.label,
+    required this.icon,
+  });
+
+  final _ScreenMetrics metrics;
+  final String label;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return _SurfaceCard(
+      metrics: metrics,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Container(
+            width: metrics.promptIconCircle,
+            height: metrics.promptIconCircle,
+            decoration: const BoxDecoration(
+              color: ArmiColors.iconCircle,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              icon,
+              color: ArmiColors.primary,
+              size: metrics.promptIconCircle * 0.48,
+            ),
+          ),
+          SizedBox(width: metrics.smallGap),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: metrics.promptTextSize,
+              fontWeight: FontWeight.w700,
+              color: ArmiColors.textPrimary,
+              letterSpacing: -0.6,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EmergencyCard extends StatelessWidget {
+  const _EmergencyCard({required this.metrics});
+
+  final _ScreenMetrics metrics;
+
+  @override
+  Widget build(BuildContext context) {
+    return _SurfaceCard(
+      metrics: metrics,
+      backgroundColor: const Color(0xFFFFFBF5),
+      borderColor: const Color(0xFFFFE3AC),
+      child: Row(
+        children: [
+          Container(
+            width: metrics.promptIconCircle,
+            height: metrics.promptIconCircle,
+            decoration: const BoxDecoration(
+              color: ArmiColors.nurseCallSoft,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              Icons.notifications_active_outlined,
+              color: ArmiColors.nurseCall,
+              size: metrics.promptIconCircle * 0.48,
+            ),
+          ),
+          SizedBox(width: metrics.smallGap),
+          Expanded(
+            child: Text(
+              '간호사 선생님께 호출을 보냈어요. 잠시만 기다려 주세요.',
+              style: TextStyle(
+                fontSize: metrics.promptTextSize * 0.94,
+                fontWeight: FontWeight.w700,
+                color: ArmiColors.textPrimary,
+                height: 1.35,
               ),
             ),
           ),
@@ -830,134 +1005,36 @@ class _TopBar extends StatelessWidget {
   }
 }
 
-class _CenteredScrollable extends StatelessWidget {
-  const _CenteredScrollable({
-    required this.maxWidth,
-    required this.child,
-  });
-
-  final double maxWidth;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: maxWidth),
-          child: child,
-        ),
-      ),
-    );
-  }
-}
-
-class _ContextActionButton extends StatelessWidget {
-  const _ContextActionButton({
-    required this.label,
-    required this.icon,
-    required this.onTap,
-  });
-
-  final String label;
-  final IconData icon;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return OutlinedButton.icon(
-      onPressed: onTap,
-      icon: Icon(icon, size: 22),
-      label: Text(
-        label,
-        style: const TextStyle(
-          fontSize: 22,
-          fontWeight: FontWeight.w800,
-          letterSpacing: -0.3,
-        ),
-      ),
-      style: OutlinedButton.styleFrom(
-        foregroundColor: ArmiColors.primary,
-        side: BorderSide(color: ArmiColors.primaryTint),
-        backgroundColor: Colors.white,
-        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(22),
-        ),
-      ),
-    );
-  }
-}
-
-class _FlowStageNav extends StatelessWidget {
-  const _FlowStageNav({
-    required this.currentScreen,
-    required this.onSelect,
-  });
-
-  final ArmiFlowScreen currentScreen;
-  final ValueChanged<ArmiFlowScreen> onSelect;
-
-  @override
-  Widget build(BuildContext context) {
-    return ListView.separated(
-      scrollDirection: Axis.horizontal,
-      itemCount: ArmiFlowScreen.values.length,
-      separatorBuilder: (_, __) => const SizedBox(width: 16),
-      itemBuilder: (context, index) {
-        final screen = ArmiFlowScreen.values[index];
-        final isSelected = currentScreen == screen;
-
-        return ChoiceChip(
-          label: Text(screen.label),
-          selected: isSelected,
-          onSelected: (_) => onSelect(screen),
-          showCheckmark: false,
-          selectedColor: ArmiColors.primary,
-          backgroundColor: Colors.white,
-          side: BorderSide(
-            color: isSelected ? ArmiColors.primary : ArmiColors.primaryTint,
-            width: isSelected ? 2.4 : 1.4,
-          ),
-          labelStyle: TextStyle(
-            fontSize: 24,
-            fontWeight: FontWeight.w800,
-            color: isSelected ? Colors.white : ArmiColors.primary,
-            letterSpacing: -0.3,
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(22),
-          ),
-        );
-      },
-    );
-  }
-}
-
 class _SurfaceCard extends StatelessWidget {
   const _SurfaceCard({
-    required this.padding,
+    required this.metrics,
     required this.child,
+    this.backgroundColor = Colors.white,
+    this.borderColor = ArmiColors.border,
   });
 
-  final EdgeInsetsGeometry padding;
+  final _ScreenMetrics metrics;
   final Widget child;
+  final Color backgroundColor;
+  final Color borderColor;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: padding,
+      width: double.infinity,
+      padding: EdgeInsets.symmetric(
+        horizontal: metrics.surfacePaddingX,
+        vertical: metrics.surfacePaddingY,
+      ),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(32),
-        border: Border.all(color: ArmiColors.surfaceBorder, width: 1.2),
+        color: backgroundColor,
+        borderRadius: BorderRadius.circular(metrics.surfaceRadius),
+        border: Border.all(color: borderColor, width: 1.4),
         boxShadow: [
           BoxShadow(
-            color: ArmiColors.shadow.withAlphaValue(0.08),
-            blurRadius: 24,
-            offset: const Offset(0, 10),
+            color: ArmiColors.shadow.withAlphaValue(0.12),
+            blurRadius: 28,
+            offset: const Offset(0, 14),
           ),
         ],
       ),
@@ -966,550 +1043,269 @@ class _SurfaceCard extends StatelessWidget {
   }
 }
 
-class _ProgressBadge extends StatelessWidget {
-  const _ProgressBadge({
+class _NurseCallButton extends StatelessWidget {
+  const _NurseCallButton({
     required this.metrics,
-    required this.progress,
+    required this.onTap,
   });
 
-  final _TabletMetrics metrics;
-  final double progress;
+  final _ScreenMetrics metrics;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final percent = (progress * 100).round();
-
-    return SizedBox(
-      width: metrics.progressBadgeSize,
-      child: Column(
-        children: [
-          SizedBox(
-            width: metrics.progressBadgeSize,
-            height: metrics.progressBadgeSize,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                CircularProgressIndicator(
-                  value: progress,
-                  strokeWidth: metrics.progressRingWidth,
-                  backgroundColor: ArmiColors.primaryTint,
-                  valueColor: const AlwaysStoppedAnimation(ArmiColors.primary),
-                ),
-                Center(
-                  child: Text(
-                    '$percent%',
-                    style: TextStyle(
-                      fontSize: metrics.cardTitleSize * 0.72,
-                      fontWeight: FontWeight.w800,
-                      color: ArmiColors.primary,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          SizedBox(height: metrics.cardLabelGap),
-          Text(
-            '진행 중',
-            style: TextStyle(
-              fontSize: metrics.cardBodySize * 0.92,
-              fontWeight: FontWeight.w700,
-              color: ArmiColors.textSecondary,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _StepItem extends StatelessWidget {
-  const _StepItem({
-    required this.label,
-    required this.icon,
-    required this.isDone,
-    required this.isActive,
-    required this.accentColor,
-  });
-
-  final String label;
-  final IconData icon;
-  final bool isDone;
-  final bool isActive;
-  final Color accentColor;
-
-  @override
-  Widget build(BuildContext context) {
-    final fillColor = isActive
-        ? accentColor
-        : isDone
-            ? accentColor.withAlphaValue(0.08)
-            : Colors.white;
-    final borderColor = accentColor;
-    final iconColor = isActive ? Colors.white : accentColor;
-
-    return Column(
-      children: [
-        Container(
-          width: 78,
-          height: 78,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: fillColor,
-            border: Border.all(color: borderColor, width: 2.4),
-          ),
-          child: Icon(icon, color: iconColor, size: 34),
+    return OutlinedButton(
+      onPressed: onTap,
+      style: OutlinedButton.styleFrom(
+        foregroundColor: ArmiColors.nurseCall,
+        side: const BorderSide(color: Color(0xFFFFD98A), width: 1.8),
+        backgroundColor: Colors.white,
+        padding: EdgeInsets.symmetric(
+          horizontal: metrics.nurseCallHorizontalPadding,
+          vertical: metrics.nurseCallVerticalPadding,
         ),
-        const SizedBox(height: 14),
-        Text(
-          label,
-          textAlign: TextAlign.center,
-          style: const TextStyle(
-            fontSize: 24,
-            fontWeight: FontWeight.w700,
-            color: ArmiColors.textPrimary,
-          ),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(metrics.nurseCallHeight * 0.5),
         ),
-      ],
-    );
-  }
-}
-
-class _StepDivider extends StatelessWidget {
-  const _StepDivider({required this.accentColor});
-
-  final Color accentColor;
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: Container(
-        height: 3,
-        margin: const EdgeInsets.only(bottom: 50),
-        color: accentColor.withAlphaValue(0.45),
       ),
-    );
-  }
-}
-
-enum _BubbleFooterType {
-  waveform,
-}
-
-class _SpeechBubbleCard extends StatelessWidget {
-  const _SpeechBubbleCard({
-    required this.title,
-    required this.message,
-    required this.footerType,
-    this.alignRight = false,
-  });
-
-  final String title;
-  final String message;
-  final _BubbleFooterType footerType;
-  final bool alignRight;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
-      decoration: BoxDecoration(
-        color: alignRight ? const Color(0xFFF6FBFF) : Colors.white,
-        borderRadius: BorderRadius.circular(28),
-        border: Border.all(
-          color: alignRight
-              ? ArmiColors.primaryTint.withAlphaValue(0.95)
-              : ArmiColors.surfaceBorder,
-          width: 1.2,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: ArmiColors.shadow.withAlphaValue(0.1),
-            blurRadius: 22,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment:
-            alignRight ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
+      child: Row(
         children: [
-          Text(
-            title,
-            textAlign: alignRight ? TextAlign.right : TextAlign.left,
-            style: TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.w700,
-              color: alignRight ? ArmiColors.primary : ArmiColors.textSecondary,
-            ),
+          Icon(
+            Icons.notifications_rounded,
+            size: metrics.nurseCallIconSize,
           ),
-          const SizedBox(height: 14),
+          SizedBox(width: metrics.smallGap * 0.8),
           Text(
-            message,
-            textAlign: alignRight ? TextAlign.right : TextAlign.left,
-            style: const TextStyle(
-              fontSize: 38,
-              height: 1.34,
-              fontWeight: FontWeight.w800,
-              color: ArmiColors.textPrimary,
-              letterSpacing: -0.6,
-            ),
-          ),
-          const SizedBox(height: 22),
-          if (footerType == _BubbleFooterType.waveform)
-            Align(
-              alignment:
-                  alignRight ? Alignment.centerRight : Alignment.centerLeft,
-              child: const _WaveformRow(),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _AssistantReplyBubble extends StatelessWidget {
-  const _AssistantReplyBubble({
-    required this.metrics,
-  });
-
-  final _TabletMetrics metrics;
-
-  @override
-  Widget build(BuildContext context) {
-    return _SurfaceCard(
-      padding: EdgeInsets.symmetric(
-        horizontal: metrics.contentCardPadding * 1.0,
-        vertical: metrics.contentCardPadding * 0.88,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'ARMI',
+            '간호사 호출',
             style: TextStyle(
-              fontSize: 22,
+              fontSize: metrics.nurseCallTextSize,
               fontWeight: FontWeight.w800,
-              color: ArmiColors.primary,
-              letterSpacing: -0.2,
-            ),
-          ),
-          SizedBox(height: metrics.cardLabelGap * 1.1),
-          Text(
-            '알겠어요, 저장할게요',
-            style: TextStyle(
-              fontSize: metrics.cardTitleSize,
-              fontWeight: FontWeight.w800,
-              height: 1.18,
-              color: ArmiColors.textPrimary,
               letterSpacing: -0.5,
             ),
           ),
-          SizedBox(height: metrics.cardLabelGap),
-          Text(
-            '의료진에게 바로 전달됩니다',
-            style: TextStyle(
-              fontSize: metrics.cardBodySize,
-              fontWeight: FontWeight.w600,
-              color: ArmiColors.textSecondary,
-            ),
-          ),
         ],
       ),
     );
   }
 }
 
-class _WaveformRow extends StatelessWidget {
-  const _WaveformRow();
+class _BackgroundDecor extends StatelessWidget {
+  const _BackgroundDecor({required this.metrics});
+
+  final _ScreenMetrics metrics;
 
   @override
   Widget build(BuildContext context) {
-    const heights = <double>[
-      10, 16, 22, 30, 24, 34, 42, 30, 24, 18, 12, 10,
-      14, 22, 16, 12, 10, 16, 24, 18, 12,
-    ];
-
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        for (final height in heights)
-          Container(
-            width: 5,
-            height: height,
-            margin: const EdgeInsets.only(right: 4),
-            decoration: BoxDecoration(
-              color: ArmiColors.primary.withAlphaValue(0.68),
-              borderRadius: BorderRadius.circular(3),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-class _MedicalSummaryCard extends StatelessWidget {
-  const _MedicalSummaryCard({
-    required this.metrics,
-  });
-
-  final _TabletMetrics metrics;
-
-  @override
-  Widget build(BuildContext context) {
-    return _SurfaceCard(
-      padding: EdgeInsets.all(metrics.contentCardPadding * 0.92),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    return IgnorePointer(
+      child: Stack(
         children: [
-          const Text(
-            'armi',
-            style: TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.w800,
-              color: ArmiColors.primary,
-            ),
-          ),
-          const SizedBox(height: 16),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF0FAF5),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFFC7EED6)),
-            ),
-            child: const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.check_circle, size: 20, color: Color(0xFF27AE60)),
-                SizedBox(width: 8),
-                Text(
-                  '의료진 전달 완료',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    color: Color(0xFF1F9A56),
-                  ),
+          Positioned(
+            left: -metrics.decorBlobSize * 0.32,
+            top: metrics.decorBlobSize * 0.08,
+            child: Container(
+              width: metrics.decorBlobSize,
+              height: metrics.decorBlobSize * 1.18,
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  colors: [
+                    ArmiColors.primaryTint.withAlphaValue(0.95),
+                    ArmiColors.primaryTint.withAlphaValue(0.15),
+                    Colors.transparent,
+                  ],
                 ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 22),
-          const Text(
-            '그럼 그거 관련해서 저장할게, 바로 의료진한테 전달될 거야!',
-            style: TextStyle(
-              fontSize: 28,
-              height: 1.35,
-              fontWeight: FontWeight.w800,
-              color: ArmiColors.textPrimary,
-              letterSpacing: -0.5,
-            ),
-          ),
-          const SizedBox(height: 22),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF7FAFE),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: const Color(0xFFD9E5F2)),
-            ),
-            child: const Text(
-              '수술 부위 통증 기록됨\n오전 10:30 · 의료진 확인 예정',
-              style: TextStyle(
-                fontSize: 21,
-                height: 1.45,
-                fontWeight: FontWeight.w700,
-                color: Color(0xFF486389),
               ),
             ),
           ),
-          const SizedBox(height: 18),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
-            decoration: BoxDecoration(
-              color: const Color(0xFFFFF7F6),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: const Color(0xFFFFD8D5)),
-            ),
-            child: const Text(
-              '상태가 심해지면 긴급호출 버튼을 바로 눌러 주세요',
-              style: TextStyle(
-                fontSize: 21,
-                height: 1.45,
-                fontWeight: FontWeight.w800,
-                color: Color(0xFFD35445),
+          Positioned(
+            right: -metrics.decorBlobSize * 0.16,
+            bottom: -metrics.decorBlobSize * 0.34,
+            child: Container(
+              width: metrics.decorBlobSize * 1.3,
+              height: metrics.decorBlobSize,
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  colors: [
+                    ArmiColors.primaryTint.withAlphaValue(0.72),
+                    Colors.transparent,
+                  ],
+                ),
               ),
             ),
           ),
+          for (final item in [
+            (0.43, 0.22, Icons.add_rounded, ArmiColors.primaryLight),
+            (0.39, 0.63, Icons.add_rounded, const Color(0xFFFFD77A)),
+            (0.78, 0.57, Icons.add_rounded, const Color(0xFFFFD77A)),
+            (0.67, 0.52, Icons.circle_outlined, ArmiColors.primaryLight),
+            (0.75, 0.74, Icons.circle_outlined, ArmiColors.primaryLight),
+            (0.71, 0.23, Icons.circle_outlined, ArmiColors.primaryLight),
+          ])
+            Positioned(
+              left: metrics.canvasWidth * item.$1,
+              top: metrics.canvasHeight * item.$2,
+              child: Icon(
+                item.$3,
+                color: item.$4.withAlphaValue(0.9),
+                size: metrics.decorIconSize,
+              ),
+            ),
         ],
       ),
     );
   }
 }
 
-class _TabletMetrics {
-  const _TabletMetrics({
-    required this.horizontalPadding,
-    required this.verticalPadding,
-    required this.topBarHeight,
-    required this.headerGap,
-    required this.bottomGap,
-    required this.quickActionsHeight,
-    required this.quickActionWidth,
-    required this.quickActionGap,
-    required this.coreDiameter,
-    required this.centerMaxWidth,
-    required this.contentMaxWidth,
-    required this.titleSize,
-    required this.subtitleSize,
-    required this.messageGap,
-    required this.subMessageGap,
-    required this.brandSize,
-    required this.brandSubtitleSize,
-    required this.timeSize,
-    required this.brandBlockWidth,
-    required this.emergencyBlockWidth,
-    required this.emergencyHeight,
-    required this.emergencyIconSize,
-    required this.emergencyLabelSize,
-    required this.contextButtonGap,
-    required this.flowNavHeight,
-    required this.flowNavGap,
-    required this.chatBubbleMaxWidth,
-    required this.chatCoreSize,
-    required this.contentCardPadding,
+enum _ProgressNodeState { done, active, pending }
+
+class _ScreenMetrics {
+  const _ScreenMetrics({
+    required this.canvasWidth,
+    required this.canvasHeight,
+    required this.outerPadding,
+    required this.innerPadding,
+    required this.panelRadius,
+    required this.topGap,
     required this.sectionGap,
-    required this.progressCoreSize,
-    required this.progressBadgeSize,
-    required this.progressRingWidth,
-    required this.progressBarHeight,
-    required this.cardEyebrowSize,
-    required this.cardTitleSize,
-    required this.cardBodySize,
-    required this.cardLabelGap,
-    required this.emergencyVisualSize,
+    required this.smallGap,
+    required this.cardGap,
+    required this.hospitalBadgeSize,
+    required this.topLabelSize,
+    required this.nurseCallHeight,
+    required this.nurseCallIconSize,
+    required this.nurseCallTextSize,
+    required this.nurseCallHorizontalPadding,
+    required this.nurseCallVerticalPadding,
+    required this.heroInset,
+    required this.heroTitleSize,
+    required this.heroSubtitleSize,
+    required this.textGap,
+    required this.helperGap,
+    required this.helperHorizontalPadding,
+    required this.helperVerticalPadding,
+    required this.helperIconCircle,
+    required this.helperTextSize,
+    required this.characterSize,
+    required this.requestCardHeight,
+    required this.requestCardWidth,
+    required this.actionHeight,
+    required this.singleActionHeight,
+    required this.actionHorizontalPadding,
+    required this.actionIconCircle,
+    required this.secondaryIconSize,
+    required this.actionTextSize,
+    required this.surfacePaddingX,
+    required this.surfacePaddingY,
+    required this.surfaceRadius,
+    required this.progressNodeSize,
+    required this.progressLabelSize,
+    required this.promptIconCircle,
+    required this.promptTextSize,
+    required this.inputTextSize,
+    required this.decorBlobSize,
+    required this.decorIconSize,
   });
 
-  final double horizontalPadding;
-  final double verticalPadding;
-  final double topBarHeight;
-  final double headerGap;
-  final double bottomGap;
-  final double quickActionsHeight;
-  final double quickActionWidth;
-  final double quickActionGap;
-  final double coreDiameter;
-  final double centerMaxWidth;
-  final double contentMaxWidth;
-  final double titleSize;
-  final double subtitleSize;
-  final double messageGap;
-  final double subMessageGap;
-  final double brandSize;
-  final double brandSubtitleSize;
-  final double timeSize;
-  final double brandBlockWidth;
-  final double emergencyBlockWidth;
-  final double emergencyHeight;
-  final double emergencyIconSize;
-  final double emergencyLabelSize;
-  final double contextButtonGap;
-  final double flowNavHeight;
-  final double flowNavGap;
-  final double chatBubbleMaxWidth;
-  final double chatCoreSize;
-  final double contentCardPadding;
+  final double canvasWidth;
+  final double canvasHeight;
+  final double outerPadding;
+  final double innerPadding;
+  final double panelRadius;
+  final double topGap;
   final double sectionGap;
-  final double progressCoreSize;
-  final double progressBadgeSize;
-  final double progressRingWidth;
-  final double progressBarHeight;
-  final double cardEyebrowSize;
-  final double cardTitleSize;
-  final double cardBodySize;
-  final double cardLabelGap;
-  final double emergencyVisualSize;
+  final double smallGap;
+  final double cardGap;
+  final double hospitalBadgeSize;
+  final double topLabelSize;
+  final double nurseCallHeight;
+  final double nurseCallIconSize;
+  final double nurseCallTextSize;
+  final double nurseCallHorizontalPadding;
+  final double nurseCallVerticalPadding;
+  final double heroInset;
+  final double heroTitleSize;
+  final double heroSubtitleSize;
+  final double textGap;
+  final double helperGap;
+  final double helperHorizontalPadding;
+  final double helperVerticalPadding;
+  final double helperIconCircle;
+  final double helperTextSize;
+  final double characterSize;
+  final double requestCardHeight;
+  final double requestCardWidth;
+  final double actionHeight;
+  final double singleActionHeight;
+  final double actionHorizontalPadding;
+  final double actionIconCircle;
+  final double secondaryIconSize;
+  final double actionTextSize;
+  final double surfacePaddingX;
+  final double surfacePaddingY;
+  final double surfaceRadius;
+  final double progressNodeSize;
+  final double progressLabelSize;
+  final double promptIconCircle;
+  final double promptTextSize;
+  final double inputTextSize;
+  final double decorBlobSize;
+  final double decorIconSize;
 
-  factory _TabletMetrics.fromConstraints(BoxConstraints constraints) {
+  factory _ScreenMetrics.fromConstraints(BoxConstraints constraints) {
     final width = constraints.maxWidth;
     final height = constraints.maxHeight;
-    final widthScale = width / 2560;
-    final heightScale = height / 1600;
-    final scale = math.min(widthScale, heightScale).clamp(0.72, 1.0).toDouble();
+    final scale = math.min(width / 1600, height / 1000).clamp(0.72, 1.0).toDouble();
 
-    final horizontalPadding = (width * 0.024).clamp(28, 64).toDouble();
-    final verticalPadding = (height * 0.018).clamp(18, 34).toDouble();
-    final topBarHeight = (height * 0.095).clamp(124, 168).toDouble();
-    final headerGap = (height * 0.014).clamp(12, 22).toDouble();
-    final bottomGap = (height * 0.014).clamp(12, 22).toDouble();
-    final quickActionsHeight = (height * 0.095).clamp(94, 124).toDouble();
-    final quickActionGap = (width * 0.0085).clamp(12, 20).toDouble();
-    final usableWidth = width - (horizontalPadding * 2) - (quickActionGap * 4);
-    final quickActionWidth = math.max(0.0, usableWidth / 5);
-    final titleSize = (height * 0.042).clamp(56, 78).toDouble();
-    final subtitleSize = (height * 0.023).clamp(30, 42).toDouble();
-    final messageGap = (height * 0.024).clamp(22, 40).toDouble();
-    final subMessageGap = (height * 0.011).clamp(12, 20).toDouble();
+    final outerPadding = (16 * scale).clamp(12, 22).toDouble();
+    final innerPadding = (42 * scale).clamp(22, 50).toDouble();
+    final cardGap = (18 * scale).clamp(12, 22).toDouble();
+    final requestCardHeight = (252 * scale).clamp(170, 260).toDouble();
+    final panelWidth = width - outerPadding * 2 - innerPadding * 2;
 
-    final reservedHeight = (verticalPadding * 2) +
-        topBarHeight +
-        headerGap +
-        bottomGap +
-        quickActionsHeight +
-        messageGap +
-        subMessageGap +
-        (titleSize * 1.1) +
-        (subtitleSize * 1.25);
-    final availableCoreHeight = (height - reservedHeight).clamp(420, 920);
-    final availableCoreWidth = (width * 0.42).clamp(620, 980);
-    final coreDiameter = math.min(
-      (availableCoreHeight * 0.92).toDouble(),
-      availableCoreWidth.toDouble(),
-    );
-
-    return _TabletMetrics(
-      horizontalPadding: horizontalPadding,
-      verticalPadding: verticalPadding,
-      topBarHeight: topBarHeight,
-      headerGap: headerGap,
-      bottomGap: bottomGap,
-      quickActionsHeight: quickActionsHeight,
-      quickActionWidth: quickActionWidth,
-      quickActionGap: quickActionGap,
-      coreDiameter: coreDiameter,
-      centerMaxWidth: width * 0.78,
-      contentMaxWidth: width * 0.92,
-      titleSize: titleSize,
-      subtitleSize: subtitleSize,
-      messageGap: messageGap,
-      subMessageGap: subMessageGap,
-      brandSize: (62 * scale).clamp(54, 88).toDouble(),
-      brandSubtitleSize: (14 * scale).clamp(12, 18).toDouble(),
-      timeSize: (50 * scale).clamp(42, 68).toDouble(),
-      brandBlockWidth: width * 0.32,
-      emergencyBlockWidth: width * 0.28,
-      emergencyHeight: (topBarHeight * 0.78).clamp(72, 98).toDouble(),
-      emergencyIconSize: (topBarHeight * 0.26).clamp(22, 32).toDouble(),
-      emergencyLabelSize: (topBarHeight * 0.22).clamp(22, 30).toDouble(),
-      contextButtonGap: (height * 0.018).clamp(18, 28).toDouble(),
-      flowNavHeight: (height * 0.062).clamp(72, 96).toDouble(),
-      flowNavGap: (height * 0.014).clamp(14, 22).toDouble(),
-      chatBubbleMaxWidth: width * 0.52,
-      chatCoreSize: (width * 0.11).clamp(150, 220).toDouble(),
-      contentCardPadding: (width * 0.018).clamp(30, 48).toDouble(),
-      sectionGap: (width * 0.018).clamp(26, 42).toDouble(),
-      progressCoreSize: (width * 0.14).clamp(200, 280).toDouble(),
-      progressBadgeSize: (width * 0.1).clamp(150, 220).toDouble(),
-      progressRingWidth: (width * 0.0054).clamp(12, 18).toDouble(),
-      progressBarHeight: (height * 0.016).clamp(16, 24).toDouble(),
-      cardEyebrowSize: (height * 0.02).clamp(24, 30).toDouble(),
-      cardTitleSize: (height * 0.032).clamp(42, 54).toDouble(),
-      cardBodySize: (height * 0.022).clamp(28, 36).toDouble(),
-      cardLabelGap: (height * 0.011).clamp(12, 18).toDouble(),
-      emergencyVisualSize: (width * 0.14).clamp(160, 220).toDouble(),
+    return _ScreenMetrics(
+      canvasWidth: width - outerPadding * 2,
+      canvasHeight: height - outerPadding * 2,
+      outerPadding: outerPadding,
+      innerPadding: innerPadding,
+      panelRadius: (34 * scale).clamp(24, 36).toDouble(),
+      topGap: (18 * scale).clamp(14, 24).toDouble(),
+      sectionGap: (26 * scale).clamp(18, 30).toDouble(),
+      smallGap: (14 * scale).clamp(10, 16).toDouble(),
+      cardGap: cardGap,
+      hospitalBadgeSize: (60 * scale).clamp(44, 64).toDouble(),
+      topLabelSize: (26 * scale).clamp(20, 28).toDouble(),
+      nurseCallHeight: (78 * scale).clamp(60, 86).toDouble(),
+      nurseCallIconSize: (28 * scale).clamp(22, 30).toDouble(),
+      nurseCallTextSize: (24 * scale).clamp(20, 28).toDouble(),
+      nurseCallHorizontalPadding: (28 * scale).clamp(18, 30).toDouble(),
+      nurseCallVerticalPadding: (18 * scale).clamp(12, 18).toDouble(),
+      heroInset: (10 * scale).clamp(0, 14).toDouble(),
+      heroTitleSize: (84 * scale).clamp(50, 88).toDouble(),
+      heroSubtitleSize: (26 * scale).clamp(20, 30).toDouble(),
+      textGap: (16 * scale).clamp(12, 20).toDouble(),
+      helperGap: (34 * scale).clamp(20, 34).toDouble(),
+      helperHorizontalPadding: (24 * scale).clamp(18, 26).toDouble(),
+      helperVerticalPadding: (16 * scale).clamp(12, 16).toDouble(),
+      helperIconCircle: (48 * scale).clamp(40, 52).toDouble(),
+      helperTextSize: (24 * scale).clamp(20, 26).toDouble(),
+      characterSize: (430 * scale).clamp(280, 450).toDouble(),
+      requestCardHeight: requestCardHeight,
+      requestCardWidth: (panelWidth - cardGap * 3) / 4,
+      actionHeight: (112 * scale).clamp(76, 116).toDouble(),
+      singleActionHeight: (96 * scale).clamp(70, 100).toDouble(),
+      actionHorizontalPadding: (28 * scale).clamp(18, 32).toDouble(),
+      actionIconCircle: (68 * scale).clamp(48, 72).toDouble(),
+      secondaryIconSize: (34 * scale).clamp(24, 36).toDouble(),
+      actionTextSize: (30 * scale).clamp(22, 34).toDouble(),
+      surfacePaddingX: (34 * scale).clamp(22, 38).toDouble(),
+      surfacePaddingY: (30 * scale).clamp(20, 34).toDouble(),
+      surfaceRadius: (28 * scale).clamp(22, 32).toDouble(),
+      progressNodeSize: (78 * scale).clamp(56, 82).toDouble(),
+      progressLabelSize: (24 * scale).clamp(18, 28).toDouble(),
+      promptIconCircle: (72 * scale).clamp(54, 76).toDouble(),
+      promptTextSize: (28 * scale).clamp(20, 32).toDouble(),
+      inputTextSize: (28 * scale).clamp(20, 32).toDouble(),
+      decorBlobSize: (460 * scale).clamp(300, 540).toDouble(),
+      decorIconSize: (26 * scale).clamp(18, 28).toDouble(),
     );
   }
 }

@@ -7,26 +7,20 @@ class QuickActionButton extends StatelessWidget {
     super.key,
     required this.label,
     required this.icon,
-    required this.size,
     required this.onTap,
-    this.accentColor = ArmiColors.primary,
-    this.backgroundColor = Colors.white,
+    required this.size,
     this.isSelected = false,
   });
 
   final String label;
   final IconData icon;
-  final Size size;
   final VoidCallback onTap;
-  final Color accentColor;
-  final Color backgroundColor;
+  final Size size;
   final bool isSelected;
 
   @override
   Widget build(BuildContext context) {
-    final radius = size.height * 0.22;
-    final iconSize = size.height * 0.32;
-    final labelSize = size.height * 0.26;
+    final radius = size.width * 0.12;
 
     return Material(
       color: Colors.transparent,
@@ -37,52 +31,50 @@ class QuickActionButton extends StatelessWidget {
           width: size.width,
           height: size.height,
           decoration: BoxDecoration(
-            color: backgroundColor,
+            color: Colors.white,
             borderRadius: BorderRadius.circular(radius),
             border: Border.all(
-              color: isSelected
-                  ? accentColor
-                  : ArmiColors.primaryTint.withAlphaValue(0.95),
-              width: isSelected ? 2.8 : 1.6,
+              color: isSelected ? ArmiColors.primary : ArmiColors.border,
+              width: isSelected ? 2.6 : 1.3,
             ),
             boxShadow: [
               BoxShadow(
-                color: (isSelected ? accentColor : ArmiColors.shadow)
-                    .withAlphaValue(isSelected ? 0.2 : 0.12),
-                blurRadius: isSelected ? 26 : 22,
-                spreadRadius: 1,
-                offset: const Offset(0, 10),
-              ),
-              BoxShadow(
-                color: Colors.white.withAlphaValue(0.85),
-                blurRadius: 8,
-                offset: const Offset(0, -2),
+                color: ArmiColors.shadow.withAlphaValue(0.15),
+                blurRadius: 28,
+                offset: const Offset(0, 14),
               ),
             ],
           ),
           child: Padding(
-            padding: EdgeInsets.symmetric(vertical: size.height * 0.08),
+            padding: EdgeInsets.symmetric(
+              horizontal: size.width * 0.1,
+              vertical: size.height * 0.12,
+            ),
             child: Column(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Icon(
-                  icon,
-                  size: iconSize,
-                  color: accentColor,
+                Container(
+                  width: size.height * 0.48,
+                  height: size.height * 0.48,
+                  decoration: const BoxDecoration(
+                    color: ArmiColors.iconCircle,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    icon,
+                    color: ArmiColors.primary,
+                    size: size.height * 0.24,
+                  ),
                 ),
-                Padding(
-                  padding: EdgeInsets.symmetric(horizontal: size.width * 0.08),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      style: TextStyle(
-                        color: isSelected ? accentColor : ArmiColors.textPrimary,
-                        fontSize: labelSize,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.6,
-                      ),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: size.height * 0.18,
+                      fontWeight: FontWeight.w800,
+                      color: ArmiColors.textPrimary,
+                      letterSpacing: -0.6,
                     ),
                   ),
                 ),

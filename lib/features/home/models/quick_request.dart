@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../theme/armi_colors.dart';
+
 enum QuickRequest {
   water,
   phone,
@@ -14,13 +16,13 @@ extension QuickRequestX on QuickRequest {
       case QuickRequest.water:
         return '물';
       case QuickRequest.phone:
-        return '핸드폰';
+        return '휴대폰';
       case QuickRequest.tissue:
         return '티슈';
       case QuickRequest.towel:
         return '수건';
       case QuickRequest.directInput:
-        return '직접입력';
+        return '직접 입력';
     }
   }
 
@@ -31,71 +33,86 @@ extension QuickRequestX on QuickRequest {
       case QuickRequest.phone:
         return Icons.smartphone_rounded;
       case QuickRequest.tissue:
-        return Icons.inventory_2_outlined;
+        return Icons.inventory_2_rounded;
       case QuickRequest.towel:
-        return Icons.checkroom_rounded;
+        return Icons.layers_rounded;
       case QuickRequest.directInput:
-        return Icons.edit_note_rounded;
+        return Icons.keyboard_alt_rounded;
     }
   }
 
-  Color get accentColor {
+  String get homePrompt {
     switch (this) {
       case QuickRequest.water:
-        return const Color(0xFF5FA7E5);
+        return '물을 가져다줘';
       case QuickRequest.phone:
-        return const Color(0xFF6AB1DE);
+        return '휴대폰을 가져다줘';
       case QuickRequest.tissue:
-        return const Color(0xFF79C991);
+        return '티슈를 가져다줘';
       case QuickRequest.towel:
-        return const Color(0xFF74C19A);
+        return '수건을 가져다줘';
       case QuickRequest.directInput:
-        return const Color(0xFF5C9FD4);
+        return '직접 입력';
     }
   }
 
-  Color get backgroundColor {
+  String get progressHeadline {
     switch (this) {
       case QuickRequest.water:
-        return const Color(0xFFF1F8FE);
+        return '물을\n준비하고 있어요';
       case QuickRequest.phone:
-        return const Color(0xFFF0F8FC);
+        return '휴대폰을\n찾고 있어요';
       case QuickRequest.tissue:
-        return const Color(0xFFF1FBF5);
+        return '티슈를\n준비하고 있어요';
       case QuickRequest.towel:
-        return const Color(0xFFF2FAF6);
+        return '수건을\n가져오고 있어요';
       case QuickRequest.directInput:
-        return const Color(0xFFF2F8FD);
-    }
-  }
-
-  String get progressTitle {
-    switch (this) {
-      case QuickRequest.water:
-        return '물을 준비하고 있어요';
-      case QuickRequest.phone:
-        return '핸드폰을 가져오고 있어요';
-      case QuickRequest.tissue:
-        return '티슈를 준비하고 있어요';
-      case QuickRequest.towel:
-        return '수건을 가져오고 있어요';
-      case QuickRequest.directInput:
-        return '요청 내용을 확인하고 있어요';
+        return '요청 내용을\n전달하고 있어요';
     }
   }
 
   String get progressSubtitle {
     switch (this) {
       case QuickRequest.water:
-        return '병실 직원이 곧 도착할 수 있도록 준비 중이에요';
+        return '곧 전달해드릴게요';
       case QuickRequest.phone:
-        return '현재 위치를 확인하고 바로 전달할게요';
+        return '병실에서 바로 찾아볼게요';
       case QuickRequest.tissue:
-        return '가까운 위치에서 필요한 물품을 준비하고 있어요';
+        return '필요한 수량을 준비하고 있어요';
       case QuickRequest.towel:
-        return '요청하신 수건을 전달할 수 있도록 이동 중이에요';
+        return '깨끗한 수건을 전달해드릴게요';
       case QuickRequest.directInput:
-        return '입력하신 내용을 바탕으로 다음 단계를 준비합니다';
+        return '입력하신 내용을 확인하고 있어요';
+    }
+  }
+
+  List<String> get progressSteps {
+    switch (this) {
+      case QuickRequest.water:
+        return ['요청 확인', '물 찾는 중', '곧 전달'];
+      case QuickRequest.phone:
+        return ['요청 확인', '휴대폰 찾는 중', '곧 전달'];
+      case QuickRequest.tissue:
+        return ['요청 확인', '티슈 준비 중', '곧 전달'];
+      case QuickRequest.towel:
+        return ['요청 확인', '수건 준비 중', '곧 전달'];
+      case QuickRequest.directInput:
+        return ['내용 확인', '의료진 전달', '확인 대기'];
+    }
+  }
+
+  Color get accentColor {
+    switch (this) {
+      case QuickRequest.water:
+        return ArmiColors.primary;
+      case QuickRequest.phone:
+        return const Color(0xFF3F8DFF);
+      case QuickRequest.tissue:
+        return const Color(0xFF4D8DFF);
+      case QuickRequest.towel:
+        return const Color(0xFF4B83FF);
+      case QuickRequest.directInput:
+        return ArmiColors.primaryDeep;
     }
   }
 }
