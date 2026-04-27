@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from app.clients.context_client import ContextClient, HttpContextClient, MockContextClient
-from app.clients.llm_client import LLMClient, MockLLMClient
+from app.clients.llm_client import LLMClient, get_llm_client
 from app.clients.object_policy_client import (
     HttpObjectPolicyClient,
     MockObjectPolicyClient,
@@ -15,16 +15,41 @@ from app.clients.web_search_client import MockWebSearchClient, WebSearchClient
 
 @dataclass(frozen=True)
 class Settings:
-    llm_provider: str = os.getenv("LLM_PROVIDER", "mock")
-    llm_api_key: str | None = os.getenv("LLM_API_KEY")
-    spring_base_url: str | None = os.getenv("SPRING_BASE_URL")
-    spring_api_key: str | None = os.getenv("SPRING_API_KEY")
-    spring_api_key_header: str = os.getenv("SPRING_API_KEY_HEADER", "Authorization")
-    use_mock_clients: bool = os.getenv("USE_MOCK_CLIENTS", "false").lower() == "true"
-    spring_tool_timeout_seconds: float = float(os.getenv("SPRING_TOOL_TIMEOUT_SECONDS", "3"))
-    web_search_timeout_seconds: float = float(os.getenv("WEB_SEARCH_TIMEOUT_SECONDS", "3"))
-    llm_timeout_seconds: float = float(os.getenv("LLM_TIMEOUT_SECONDS", "5"))
-    max_loop_count: int = int(os.getenv("MAX_LOOP_COUNT", "3"))
+    llm_provider: str = field(default_factory=lambda: os.getenv("LLM_PROVIDER", "mock"))
+    llm_api_key: str | None = field(default_factory=lambda: os.getenv("LLM_API_KEY"))
+    spring_base_url: str | None = field(default_factory=lambda: os.getenv("SPRING_BASE_URL"))
+    spring_api_key: str | None = field(default_factory=lambda: os.getenv("SPRING_API_KEY"))
+    spring_api_key_header: str = field(
+        default_factory=lambda: os.getenv("SPRING_API_KEY_HEADER", "Authorization")
+    )
+    use_mock_clients: bool = field(default_factory=lambda: _env_bool("USE_MOCK_CLIENTS", False))
+    spring_tool_timeout_seconds: float = field(
+        default_factory=lambda: _env_float("SPRING_TOOL_TIMEOUT_SECONDS", 3.0)
+    )
+    web_search_timeout_seconds: float = field(
+        default_factory=lambda: _env_float("WEB_SEARCH_TIMEOUT_SECONDS", 3.0)
+    )
+    llm_timeout_seconds: float = field(
+        default_factory=lambda: _env_float("LLM_TIMEOUT_SECONDS", 5.0)
+    )
+    max_loop_count: int = field(default_factory=lambda: _env_int("MAX_LOOP_COUNT", 3))
+    ollama_base_url: str = field(
+        default_factory=lambda: os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
+    )
+    ollama_qwen_model: str = field(
+        default_factory=lambda: os.getenv("OLLAMA_QWEN_MODEL", "qwen2.5:7b")
+    )
+    ollama_gemma_model: str = field(
+        default_factory=lambda: os.getenv("OLLAMA_GEMMA_MODEL", "gemma3:4b")
+    )
+    ollama_timeout_seconds: float = field(
+        default_factory=lambda: _env_float("OLLAMA_TIMEOUT_SECONDS", 30.0)
+    )
+    ollama_temperature: float = field(
+        default_factory=lambda: _env_float("OLLAMA_TEMPERATURE", 0.1)
+    )
+    ollama_top_p: float = field(default_factory=lambda: _env_float("OLLAMA_TOP_P", 0.9))
+    ollama_think: bool = field(default_factory=lambda: _env_bool("OLLAMA_THINK", False))
 
 
 @dataclass(frozen=True)
@@ -39,7 +64,7 @@ class AgentDependencies:
 def build_dependencies(settings: Settings | None = None) -> AgentDependencies:
     settings = settings or Settings()
 
-    llm_client: LLMClient = MockLLMClient()
+    llm_client: LLMClient = get_llm_client(settings)
     web_search_client: WebSearchClient = MockWebSearchClient()
 
     if settings.use_mock_clients or not settings.spring_base_url:
@@ -66,3 +91,24 @@ def build_dependencies(settings: Settings | None = None) -> AgentDependencies:
         object_policy_client=object_policy_client,
         web_search_client=web_search_client,
     )
+
+
+def _env_bool(name: str, default: bool) -> bool:
+    raw_value = os.getenv(name)
+    if raw_value is None:
+        return default
+    return raw_value.lower() in {"1", "true", "yes", "on"}
+
+
+def _env_float(name: str, default: float) -> float:
+    raw_value = os.getenv(name)
+    if raw_value is None:
+        return default
+    return float(raw_value)
+
+
+def _env_int(name: str, default: int) -> int:
+    raw_value = os.getenv(name)
+    if raw_value is None:
+        return default
+    return int(raw_value)

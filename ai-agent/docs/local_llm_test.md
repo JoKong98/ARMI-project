@@ -1,0 +1,97 @@
+# Local Ollama LLM Test
+
+## Ollama 실행
+
+```bash
+ollama serve
+```
+
+GPU 서버에서 Ollama를 띄우는 경우 Agent 서버에서는 `OLLAMA_BASE_URL`만 해당 서버 주소로
+설정한다.
+
+## 모델 pull
+
+```bash
+ollama pull qwen2.5:7b
+ollama pull gemma3:4b
+```
+
+## Provider 전환
+
+기본값은 mock이다. 환경변수만 바꿔서 Qwen/Gemma를 전환한다.
+
+```bash
+export LLM_PROVIDER=ollama_qwen
+export OLLAMA_BASE_URL=http://localhost:11434
+export OLLAMA_QWEN_MODEL=qwen2.5:7b
+```
+
+```bash
+export LLM_PROVIDER=ollama_gemma
+export OLLAMA_BASE_URL=http://localhost:11434
+export OLLAMA_GEMMA_MODEL=gemma3:4b
+```
+
+선택 옵션:
+
+```bash
+export OLLAMA_TIMEOUT_SECONDS=30
+export OLLAMA_TEMPERATURE=0.1
+export OLLAMA_TOP_P=0.9
+export OLLAMA_THINK=false
+```
+
+## FastAPI Agent 실행
+
+```bash
+uvicorn app.main:app --reload
+```
+
+## /agent/plan curl 테스트
+
+```bash
+curl -X POST http://localhost:8000/internal/api/v1/agent/plan \
+  -H "Content-Type: application/json" \
+  -d '{
+    "requestId": "REQ-OLLAMA-001",
+    "sessionId": "SESSION-001",
+    "patientId": "PATIENT-001",
+    "utterance": "휴대폰 좀 줘",
+    "contextWindowSize": 5,
+    "channel": "VOICE",
+    "metadata": {
+      "roomId": "ROOM-501",
+      "bedId": "BED-01"
+    }
+  }'
+```
+
+## Qwen/Gemma 비교 스크립트
+
+FastAPI 서버를 띄우지 않고 LLM client만 직접 호출한다.
+
+```bash
+python scripts/compare_ollama_models.py
+```
+
+스크립트는 아래 utterance를 Qwen/Gemma 양쪽에 보내고 JSON Lines 형태로 출력한다.
+
+- 휴대폰 좀 줘
+- 핸드폰 가져다줘
+- 약 가져다줘
+- 노트북 가져다줘
+- 오른쪽 팔이 불편한데 기록해줘
+- 간호사 불러줘
+- 멈춰
+- 오늘 날씨 알려줘
+
+## 비교 지표
+
+- JSON parse 성공률
+- intent 정확도
+- entity 추출 정확도
+- latency
+- fallback 발생률
+
+운영 배포 목적이 아니라 모델별 JSON 출력 안정성, intent 분류, entity 추출, latency를
+로컬 또는 GPU 서버에서 비교하기 위한 용도다.

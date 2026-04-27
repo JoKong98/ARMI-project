@@ -8,6 +8,7 @@ from typing import Any
 from app.builders.action_plan_builder import build_action_plan
 from app.builders.payload_builder import build_payloads
 from app.builders.response_builder import build_response_text
+from app.clients.llm_client import LLMJsonParseError
 from app.config import AgentDependencies
 from app.schemas.enums import (
     AgentStateStatus,
@@ -71,7 +72,26 @@ class GraphNodes:
             }
 
     def problem_definition(self, state: dict[str, Any]) -> dict[str, Any]:
-        analysis = self._call_async(self.dependencies.llm_client.analyze, state)
+        try:
+            analysis = self._call_async(self.dependencies.llm_client.analyze, state)
+        except LLMJsonParseError as exc:
+            return {
+                **self._trace_update(state, "problem_definition"),
+                "problem_type": TaskType.FALLBACK.value,
+                "problem_definition": "LLM 응답을 JSON으로 해석하지 못했다.",
+                "task_type": TaskType.FALLBACK.value,
+                "intent": Intent.UNKNOWN.value,
+                "intent_confidence": 0.0,
+                "entities": {},
+                "required_outcome": "추가 확인 요청",
+                "constraints": ["Agent는 직접 실행하지 않는다."],
+                **self._fallback_update(
+                    state,
+                    "LLM_JSON_PARSE_FAILED",
+                    str(exc),
+                    validation="ERROR",
+                ),
+            }
         return {
             **self._trace_update(state, "problem_definition"),
             **analysis,
