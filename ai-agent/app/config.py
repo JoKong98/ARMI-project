@@ -20,7 +20,7 @@ class Settings:
     spring_base_url: str | None = os.getenv("SPRING_BASE_URL")
     spring_api_key: str | None = os.getenv("SPRING_API_KEY")
     spring_api_key_header: str = os.getenv("SPRING_API_KEY_HEADER", "Authorization")
-    use_mock_clients: bool = os.getenv("USE_MOCK_CLIENTS", "true").lower() != "false"
+    use_mock_clients: bool = os.getenv("USE_MOCK_CLIENTS", "false").lower() == "true"
     spring_tool_timeout_seconds: float = float(os.getenv("SPRING_TOOL_TIMEOUT_SECONDS", "3"))
     web_search_timeout_seconds: float = float(os.getenv("WEB_SEARCH_TIMEOUT_SECONDS", "3"))
     llm_timeout_seconds: float = float(os.getenv("LLM_TIMEOUT_SECONDS", "5"))

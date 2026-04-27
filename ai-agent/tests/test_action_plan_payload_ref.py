@@ -30,7 +30,15 @@ def test_action_plan_payload_refs_match_payload_keys() -> None:
 
 
 def test_runtime_tools_are_never_action_types() -> None:
-    for utterance in ["휴대폰 줘", "오늘 날씨 알려줘", "약 가져다줘", "노트북 가져다줘"]:
+    for utterance in [
+        "휴대폰 줘",
+        "오늘 날씨 알려줘",
+        "오른쪽 팔이 불편한데 기록해줘",
+        "간호사 불러줘",
+        "멈춰",
+        "약 가져다줘",
+        "노트북 가져다줘",
+    ]:
         data = client.post("/agent/plan", json=base_request(utterance)).json()
         assert all(
             action["actionType"] not in {"GET_RECENT_CONTEXT", "GET_OBJECT_POLICY", "WEB_SEARCH"}

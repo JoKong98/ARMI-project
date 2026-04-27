@@ -127,7 +127,7 @@ python -m ruff check .
 | `LLM_TIMEOUT_SECONDS` | LLM timeout | `5` |
 | `AGENT_TIMEOUT_SECONDS` | Agent 전체 timeout 권장값. 현재 MVP에서는 문서화만 되어 있음 | `8` 권장 |
 | `MAX_LOOP_COUNT` | LangGraph loop max count | `3` |
-| `USE_MOCK_CLIENTS` | `true`면 Mock client 사용 | `true` |
+| `USE_MOCK_CLIENTS` | `true`면 Mock client 강제 사용. `false`이고 `SPRING_BASE_URL`이 있으면 HTTP client 사용 | `false` |
 
 실제 Spring Runtime Tool을 호출하려면:
 
