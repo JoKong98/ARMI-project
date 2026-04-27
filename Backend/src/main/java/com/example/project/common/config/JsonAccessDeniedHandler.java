@@ -24,7 +24,7 @@ public class JsonAccessDeniedHandler implements AccessDeniedHandler {
 
 	@Override
 	public void handle(HttpServletRequest request, HttpServletResponse response,
-		AccessDeniedException accessDeniedException) throws IOException {
+			AccessDeniedException accessDeniedException) throws IOException {
 		log.warn("Access denied: uri={}, reason={}", request.getRequestURI(), accessDeniedException.getMessage());
 
 		SecurityErrorCode errorCode = SecurityErrorCode.FORBIDDEN;

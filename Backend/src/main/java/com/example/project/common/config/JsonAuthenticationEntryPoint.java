@@ -24,7 +24,7 @@ public class JsonAuthenticationEntryPoint implements AuthenticationEntryPoint {
 
 	@Override
 	public void commence(HttpServletRequest request, HttpServletResponse response,
-		AuthenticationException authException) throws IOException {
+			AuthenticationException authException) throws IOException {
 		log.warn("Authentication failed: uri={}, reason={}", request.getRequestURI(), authException.getMessage());
 
 		SecurityErrorCode errorCode = SecurityErrorCode.UNAUTHORIZED;
