@@ -389,7 +389,7 @@ Before committing, verify:
 
 - [ ] Unicode gitmoji used (not text code)
 - [ ] Type is lowercase
-- [ ] Subject is under 50 characters
+- [ ] Subject is zㅓㅁ그under 50 characters
 - [ ] Subject uses imperative mood
 - [ ] No period at end of subject
 - [ ] Empty line after subject
