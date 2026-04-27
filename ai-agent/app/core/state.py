@@ -50,6 +50,7 @@ class AgentState(TypedDict, total=False):
     loop_trace: list[str]
     started_at: str
     elapsed_ms: int
+    final_reason: str | None
     object_policy: dict[str, Any] | None
     allowed_objects: list[dict[str, Any]]
     dangerous_objects: list[dict[str, Any]]
@@ -104,6 +105,7 @@ def initial_agent_state(request: AgentPlanRequest) -> AgentState:
         loop_trace=[],
         started_at=datetime.now(UTC).isoformat(),
         elapsed_ms=0,
+        final_reason=None,
         object_policy=None,
         allowed_objects=[],
         dangerous_objects=[],
@@ -114,4 +116,3 @@ def initial_agent_state(request: AgentPlanRequest) -> AgentState:
         used_tools=[],
         _started_monotonic=time.perf_counter(),
     )
-
