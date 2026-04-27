@@ -40,6 +40,7 @@ arduino_trajectory_bridge:
       - forearm_roll_joint
       - wrist_pitch_joint
       - wrist_yaw_joint
+      - tool_roll_joint
       - gripper_finger_joint
 
     joint_names_by_id:
@@ -50,8 +51,8 @@ arduino_trajectory_bridge:
       - forearm_roll_joint
       - wrist_pitch_joint
       - wrist_yaw_joint
+      - tool_roll_joint
       - gripper_finger_joint
-      - auxiliary_joint_9
 
     arduino_output_names:
       - base_yaw_joint
@@ -61,8 +62,8 @@ arduino_trajectory_bridge:
       - forearm_roll_joint
       - wrist_pitch_joint
       - wrist_yaw_joint
+      - tool_roll_joint
       - gripper_finger_joint
-      - auxiliary_joint_9
 
     # Hardware zero and MoveIt zero are unified: all zeros mean the assembled
     # ready/home posture baked into the URDF joint origins.
@@ -70,8 +71,7 @@ arduino_trajectory_bridge:
     default_output_degrees: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 
     # Revolute joints are radians in ROS and degrees in the Arduino sketch.
-    # The placeholder gripper joint is prismatic in MoveIt, so keep it at 0 deg
-    # until the real gripper transmission ratio is measured.
+    # Fusion hardware model uses 8 arm joints plus one revolute gripper axis.
     joint_position_scales_to_degrees:
       - 57.29577951308232
       - 57.29577951308232
@@ -80,18 +80,18 @@ arduino_trajectory_bridge:
       - 57.29577951308232
       - 57.29577951308232
       - 57.29577951308232
-      - 0.0
-      - 1.0
+      - 57.29577951308232
+      - 57.29577951308232
     # motor_deg = offset + direction * ros_position * scale
     # Keep offsets at zero during the first build; use them later only for real
     # assembly/calibration error correction.
     joint_offsets_degrees: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
     joint_directions: [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
-    min_degrees: [-180.0, -135.0, -180.0, -150.0, -180.0, -150.0, -180.0, 0.0, -180.0]
-    max_degrees: [180.0, 135.0, 180.0, 150.0, 180.0, 150.0, 180.0, 0.0, 180.0]
+    min_degrees: [-180.0, -135.0, -180.0, -150.0, -180.0, -150.0, -180.0, -180.0, 0.0]
+    max_degrees: [180.0, 135.0, 180.0, 150.0, 180.0, 150.0, 180.0, 180.0, 40.0]
 
     # Clamp published /joint_states slightly inside URDF limits. Dynamixel degree
     # quantization can otherwise report e.g. -150.03 deg for a -150 deg joint.
-    joint_state_min_positions: [-3.14159, -2.35619, -3.14159, -2.61799, -3.14159, -2.61799, -3.14159, 0.0, -3.14159]
-    joint_state_max_positions: [3.14159, 2.35619, 3.14159, 2.61799, 3.14159, 2.61799, 3.14159, 0.03, 3.14159]
+    joint_state_min_positions: [-3.14159, -2.35619, -3.14159, -2.61799, -3.14159, -2.61799, -3.14159, -3.14159, 0.0]
+    joint_state_max_positions: [3.14159, 2.35619, 3.14159, 2.61799, 3.14159, 2.61799, 3.14159, 3.14159, 0.70]
     joint_state_limit_margin_rad: 0.001

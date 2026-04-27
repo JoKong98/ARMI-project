@@ -91,13 +91,13 @@ def generate_launch_description():
     )
     gripper_opening_arg = DeclareLaunchArgument(
         "gripper_opening",
-        default_value="0.025",
-        description="Maximum commanded travel of the actuated gripper finger joint, in meters.",
+        default_value="0.70",
+        description="Maximum commanded travel of the actuated gripper finger joint, in radians.",
     )
     gripper_pregrasp_arg = DeclareLaunchArgument(
         "gripper_pregrasp",
-        default_value="0.015",
-        description="Default pregrasp opening for the placeholder gripper, in meters.",
+        default_value="0.35",
+        description="Default pregrasp opening for the placeholder gripper, in radians.",
     )
     port_name_arg = DeclareLaunchArgument(
         "port_name",
@@ -214,10 +214,15 @@ def generate_launch_description():
         default_value="0.0",
         description="Initial dummy-hardware wrist yaw position, in radians.",
     )
+    initial_tool_roll_arg = DeclareLaunchArgument(
+        "initial_tool_roll",
+        default_value="0.0",
+        description="Initial dummy-hardware tool roll position, in radians.",
+    )
     initial_gripper_finger_arg = DeclareLaunchArgument(
         "initial_gripper_finger",
         default_value="0.0",
-        description="Initial dummy-hardware gripper finger position, in meters.",
+        description="Initial dummy-hardware gripper finger position, in radians.",
     )
     include_camera_arg = DeclareLaunchArgument(
         "include_camera",
@@ -226,7 +231,7 @@ def generate_launch_description():
     )
     camera_parent_link_arg = DeclareLaunchArgument(
         "camera_parent_link",
-        default_value="ee_center_link",
+        default_value="gripper_mount_link",
         description="Parent link for the placeholder camera mount.",
     )
     camera_mount_x_arg = DeclareLaunchArgument(
@@ -307,8 +312,11 @@ def generate_launch_description():
     )
     use_workspace_table_arg = DeclareLaunchArgument(
         "use_workspace_table",
-        default_value="true",
-        description="Publish a fixed tabletop collision object under the robot base.",
+        default_value="false",
+        description=(
+            "Publish a fixed tabletop collision object. Disabled by default for "
+            "Fusion CAD bring-up until the real base/table height is measured."
+        ),
     )
     workspace_table_frame_arg = DeclareLaunchArgument(
         "workspace_table_frame",
@@ -390,10 +398,10 @@ def generate_launch_description():
     )
     workspace_floor_z_arg = DeclareLaunchArgument(
         "workspace_floor_z",
-        default_value="-0.021",
+        default_value="-0.201",
         description=(
             "Floor guard collision box center z relative to workspace_table_frame. "
-            "With the default thickness, the top surface is at z=-0.001."
+            "With the default thickness, the top surface is at z=-0.181."
         ),
     )
 
@@ -412,6 +420,7 @@ def generate_launch_description():
         "initial_forearm_roll": LaunchConfiguration("initial_forearm_roll"),
         "initial_wrist_pitch": LaunchConfiguration("initial_wrist_pitch"),
         "initial_wrist_yaw": LaunchConfiguration("initial_wrist_yaw"),
+        "initial_tool_roll": LaunchConfiguration("initial_tool_roll"),
         "initial_gripper_finger": LaunchConfiguration("initial_gripper_finger"),
         "include_camera": LaunchConfiguration("include_camera"),
         "camera_parent_link": LaunchConfiguration("camera_parent_link"),
@@ -677,6 +686,7 @@ def generate_launch_description():
             initial_forearm_roll_arg,
             initial_wrist_pitch_arg,
             initial_wrist_yaw_arg,
+            initial_tool_roll_arg,
             initial_gripper_finger_arg,
             include_camera_arg,
             camera_parent_link_arg,

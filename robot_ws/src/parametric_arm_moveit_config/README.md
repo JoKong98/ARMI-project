@@ -1,31 +1,27 @@
 # Parametric Arm MoveIt Config
 
-This MoveIt 2 prototype keeps the arm geometry parameterized through Xacro.
-The current arm chain is 7DOF: base yaw, shoulder pitch, elbow pitch, forearm
-roll, wrist pitch, wrist yaw, and wrist roll. The forearm roll axis is inserted
-halfway between the elbow and wrist without changing the total elbow-to-EE
-length.
+This MoveIt 2 prototype now uses the first Fusion 360 hardware export as the
+default visual/collision model. The current arm chain is 8DOF plus a separate
+revolute gripper axis:
 
-Default link lengths:
+- `base_yaw_joint`
+- `shoulder_pitch_joint`
+- `upper_arm_roll_joint`
+- `elbow_pitch_joint`
+- `forearm_roll_joint`
+- `wrist_pitch_joint`
+- `wrist_yaw_joint`
+- `tool_roll_joint`
+- `gripper_finger_joint`
 
-- `upper_arm_length:=0.280`
-- `forearm_to_ee_length:=0.220`
-
-Candidate hardware validation lengths:
-
-- `upper_arm_length:=0.240 forearm_to_ee_length:=0.180`
-- `upper_arm_length:=0.200 forearm_to_ee_length:=0.150`
+The old `upper_arm_length` and `forearm_to_ee_length` launch arguments are kept
+for compatibility with existing launch files, but the Fusion mesh model is no
+longer generated from those dimensions.
 
 Launch the default model:
 
 ```bash
 ros2 launch parametric_arm_moveit_config demo.launch.py
-```
-
-Launch a shorter candidate:
-
-```bash
-ros2 launch parametric_arm_moveit_config demo.launch.py upper_arm_length:=0.240 forearm_to_ee_length:=0.180
 ```
 
 Headless launch for command/API testing:
@@ -34,23 +30,22 @@ Headless launch for command/API testing:
 ros2 launch parametric_arm_moveit_config demo.launch.py use_rviz:=false
 ```
 
-The demo launch publishes a fixed tabletop collision object by default. The
-default assumes `base_link` is mounted near a table corner, about 0.10 m in
-from the back and side edges, with the tabletop extending mostly in the positive
-X/Y directions from the base:
+The demo launch keeps the tabletop collision object disabled by default while
+the Fusion CAD model and real base/table height are still being calibrated. The
+floor guard is kept lower than the old prototype value so it does not intersect
+the imported CAD at neutral poses. Re-enable the tabletop after measuring the
+real table and base mount location:
 
 ```bash
 ros2 launch parametric_arm_moveit_config demo.launch.py \
+  use_workspace_table:=true \
   workspace_table_size_x:=0.800 \
   workspace_table_size_y:=0.700 \
   workspace_table_x:=0.300 \
   workspace_table_y:=0.250 \
-  workspace_table_z:=-0.021
+  workspace_table_z:=-0.021 \
+  workspace_floor_z:=-0.201
 ```
-
-Set `use_workspace_table:=false` to remove this temporary work-surface guard,
-or tune the `workspace_table_*` values after measuring the real table and base
-mount location.
 
 The default launch uses `parametric_arm_dynamixel_hardware/DynamixelSystem` in dummy mode:
 
@@ -87,10 +82,11 @@ Prototype motor assignment in the generated `<ros2_control>` block:
 - `shoulder_pitch_joint`: `XM540-W270-R`
 - `upper_arm_roll_joint`: `XH430-W350-T`
 - `elbow_pitch_joint`: `XH430-W350-T`
-- `forearm_roll_joint`: `2XC430-W250-T axis 1`
-- `wrist_pitch_joint`: `XH430-W350-T`
-- `wrist_yaw_joint`: `2XC430-W250-T axis 2`
-- `gripper_finger_joint`: `2XC430-W250-T spare axis`
+- `forearm_roll_joint`: `XH430-W350-T`
+- `wrist_pitch_joint`: `2XC430-W250-T axis 1`
+- `wrist_yaw_joint`: `2XC430-W250-T dummy/attachment axis`
+- `tool_roll_joint`: `2XC430-W250-T dummy/tool axis`
+- `gripper_finger_joint`: `2XC430-W250-T gripper axis`
 
 The D435if placeholder is included by default. Until the bracket is designed, tune it with launch arguments such as:
 
@@ -100,10 +96,11 @@ ros2 launch parametric_arm_moveit_config demo.launch.py camera_mount_x:=0.0 came
 
 The URDF also adds `camera_link` under `d435if_camera_link`. This matches the RealSense wrapper default root frame when `camera_name:=camera` and `base_frame_id:=link`, while keeping the physical bracket location adjustable through the `camera_mount_*` launch arguments.
 
-The placeholder gripper is included by default. It has one actuated prismatic joint, `gripper_finger_joint`, a mimic right finger, and `gripper_tcp_link` as the tool frame:
+The Fusion gripper is included by default. It has one actuated revolute joint,
+`gripper_finger_joint`, and `gripper_tcp_link` as the tool frame:
 
 ```bash
-ros2 launch parametric_arm_moveit_config demo.launch.py gripper_opening:=0.025 gripper_pregrasp:=0.015
+ros2 launch parametric_arm_moveit_config demo.launch.py gripper_opening:=0.70 gripper_pregrasp:=0.35
 ```
 
 Perception scaffolding currently includes:

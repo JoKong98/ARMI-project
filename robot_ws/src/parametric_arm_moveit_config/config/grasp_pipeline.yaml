@@ -11,6 +11,6 @@ grasp_pipeline:
   grasp_candidates_topic: /perception/grasp_candidates
 
 notes:
-  - The placeholder gripper uses one actuated prismatic joint, gripper_finger_joint, and one mimic joint.
+  - The Fusion gripper model uses one actuated revolute joint, gripper_finger_joint.
   - A deep-learning grasp detector should publish candidate poses and scores; MoveIt Task Constructor should validate IK, collision, approach, grasp, and lift.
   - Keep tcp_link stable if possible. If the real TCP changes, update command_server.yaml and this file together.

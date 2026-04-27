@@ -14,9 +14,8 @@ from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 
 DEFAULT_LINKS = [
-    "gripper_collision_guard_link",
     "gripper_tcp_link",
-    "ee_center_link",
+    "gripper_mount_link",
 ]
 
 DEFAULT_JOINTS = [
@@ -27,6 +26,7 @@ DEFAULT_JOINTS = [
     "forearm_roll_joint",
     "wrist_pitch_joint",
     "wrist_yaw_joint",
+    "tool_roll_joint",
     "gripper_finger_joint",
 ]
 

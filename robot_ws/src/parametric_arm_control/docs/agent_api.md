@@ -37,7 +37,7 @@ and open the small GUI:
 ros2 launch parametric_arm_mtc pick_place.launch.py \
   use_rviz:=true service_mode:=true execute:=false \
   publish_solution:=false \
-  use_workspace_table:=true workspace_table_z:=-0.021
+  use_workspace_table:=false workspace_floor_z:=-0.201
 
 ros2 run parametric_arm_control pick_place_gui
 ```
@@ -426,10 +426,9 @@ Obstacle handling path:
   `work_surface` for the tabletop and `floor_guard` as a wide lower guard plane.
   The guard plane prevents large test motions from planning through the floor
   outside the tabletop footprint.
-- The prototype URDF also includes `gripper_collision_guard_link`, a conservative
-  collision-only box in the `base_link -> gripper_tcp_link` chain. This makes
-  table and obstacle checks account for the full placeholder gripper envelope,
-  including the finger region that otherwise sits on a branch off the TCP chain.
+- The Fusion hardware URDF uses real STL visual/collision geometry for the arm
+  and gripper. `gripper_tcp_link` remains the tool frame, with
+  `gripper_mount_link` used as the fixed wrist-side gripper reference.
 - `vision_arm_demo.launch.py` also starts a lightweight obstacle monitor by
   default. It monitors the same filtered planning cloud and publishes
   `/obstacle_status`, `/nearest_obstacle_pose`, and `/obstacle_markers` so you
@@ -512,12 +511,13 @@ height instead of removing it:
 ```bash
 ros2 launch parametric_arm_control vision_arm_demo.launch.py \
   workspace_floor_enabled:=true \
-  workspace_floor_z:=-0.021
+  workspace_floor_z:=-0.201
 ```
 
 With the default `workspace_floor_thickness:=0.040` from the MoveIt demo launch,
-that puts the top of the guard plane at `z=-0.001` in `base_link`, matching the
-default tabletop surface.
+that puts the top of the guard plane at `z=-0.181` in `base_link`, below the
+imported Fusion CAD at neutral poses. Re-enable `use_workspace_table` only after
+the real table height is measured.
 
 For the first Hybrid bringup, use the simpler planner logic:
 
@@ -580,8 +580,8 @@ This first moves to `sweep_left`, adds the obstacle to the planning scene, waits
 briefly for the scene update, then moves through `sweep_center_high` before the
 large `sweep_right` request. The demo also applies conservative path
 constraints by default: joint ranges plus Cartesian keep-out constraints that
-keep `gripper_collision_guard_link`, `gripper_tcp_link`, and `ee_center_link`
-inside an above-table workspace box. Adding the obstacle before the target
+keep `gripper_tcp_link` and `gripper_mount_link` inside an above-table
+workspace box. Adding the obstacle before the target
 request is the stable default: the robot should plan around it, or fail before
 executing if no valid path exists.
 
@@ -855,6 +855,7 @@ elbow_pitch_joint
 forearm_roll_joint
 wrist_pitch_joint
 wrist_yaw_joint
+tool_roll_joint
 gripper_finger_joint
 ```
 

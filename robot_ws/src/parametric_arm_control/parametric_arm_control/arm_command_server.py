@@ -42,7 +42,7 @@ class ArmCommandServer(Node):
         self.declare_parameter("controller_action", "/arm_controller/follow_joint_trajectory")
         self.declare_parameter("move_group_action", "/move_action")
         self.declare_parameter("planning_group", "arm")
-        self.declare_parameter("end_effector_link", "ee_center_link")
+        self.declare_parameter("end_effector_link", "gripper_tcp_link")
         self.declare_parameter("default_frame_id", "base_link")
         self.declare_parameter("named_poses_file", "")
         self.declare_parameter("default_duration", 3.0)
@@ -64,6 +64,7 @@ class ArmCommandServer(Node):
                 "forearm_roll_joint",
                 "wrist_pitch_joint",
                 "wrist_yaw_joint",
+                "tool_roll_joint",
             ],
         )
 

@@ -71,8 +71,8 @@ ros2 launch parametric_arm_mtc pick_place.launch.py \
   service_mode:=true \
   execute:=true \
   publish_solution:=false \
-  use_workspace_table:=true \
-  workspace_table_z:=-0.021
+  use_workspace_table:=false \
+  workspace_floor_z:=-0.201
 ```
 
 다른 터미널에서 GUI 실행:
@@ -817,7 +817,7 @@ ffmpeg -i demo.mp4 \
 
 발표용 추천 녹화 순서:
 
-1. RViz에서 7DOF 구조와 `upper_arm_roll_joint` 마커 보여주기.
+1. RViz에서 Fusion 기반 8DOF + 그리퍼 구조 보여주기.
 2. GUI pick/place로 물체 이동 보여주기.
 3. YOLO image viewer에서 객체 인식 박스 보여주기.
 4. Hybrid Planning 랜덤 장애물 회피 보여주기.
@@ -826,16 +826,16 @@ ffmpeg -i demo.mp4 \
 
 ## 16. 발표용 한 줄 설명
 
-7DOF 구조:
+Fusion 기반 8DOF 구조:
 
 ```text
-base_yaw -> shoulder_pitch -> upper_arm_roll -> elbow_pitch -> forearm_roll -> wrist_pitch -> wrist_yaw
+base_yaw -> shoulder_pitch -> upper_arm_roll -> elbow_pitch -> forearm_roll -> wrist_pitch -> wrist_yaw -> tool_roll
 ```
 
-실기 1차 판단:
+실기 구조 판단:
 
 ```text
-8DOF보다 shoulder 강화 + upper_arm_roll 포함 7DOF를 우선 검증한다.
+Fusion CAD 기준 8DOF + gripper 구조를 MoveIt에서 먼저 검증하고, 더미/부착 축은 실기 조립 후 토크와 간섭을 확인한다.
 ```
 
 물컵 운반 판단:

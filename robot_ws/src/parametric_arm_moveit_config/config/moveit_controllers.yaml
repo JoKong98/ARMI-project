@@ -22,4 +22,5 @@ moveit_simple_controller_manager:
       - forearm_roll_joint
       - wrist_pitch_joint
       - wrist_yaw_joint
+      - tool_roll_joint
       - gripper_finger_joint

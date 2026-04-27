@@ -74,13 +74,13 @@ def generate_launch_description():
     )
     gripper_opening_arg = DeclareLaunchArgument(
         "gripper_opening",
-        default_value="0.025",
-        description="Maximum commanded travel of the actuated gripper finger joint, in meters.",
+        default_value="0.70",
+        description="Maximum commanded travel of the actuated gripper finger joint, in radians.",
     )
     gripper_pregrasp_arg = DeclareLaunchArgument(
         "gripper_pregrasp",
-        default_value="0.015",
-        description="Default pregrasp opening for the placeholder gripper, in meters.",
+        default_value="0.35",
+        description="Default pregrasp opening for the placeholder gripper, in radians.",
     )
     initial_base_yaw_arg = DeclareLaunchArgument(
         "initial_base_yaw",
@@ -117,10 +117,15 @@ def generate_launch_description():
         default_value="0.0",
         description="Initial dummy-hardware wrist yaw position, in radians.",
     )
+    initial_tool_roll_arg = DeclareLaunchArgument(
+        "initial_tool_roll",
+        default_value="0.0",
+        description="Initial dummy-hardware tool roll position, in radians.",
+    )
     initial_gripper_finger_arg = DeclareLaunchArgument(
         "initial_gripper_finger",
-        default_value="0.015",
-        description="Initial dummy-hardware gripper finger position, in meters.",
+        default_value="0.0",
+        description="Initial dummy-hardware gripper finger position, in radians.",
     )
     use_workspace_table_arg = DeclareLaunchArgument(
         "use_workspace_table",
@@ -176,6 +181,7 @@ def generate_launch_description():
         "initial_forearm_roll": LaunchConfiguration("initial_forearm_roll"),
         "initial_wrist_pitch": LaunchConfiguration("initial_wrist_pitch"),
         "initial_wrist_yaw": LaunchConfiguration("initial_wrist_yaw"),
+        "initial_tool_roll": LaunchConfiguration("initial_tool_roll"),
         "initial_gripper_finger": LaunchConfiguration("initial_gripper_finger"),
     }
 
@@ -217,6 +223,7 @@ def generate_launch_description():
             "initial_forearm_roll": LaunchConfiguration("initial_forearm_roll"),
             "initial_wrist_pitch": LaunchConfiguration("initial_wrist_pitch"),
             "initial_wrist_yaw": LaunchConfiguration("initial_wrist_yaw"),
+            "initial_tool_roll": LaunchConfiguration("initial_tool_roll"),
             "initial_gripper_finger": LaunchConfiguration("initial_gripper_finger"),
             "use_workspace_table": LaunchConfiguration("use_workspace_table"),
             "workspace_table_x": LaunchConfiguration("workspace_table_x"),
@@ -281,6 +288,7 @@ def generate_launch_description():
             initial_forearm_roll_arg,
             initial_wrist_pitch_arg,
             initial_wrist_yaw_arg,
+            initial_tool_roll_arg,
             initial_gripper_finger_arg,
             use_workspace_table_arg,
             workspace_table_x_arg,

@@ -323,8 +323,11 @@ def generate_launch_description():
     )
     use_workspace_table_arg = DeclareLaunchArgument(
         "use_workspace_table",
-        default_value="true",
-        description="Add the tabletop collision object to the planning scene.",
+        default_value="false",
+        description=(
+            "Add the tabletop collision object to the planning scene. Disabled by "
+            "default for Fusion CAD bring-up until the real table pose is measured."
+        ),
     )
     workspace_floor_enabled_arg = DeclareLaunchArgument(
         "workspace_floor_enabled",
@@ -333,7 +336,7 @@ def generate_launch_description():
     )
     workspace_floor_z_arg = DeclareLaunchArgument(
         "workspace_floor_z",
-        default_value="-0.021",
+        default_value="-0.201",
         description="Floor guard collision box center z in base_link.",
     )
     workspace_floor_size_x_arg = DeclareLaunchArgument(
@@ -629,7 +632,7 @@ def generate_launch_description():
                 ),
                 "link_names": [
                     "gripper_tcp_link",
-                    "ee_center_link",
+                    "gripper_mount_link",
                 ],
                 "hold_topic": "/arm_controller/joint_trajectory",
                 "stop_service": "/stop_motion",

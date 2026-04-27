@@ -36,7 +36,7 @@ def generate_launch_description():
     )
     camera_parent_link_arg = DeclareLaunchArgument(
         "camera_parent_link",
-        default_value="ee_center_link",
+        default_value="gripper_mount_link",
         description="Parent link for the placeholder camera mount.",
     )
     camera_mount_x_arg = DeclareLaunchArgument("camera_mount_x", default_value="0.0")

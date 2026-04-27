@@ -26,6 +26,7 @@ DEFAULT_ARM_JOINTS = [
     "forearm_roll_joint",
     "wrist_pitch_joint",
     "wrist_yaw_joint",
+    "tool_roll_joint",
 ]
 
 

@@ -236,6 +236,7 @@ class HybridObstacleDemo(Node):
             "forearm_roll_joint": (args.safe_forearm_roll_min, args.safe_forearm_roll_max),
             "wrist_pitch_joint": (args.safe_wrist_pitch_min, args.safe_wrist_pitch_max),
             "wrist_yaw_joint": (args.safe_wrist_yaw_min, args.safe_wrist_yaw_max),
+            "tool_roll_joint": (args.safe_tool_roll_min, args.safe_tool_roll_max),
         }
         for joint_name, (minimum, maximum) in ranges.items():
             if minimum > maximum:
@@ -452,10 +453,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--safe-wrist-pitch-max", type=float, default=-0.15)
     parser.add_argument("--safe-wrist-yaw-min", type=float, default=-1.20)
     parser.add_argument("--safe-wrist-yaw-max", type=float, default=1.20)
+    parser.add_argument("--safe-tool-roll-min", type=float, default=-1.20)
+    parser.add_argument("--safe-tool-roll-max", type=float, default=1.20)
     parser.add_argument(
         "--safe-cartesian-links",
         nargs="+",
-        default=["gripper_collision_guard_link", "gripper_tcp_link", "ee_center_link"],
+        default=["gripper_tcp_link", "gripper_mount_link"],
     )
     parser.add_argument("--safe-cartesian-center-x", type=float, default=0.0)
     parser.add_argument("--safe-cartesian-center-y", type=float, default=0.0)

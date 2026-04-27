@@ -37,11 +37,12 @@ ARM_JOINT_NAMES = [
     "forearm_roll_joint",
     "wrist_pitch_joint",
     "wrist_yaw_joint",
+    "tool_roll_joint",
 ]
 
 MOVEIT_JOINT_NAMES = ARM_JOINT_NAMES + ["gripper_finger_joint"]
 
-JOINT_NAMES_BY_ID = MOVEIT_JOINT_NAMES + ["auxiliary_joint_9"]
+JOINT_NAMES_BY_ID = MOVEIT_JOINT_NAMES
 
 DEFAULT_OUTPUT_NAMES = JOINT_NAMES_BY_ID
 DEFAULT_INITIAL_POSITIONS = [0.0] * len(JOINT_NAMES_BY_ID)
@@ -54,8 +55,8 @@ DEFAULT_JOINT_STATE_MIN_POSITIONS = [
     -math.pi,
     -2.61799,
     -math.pi,
-    0.0,
     -math.pi,
+    0.0,
 ]
 DEFAULT_JOINT_STATE_MAX_POSITIONS = [
     math.pi,
@@ -65,8 +66,8 @@ DEFAULT_JOINT_STATE_MAX_POSITIONS = [
     math.pi,
     2.61799,
     math.pi,
-    0.03,
     math.pi,
+    0.70,
 ]
 
 

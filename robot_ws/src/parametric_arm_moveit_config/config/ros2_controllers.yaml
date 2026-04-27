@@ -23,6 +23,7 @@ arm_controller:
       - forearm_roll_joint
       - wrist_pitch_joint
       - wrist_yaw_joint
+      - tool_roll_joint
       - gripper_finger_joint
     allow_partial_joints_goal: true
     allow_nonzero_velocity_at_trajectory_end: true

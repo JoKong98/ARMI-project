@@ -1,28 +1,25 @@
 # Robot Arm MoveIt 2 Context
 
-Last updated: 2026-04-24, Asia/Seoul
+Last updated: 2026-04-27, Asia/Seoul
 
 Workspace: `/home/ascroid/robot_ws`
 
 Git repo: `/home/ascroid/ssafy/S14P31A208`
 
-Current development branch for grasp dataset work:
+Current development branch for Fusion hardware model work:
 
-- `feat/grasp-dataset-logging`
+- `feat/apply-fusion-hardware-model`
 
 ## Current Goal
 
-Build a parametric MoveIt 2 simulation and later hardware control stack for a 7DOF Dynamixel robot arm. The real link meshes and final motor layout may change later, so URDF/Xacro and MoveIt configs are structured to be replaceable.
+Build a MoveIt 2 simulation and later hardware control stack for the Dynamixel
+robot arm. The first Fusion 360 hardware export is now being integrated as the
+default model, while keeping launch/config structure easy to revise as the CAD
+and motors change.
 
-Initial parametric lengths:
-
-- `upper_arm_length`: `0.280`
-- `forearm_to_ee_length`: `0.220`
-
-Likely future candidates:
-
-- `0.240 / 0.180`
-- `0.200 / 0.150`
+The old `upper_arm_length` / `forearm_to_ee_length` launch arguments remain for
+compatibility, but the default visual/collision geometry now comes from Fusion
+STL meshes under `parametric_arm_description/meshes/fusion_raw`.
 
 ## Implemented Packages
 
@@ -34,22 +31,22 @@ Likely future candidates:
 
 ## Robot/Scene State
 
-- Arm is currently modeled as 7 arm joints plus gripper finger joint.
-- The current 7DOF layout is `base_yaw`, `shoulder_pitch`, `upper_arm_roll`, `elbow_pitch`, `forearm_roll`, `wrist_pitch`, `wrist_yaw`.
-- `wrist_roll_joint` was removed from the 7DOF arm; `ee_center_link` is now connected to `wrist_yaw_link` through fixed `ee_center_joint`.
-- `upper_arm_roll_joint` is intentionally placed between `shoulder_pitch_joint` and `upper_arm_link` to improve elbow posture/redundancy without adding wrist-end mass.
-- The upper-arm roll is visually marked in RViz with:
-  - a magenta motor block on `upper_arm_roll_link`,
-  - a yellow asymmetric index marker on `upper_arm_link`.
+- Arm is currently modeled as 8 arm joints plus one revolute gripper joint.
+- The current 8DOF layout is `base_yaw`, `shoulder_pitch`, `upper_arm_roll`,
+  `elbow_pitch`, `forearm_roll`, `wrist_pitch`, `wrist_yaw`, `tool_roll`.
+- `tool_roll_joint` and the wrist-side dummy/attachment geometry come from the
+  Fusion export. They are kept in the arm group so MoveIt can evaluate the real
+  wrist/gripper mounting structure.
 - Current prototype motor mapping:
   - `base_yaw_joint`: `XM430-W350-T`
   - `shoulder_pitch_joint`: `XM540-W270-R`
   - `upper_arm_roll_joint`: `XH430-W350-T`
   - `elbow_pitch_joint`: `XH430-W350-T`
-  - `forearm_roll_joint`: `2XC430-W250-T axis 1`
-  - `wrist_pitch_joint`: `XH430-W350-T`
-  - `wrist_yaw_joint`: `2XC430-W250-T axis 2`
-  - `gripper_finger_joint`: `2XC430-W250-T spare axis`
+  - `forearm_roll_joint`: `XH430-W350-T`
+  - `wrist_pitch_joint`: `2XC430-W250-T axis 1`
+  - `wrist_yaw_joint`: `2XC430-W250-T dummy/attachment axis`
+  - `tool_roll_joint`: `2XC430-W250-T dummy/tool axis`
+  - `gripper_finger_joint`: `2XC430-W250-T gripper axis`
 - Placeholder D435if mount exists in URDF and can be moved later.
 - Gripper has named poses: `open`, `closed`, `pregrasp`.
 - For current bring-up, MoveIt joint 0 rad and motor 0 deg are unified as the neutral `ready`/`home` posture.
@@ -62,17 +59,15 @@ Likely future candidates:
 - Workspace collision objects:
   - `work_surface`: tabletop.
   - `floor_guard`: wide lower guard plane.
-- URDF includes `gripper_collision_guard_link`, a conservative collision-only box in the TCP chain so the placeholder gripper envelope is collision-checked more realistically.
+- `gripper_tcp_link` remains the tool frame. `gripper_mount_link` is the
+  fixed wrist-side gripper reference used by the end-effector declaration.
 
 ## Design Judgment
 
-- MoveIt 2 can handle an 8DOF arm, but the real first hardware version should stay 7DOF for now.
-- Main reason: adding a wrist-side DOF increases end-effector mass, wiring/bracket complexity, compliance, and shoulder/elbow torque load.
-- The safer first hardware strategy is:
-  - strengthen `shoulder_pitch_joint` with `XM540-W270-R`,
-  - keep redundancy in `upper_arm_roll_joint` and `forearm_roll_joint`,
-  - keep the wrist lightweight with `wrist_pitch_joint` + `wrist_yaw_joint`,
-  - evaluate 8DOF only as a simulation comparison branch later.
+- Earlier notes favored 7DOF for conservative first hardware, but the current
+  Fusion design is intentionally 8DOF plus gripper. The software now follows
+  that CAD structure so reachability, collision, and wrist mounting behavior
+  are evaluated against the actual design.
 - For cup carrying, orientation feasibility is more important than raw reachability. Tests should use `--carry-upright`.
 
 ## Perception State
@@ -214,7 +209,7 @@ Latest mitigations added:
   - broadcasts those same collision objects on `/collision_object`.
 - `demo.launch.py` sets `keep_publishing:=true` for `workspace_scene_publisher`, so the tabletop/floor objects continue to be visible to late-starting Hybrid Planning components.
 - New node `parametric_arm_control/link_z_guard.py`:
-  - Watches `gripper_collision_guard_link`, `gripper_tcp_link`, and `ee_center_link` TF z in `base_link`.
+  - Watches `gripper_tcp_link` and `gripper_mount_link` TF z in `base_link`.
   - Default `min_z`: `0.030`.
   - Publishes a hold trajectory to `/arm_controller/joint_trajectory` if a watched link dips too low.
   - Calls `/stop_motion` if the command server service is available.
