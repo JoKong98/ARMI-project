@@ -9,7 +9,7 @@ from pydantic import ValidationError
 from app.main import app
 from app.schemas.payloads import empty_payload
 from app.validators.action_validator import validate_action_plan
-from tests.test_agent_plan_delivery import base_request
+from tests.test_agent_plan_delivery import AGENT_PLAN_PATH, base_request
 
 client = TestClient(app)
 
@@ -22,7 +22,7 @@ def test_action_plan_payload_refs_match_payload_keys() -> None:
         "간호사 불러줘",
         "멈춰",
     ]:
-        data = client.post("/agent/plan", json=base_request(utterance)).json()
+        data = client.post(AGENT_PLAN_PATH, json=base_request(utterance)).json()
         for action in data["actionPlan"]:
             payload_ref = action["payloadRef"]
             assert payload_ref in data["payload"]
@@ -39,7 +39,7 @@ def test_runtime_tools_are_never_action_types() -> None:
         "약 가져다줘",
         "노트북 가져다줘",
     ]:
-        data = client.post("/agent/plan", json=base_request(utterance)).json()
+        data = client.post(AGENT_PLAN_PATH, json=base_request(utterance)).json()
         assert all(
             action["actionType"] not in {"GET_RECENT_CONTEXT", "GET_OBJECT_POLICY", "WEB_SEARCH"}
             for action in data["actionPlan"]

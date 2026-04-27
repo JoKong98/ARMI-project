@@ -12,6 +12,11 @@ Epic 1에서는 실제 resume 저장소를 구현하지 않고, 기준만 정의
 - `GET_OBJECT_POLICY`
 - `WEB_SEARCH`
 
+Spring Runtime Tool HTTP 경로:
+
+- `POST {SPRING_BASE_URL}/internal/api/v1/agent-tools/context`
+- `POST {SPRING_BASE_URL}/internal/api/v1/agent-tools/object-policy`
+
 Runtime Tool은 read-only 조회 도구이며 `actionPlan`에 포함하지 않는다.
 
 ## 공통 원칙
@@ -108,4 +113,3 @@ TODO: 동일 action/query 반복 방지 로직은 graph reflection 단계에 추
 - object policy 실패 시 DELIVER_OBJECT는 payload/actionPlan 없이 fallback한다.
 - context 실패는 `recentContext=[]`로 degraded 처리한다.
 - graph는 `checkpointer=None`으로 동기 실행 가능하다.
-

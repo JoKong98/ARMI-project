@@ -7,7 +7,7 @@ from app.schemas.api import AgentPlanRequest, AgentPlanResponse, response_from_s
 from app.schemas.enums import AgentStateStatus, FinalReason, Intent, TaskType
 from app.schemas.payloads import empty_payload
 
-router = APIRouter()
+router = APIRouter(prefix="/internal/api/v1")
 
 
 @router.post(

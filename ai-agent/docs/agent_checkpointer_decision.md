@@ -4,7 +4,7 @@
 
 Epic 1 MVP에서는 LangGraph checkpointer를 적용하지 않는다.
 
-현재 Agent는 Spring의 동기 요청 `POST /agent/plan` 안에서 짧은 planning loop를 실행하고, 최종 `AgentPlanResponse`를 즉시 반환하는 구조다. 장기 대화 상태, multi-turn graph resume, human-in-the-loop interrupt가 아직 요구사항에 포함되어 있지 않으므로 checkpointer를 붙이지 않는 편이 운영 복잡도가 낮다.
+현재 Agent는 Spring의 동기 요청 `POST /internal/api/v1/agent/plan` 안에서 짧은 planning loop를 실행하고, 최종 `AgentPlanResponse`를 즉시 반환하는 구조다. 장기 대화 상태, multi-turn graph resume, human-in-the-loop interrupt가 아직 요구사항에 포함되어 있지 않으므로 checkpointer를 붙이지 않는 편이 운영 복잡도가 낮다.
 
 ## 현재 구조
 
@@ -61,4 +61,3 @@ Epic 1 MVP에서는 LangGraph checkpointer를 적용하지 않는다.
 - Agent는 DB/Redis에 직접 접근하지 않음
 - tool result resume은 문서 기준만 정리
 - 실제 persistence는 Spring Runtime Tool 또는 Spring 저장 action을 통해 처리
-

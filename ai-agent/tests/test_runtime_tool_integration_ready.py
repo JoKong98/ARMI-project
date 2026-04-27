@@ -2,9 +2,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.clients.context_client import HttpContextClient, MockContextClient
+from app.clients.context_client import CONTEXT_TOOL_PATH, HttpContextClient, MockContextClient
 from app.clients.llm_client import MockLLMClient
-from app.clients.object_policy_client import HttpObjectPolicyClient, MockObjectPolicyClient
+from app.clients.object_policy_client import (
+    OBJECT_POLICY_TOOL_PATH,
+    HttpObjectPolicyClient,
+    MockObjectPolicyClient,
+)
 from app.clients.web_search_client import MockWebSearchClient
 from app.config import AgentDependencies, Settings, build_dependencies
 from app.core.graph import compile_graph
@@ -26,6 +30,11 @@ def test_build_dependencies_uses_http_clients_when_spring_base_url_exists() -> N
 
     assert isinstance(dependencies.context_client, HttpContextClient)
     assert isinstance(dependencies.object_policy_client, HttpObjectPolicyClient)
+
+
+def test_http_runtime_tool_paths_match_internal_api_contract() -> None:
+    assert CONTEXT_TOOL_PATH == "/internal/api/v1/agent-tools/context"
+    assert OBJECT_POLICY_TOOL_PATH == "/internal/api/v1/agent-tools/object-policy"
 
 
 def test_get_recent_context_failure_degrades_to_empty_context() -> None:

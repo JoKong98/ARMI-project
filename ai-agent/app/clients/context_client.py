@@ -4,6 +4,8 @@ from typing import Any, Protocol
 
 import httpx
 
+CONTEXT_TOOL_PATH = "/internal/api/v1/agent-tools/context"
+
 
 class ContextClient(Protocol):
     async def get_recent_context(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -42,7 +44,7 @@ class HttpContextClient:
     async def get_recent_context(self, payload: dict[str, Any]) -> dict[str, Any]:
         async with httpx.AsyncClient(timeout=self._timeout_seconds) as client:
             response = await client.post(
-                f"{self._base_url}/agent-tools/context",
+                f"{self._base_url}{CONTEXT_TOOL_PATH}",
                 json=payload,
                 headers=self._headers(),
             )

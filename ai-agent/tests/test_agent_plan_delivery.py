@@ -6,6 +6,7 @@ from app.main import app
 from app.schemas.api import AgentPlanResponse
 
 client = TestClient(app)
+AGENT_PLAN_PATH = "/internal/api/v1/agent/plan"
 
 
 def base_request(utterance: str) -> dict:
@@ -26,7 +27,7 @@ def base_request(utterance: str) -> dict:
 
 
 def test_delivery_phone_success() -> None:
-    response = client.post("/agent/plan", json=base_request("휴대폰 줘"))
+    response = client.post(AGENT_PLAN_PATH, json=base_request("휴대폰 줘"))
     assert response.status_code == 200
     data = response.json()
     AgentPlanResponse.model_validate(data)

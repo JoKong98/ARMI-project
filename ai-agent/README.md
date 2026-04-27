@@ -22,7 +22,7 @@ MVP는 외부 LLM, Spring API, Web Search 없이 Mock client로 동작합니다.
 
 Agent가 수행하는 일:
 
-- `POST /agent/plan` 요청 수신
+- `POST /internal/api/v1/agent/plan` 요청 수신
 - `AgentState` 초기화
 - LangGraph 기반 planning loop 실행
 - 최근 대화 맥락 조회 요청
@@ -141,7 +141,7 @@ export SPRING_API_KEY=your-key
 
 ## 7. API 명세
 
-### POST `/agent/plan`
+### POST `/internal/api/v1/agent/plan`
 
 Spring이 환자 발화 텍스트를 Agent에 전달하면, Agent는 LangGraph를 실행하고 Spring이 실행할 actionPlan/payload를 반환합니다.
 
@@ -248,14 +248,14 @@ Runtime Tool은 Agent 판단을 위한 read-only 조회 도구입니다. Runtime
 
 ### GET_RECENT_CONTEXT
 
-- Spring endpoint: `POST {SPRING_BASE_URL}/agent-tools/context`
+- Spring endpoint: `POST {SPRING_BASE_URL}/internal/api/v1/agent-tools/context`
 - 목적: 최근 대화 맥락 조회
 - Agent 동작: 응답을 `recent_context`와 `tool_results`에 저장
 - actionPlan 포함 여부: 포함하지 않음
 
 ### GET_OBJECT_POLICY
 
-- Spring endpoint: `POST {SPRING_BASE_URL}/agent-tools/object-policy`
+- Spring endpoint: `POST {SPRING_BASE_URL}/internal/api/v1/agent-tools/object-policy`
 - 목적: 환자가 요청한 물품이 전달 가능한지 검증
 - Agent 동작:
   - `ALLOWED`: `matchedObject.displayName`으로 target object 정규화 후 payload 생성

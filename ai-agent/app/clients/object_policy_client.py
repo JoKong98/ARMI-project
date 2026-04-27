@@ -4,6 +4,8 @@ from typing import Any, Protocol
 
 import httpx
 
+OBJECT_POLICY_TOOL_PATH = "/internal/api/v1/agent-tools/object-policy"
+
 
 class ObjectPolicyClient(Protocol):
     async def get_object_policy(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -102,7 +104,7 @@ class HttpObjectPolicyClient:
     async def get_object_policy(self, payload: dict[str, Any]) -> dict[str, Any]:
         async with httpx.AsyncClient(timeout=self._timeout_seconds) as client:
             response = await client.post(
-                f"{self._base_url}/agent-tools/object-policy",
+                f"{self._base_url}{OBJECT_POLICY_TOOL_PATH}",
                 json=payload,
                 headers=self._headers(),
             )
