@@ -4,11 +4,11 @@ Last updated: 2026-04-27, Asia/Seoul
 
 Workspace: `/home/ascroid/robot_ws`
 
-Git repo: `/home/ascroid/ssafy/S14P31A208`
+Git repo: `/home/ascroid/robot_ws`
 
-Current development branch for Fusion hardware model work:
+Current development branch for workspace-root Git migration work:
 
-- `feat/apply-fusion-hardware-model`
+- `feat/use-robot-ws-as-repo-root`
 
 ## Current Goal
 
@@ -259,7 +259,7 @@ The sketch itself opens the DYNAMIXEL bus on `Serial1` at `1000000`. Home and ru
 Current board target:
 
 - Arduino UNO R4 WiFi.
-- Sketch path: `/home/ascroid/robot_ws/arduino/dynamixel_9axis_time_profile/dynamixel_9axis_time_profile.ino`
+- Sketch path: `/home/ascroid/robot_ws/Arduino/main_code/main_code.ino`
 - USB command/debug port: `Serial`.
 - DYNAMIXEL UART: `Serial1` on D0/D1 through a suitable DYNAMIXEL TTL shield/interface.
 - DYNAMIXEL direction pin: `2`.

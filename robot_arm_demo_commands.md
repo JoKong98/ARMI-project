@@ -433,7 +433,7 @@ angles,a1,a2,a3,a4,a5,a6,a7,a8,a9
 업로드용 스케치 파일:
 
 ```bash
-~/robot_ws/arduino/dynamixel_9axis_time_profile/dynamixel_9axis_time_profile.ino
+~/robot_ws/Arduino/main_code/main_code.ino
 ```
 
 현재 보드 기준:
@@ -459,12 +459,12 @@ UNO R4 WiFi 컴파일/업로드:
 ```bash
 arduino-cli compile \
   --fqbn arduino:renesas_uno:unor4wifi \
-  ~/robot_ws/arduino/dynamixel_9axis_time_profile
+  ~/robot_ws/Arduino/main_code
 
 arduino-cli upload \
   -p /dev/ttyACM0 \
   --fqbn arduino:renesas_uno:unor4wifi \
-  ~/robot_ws/arduino/dynamixel_9axis_time_profile
+  ~/robot_ws/Arduino/main_code
 ```
 
 참고: UNO R4 Minima를 쓰는 경우 FQBN만 바꾼다.
@@ -472,12 +472,12 @@ arduino-cli upload \
 ```bash
 arduino-cli compile \
   --fqbn arduino:renesas_uno:unor4minima \
-  ~/robot_ws/arduino/dynamixel_9axis_time_profile
+  ~/robot_ws/Arduino/main_code
 
 arduino-cli upload \
   -p /dev/ttyACM0 \
   --fqbn arduino:renesas_uno:unor4minima \
-  ~/robot_ws/arduino/dynamixel_9axis_time_profile
+  ~/robot_ws/Arduino/main_code
 ```
 
 MoveIt/RViz는 켜되, 기존 `ros2_control` 시뮬레이션 컨트롤러 대신 Arduino serial bridge가 `/arm_controller/follow_joint_trajectory`를 받도록 실행한다.

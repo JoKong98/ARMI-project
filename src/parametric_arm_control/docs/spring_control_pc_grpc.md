@@ -16,7 +16,7 @@ parametric_arm.control.v1.ControlTaskService
 Proto source:
 
 ```text
-robot_ws/src/parametric_arm_control/proto/control_task.proto
+src/parametric_arm_control/proto/control_task.proto
 ```
 
 Methods:
