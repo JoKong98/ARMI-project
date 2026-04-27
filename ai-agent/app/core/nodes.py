@@ -1,91 +1,118 @@
 from __future__ import annotations
 
+import asyncio
 import time
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from app.builders.action_plan_builder import build_action_plan
 from app.builders.payload_builder import build_payloads
 from app.builders.response_builder import build_response_text
 from app.config import AgentDependencies
-from app.schemas.enums import AgentStateStatus, Intent, NextAction, RuntimeTool, TaskType
+from app.schemas.enums import (
+    AgentStateStatus,
+    FinalReason,
+    Intent,
+    NextAction,
+    RuntimeTool,
+    TaskType,
+)
 from app.validators.action_validator import validate_action_plan
-from app.validators.object_policy_validator import get_matched_object, is_allowed, is_dangerous
+from app.validators.object_policy_validator import validate_object_policy_response
 from app.validators.policy_guard import is_direct_medical_request
+from app.validators.schema_validator import validate_payload_schema
 
 
 class GraphNodes:
     def __init__(self, dependencies: AgentDependencies) -> None:
         self.dependencies = dependencies
 
-    async def state_init(self, state: dict[str, Any]) -> dict[str, Any]:
-        self._trace(state, "state_init")
-        state["normalized_text"] = " ".join(state["utterance"].strip().split())
-        return state
+    def state_init(self, state: dict[str, Any]) -> dict[str, Any]:
+        return {
+            **self._trace_update(state, "state_init"),
+            "normalized_text": " ".join(state["utterance"].strip().split()),
+        }
 
-    async def get_recent_context(self, state: dict[str, Any]) -> dict[str, Any]:
-        self._trace(state, "get_recent_context")
+    def get_recent_context(self, state: dict[str, Any]) -> dict[str, Any]:
         payload = {
             "requestId": state["request_id"],
             "sessionId": state["session_id"],
             "patientId": state["patient_id"],
             "contextWindowSize": state["context_window_size"],
         }
-        self._use_tool(state, RuntimeTool.GET_RECENT_CONTEXT.value)
+        update = {
+            **self._trace_update(state, "get_recent_context"),
+            **self._used_tool_update(state, RuntimeTool.GET_RECENT_CONTEXT.value),
+        }
         try:
-            result = await self.dependencies.context_client.get_recent_context(payload)
-            state["tool_results"][RuntimeTool.GET_RECENT_CONTEXT.value] = result
-            state["recent_context"] = (
-                result.get("recentContext", []) if result.get("success") else []
+            result = self._call_async(
+                self.dependencies.context_client.get_recent_context,
+                payload,
             )
-        except Exception as exc:  # Runtime context is helpful but not required for MVP planning.
-            state["tool_results"][RuntimeTool.GET_RECENT_CONTEXT.value] = {
-                "success": False,
-                "error": str(exc),
+            return {
+                **update,
+                "tool_results": self._tool_result_update(
+                    state,
+                    RuntimeTool.GET_RECENT_CONTEXT.value,
+                    result,
+                ),
+                "recent_context": result.get("recentContext", []) if result.get("success") else [],
             }
-            state["recent_context"] = []
-        return state
+        except Exception as exc:  # Runtime context is helpful but not required for MVP planning.
+            result = {"success": False, "error": str(exc)}
+            return {
+                **update,
+                "tool_results": self._tool_result_update(
+                    state,
+                    RuntimeTool.GET_RECENT_CONTEXT.value,
+                    result,
+                ),
+                "recent_context": [],
+            }
 
-    async def problem_definition(self, state: dict[str, Any]) -> dict[str, Any]:
-        self._trace(state, "problem_definition")
-        analysis = await self.dependencies.llm_client.analyze(state)
-        state.update(analysis)
-        return state
+    def problem_definition(self, state: dict[str, Any]) -> dict[str, Any]:
+        analysis = self._call_async(self.dependencies.llm_client.analyze, state)
+        return {
+            **self._trace_update(state, "problem_definition"),
+            **analysis,
+        }
 
-    async def planning(self, state: dict[str, Any]) -> dict[str, Any]:
-        self._trace(state, "planning")
-        if (
-            is_direct_medical_request(state["normalized_text"])
-            and state.get("intent") != Intent.DELIVER_OBJECT.value
-        ):
-            self._mark_policy_blocked(state, "MEDICAL_DIRECT_ACTION_BLOCKED")
-            return state
+    def planning(self, state: dict[str, Any]) -> dict[str, Any]:
+        update = self._trace_update(state, "planning")
+        if is_direct_medical_request(state["normalized_text"]):
+            return {
+                **update,
+                **self._policy_block_update(state, "MEDICAL_DIRECT_ACTION_BLOCKED"),
+            }
 
         task_type = state.get("task_type")
-        if task_type == TaskType.ROBOT_ACTION.value:
-            state["plan"] = [
+        intent = state.get("intent")
+        if intent == Intent.DELIVER_OBJECT.value:
+            plan = [
                 "target object extraction",
                 "GET_OBJECT_POLICY runtime lookup",
                 "request record payload build",
                 "robot task payload build",
             ]
+        elif intent == Intent.RETURN_HOME.value:
+            plan = ["robot return-home payload build"]
         elif task_type == TaskType.INFO_REQUEST.value:
-            state["plan"] = ["WEB_SEARCH runtime lookup", "answer generation"]
+            plan = ["WEB_SEARCH runtime lookup", "answer generation"]
         elif task_type == TaskType.STAFF_MESSAGE.value:
-            state["plan"] = ["staff message payload build"]
+            plan = ["staff message payload build"]
         elif task_type == TaskType.NURSE_CALL.value:
-            state["plan"] = ["nurse call payload build"]
+            plan = ["nurse call payload build"]
         elif task_type == TaskType.SYSTEM_CONTROL.value:
             # TODO: 응급 키워드 목록 확정 후 EMERGENCY_STOP 분류 기준을 보강한다.
-            state["plan"] = ["system control payload build"]
+            plan = ["system control payload build"]
         else:
-            state["plan"] = ["fallback response"]
-        return state
+            plan = ["fallback response"]
+        return {**update, "plan": plan}
 
-    async def action_selection(self, state: dict[str, Any]) -> dict[str, Any]:
-        self._trace(state, "action_selection")
+    def action_selection(self, state: dict[str, Any]) -> dict[str, Any]:
+        update = self._trace_update(state, "action_selection")
         if state.get("agent_state") == AgentStateStatus.POLICY_BLOCKED.value:
-            state["next_action"] = NextAction.FINAL.value
-            return state
+            return {**update, "next_action": NextAction.FINAL.value}
 
         confidence = state.get("intent_confidence", 0.0)
         task_type = state.get("task_type")
@@ -98,19 +125,21 @@ class GraphNodes:
         }
 
         if confidence < 0.5 or (task_type in execution_tasks and confidence < 0.8):
-            state["next_action"] = NextAction.FALLBACK.value
-            state["error_code"] = state.get("error_code") or "LOW_CONFIDENCE"
-            state["error_message"] = state.get("error_message") or "의도 신뢰도가 낮습니다."
-            return state
+            return {
+                **update,
+                "next_action": NextAction.FALLBACK.value,
+                "error_code": state.get("error_code") or "LOW_CONFIDENCE",
+                "error_message": state.get("error_message") or "의도 신뢰도가 낮습니다.",
+            }
 
         if task_type == TaskType.INFO_REQUEST.value:
-            state["next_action"] = (
+            next_action = (
                 NextAction.GENERATE_ANSWER.value
                 if state.get("search_results")
                 else NextAction.WEB_SEARCH.value
             )
         elif task_type == TaskType.SMALL_TALK.value:
-            state["next_action"] = NextAction.GENERATE_ANSWER.value
+            next_action = NextAction.GENERATE_ANSWER.value
         elif intent in {
             Intent.DELIVER_OBJECT.value,
             Intent.SAVE_STAFF_MESSAGE.value,
@@ -118,20 +147,27 @@ class GraphNodes:
             Intent.EMERGENCY_STOP.value,
             Intent.RETURN_HOME.value,
         }:
-            state["next_action"] = NextAction.BUILD_PAYLOAD.value
+            next_action = NextAction.BUILD_PAYLOAD.value
         else:
-            state["next_action"] = NextAction.FALLBACK.value
-        return state
+            next_action = NextAction.FALLBACK.value
+        return {**update, "next_action": next_action}
 
-    async def fetch_object_policy(self, state: dict[str, Any]) -> dict[str, Any]:
-        self._trace(state, "fetch_object_policy")
+    def fetch_object_policy(self, state: dict[str, Any]) -> dict[str, Any]:
+        update = self._trace_update(state, "fetch_object_policy")
         if state.get("intent") != Intent.DELIVER_OBJECT.value:
-            return state
+            return update
 
         candidate_object = state.get("entities", {}).get("target_object")
         if not candidate_object:
-            self._mark_fallback(state, "TARGET_OBJECT_MISSING", "전달할 물품을 확인할 수 없습니다.")
-            return state
+            return {
+                **update,
+                **self._fallback_update(
+                    state,
+                    "TARGET_OBJECT_MISSING",
+                    "전달할 물품을 확인할 수 없습니다.",
+                    validation="ERROR",
+                ),
+            }
 
         payload = {
             "requestId": state["request_id"],
@@ -140,69 +176,83 @@ class GraphNodes:
             "candidateObject": candidate_object,
             "metadata": state.get("metadata", {}),
         }
-        self._use_tool(state, RuntimeTool.GET_OBJECT_POLICY.value)
+        update = {
+            **update,
+            **self._used_tool_update(state, RuntimeTool.GET_OBJECT_POLICY.value),
+        }
 
         try:
-            policy_response = await self.dependencies.object_policy_client.get_object_policy(
-                payload
+            policy_response = self._call_async(
+                self.dependencies.object_policy_client.get_object_policy,
+                payload,
             )
         except Exception as exc:
-            state["object_policy_error"] = str(exc)
-            self._mark_fallback(
+            return {
+                **update,
+                "object_policy_error": str(exc),
+                **self._fallback_update(
+                    state,
+                    "OBJECT_POLICY_LOOKUP_FAILED",
+                    "물품 정책을 확인하지 못했습니다.",
+                    validation="ERROR",
+                ),
+            }
+
+        validation = validate_object_policy_response(policy_response)
+        base_policy_update = {
+            "object_policy": policy_response,
+            "tool_results": self._tool_result_update(
                 state,
-                "OBJECT_POLICY_LOOKUP_FAILED",
-                "물품 정책을 확인하지 못했습니다.",
-            )
-            return state
+                RuntimeTool.GET_OBJECT_POLICY.value,
+                policy_response,
+            ),
+            "object_policy_loaded": bool(policy_response.get("success")),
+            "allowed_objects": policy_response.get("allowedObjects", []),
+            "dangerous_objects": policy_response.get("dangerousObjects", []),
+            "object_aliases": [
+                alias
+                for item in policy_response.get("allowedObjects", [])
+                + policy_response.get("dangerousObjects", [])
+                for alias in item.get("aliases", [])
+            ],
+            "target_object_validation": validation.validation,
+        }
 
-        state["object_policy"] = policy_response
-        state["tool_results"][RuntimeTool.GET_OBJECT_POLICY.value] = policy_response
-        state["object_policy_loaded"] = bool(policy_response.get("success"))
-        state["allowed_objects"] = policy_response.get("allowedObjects", [])
-        state["dangerous_objects"] = policy_response.get("dangerousObjects", [])
-        state["object_aliases"] = [
-            alias
-            for item in state["allowed_objects"] + state["dangerous_objects"]
-            for alias in item.get("aliases", [])
-        ]
+        if validation.status == AgentStateStatus.POLICY_BLOCKED:
+            return {
+                **update,
+                **base_policy_update,
+                **self._policy_block_update(state, validation.error_code or "POLICY_BLOCKED"),
+            }
 
-        matched_object = get_matched_object(policy_response)
-        if not policy_response.get("success"):
-            state["object_policy_error"] = str(policy_response.get("error"))
-            self._mark_fallback(
-                state,
-                "OBJECT_POLICY_LOOKUP_FAILED",
-                "물품 정책을 확인하지 못했습니다.",
-            )
-            return state
+        if validation.status == AgentStateStatus.FALLBACK:
+            return {
+                **update,
+                **base_policy_update,
+                **self._fallback_update(
+                    state,
+                    validation.error_code or "OBJECT_POLICY_UNKNOWN",
+                    validation.error_message or "물품 정책을 확인할 수 없습니다.",
+                    validation=validation.validation,
+                ),
+            }
 
-        if matched_object is None:
-            state["target_object_validation"] = "NOT_REGISTERED"
-            self._mark_fallback(
-                state,
-                "OBJECT_NOT_REGISTERED",
-                "등록된 전달 가능 물품인지 확인이 필요합니다.",
-            )
-            return state
+        matched_object = validation.matched_object or {}
+        entities = {
+            **state.get("entities", {}),
+            "target_object": matched_object.get("displayName", candidate_object),
+            "target_object_id": matched_object.get("objectId"),
+        }
+        return {
+            **update,
+            **base_policy_update,
+            "entities": entities,
+        }
 
-        if is_dangerous(policy_response):
-            state["target_object_validation"] = "DANGEROUS"
-            self._mark_policy_blocked(state, "POLICY_BLOCKED")
-            return state
-
-        if is_allowed(policy_response):
-            state["target_object_validation"] = "ALLOWED"
-            state["entities"]["target_object"] = matched_object.get("displayName", candidate_object)
-            state["entities"]["target_object_id"] = matched_object.get("objectId")
-            return state
-
-        self._mark_fallback(state, "OBJECT_POLICY_UNKNOWN", "물품 정책을 확인할 수 없습니다.")
-        return state
-
-    async def internal_tool_execution(self, state: dict[str, Any]) -> dict[str, Any]:
-        self._trace(state, "internal_tool_execution")
+    def internal_tool_execution(self, state: dict[str, Any]) -> dict[str, Any]:
+        update = self._trace_update(state, "internal_tool_execution")
         if state.get("next_action") != NextAction.WEB_SEARCH.value:
-            return state
+            return update
 
         payload = {
             "requestId": state["request_id"],
@@ -211,123 +261,226 @@ class GraphNodes:
             "query": state.get("entities", {}).get("query", state["utterance"]),
             "metadata": state.get("metadata", {}),
         }
-        state["search_payload"] = payload
-        self._use_tool(state, RuntimeTool.WEB_SEARCH.value)
+        update = {
+            **update,
+            "search_payload": payload,
+            **self._used_tool_update(state, RuntimeTool.WEB_SEARCH.value),
+        }
         try:
-            result = await self.dependencies.web_search_client.search(payload)
-            state["search_results"] = result
-            state["tool_results"][RuntimeTool.WEB_SEARCH.value] = result
+            result = self._call_async(self.dependencies.web_search_client.search, payload)
+            return {
+                **update,
+                "search_results": result,
+                "tool_results": self._tool_result_update(
+                    state,
+                    RuntimeTool.WEB_SEARCH.value,
+                    result,
+                ),
+            }
         except Exception as exc:
-            self._mark_fallback(state, "WEB_SEARCH_FAILED", str(exc))
-        return state
+            return {
+                **update,
+                **self._fallback_update(state, "WEB_SEARCH_FAILED", str(exc), validation="ERROR"),
+            }
 
-    async def payload_build(self, state: dict[str, Any]) -> dict[str, Any]:
-        self._trace(state, "payload_build")
+    def payload_build(self, state: dict[str, Any]) -> dict[str, Any]:
+        update = self._trace_update(state, "payload_build")
         payloads = build_payloads(state)
-        state.update(payloads)
-        state["action_plan"] = build_action_plan(state)
         try:
-            validate_action_plan(state["action_plan"], payloads)
+            validate_payload_schema(payloads)
+            action_plan = build_action_plan(state)
+            validate_action_plan(action_plan, payloads)
         except ValueError as exc:
-            state["action_plan"] = []
-            self._mark_fallback(state, "ACTION_PLAN_INVALID", str(exc))
-            return state
-        state["response_text"] = build_response_text(state)
-        state["agent_state"] = AgentStateStatus.SUCCESS.value
-        return state
+            return {
+                **update,
+                **self._fallback_update(state, "ACTION_PLAN_INVALID", str(exc), validation="ERROR"),
+            }
 
-    async def reflection(self, state: dict[str, Any]) -> dict[str, Any]:
-        self._trace(state, "reflection")
-        state["loop_count"] = state.get("loop_count", 0) + 1
+        return {
+            **update,
+            **payloads,
+            "action_plan": action_plan,
+            "response_text": build_response_text({**state, **payloads, "action_plan": action_plan}),
+            "agent_state": AgentStateStatus.SUCCESS.value,
+        }
 
+    def reflection(self, state: dict[str, Any]) -> dict[str, Any]:
+        update = self._trace_update(state, "reflection")
+        max_loop_count = self.dependencies.settings.max_loop_count
+        loop_count = min(state.get("loop_count", 0) + 1, max_loop_count)
         solved = bool(state.get("response_text")) or state.get("agent_state") in {
             AgentStateStatus.POLICY_BLOCKED.value,
             AgentStateStatus.FALLBACK.value,
             AgentStateStatus.ERROR.value,
         }
-        should_retry = (
-            not solved and state["loop_count"] < self.dependencies.settings.max_loop_count
-        )
-        state["reflections"].append({"isProblemSolved": solved, "shouldRetry": should_retry})
+        should_retry = not solved and loop_count < max_loop_count
+        reflection = {"isProblemSolved": solved, "shouldRetry": should_retry}
+        reflections = [*state.get("reflections", []), reflection]
 
+        # TODO: 동일 action/query 반복 방지 로직을 추가한다.
         if solved:
-            state["continue_loop"] = False
-            state["next_action"] = NextAction.FINAL.value
+            next_action = NextAction.FINAL.value
+            continue_loop = False
         elif should_retry:
-            state["continue_loop"] = True
+            next_action = state.get("next_action", NextAction.REFLECT.value)
+            continue_loop = True
         else:
-            state["continue_loop"] = False
-            state["next_action"] = NextAction.FALLBACK.value
-        return state
+            next_action = NextAction.FALLBACK.value
+            continue_loop = False
 
-    async def final_answer(self, state: dict[str, Any]) -> dict[str, Any]:
-        self._trace(state, "final_answer")
-        state["response_text"] = build_response_text(state)
-        if not state.get("error_code"):
-            state["agent_state"] = AgentStateStatus.SUCCESS.value
-        return state
+        return {
+            **update,
+            "loop_count": loop_count,
+            "continue_loop": continue_loop,
+            "next_action": next_action,
+            "reflections": reflections,
+        }
 
-    async def fallback(self, state: dict[str, Any]) -> dict[str, Any]:
-        self._trace(state, "fallback")
-        if state.get("agent_state") != AgentStateStatus.POLICY_BLOCKED.value:
-            state["agent_state"] = AgentStateStatus.FALLBACK.value
-        state["task_type"] = TaskType.FALLBACK.value
-        state["intent"] = Intent.UNKNOWN.value
-        state["action_plan"] = []
-        state.update(
-            {
-                "robot_task_payload": None,
-                "request_record_payload": None,
-                "staff_payload": None,
-                "nurse_call_payload": None,
-                "system_control_payload": None,
-            }
+    def final_answer(self, state: dict[str, Any]) -> dict[str, Any]:
+        update = self._trace_update(state, "final_answer")
+        agent_state = (
+            state.get("agent_state")
+            if state.get("error_code")
+            else AgentStateStatus.SUCCESS.value
         )
-        state["response_text"] = build_response_text(state)
-        return state
+        return {
+            **update,
+            "response_text": build_response_text(state),
+            "agent_state": agent_state,
+        }
 
-    async def finalization(self, state: dict[str, Any]) -> dict[str, Any]:
-        self._trace(state, "finalization")
-        if not state.get("response_text"):
-            state["response_text"] = build_response_text(state)
-        state["elapsed_ms"] = int((time.perf_counter() - state.get("_started_monotonic", 0)) * 1000)
-        return state
+    def fallback(self, state: dict[str, Any]) -> dict[str, Any]:
+        update = self._trace_update(state, "fallback")
+        agent_state = state.get("agent_state")
+        if agent_state != AgentStateStatus.POLICY_BLOCKED.value:
+            agent_state = AgentStateStatus.FALLBACK.value
 
-    @staticmethod
-    def _trace(state: dict[str, Any], node_name: str) -> None:
-        state.setdefault("loop_trace", []).append(node_name)
+        fallback_state = {
+            **state,
+            "agent_state": agent_state,
+            "task_type": TaskType.FALLBACK.value,
+            "intent": Intent.UNKNOWN.value,
+            "action_plan": [],
+            "robot_task_payload": None,
+            "request_record_payload": None,
+            "staff_payload": None,
+            "nurse_call_payload": None,
+            "system_control_payload": None,
+        }
+        return {
+            **update,
+            "agent_state": agent_state,
+            "task_type": TaskType.FALLBACK.value,
+            "intent": Intent.UNKNOWN.value,
+            "action_plan": [],
+            "robot_task_payload": None,
+            "request_record_payload": None,
+            "staff_payload": None,
+            "nurse_call_payload": None,
+            "system_control_payload": None,
+            "response_text": build_response_text(fallback_state),
+        }
 
-    @staticmethod
-    def _use_tool(state: dict[str, Any], tool_name: str) -> None:
-        state.setdefault("used_tools", [])
-        if tool_name not in state["used_tools"]:
-            state["used_tools"].append(tool_name)
-        state.setdefault("tool_plan", [])
-        if tool_name not in state["tool_plan"]:
-            state["tool_plan"].append(tool_name)
+    def finalization(self, state: dict[str, Any]) -> dict[str, Any]:
+        update = self._trace_update(state, "finalization")
+        final_state = {**state, **update}
+        if not final_state.get("response_text"):
+            final_state["response_text"] = build_response_text(final_state)
+        elapsed_ms = int((time.perf_counter() - state.get("_started_monotonic", 0)) * 1000)
+        return {
+            **update,
+            "response_text": final_state["response_text"],
+            "elapsed_ms": elapsed_ms,
+            "final_reason": self._final_reason(final_state),
+            "continue_loop": False,
+            "loop_count": min(
+                state.get("loop_count", 0),
+                self.dependencies.settings.max_loop_count,
+            ),
+        }
 
-    @staticmethod
-    def _mark_fallback(state: dict[str, Any], code: str, message: str) -> None:
-        state["agent_state"] = AgentStateStatus.FALLBACK.value
-        state["error_code"] = code
-        state["error_message"] = message
-        state["action_plan"] = []
-
-    @staticmethod
-    def _mark_policy_blocked(state: dict[str, Any], code: str) -> None:
-        state["agent_state"] = AgentStateStatus.POLICY_BLOCKED.value
-        state["task_type"] = TaskType.FALLBACK.value
-        state["intent"] = Intent.UNKNOWN.value
-        state["action_plan"] = []
-        state["error_code"] = code
-        state["error_message"] = "정책상 Agent가 직접 수행할 수 없는 요청입니다."
-        state.update(
-            {
-                "robot_task_payload": None,
-                "request_record_payload": None,
-                "staff_payload": None,
-                "nurse_call_payload": None,
-                "system_control_payload": None,
-            }
+    def _call_async(
+        self,
+        method: Callable[[dict[str, Any]], Awaitable[dict[str, Any]]],
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return asyncio.run(method(payload))
+        raise RuntimeError(
+            "Synchronous graph.invoke cannot call async clients inside an event loop."
         )
-        state["response_text"] = build_response_text(state)
+
+    @staticmethod
+    def _trace_update(state: dict[str, Any], node_name: str) -> dict[str, Any]:
+        return {"loop_trace": [*state.get("loop_trace", []), node_name]}
+
+    @staticmethod
+    def _used_tool_update(state: dict[str, Any], tool_name: str) -> dict[str, Any]:
+        used_tools = GraphNodes._append_unique(state.get("used_tools", []), tool_name)
+        tool_plan = GraphNodes._append_unique(state.get("tool_plan", []), tool_name)
+        return {"used_tools": used_tools, "tool_plan": tool_plan}
+
+    @staticmethod
+    def _tool_result_update(
+        state: dict[str, Any],
+        tool_name: str,
+        result: dict[str, Any],
+    ) -> dict[str, Any]:
+        return {**state.get("tool_results", {}), tool_name: result}
+
+    @staticmethod
+    def _fallback_update(
+        state: dict[str, Any],
+        code: str,
+        message: str,
+        *,
+        validation: str | None = None,
+    ) -> dict[str, Any]:
+        update = {
+            "agent_state": AgentStateStatus.FALLBACK.value,
+            "error_code": code,
+            "error_message": message,
+            "action_plan": [],
+        }
+        if validation:
+            update["target_object_validation"] = validation
+        return update
+
+    @staticmethod
+    def _policy_block_update(state: dict[str, Any], code: str) -> dict[str, Any]:
+        return {
+            "agent_state": AgentStateStatus.POLICY_BLOCKED.value,
+            "task_type": TaskType.FALLBACK.value,
+            "intent": Intent.UNKNOWN.value,
+            "action_plan": [],
+            "error_code": code,
+            "error_message": "정책상 Agent가 직접 수행할 수 없는 요청입니다.",
+            "robot_task_payload": None,
+            "request_record_payload": None,
+            "staff_payload": None,
+            "nurse_call_payload": None,
+            "system_control_payload": None,
+            "response_text": build_response_text(
+                {**state, "agent_state": AgentStateStatus.POLICY_BLOCKED.value}
+            ),
+        }
+
+    @staticmethod
+    def _final_reason(state: dict[str, Any]) -> str:
+        if state.get("agent_state") == AgentStateStatus.POLICY_BLOCKED.value:
+            return FinalReason.POLICY_BLOCKED.value
+        if state.get("agent_state") == AgentStateStatus.FALLBACK.value:
+            return FinalReason.FALLBACK.value
+        if state.get("agent_state") == AgentStateStatus.ERROR.value:
+            return FinalReason.ERROR.value
+        if state.get("agent_state") == AgentStateStatus.PARTIAL_SUCCESS.value:
+            return FinalReason.PARTIAL_SUCCESS.value
+        return FinalReason.SUCCESS.value
+
+    @staticmethod
+    def _append_unique(values: list[str], value: str) -> list[str]:
+        if value in values:
+            return values
+        return [*values, value]

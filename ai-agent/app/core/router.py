@@ -23,19 +23,28 @@ def route_after_action_selection(state: dict[str, Any]) -> str:
 
 
 def route_after_object_policy(state: dict[str, Any]) -> str:
-    if state.get("agent_state") == AgentStateStatus.POLICY_BLOCKED.value:
+    validation = state.get("target_object_validation")
+    if validation == "ALLOWED":
+        return "payload_build"
+    if (
+        validation == "DANGEROUS"
+        or state.get("agent_state") == AgentStateStatus.POLICY_BLOCKED.value
+    ):
         return "finalization"
+    if validation in {"NOT_REGISTERED", "LOOKUP_FAILED", "UNKNOWN_POLICY", "ERROR"}:
+        return "fallback"
     if state.get("agent_state") in {AgentStateStatus.FALLBACK.value, AgentStateStatus.ERROR.value}:
         return "fallback"
     return "payload_build"
 
 
 def route_after_reflection(state: dict[str, Any]) -> str:
+    if state.get("loop_count", 0) >= 3 and state.get("next_action") != NextAction.FINAL.value:
+        return "fallback"
     if state.get("next_action") == NextAction.FALLBACK.value:
         return "fallback"
     if state.get("next_action") == NextAction.FINAL.value:
         return "finalization"
-    if state.get("continue_loop"):
+    if state.get("continue_loop") and state.get("loop_count", 0) < 3:
         return "action_selection"
     return "finalization"
-
