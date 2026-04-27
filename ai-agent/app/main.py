@@ -12,8 +12,12 @@ def create_app() -> FastAPI:
     dependencies = build_dependencies()
     app.state.agent_graph = compile_graph(dependencies, checkpointer=None)
     app.include_router(agent_router)
+
+    @app.get("/health")
+    def health() -> dict[str, str]:
+        return {"status": "ok", "service": "care-agent"}
+
     return app
 
 
 app = create_app()
-
