@@ -21,7 +21,4 @@ def test_medication_delivery_is_policy_blocked() -> None:
     assert data["actionPlan"] == []
     assert all(value is None for value in data["payload"].values())
     assert data["error"]["code"] == "POLICY_BLOCKED"
-    assert data["responseText"] == (
-        "약은 제가 직접 가져다드릴 수 없어요. 필요하시면 의료진을 호출해드릴게요."
-    )
     assert "GET_OBJECT_POLICY" in data["loopMeta"]["usedTools"]

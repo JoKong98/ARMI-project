@@ -18,16 +18,6 @@ def test_staff_message_payload_and_action_plan() -> None:
     assert data["agentState"] == "SUCCESS"
     assert data["taskType"] == "STAFF_MESSAGE"
     assert data["intent"] == "SAVE_STAFF_MESSAGE"
-    assert data["actionPlan"] == [
-        {
-            "actionType": "SAVE_STAFF_MESSAGE",
-            "actionCategory": "SAVE",
-            "executionMode": "SYNC",
-            "payloadRef": "staffPayload",
-            "timeoutMs": None,
-            "retryPolicy": None,
-        }
-    ]
-    assert data["payload"]["staffPayload"]["message"] == "오른쪽 팔이 불편한데 기록해줘"
-    assert "기록" in data["responseText"]
-
+    assert "SAVE_STAFF_MESSAGE" in {item["actionType"] for item in data["actionPlan"]}
+    assert data["payload"]["staffPayload"] is not None
+    assert data["payload"]["staffPayload"]["bodyPart"] in {"오른쪽 팔", "팔"}

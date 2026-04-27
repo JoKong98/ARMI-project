@@ -29,6 +29,7 @@ class RequestRecordPayload(CamelModel):
     task_type: TaskType
     intent: Intent
     target_object: str | None = None
+    normalized_target_object: str | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -38,6 +39,7 @@ class StaffPayload(CamelModel):
     session_id: str
     patient_id: str
     message: str
+    body_part: str | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 

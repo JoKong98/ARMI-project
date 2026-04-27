@@ -2,9 +2,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from app.main import app
+from app.schemas.payloads import empty_payload
+from app.validators.action_validator import validate_action_plan
 from tests.test_agent_plan_delivery import base_request
 
 client = TestClient(app)
@@ -32,6 +36,34 @@ def test_runtime_tools_are_never_action_types() -> None:
             action["actionType"] not in {"GET_RECENT_CONTEXT", "GET_OBJECT_POLICY", "WEB_SEARCH"}
             for action in data["actionPlan"]
         )
+
+
+def test_action_plan_validator_rejects_null_payload_ref() -> None:
+    action_plan = [
+        {
+            "actionType": "INVOKE_CONTROL_PC",
+            "actionCategory": "COMMAND",
+            "executionMode": "ASYNC",
+            "payloadRef": "robotTaskPayload",
+        }
+    ]
+
+    with pytest.raises(ValueError):
+        validate_action_plan(action_plan, empty_payload())
+
+
+def test_action_plan_validator_rejects_runtime_tool_action_type() -> None:
+    action_plan = [
+        {
+            "actionType": "GET_OBJECT_POLICY",
+            "actionCategory": "COMMAND",
+            "executionMode": "SYNC",
+            "payloadRef": "robotTaskPayload",
+        }
+    ]
+
+    with pytest.raises(ValidationError):
+        validate_action_plan(action_plan, {"robot_task_payload": {"task_type": "DELIVER_OBJECT"}})
 
 
 def test_no_direct_db_or_control_pc_execution_client_exists() -> None:

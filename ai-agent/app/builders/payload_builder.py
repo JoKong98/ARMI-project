@@ -56,6 +56,7 @@ def _with_delivery_payloads(state: dict[str, Any]) -> dict[str, Any | None]:
         "task_type": state.get("task_type", TaskType.ROBOT_ACTION.value),
         "intent": Intent.DELIVER_OBJECT.value,
         "target_object": target_object,
+        "normalized_target_object": target_object,
         "metadata": state.get("metadata", {}),
     }
     return payloads
@@ -86,9 +87,11 @@ def _with_system_control_payload(state: dict[str, Any]) -> dict[str, Any | None]
 
 def _with_staff_payload(state: dict[str, Any]) -> dict[str, Any | None]:
     payloads = empty_payload()
+    message = state.get("entities", {}).get("message", state["utterance"])
     payloads["staff_payload"] = {
         **_base_payload(state),
-        "message": state.get("entities", {}).get("message", state["utterance"]),
+        "message": message,
+        "body_part": _extract_body_part(message),
         "metadata": state.get("metadata", {}),
     }
     return payloads
@@ -102,3 +105,22 @@ def _with_nurse_call_payload(state: dict[str, Any]) -> dict[str, Any | None]:
         "metadata": state.get("metadata", {}),
     }
     return payloads
+
+
+def _extract_body_part(text: str) -> str | None:
+    body_parts = (
+        "오른쪽 팔",
+        "왼쪽 팔",
+        "오른팔",
+        "왼팔",
+        "팔",
+        "다리",
+        "어깨",
+        "손",
+        "허리",
+        "목",
+    )
+    for body_part in body_parts:
+        if body_part in text:
+            return body_part
+    return None

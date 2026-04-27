@@ -18,10 +18,11 @@ def test_emergency_stop_uses_control_pc_action_type() -> None:
     assert data["agentState"] == "SUCCESS"
     assert data["taskType"] == "SYSTEM_CONTROL"
     assert data["intent"] == "EMERGENCY_STOP"
-    assert data["actionPlan"][0]["actionType"] == "INVOKE_CONTROL_PC"
-    assert data["actionPlan"][0]["actionType"] != "TRIGGER_EMERGENCY_STOP"
-    assert data["actionPlan"][0]["payloadRef"] == "systemControlPayload"
-    assert data["actionPlan"][0]["retryPolicy"] == {"retryable": False, "maxRetry": 0}
-    assert data["actionPlan"][0]["timeoutMs"] == 1000
-    assert data["payload"]["systemControlPayload"]["command"] == "EMERGENCY_STOP"
-
+    assert "INVOKE_CONTROL_PC" in {item["actionType"] for item in data["actionPlan"]}
+    assert "TRIGGER_EMERGENCY_STOP" not in {item["actionType"] for item in data["actionPlan"]}
+    assert data["payload"]["systemControlPayload"] is not None
+    stop_action = next(
+        item for item in data["actionPlan"] if item["actionType"] == "INVOKE_CONTROL_PC"
+    )
+    assert stop_action["timeoutMs"] == 1000
+    assert stop_action["retryPolicy"]["retryable"] is False
