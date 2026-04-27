@@ -4,7 +4,7 @@ from typing import Any
 
 from langgraph.graph import END, START, StateGraph
 
-from app.config import AgentDependencies
+from app.config import AgentDependencies, build_dependencies
 from app.core.nodes import GraphNodes
 from app.core.router import (
     route_after_action_selection,
@@ -14,7 +14,11 @@ from app.core.router import (
 from app.core.state import AgentState
 
 
-def compile_graph(dependencies: AgentDependencies, checkpointer: Any | None = None) -> Any:
+def compile_graph(
+    dependencies: AgentDependencies | None = None,
+    checkpointer: Any | None = None,
+) -> Any:
+    dependencies = dependencies or build_dependencies()
     nodes = GraphNodes(dependencies)
     graph = StateGraph(AgentState)
 
@@ -75,4 +79,3 @@ def compile_graph(dependencies: AgentDependencies, checkpointer: Any | None = No
     graph.add_edge("finalization", END)
 
     return graph.compile(checkpointer=checkpointer)
-

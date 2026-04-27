@@ -24,6 +24,16 @@ class MockLLMClient:
                 required_outcome="Spring이 Control PC 중지 명령을 실행할 수 있는 payload 생성",
             )
 
+        if any(keyword in text for keyword in ("돌아가", "제자리", "홈으로", "원위치")):
+            return self._analysis(
+                task_type=TaskType.ROBOT_ACTION,
+                intent=Intent.RETURN_HOME,
+                confidence=0.9,
+                problem_definition="환자가 로봇팔을 제자리로 돌려보내달라고 요청했다.",
+                entities={"robot_command": "RETURN_HOME"},
+                required_outcome="Spring이 Control PC 복귀 명령을 실행할 수 있는 payload 생성",
+            )
+
         if "간호사" in text and any(keyword in text for keyword in ("불러", "호출", "불러줘")):
             return self._analysis(
                 task_type=TaskType.NURSE_CALL,

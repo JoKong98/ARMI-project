@@ -13,8 +13,9 @@ class RobotTaskPayload(CamelModel):
     request_id: str
     session_id: str
     patient_id: str
-    task_type: Literal["DELIVER_OBJECT"]
-    target_object: str
+    task_type: Literal["DELIVER_OBJECT", "RETURN_HOME"]
+    target_object: str | None = None
+    command: Literal["RETURN_HOME"] | None = None
     object_id: str | None = None
     policy_version: str | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)

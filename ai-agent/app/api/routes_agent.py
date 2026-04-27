@@ -13,9 +13,8 @@ router = APIRouter()
     response_model=AgentPlanResponse,
     response_model_by_alias=True,
 )
-async def plan_agent(request_body: AgentPlanRequest, request: Request) -> AgentPlanResponse:
+def plan_agent(request_body: AgentPlanRequest, request: Request) -> AgentPlanResponse:
     graph = request.app.state.agent_graph
     initial_state = initial_agent_state(request_body)
-    result_state = await graph.ainvoke(initial_state)
+    result_state = graph.invoke(initial_state)
     return response_from_state(result_state)
-

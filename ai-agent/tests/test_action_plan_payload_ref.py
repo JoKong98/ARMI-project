@@ -11,7 +11,13 @@ client = TestClient(app)
 
 
 def test_action_plan_payload_refs_match_payload_keys() -> None:
-    for utterance in ["휴대폰 줘", "오른쪽 팔이 불편한데 기록해줘", "간호사 불러줘", "멈춰"]:
+    for utterance in [
+        "휴대폰 줘",
+        "제자리로 돌아가",
+        "오른쪽 팔이 불편한데 기록해줘",
+        "간호사 불러줘",
+        "멈춰",
+    ]:
         data = client.post("/agent/plan", json=base_request(utterance)).json()
         for action in data["actionPlan"]:
             payload_ref = action["payloadRef"]
@@ -40,4 +46,3 @@ def test_no_direct_db_or_control_pc_execution_client_exists() -> None:
     ]
     for snippet in forbidden_snippets:
         assert snippet not in source
-
