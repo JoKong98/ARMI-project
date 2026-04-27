@@ -600,74 +600,68 @@ class _ArmiHomeScreenState extends State<ArmiHomeScreen> {
   }
 
   Widget _buildEmotionPreviewContent(_TabletMetrics metrics) {
-    return Row(
+    return Column(
       children: [
-        // 왼쪽: 애니메이션
-        SizedBox(
-          width: metrics.coreDiameter * 0.8,
+        // 상태 이름
+        Text(
+          _previewState.debugLabel,
+          style: TextStyle(
+            fontSize: metrics.subtitleSize,
+            fontWeight: FontWeight.w700,
+            color: ArmiColors.primary,
+          ),
+        ),
+        SizedBox(height: metrics.subMessageGap),
+        // 애니메이션 (중앙)
+        Expanded(
           child: Center(
             child: AdaptiveAiCore(
               state: _previewState,
-              size: metrics.coreDiameter * 0.7,
+              size: metrics.coreDiameter * 0.75,
             ),
           ),
         ),
-        SizedBox(width: metrics.messageGap),
-        // 오른쪽: 상태 정보 + 버튼
-        Expanded(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  _previewState.debugLabel,
-                  style: TextStyle(
-                    fontSize: metrics.subtitleSize,
-                    fontWeight: FontWeight.w700,
-                    color: ArmiColors.primary,
-                  ),
-                ),
-                SizedBox(height: metrics.subMessageGap),
-                Text(
-                  _previewState.title,
-                  style: TextStyle(
-                    fontSize: metrics.titleSize * 0.8,
-                    fontWeight: FontWeight.w800,
-                    color: ArmiColors.textPrimary,
-                  ),
-                ),
-                SizedBox(height: metrics.subMessageGap),
-                Text(
-                  _previewState.subtitle,
-                  style: TextStyle(
-                    fontSize: metrics.subtitleSize,
-                    fontWeight: FontWeight.w600,
-                    color: ArmiColors.textSecondary,
-                  ),
-                ),
-                SizedBox(height: metrics.contextButtonGap),
-                Wrap(
-                  spacing: metrics.contextButtonGap,
-                  runSpacing: metrics.contextButtonGap,
-                  children: [
-                    _ContextActionButton(
-                      label: '이전 상태',
-                      icon: Icons.arrow_back_rounded,
-                      onTap: () => setState(() => _previewState = _previewState.previous),
-                    ),
-                    _ContextActionButton(
-                      label: '다음 상태',
-                      icon: Icons.arrow_forward_rounded,
-                      onTap: () => setState(() => _previewState = _previewState.next),
-                    ),
-                  ],
-                ),
-              ],
-            ),
+        SizedBox(height: metrics.subMessageGap),
+        // 상태 제목
+        Text(
+          _previewState.title,
+          style: TextStyle(
+            fontSize: metrics.titleSize * 0.7,
+            fontWeight: FontWeight.w800,
+            color: ArmiColors.textPrimary,
           ),
         ),
+        SizedBox(height: metrics.subMessageGap * 0.6),
+        // 상태 설명
+        Text(
+          _previewState.subtitle,
+          style: TextStyle(
+            fontSize: metrics.subtitleSize * 0.85,
+            fontWeight: FontWeight.w600,
+            color: ArmiColors.textSecondary,
+          ),
+        ),
+        SizedBox(height: metrics.contextButtonGap),
+        // 이전/다음 내비게이션
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            IconButton(
+              onPressed: () => setState(() => _previewState = _previewState.previous),
+              icon: const Icon(Icons.arrow_back_ios_rounded),
+              iconSize: 32,
+              color: ArmiColors.primary,
+            ),
+            SizedBox(width: metrics.contextButtonGap),
+            IconButton(
+              onPressed: () => setState(() => _previewState = _previewState.next),
+              icon: const Icon(Icons.arrow_forward_ios_rounded),
+              iconSize: 32,
+              color: ArmiColors.primary,
+            ),
+          ],
+        ),
+        SizedBox(height: metrics.subMessageGap),
       ],
     );
   }
@@ -1454,7 +1448,7 @@ class _TabletMetrics {
     final quickActionsHeight = (height * 0.095).clamp(94, 124).toDouble();
     final quickActionGap = (width * 0.0085).clamp(12, 20).toDouble();
     final usableWidth = width - (horizontalPadding * 2) - (quickActionGap * 4);
-    final quickActionWidth = usableWidth / 5;
+    final quickActionWidth = math.max(0.0, usableWidth / 5);
     final titleSize = (height * 0.042).clamp(56, 78).toDouble();
     final subtitleSize = (height * 0.023).clamp(30, 42).toDouble();
     final messageGap = (height * 0.024).clamp(22, 40).toDouble();

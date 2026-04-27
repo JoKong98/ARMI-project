@@ -1,64 +1,42 @@
-import 'package:dotlottie_flutter/dotlottie_flutter.dart';
 import 'package:flutter/material.dart';
+import 'package:lottie/lottie.dart';
 
 import '../models/assistant_ui_state.dart';
 
-enum _RobotExpression { idle, yes, no, alert, thinking, jump }
+enum _RobotExpression { idle, yes, no, alert, thinking, jump, listen, speaking }
 
-extension _Expr on _RobotExpression {
-  double get startFrame {
-    switch (this) {
-      case _RobotExpression.idle:     return 0;
-      case _RobotExpression.yes:      return 31;
-      case _RobotExpression.no:       return 106;
-      case _RobotExpression.alert:    return 181;
-      case _RobotExpression.thinking: return 271;
-      case _RobotExpression.jump:     return 391;
-    }
-  }
-
-  double get endFrame {
-    switch (this) {
-      case _RobotExpression.idle:     return 29;
-      case _RobotExpression.yes:      return 104;
-      case _RobotExpression.no:       return 179;
-      case _RobotExpression.alert:    return 269;
-      case _RobotExpression.thinking: return 389;
-      case _RobotExpression.jump:     return 478;
-    }
+/// AssistantUiState → _RobotExpression 1:1 매핑
+_RobotExpression _toExpression(AssistantUiState state) {
+  switch (state) {
+    case AssistantUiState.idle:      return _RobotExpression.idle;
+    case AssistantUiState.yes:       return _RobotExpression.yes;
+    case AssistantUiState.no:        return _RobotExpression.no;
+    case AssistantUiState.alert:     return _RobotExpression.alert;
+    case AssistantUiState.thinking:  return _RobotExpression.thinking;
+    case AssistantUiState.jump:      return _RobotExpression.jump;
+    case AssistantUiState.listening: return _RobotExpression.listen;
+    case AssistantUiState.speaking:  return _RobotExpression.speaking;
   }
 }
 
-_RobotExpression _toExpression(AssistantUiState state) {
-  switch (state) {
-    case AssistantUiState.idle:
-    case AssistantUiState.resting:
-      return _RobotExpression.idle;
-    case AssistantUiState.greeting:
-    case AssistantUiState.joy:
-    case AssistantUiState.thanks:
-      return _RobotExpression.yes;
-    case AssistantUiState.sorry:
-    case AssistantUiState.worried:
-      return _RobotExpression.no;
-    case AssistantUiState.surprised:
-    case AssistantUiState.speaking:
-      return _RobotExpression.alert;
-    case AssistantUiState.thinking:
-    case AssistantUiState.listening:
-      return _RobotExpression.thinking;
-    case AssistantUiState.troubled:
-      return _RobotExpression.jump;
+String _assetPath(_RobotExpression expr) {
+  switch (expr) {
+    case _RobotExpression.idle:     return 'assets/animations/idle.json';
+    case _RobotExpression.yes:      return 'assets/animations/yes.json';
+    case _RobotExpression.no:       return 'assets/animations/no.json';
+    case _RobotExpression.alert:    return 'assets/animations/alert.json';
+    case _RobotExpression.thinking: return 'assets/animations/thinking.json';
+    case _RobotExpression.jump:     return 'assets/animations/jump.json';
+    case _RobotExpression.listen:   return 'assets/animations/listen.json';
+    case _RobotExpression.speaking: return 'assets/animations/speaking.json';
   }
 }
 
 double _toScale(AssistantUiState state) {
   switch (state) {
-    case AssistantUiState.surprised:
-    case AssistantUiState.troubled:
+    case AssistantUiState.alert:
+    case AssistantUiState.jump:
       return 1.08;
-    case AssistantUiState.resting:
-      return 0.88;
     default:
       return 1.0;
   }
@@ -80,9 +58,10 @@ class ArmiLottieCore extends StatefulWidget {
 
 class _ArmiLottieCoreState extends State<ArmiLottieCore>
     with TickerProviderStateMixin {
-  DotLottieViewController? _lottieCtrl;
-  bool _animationReady = false;
   late _RobotExpression _current;
+
+  /// 현재 표시 중인 Lottie 전용 컨트롤러
+  late AnimationController _lottieCtrl;
 
   late final AnimationController _scaleCtrl;
   late Animation<double> _scaleAnim;
@@ -92,6 +71,7 @@ class _ArmiLottieCoreState extends State<ArmiLottieCore>
   void initState() {
     super.initState();
     _current = _toExpression(widget.state);
+    _lottieCtrl = AnimationController(vsync: this);
 
     final initialScale = _toScale(widget.state);
     _scaleCtrl = AnimationController(
@@ -120,32 +100,24 @@ class _ArmiLottieCoreState extends State<ArmiLottieCore>
 
   @override
   void dispose() {
+    _lottieCtrl.dispose();
     _scaleCtrl.dispose();
     _fadeCtrl.dispose();
     super.dispose();
   }
 
-  void _onViewCreated(DotLottieViewController controller) {
-    _lottieCtrl = controller;
-    _animationReady = true;
-    _startSegmentLoop(_current);
-  }
-
-  void _startSegmentLoop(_RobotExpression expr) {
-    if (!_animationReady || _lottieCtrl == null) return;
-    _lottieCtrl!.setSegments(expr.startFrame, expr.endFrame);
-    _lottieCtrl!.play();
-  }
-
   Future<void> _switchTo(_RobotExpression next, double targetScale) async {
     if (!mounted) return;
 
+    // 페이드 아웃
     await _fadeCtrl.reverse();
     if (!mounted) return;
 
-    _current = next;
-    _startSegmentLoop(next);
+    // 기존 컨트롤러 교체 (새 composition 용)
+    _lottieCtrl.dispose();
+    _lottieCtrl = AnimationController(vsync: this);
 
+    // 스케일 애니메이션 갱신
     _scaleAnim = Tween<double>(
       begin: _scaleAnim.value,
       end: targetScale,
@@ -154,6 +126,12 @@ class _ArmiLottieCoreState extends State<ArmiLottieCore>
       ..reset()
       ..forward();
 
+    // Lottie 위젯 교체 (ValueKey 변경 → 새 파일 로드)
+    setState(() {
+      _current = next;
+    });
+
+    // 페이드 인 (onLoaded 콜백에서 재생 시작 후 진행)
     _fadeCtrl.forward();
   }
 
@@ -171,13 +149,18 @@ class _ArmiLottieCoreState extends State<ArmiLottieCore>
       child: SizedBox(
         width: widget.size,
         height: widget.size,
-        child: DotLottieView(
-          // sourceType 'asset': package prepends 'assets/' automatically
-          source: 'animations/armi_robot.lottie',
-          sourceType: 'asset',
-          loop: true,
-          autoplay: false,
-          onViewCreated: _onViewCreated,
+        child: Lottie.asset(
+          _assetPath(_current),
+          key: ValueKey(_current),  // 상태 변경 시 위젯 재생성
+          controller: _lottieCtrl,
+          width: widget.size,
+          height: widget.size,
+          fit: BoxFit.contain,
+          onLoaded: (composition) {
+            if (!mounted) return;
+            _lottieCtrl.duration = composition.duration;
+            _lottieCtrl.repeat();
+          },
         ),
       ),
     );
