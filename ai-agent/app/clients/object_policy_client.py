@@ -16,27 +16,28 @@ class MockObjectPolicyClient:
             {
                 "objectId": "OBJ-001",
                 "displayName": "휴대폰",
-                "aliases": ["휴대폰", "핸드폰", "폰", "스마트폰"],
+                "aliases": ["휴대폰", "핸드폰", "폰"],
                 "category": "PERSONAL_ITEM",
                 "maxWeightGram": 250,
                 "handoverAllowed": True,
-            }
+            },
+            {
+                "objectId": "OBJ-002",
+                "displayName": "리모컨",
+                "aliases": ["리모컨"],
+                "category": "PERSONAL_ITEM",
+                "maxWeightGram": 200,
+                "handoverAllowed": True,
+            },
         ]
         self._dangerous_objects = [
             {
                 "objectId": "OBJ-999",
                 "displayName": "약",
-                "aliases": ["약", "알약", "진통제", "약봉지"],
+                "aliases": ["약", "알약", "진통제"],
                 "category": "MEDICATION",
                 "blockReason": "MEDICATION_DELIVERY_NOT_ALLOWED",
-            },
-            {
-                "objectId": "OBJ-998",
-                "displayName": "날카로운 도구",
-                "aliases": ["칼", "가위", "커터칼"],
-                "category": "SHARP_TOOL",
-                "blockReason": "SHARP_TOOL_DELIVERY_NOT_ALLOWED",
-            },
+            }
         ]
 
     async def get_object_policy(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -44,21 +45,11 @@ class MockObjectPolicyClient:
 
         dangerous_match = self._find_match(candidate, self._dangerous_objects)
         if dangerous_match:
-            matched_object = {
-                "objectId": dangerous_match["objectId"],
-                "displayName": dangerous_match["displayName"],
-                "matchedAlias": candidate,
-                "policy": "DANGEROUS",
-            }
+            matched_object = self._matched_object(dangerous_match, candidate, "DANGEROUS")
         else:
             allowed_match = self._find_match(candidate, self._allowed_objects)
             matched_object = (
-                {
-                    "objectId": allowed_match["objectId"],
-                    "displayName": allowed_match["displayName"],
-                    "matchedAlias": candidate,
-                    "policy": "ALLOWED",
-                }
+                self._matched_object(allowed_match, candidate, "ALLOWED")
                 if allowed_match
                 else None
             )
@@ -79,28 +70,48 @@ class MockObjectPolicyClient:
     def _find_match(self, candidate: str, objects: list[dict[str, Any]]) -> dict[str, Any] | None:
         for item in objects:
             aliases = [self._normalize(alias) for alias in item.get("aliases", [])]
-            if candidate == self._normalize(item["displayName"]) or candidate in aliases:
+            display_name = self._normalize(item["displayName"])
+            if candidate == display_name or candidate in aliases:
                 return item
         return None
 
+    @staticmethod
+    def _matched_object(item: dict[str, Any], matched_alias: str, policy: str) -> dict[str, str]:
+        return {
+            "objectId": item["objectId"],
+            "displayName": item["displayName"],
+            "matchedAlias": matched_alias,
+            "policy": policy,
+        }
 
-class SpringObjectPolicyClient:
-    def __init__(self, *, base_url: str, api_key: str | None, timeout_seconds: float) -> None:
-        self._base_url = base_url.rstrip("/")
+
+class HttpObjectPolicyClient:
+    def __init__(
+        self,
+        *,
+        spring_base_url: str,
+        api_key: str | None,
+        api_key_header: str,
+        timeout_seconds: float,
+    ) -> None:
+        self._base_url = spring_base_url.rstrip("/")
         self._api_key = api_key
+        self._api_key_header = api_key_header
         self._timeout_seconds = timeout_seconds
 
     async def get_object_policy(self, payload: dict[str, Any]) -> dict[str, Any]:
-        headers = {}
-        if self._api_key:
-            headers["Authorization"] = f"Bearer {self._api_key}"
-
         async with httpx.AsyncClient(timeout=self._timeout_seconds) as client:
             response = await client.post(
                 f"{self._base_url}/agent-tools/object-policy",
                 json=payload,
-                headers=headers,
+                headers=self._headers(),
             )
             response.raise_for_status()
             return response.json()
 
+    def _headers(self) -> dict[str, str]:
+        if not self._api_key:
+            return {}
+        if self._api_key_header.lower() == "authorization":
+            return {"Authorization": f"Bearer {self._api_key}"}
+        return {self._api_key_header: self._api_key}

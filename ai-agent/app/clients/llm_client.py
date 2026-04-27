@@ -7,14 +7,14 @@ from app.schemas.enums import Intent, TaskType
 
 class LLMClient(Protocol):
     async def analyze(self, state: dict[str, Any]) -> dict[str, Any]:
-        """Return problem definition, task type, intent, confidence, and entities."""
+        """Classify utterance and extract entities without executing actions."""
 
 
 class MockLLMClient:
     async def analyze(self, state: dict[str, Any]) -> dict[str, Any]:
         text = state["normalized_text"]
 
-        if "멈춰" in text:
+        if text == "멈춰" or "멈춰" in text:
             return self._analysis(
                 task_type=TaskType.SYSTEM_CONTROL,
                 intent=Intent.EMERGENCY_STOP,
@@ -30,11 +30,11 @@ class MockLLMClient:
                 intent=Intent.CALL_NURSE,
                 confidence=0.96,
                 problem_definition="환자가 간호사 호출을 요청했다.",
-                entities={"call_reason": text},
+                entities={"call_reason": state["utterance"]},
                 required_outcome="Spring이 간호사 호출을 실행할 수 있는 payload 생성",
             )
 
-        if any(keyword in text for keyword in ("기록", "전달해", "메모")):
+        if any(keyword in text for keyword in ("기록", "기록해줘", "전달해", "메모")):
             return self._analysis(
                 task_type=TaskType.STAFF_MESSAGE,
                 intent=Intent.SAVE_STAFF_MESSAGE,
@@ -115,4 +115,3 @@ class MockLLMClient:
         for particle in ("을", "를", "이", "가", "은", "는"):
             candidate = candidate.replace(particle, " ")
         return " ".join(candidate.split()).strip()
-

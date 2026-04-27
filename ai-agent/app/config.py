@@ -3,12 +3,12 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 
-from app.clients.context_client import ContextClient, MockContextClient, SpringContextClient
+from app.clients.context_client import ContextClient, HttpContextClient, MockContextClient
 from app.clients.llm_client import LLMClient, MockLLMClient
 from app.clients.object_policy_client import (
+    HttpObjectPolicyClient,
     MockObjectPolicyClient,
     ObjectPolicyClient,
-    SpringObjectPolicyClient,
 )
 from app.clients.web_search_client import MockWebSearchClient, WebSearchClient
 
@@ -19,6 +19,7 @@ class Settings:
     llm_api_key: str | None = os.getenv("LLM_API_KEY")
     spring_base_url: str | None = os.getenv("SPRING_BASE_URL")
     spring_api_key: str | None = os.getenv("SPRING_API_KEY")
+    spring_api_key_header: str = os.getenv("SPRING_API_KEY_HEADER", "Authorization")
     use_mock_clients: bool = os.getenv("USE_MOCK_CLIENTS", "true").lower() != "false"
     spring_tool_timeout_seconds: float = float(os.getenv("SPRING_TOOL_TIMEOUT_SECONDS", "3"))
     web_search_timeout_seconds: float = float(os.getenv("WEB_SEARCH_TIMEOUT_SECONDS", "3"))
@@ -45,14 +46,16 @@ def build_dependencies(settings: Settings | None = None) -> AgentDependencies:
         context_client: ContextClient = MockContextClient()
         object_policy_client: ObjectPolicyClient = MockObjectPolicyClient()
     else:
-        context_client = SpringContextClient(
-            base_url=settings.spring_base_url,
+        context_client = HttpContextClient(
+            spring_base_url=settings.spring_base_url,
             api_key=settings.spring_api_key,
+            api_key_header=settings.spring_api_key_header,
             timeout_seconds=settings.spring_tool_timeout_seconds,
         )
-        object_policy_client = SpringObjectPolicyClient(
-            base_url=settings.spring_base_url,
+        object_policy_client = HttpObjectPolicyClient(
+            spring_base_url=settings.spring_base_url,
             api_key=settings.spring_api_key,
+            api_key_header=settings.spring_api_key_header,
             timeout_seconds=settings.spring_tool_timeout_seconds,
         )
 
@@ -63,4 +66,3 @@ def build_dependencies(settings: Settings | None = None) -> AgentDependencies:
         object_policy_client=object_policy_client,
         web_search_client=web_search_client,
     )
-

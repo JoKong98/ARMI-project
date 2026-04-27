@@ -25,23 +25,33 @@ class MockContextClient:
         }
 
 
-class SpringContextClient:
-    def __init__(self, *, base_url: str, api_key: str | None, timeout_seconds: float) -> None:
-        self._base_url = base_url.rstrip("/")
+class HttpContextClient:
+    def __init__(
+        self,
+        *,
+        spring_base_url: str,
+        api_key: str | None,
+        api_key_header: str,
+        timeout_seconds: float,
+    ) -> None:
+        self._base_url = spring_base_url.rstrip("/")
         self._api_key = api_key
+        self._api_key_header = api_key_header
         self._timeout_seconds = timeout_seconds
 
     async def get_recent_context(self, payload: dict[str, Any]) -> dict[str, Any]:
-        headers = {}
-        if self._api_key:
-            headers["Authorization"] = f"Bearer {self._api_key}"
-
         async with httpx.AsyncClient(timeout=self._timeout_seconds) as client:
             response = await client.post(
                 f"{self._base_url}/agent-tools/context",
                 json=payload,
-                headers=headers,
+                headers=self._headers(),
             )
             response.raise_for_status()
             return response.json()
 
+    def _headers(self) -> dict[str, str]:
+        if not self._api_key:
+            return {}
+        if self._api_key_header.lower() == "authorization":
+            return {"Authorization": f"Bearer {self._api_key}"}
+        return {self._api_key_header: self._api_key}
