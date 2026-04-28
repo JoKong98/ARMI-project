@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 
 import 'package:flutter/material.dart';
 
@@ -6,8 +6,9 @@ import '../../theme/armi_colors.dart';
 import '../home/models/assistant_ui_state.dart';
 import '../home/widgets/adaptive_ai_core.dart';
 import 'armi_loading_screen.dart';
-import 'onboarding_metrics.dart';
 import 'armi_result_screen.dart';
+import 'onboarding_metrics.dart';
+import 'onboarding_reveal_line.dart';
 import 'toss_page_route.dart';
 
 enum _VoiceState { ready, listening, done }
@@ -23,22 +24,14 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
     with TickerProviderStateMixin {
   _VoiceState _voiceState = _VoiceState.ready;
 
-  // 마이크 버튼 펄스
   late final AnimationController _pulseCtrl;
   late final Animation<double> _pulseAnim;
-
-  // 음파 링 3개 (stagger)
   late final AnimationController _wave1;
   late final AnimationController _wave2;
   late final AnimationController _wave3;
 
-  // 카운트다운
   int _countdown = 4;
   Timer? _countdownTimer;
-
-  // 텍스트 입장 애니메이션
-  late final AnimationController _textCtrl;
-  late final Animation<double> _textFade;
 
   @override
   void initState() {
@@ -64,13 +57,6 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
       vsync: this,
       duration: const Duration(milliseconds: 1300),
     );
-
-    _textCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 500),
-    );
-    _textFade = CurvedAnimation(parent: _textCtrl, curve: Curves.easeOut);
-    _textCtrl.forward();
   }
 
   @override
@@ -79,12 +65,10 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
     _wave1.dispose();
     _wave2.dispose();
     _wave3.dispose();
-    _textCtrl.dispose();
     _countdownTimer?.cancel();
     super.dispose();
   }
 
-  // ── 녹음 시작 ────────────────────────────────────────────────────────────
   void _startListening() {
     if (_voiceState != _VoiceState.ready) return;
     setState(() {
@@ -92,7 +76,6 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
       _countdown = 4;
     });
 
-    // 스태거 파형 애니메이션
     _wave1.repeat();
     Future.delayed(const Duration(milliseconds: 340), () {
       if (mounted) _wave2.repeat();
@@ -101,7 +84,6 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
       if (mounted) _wave3.repeat();
     });
 
-    // 카운트다운
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (t) {
       if (!mounted) {
         t.cancel();
@@ -115,7 +97,6 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
     });
   }
 
-  // ── 녹음 완료 → 로딩 화면으로 ───────────────────────────────────────────
   void _finishListening() {
     if (!mounted) return;
     _wave1.stop();
@@ -127,7 +108,7 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
       TossPageRoute(
         page: ArmiLoadingScreen(
           message: '목소리를 분석하고 있어요',
-          subMessage: '잠시만 기다려 주세요...',
+          subMessage: '잠시만 기다려 주세요.',
           robotState: AssistantUiState.thinking,
           delay: const Duration(milliseconds: 1900),
           nextPageBuilder: (_) =>
@@ -137,7 +118,6 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
     );
   }
 
-  // ── 취소 / 다시 시도 ─────────────────────────────────────────────────────
   void _cancel() {
     _countdownTimer?.cancel();
     _wave1.stop();
@@ -163,7 +143,6 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
 
             return Column(
               children: [
-                // ── 앱 바 ───────────────────────────────────────────────
                 Padding(
                   padding: EdgeInsets.symmetric(
                     horizontal: w * 0.05,
@@ -188,8 +167,6 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
                     ],
                   ),
                 ),
-
-                // ── 로봇 (키워진 캐릭터) ──────────────────────────────────
                 Transform.scale(
                   scale: metrics.characterScale,
                   child: SizedBox(
@@ -203,45 +180,35 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
                     ),
                   ),
                 ),
-
                 SizedBox(height: h * 0.012),
-
-                // ── 상태 텍스트 (소제목) ─────────────────────────────────
-                FadeTransition(
-                  opacity: _textFade,
-                  child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 300),
-                    child: Text(
-                      isListening
-                          ? '말씀해 주세요...'
-                          : _voiceState == _VoiceState.done
-                              ? '인식 완료!'
-                              : '마이크 버튼을 눌러 시작하세요',
-                      key: ValueKey(_voiceState),
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: metrics.titleSize,
-                        fontWeight: FontWeight.w800,
-                        color: isListening
-                            ? ArmiColors.primaryDeep
-                            : ArmiColors.textPrimary,
-                      ),
+                OnboardingRevealLine(
+                  delay: const Duration(milliseconds: 220),
+                  child: Text(
+                    isListening
+                        ? '말씀해 주세요'
+                        : _voiceState == _VoiceState.done
+                            ? '인식 완료!'
+                            : '마이크 버튼을 눌러 시작해 주세요',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: metrics.titleSize,
+                      fontWeight: FontWeight.w800,
+                      color: isListening
+                          ? ArmiColors.primaryDeep
+                          : ArmiColors.textPrimary,
                     ),
                   ),
                 ),
-
-                SizedBox(height: h * 0.008),
-
-                // ── 서브 텍스트 (본문) ───────────────────────────────────
-                AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 250),
+                SizedBox(height: h * 0.010),
+                OnboardingRevealLine(
+                  delay: const Duration(milliseconds: 420),
                   child: Text(
                     isListening
                         ? '$_countdown초 후 자동으로 완료됩니다'
                         : _voiceState == _VoiceState.done
-                            ? ''
-                            : '이름을 크고 명확하게 말씀해 주세요',
-                    key: ValueKey('sub${_voiceState}_$_countdown'),
+                            ? '다음 화면으로 이동하고 있어요'
+                            : '이름을 크고 또렷하게 말씀해 주세요',
+                    textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: metrics.bodySize,
                       fontWeight: FontWeight.w500,
@@ -251,10 +218,7 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
                     ),
                   ),
                 ),
-
                 const Spacer(),
-
-                // ── 마이크 버튼 + 파형 ───────────────────────────────────
                 SizedBox(
                   width: h * 0.19,
                   height: h * 0.19,
@@ -262,7 +226,6 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
                     alignment: Alignment.center,
                     clipBehavior: Clip.none,
                     children: [
-                      // 파형 링
                       if (isListening) ...[
                         _WaveRing(
                           ctrl: _wave1,
@@ -280,7 +243,6 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
                           color: ArmiColors.primaryLight,
                         ),
                       ],
-                      // 마이크 버튼
                       GestureDetector(
                         onTap: _voiceState == _VoiceState.ready
                             ? _startListening
@@ -326,10 +288,7 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
                     ],
                   ),
                 ),
-
                 SizedBox(height: h * 0.008),
-
-                // ── 취소 버튼 ────────────────────────────────────────────
                 AnimatedSwitcher(
                   duration: const Duration(milliseconds: 200),
                   child: isListening
@@ -354,40 +313,44 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
                           height: h * 0.030,
                         ),
                 ),
-
-                SizedBox(height: h * 0.006),
-
-                // ── [테스트용] 다음 버튼 ─────────────────────────────────
                 Padding(
                   padding: EdgeInsets.fromLTRB(
-                      w * 0.08, 0, w * 0.08, h * 0.010),
-                  child: SizedBox(
-                    width: double.infinity,
-                    height: h * 0.085,
-                    child: OutlinedButton.icon(
-                      onPressed: _finishListening,
-                      icon: Icon(
-                        Icons.skip_next_rounded,
-                        size: h * 0.038,
-                        color: ArmiColors.primaryDeep,
-                      ),
-                      label: Text(
-                        '다음 (테스트)',
-                        style: TextStyle(
-                          fontSize: h * 0.030,
-                          fontWeight: FontWeight.w700,
+                    w * 0.08,
+                    0,
+                    w * 0.08,
+                    h * 0.010,
+                  ),
+                  child: OnboardingRevealLine(
+                    delay: const Duration(milliseconds: 740),
+                    beginOffset: const Offset(0, 0.35),
+                    child: SizedBox(
+                      width: double.infinity,
+                      height: h * 0.085,
+                      child: OutlinedButton.icon(
+                        onPressed: _finishListening,
+                        icon: Icon(
+                          Icons.skip_next_rounded,
+                          size: h * 0.038,
                           color: ArmiColors.primaryDeep,
-                          letterSpacing: -0.3,
                         ),
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        side: BorderSide(
-                          color: ArmiColors.primaryLight,
-                          width: 2.0,
+                        label: Text(
+                          '다음(테스트용)',
+                          style: TextStyle(
+                            fontSize: h * 0.030,
+                            fontWeight: FontWeight.w700,
+                            color: ArmiColors.primaryDeep,
+                            letterSpacing: -0.3,
+                          ),
                         ),
-                        backgroundColor: ArmiColors.primaryTint,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(h * 0.042),
+                        style: OutlinedButton.styleFrom(
+                          side: BorderSide(
+                            color: ArmiColors.primaryLight,
+                            width: 2.0,
+                          ),
+                          backgroundColor: ArmiColors.primaryTint,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(h * 0.042),
+                          ),
                         ),
                       ),
                     ),
@@ -402,7 +365,6 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
   }
 }
 
-// ── 파형 링 ─────────────────────────────────────────────────────────────────
 class _WaveRing extends StatelessWidget {
   const _WaveRing({
     required this.ctrl,
@@ -441,7 +403,6 @@ class _WaveRing extends StatelessWidget {
   }
 }
 
-// ── 원형 아이콘 버튼 ─────────────────────────────────────────────────────────
 class _CircleButton extends StatelessWidget {
   const _CircleButton({
     required this.onTap,

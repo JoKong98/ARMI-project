@@ -77,6 +77,14 @@ class _ArmiHomeScreenState extends State<ArmiHomeScreen> {
     });
   }
 
+  void _handleConfirmNo() {
+    if (_request != QuickRequest.directInput) {
+      _goHome();
+      return;
+    }
+    _openRetry();
+  }
+
   void _startProgress() {
     final req = _request ?? QuickRequest.water;
     _autoTimer?.cancel();
@@ -208,7 +216,7 @@ class _ArmiHomeScreenState extends State<ArmiHomeScreen> {
           metrics: m,
           request: _activeRequest,
           onYes: _startProgress,
-          onNo: _openRetry,
+          onNo: _handleConfirmNo,
         );
       case ArmiFlowScreen.progress:
         return _ProgressBody(
@@ -459,15 +467,94 @@ class _DirectInputBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final previewText = controller.text.trim();
+
     return Column(
       children: [
         Expanded(
-          child: ArmiHeroSection(
-            metrics: metrics,
-            state: AssistantUiState.thinking,
-            headline: '직접 입력',
-            subtitle: '원하시는 내용을 천천히 적어 주세요.',
-            compactCharacter: true,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                '직접 입력 대화',
+                style: TextStyle(
+                  fontSize: metrics.heroTitleSize * 0.64,
+                  fontWeight: FontWeight.w800,
+                  color: ArmiColors.primaryDeep,
+                  letterSpacing: -1.0,
+                ),
+              ),
+              SizedBox(height: metrics.smallGap),
+              Text(
+                '입력한 내용을 위에서 아래로 확인한 뒤 전달할 수 있어요.',
+                style: TextStyle(
+                  fontSize: metrics.heroSubtitleSize * 1.08,
+                  fontWeight: FontWeight.w500,
+                  color: ArmiColors.textSecondary,
+                  height: 1.4,
+                ),
+              ),
+              SizedBox(height: metrics.sectionGap),
+              Expanded(
+                child: ArmiSurfaceCard(
+                  metrics: metrics,
+                  backgroundColor: ArmiColors.surfaceSoft,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        '대화 미리보기',
+                        style: TextStyle(
+                          fontSize: metrics.promptTextSize * 0.9,
+                          fontWeight: FontWeight.w800,
+                          color: ArmiColors.primaryDeep,
+                        ),
+                      ),
+                      SizedBox(height: metrics.cardGap),
+                      Expanded(
+                        child: SingleChildScrollView(
+                          physics: const BouncingScrollPhysics(),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              _ChatMetaText(
+                                text: '오전 10:30 · 사용자 요청',
+                                alignRight: true,
+                                fontSize: metrics.progressLabelSize * 0.95,
+                              ),
+                              SizedBox(height: metrics.smallGap * 0.6),
+                              _ChatBubble(
+                                text: previewText.isEmpty
+                                    ? '예: 어제 수술한 부위가 조금씩 아파요.'
+                                    : previewText,
+                                alignRight: true,
+                                isPrimary: true,
+                                fontSize: metrics.inputTextSize * 1.18,
+                              ),
+                              SizedBox(height: metrics.cardGap * 1.2),
+                              _ChatMetaText(
+                                text: '오전 10:31 · ARMI 응답',
+                                alignRight: false,
+                                fontSize: metrics.progressLabelSize * 0.95,
+                              ),
+                              SizedBox(height: metrics.smallGap * 0.6),
+                              _ChatBubble(
+                                text: previewText.isEmpty
+                                    ? '입력하신 요청을 확인하면 이 자리에서 응답을 보여드릴게요.'
+                                    : '입력하신 내용을 확인했어요.\n이 상태로 의료진에게 전달할 준비가 되었어요.',
+                                alignRight: false,
+                                isPrimary: false,
+                                fontSize: metrics.inputTextSize * 1.08,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
         SizedBox(height: metrics.sectionGap),
@@ -483,6 +570,81 @@ class _DirectInputBody extends StatelessWidget {
           onSecondaryTap: onHome,
         ),
       ],
+    );
+  }
+}
+
+class _ChatMetaText extends StatelessWidget {
+  const _ChatMetaText({
+    required this.text,
+    required this.alignRight,
+    required this.fontSize,
+  });
+
+  final String text;
+  final bool alignRight;
+  final double fontSize;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: alignRight ? Alignment.centerRight : Alignment.centerLeft,
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: fontSize,
+          fontWeight: FontWeight.w600,
+          color: ArmiColors.textMuted,
+        ),
+      ),
+    );
+  }
+}
+
+class _ChatBubble extends StatelessWidget {
+  const _ChatBubble({
+    required this.text,
+    required this.alignRight,
+    required this.isPrimary,
+    required this.fontSize,
+  });
+
+  final String text;
+  final bool alignRight;
+  final bool isPrimary;
+  final double fontSize;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: alignRight ? Alignment.centerRight : Alignment.centerLeft,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 760),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 22),
+          decoration: BoxDecoration(
+            color: isPrimary ? ArmiColors.primary : Colors.white,
+            borderRadius: BorderRadius.circular(28),
+            boxShadow: [
+              BoxShadow(
+                color: ArmiColors.shadow.withValues(alpha: 0.08),
+                blurRadius: 18,
+                offset: const Offset(0, 8),
+              ),
+            ],
+          ),
+          child: Text(
+            text,
+            style: TextStyle(
+              fontSize: fontSize,
+              fontWeight: FontWeight.w700,
+              color: isPrimary ? Colors.white : ArmiColors.textPrimary,
+              height: 1.45,
+              letterSpacing: -0.4,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

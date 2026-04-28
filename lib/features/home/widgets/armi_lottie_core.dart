@@ -73,11 +73,22 @@ class ArmiLottieCore extends StatefulWidget {
 
 class _ArmiLottieCoreState extends State<ArmiLottieCore>
     with TickerProviderStateMixin {
+  static const double _playbackSlowFactor = 2.0;
+
   late _RobotExpression _current;
   late AnimationController _lottieController;
   late final AnimationController _scaleController;
   late Animation<double> _scaleAnimation;
   late final AnimationController _fadeController;
+
+  double _playbackFactorFor(_RobotExpression expression) {
+    switch (expression) {
+      case _RobotExpression.jump:
+        return 1.0;
+      default:
+        return _playbackSlowFactor;
+    }
+  }
 
   @override
   void initState() {
@@ -173,7 +184,12 @@ class _ArmiLottieCoreState extends State<ArmiLottieCore>
           fit: BoxFit.contain,
           onLoaded: (composition) {
             if (!mounted) return;
-            _lottieController.duration = composition.duration;
+            final playbackFactor = _playbackFactorFor(_current);
+            _lottieController.duration = Duration(
+              microseconds:
+                  (composition.duration.inMicroseconds * playbackFactor)
+                      .round(),
+            );
             _lottieController.repeat();
           },
         ),

@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 
 import 'package:flutter/material.dart';
 
@@ -6,11 +6,9 @@ import '../../theme/armi_colors.dart';
 import '../home/models/assistant_ui_state.dart';
 import '../home/widgets/adaptive_ai_core.dart';
 import 'onboarding_metrics.dart';
+import 'onboarding_reveal_line.dart';
 import 'toss_page_route.dart';
 
-/// 재사용 가능한 로딩 화면.
-/// [delay] 후 자동으로 [nextPageBuilder]가 반환하는 화면으로 전환.
-/// [clearStack] = true 이면 전체 스택을 지우고 교체 (홈 화면 진입 시 사용).
 class ArmiLoadingScreen extends StatefulWidget {
   const ArmiLoadingScreen({
     super.key,
@@ -98,8 +96,6 @@ class _ArmiLoadingScreenState extends State<ArmiLoadingScreen>
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   const Spacer(flex: 2),
-
-                  // ── 로봇 ───────────────────────────────────────────────
                   Transform.scale(
                     scale: metrics.characterScale,
                     child: SizedBox(
@@ -111,42 +107,41 @@ class _ArmiLoadingScreenState extends State<ArmiLoadingScreen>
                       ),
                     ),
                   ),
-
                   SizedBox(height: h * 0.042),
-
-                  // ── 메시지 (소제목) ────────────────────────────────────
-                  Text(
-                    widget.message,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: metrics.titleSize,
-                      fontWeight: FontWeight.w800,
-                      color: ArmiColors.textPrimary,
-                      letterSpacing: -0.5,
-                    ),
-                  ),
-
-                  if (widget.subMessage.isNotEmpty) ...[
-                    SizedBox(height: h * 0.013),
-                    Text(
-                      widget.subMessage,
+                  OnboardingRevealLine(
+                    delay: const Duration(milliseconds: 220),
+                    child: Text(
+                      widget.message,
                       textAlign: TextAlign.center,
                       style: TextStyle(
-                        fontSize: metrics.bodySize,
-                        fontWeight: FontWeight.w500,
-                        color: ArmiColors.textSecondary,
+                        fontSize: metrics.titleSize,
+                        fontWeight: FontWeight.w800,
+                        color: ArmiColors.textPrimary,
+                        letterSpacing: -0.5,
+                      ),
+                    ),
+                  ),
+                  if (widget.subMessage.isNotEmpty) ...[
+                    SizedBox(height: h * 0.013),
+                    OnboardingRevealLine(
+                      delay: const Duration(milliseconds: 420),
+                      child: Text(
+                        widget.subMessage,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: metrics.bodySize,
+                          fontWeight: FontWeight.w500,
+                          color: ArmiColors.textSecondary,
+                        ),
                       ),
                     ),
                   ],
-
                   SizedBox(height: h * 0.042),
-
-                  // ── 점 3개 애니메이션 ────────────────────────────────
-                  _AnimatedDots(ctrl: _dotsCtrl, dotSize: h * 0.020),
-
+                  OnboardingRevealLine(
+                    delay: const Duration(milliseconds: 620),
+                    child: _AnimatedDots(ctrl: _dotsCtrl, dotSize: h * 0.020),
+                  ),
                   const Spacer(flex: 3),
-
-                  // ── 하단 브랜드 ────────────────────────────────────────
                   Padding(
                     padding: EdgeInsets.only(bottom: h * 0.04),
                     child: Row(
@@ -182,7 +177,6 @@ class _ArmiLoadingScreenState extends State<ArmiLoadingScreen>
   }
 }
 
-// ── 점 3개 펄스 ──────────────────────────────────────────────────────────────
 class _AnimatedDots extends StatelessWidget {
   const _AnimatedDots({required this.ctrl, required this.dotSize});
 

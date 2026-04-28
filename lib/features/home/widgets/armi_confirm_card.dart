@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 
 import '../../../theme/armi_colors.dart';
 import 'animated_pressable.dart';
@@ -63,7 +63,7 @@ class ArmiConfirmCard extends StatelessWidget {
             Expanded(
               child: _ConfirmButton(
                 metrics: metrics,
-                label: '아니에요',
+                label: '아니요',
                 icon: Icons.close_rounded,
                 onTap: onNo,
                 isPrimary: false,
