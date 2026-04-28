@@ -73,6 +73,10 @@ def build_response_text(state: dict[str, Any]) -> str:
     return "요청을 정확히 이해하지 못했어요. 다시 한 번 말씀해주시겠어요?"
 
 
+def build_info_answer_draft(search_results: Any) -> str | None:
+    return _search_answer(search_results)
+
+
 def _search_answer(search_results: Any) -> str | None:
     if not isinstance(search_results, dict) or not search_results.get("success"):
         return None

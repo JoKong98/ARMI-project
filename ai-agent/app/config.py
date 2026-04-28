@@ -32,6 +32,21 @@ class Settings:
     llm_timeout_seconds: float = field(
         default_factory=lambda: _env_float("LLM_TIMEOUT_SECONDS", 5.0)
     )
+    reasoning_model: str | None = field(
+        default_factory=lambda: os.getenv("REASONING_MODEL") or os.getenv("OLLAMA_MODEL")
+    )
+    response_model: str | None = field(default_factory=lambda: os.getenv("RESPONSE_MODEL"))
+    info_model: str | None = field(default_factory=lambda: os.getenv("INFO_MODEL"))
+    reference_model: str | None = field(default_factory=lambda: os.getenv("REFERENCE_MODEL"))
+    response_model_timeout_seconds: float = field(
+        default_factory=lambda: _env_float("RESPONSE_MODEL_TIMEOUT_SECONDS", 2.5)
+    )
+    info_model_timeout_seconds: float = field(
+        default_factory=lambda: _env_float("INFO_MODEL_TIMEOUT_SECONDS", 2.5)
+    )
+    reference_model_timeout_seconds: float = field(
+        default_factory=lambda: _env_float("REFERENCE_MODEL_TIMEOUT_SECONDS", 5.0)
+    )
     max_loop_count: int = field(default_factory=lambda: _env_int("MAX_LOOP_COUNT", 3))
     ollama_base_url: str = field(
         default_factory=lambda: os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
@@ -61,12 +76,31 @@ class AgentDependencies:
     context_client: ContextClient
     object_policy_client: ObjectPolicyClient
     web_search_client: WebSearchClient
+    reasoning_client: LLMClient | None = None
+    response_client: LLMClient | None = None
+    info_answer_client: LLMClient | None = None
+    reference_resolution_client: LLMClient | None = None
 
 
 def build_dependencies(settings: Settings | None = None) -> AgentDependencies:
     settings = settings or Settings()
 
-    llm_client: LLMClient = get_llm_client(settings)
+    reasoning_client: LLMClient = get_llm_client(
+        settings,
+        model_override=settings.reasoning_model,
+    )
+    response_client: LLMClient = get_llm_client(
+        settings,
+        model_override=settings.response_model or settings.reasoning_model,
+    )
+    info_answer_client: LLMClient = get_llm_client(
+        settings,
+        model_override=settings.info_model or settings.response_model or settings.reasoning_model,
+    )
+    reference_resolution_client: LLMClient = get_llm_client(
+        settings,
+        model_override=settings.reference_model or settings.reasoning_model,
+    )
     web_search_client: WebSearchClient = MockWebSearchClient()
 
     if settings.use_mock_clients or not settings.spring_base_url:
@@ -88,10 +122,14 @@ def build_dependencies(settings: Settings | None = None) -> AgentDependencies:
 
     return AgentDependencies(
         settings=settings,
-        llm_client=llm_client,
+        llm_client=reasoning_client,
         context_client=context_client,
         object_policy_client=object_policy_client,
         web_search_client=web_search_client,
+        reasoning_client=reasoning_client,
+        response_client=response_client,
+        info_answer_client=info_answer_client,
+        reference_resolution_client=reference_resolution_client,
     )
 
 

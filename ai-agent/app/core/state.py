@@ -67,6 +67,10 @@ class AgentState(TypedDict, total=False):
     light_path_used: bool
     light_path_reason: str | None
     reference_resolution_mode: str | None
+    response_model_used: str | None
+    response_generation_mode: str | None
+    response_model_elapsed_ms: int
+    response_timeout_fallback_used: bool
     detected_intent: str | None
     context_required: bool
     _started_monotonic: float
@@ -132,6 +136,10 @@ def initial_agent_state(request: AgentPlanRequest) -> AgentState:
         light_path_used=False,
         light_path_reason=None,
         reference_resolution_mode=None,
+        response_model_used=None,
+        response_generation_mode=None,
+        response_model_elapsed_ms=0,
+        response_timeout_fallback_used=False,
         detected_intent=None,
         context_required=True,
         _started_monotonic=time.perf_counter(),

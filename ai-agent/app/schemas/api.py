@@ -40,6 +40,10 @@ class LoopMeta(CamelModel):
     light_path_used: bool = False
     light_path_reason: str | None = None
     reference_resolution_mode: str | None = None
+    response_model_used: str | None = None
+    response_generation_mode: str | None = None
+    response_model_elapsed_ms: int = 0
+    response_timeout_fallback_used: bool = False
     detected_intent: str | None = None
     policy_decision: str | None = None
     object_policy_result: dict[str, Any] | None = None
@@ -108,6 +112,12 @@ def response_from_state(state: dict[str, Any]) -> AgentPlanResponse:
                 "light_path_used": state.get("light_path_used", False),
                 "light_path_reason": state.get("light_path_reason"),
                 "reference_resolution_mode": state.get("reference_resolution_mode"),
+                "response_model_used": state.get("response_model_used"),
+                "response_generation_mode": state.get("response_generation_mode"),
+                "response_model_elapsed_ms": state.get("response_model_elapsed_ms", 0),
+                "response_timeout_fallback_used": state.get(
+                    "response_timeout_fallback_used", False
+                ),
                 "detected_intent": state.get("detected_intent"),
                 "policy_decision": _policy_decision(state.get("target_object_validation")),
                 "object_policy_result": _object_policy_result(state),

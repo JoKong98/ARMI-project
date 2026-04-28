@@ -151,6 +151,9 @@ class MockLLMClient:
         }
 
     async def complete_text(self, messages: list[dict[str, str]]) -> str:
+        system_prompt = messages[0].get("content", "") if messages else ""
+        if "hospital care robot conversation" in system_prompt:
+            return "네, 잠깐 이야기 나눠요. 어떤 이야기를 해볼까요?"
         fallback = self._extract_fallback_response_text(messages)
         if fallback:
             return fallback
@@ -345,13 +348,14 @@ class GemmaOllamaLLMClient(BaseOllamaLLMClient):
     provider_name = "ollama_gemma"
 
 
-def get_llm_client(settings: Any) -> BaseLLMClient:
+def get_llm_client(settings: Any, *, model_override: str | None = None) -> BaseLLMClient:
     provider = settings.llm_provider.lower()
     if provider == "mock":
         return MockLLMClient()
     if provider == "ollama_qwen":
-        model = _ollama_model(settings)
-        return QwenOllamaLLMClient(
+        model = _ollama_model(settings, model_override=model_override)
+        client_cls = _ollama_client_cls(provider, model)
+        return client_cls(
             base_url=settings.ollama_base_url,
             model=model,
             timeout=settings.ollama_timeout_seconds,
@@ -363,8 +367,9 @@ def get_llm_client(settings: Any) -> BaseLLMClient:
             keep_alive=settings.ollama_keep_alive,
         )
     if provider == "ollama_gemma":
-        model = _ollama_model(settings)
-        return GemmaOllamaLLMClient(
+        model = _ollama_model(settings, model_override=model_override)
+        client_cls = _ollama_client_cls(provider, model)
+        return client_cls(
             base_url=settings.ollama_base_url,
             model=model,
             timeout=settings.ollama_timeout_seconds,
@@ -378,13 +383,27 @@ def get_llm_client(settings: Any) -> BaseLLMClient:
     raise ValueError(f"Unsupported LLM_PROVIDER: {settings.llm_provider}")
 
 
-def _ollama_model(settings: Any) -> str:
-    model = getattr(settings, "ollama_model", None)
+def _ollama_model(settings: Any, *, model_override: str | None = None) -> str:
+    model = model_override or getattr(settings, "ollama_model", None)
     if not isinstance(model, str) or not model.strip():
         raise ValueError(
             "OLLAMA_MODEL must be set when LLM_PROVIDER is ollama_qwen or ollama_gemma"
         )
     return model.strip()
+
+
+def _ollama_client_cls(
+    provider: str,
+    model: str,
+) -> type[QwenOllamaLLMClient] | type[GemmaOllamaLLMClient]:
+    model_key = model.lower()
+    if model_key.startswith("gemma"):
+        return GemmaOllamaLLMClient
+    if model_key.startswith("qwen"):
+        return QwenOllamaLLMClient
+    if provider == "ollama_gemma":
+        return GemmaOllamaLLMClient
+    return QwenOllamaLLMClient
 
 
 def extract_json_from_text(text: str, schema_name: str | None = None) -> dict[str, Any]:

@@ -72,6 +72,10 @@ summary = {
     "fastPathReason": lm.get("fastPathReason"),
     "lightPathUsed": lm.get("lightPathUsed"),
     "lightPathReason": lm.get("lightPathReason"),
+    "responseModelUsed": lm.get("responseModelUsed"),
+    "responseGenerationMode": lm.get("responseGenerationMode"),
+    "responseModelElapsedMs": lm.get("responseModelElapsedMs"),
+    "responseTimeoutFallbackUsed": lm.get("responseTimeoutFallbackUsed"),
     "runtimeToolCallCount": lm.get("runtimeToolCallCount"),
     "usedTools": lm.get("usedTools"),
 }

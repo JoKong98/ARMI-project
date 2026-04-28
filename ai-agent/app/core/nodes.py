@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import threading
 import time
 from collections.abc import Awaitable, Callable
@@ -17,15 +18,22 @@ from app.builders.fast_path_builder import (
     build_staff_message_response,
 )
 from app.builders.payload_builder import build_payloads
-from app.builders.response_builder import build_response_text, safe_response_text
+from app.builders.response_builder import (
+    build_info_answer_draft,
+    build_response_text,
+    safe_response_text,
+)
 from app.clients.llm_client import LLMJsonParseError
 from app.config import AgentDependencies
 from app.prompts.action_selection import ACTION_SELECTION_PROMPT
-from app.prompts.final_answer import FINAL_ANSWER_PROMPT
 from app.prompts.payload_builder import PAYLOAD_BUILDER_PROMPT
 from app.prompts.planning import PLANNING_PROMPT
 from app.prompts.reference_resolution import REFERENCE_RESOLUTION_PROMPT
 from app.prompts.reflection import REFLECTION_PROMPT
+from app.prompts.response_generation import (
+    INFO_ANSWER_POLISH_PROMPT,
+    SMALL_TALK_RESPONSE_PROMPT,
+)
 from app.schemas.enums import (
     AgentStateStatus,
     FinalReason,
@@ -65,17 +73,33 @@ LATENCY_KEYS = (
     "resolveReferenceLlmMs",
     "infoFinalAnswerLlmMs",
     "smallTalkFinalAnswerLlmMs",
+    "responseModelElapsedMs",
     "finalizationMs",
 )
 LIGHT_PATH_CLEAR_INFO_REQUEST = "CLEAR_INFO_REQUEST"
 LIGHT_PATH_CLEAR_SMALL_TALK = "CLEAR_SMALL_TALK"
 LIGHT_PATH_CONTEXT_REFERENCE_DELIVERY = "CONTEXT_REFERENCE_DELIVERY"
+RESPONSE_MODE_DETERMINISTIC = "DETERMINISTIC"
+RESPONSE_MODE_RESPONSE_MODEL = "RESPONSE_MODEL"
+RESPONSE_MODE_FALLBACK_TEMPLATE = "FALLBACK_TEMPLATE"
 
 
 class GraphNodes:
     def __init__(self, dependencies: AgentDependencies) -> None:
         self.dependencies = dependencies
         self._thread_local = threading.local()
+
+    def _reasoning_client(self) -> Any:
+        return self.dependencies.reasoning_client or self.dependencies.llm_client
+
+    def _response_client(self) -> Any:
+        return self.dependencies.response_client or self._reasoning_client()
+
+    def _info_answer_client(self) -> Any:
+        return self.dependencies.info_answer_client or self._response_client()
+
+    def _reference_resolution_client(self) -> Any:
+        return self.dependencies.reference_resolution_client or self._reasoning_client()
 
     def state_init(self, state: dict[str, Any]) -> dict[str, Any]:
         node_start = time.perf_counter()
@@ -321,7 +345,7 @@ class GraphNodes:
 
         try:
             llm_start = time.perf_counter()
-            analysis = self._call_async(self.dependencies.llm_client.analyze, state)
+            analysis = self._call_async(self._reasoning_client().analyze, state)
         except LLMJsonParseError as exc:
             return self._with_latency(
                 state,
@@ -415,7 +439,7 @@ class GraphNodes:
         try:
             llm_start = time.perf_counter()
             planning = self._call_async(
-                self.dependencies.llm_client.complete_json,
+                self._reasoning_client().complete_json,
                 self._llm_messages(
                     PLANNING_PROMPT,
                     state,
@@ -520,7 +544,8 @@ class GraphNodes:
                     **trace,
                     "problem_type": TaskType.ROBOT_ACTION.value,
                     "problem_definition": (
-                        "최근 대화 맥락의 참조 물품 전달 요청이 deterministic shortcut으로 해소되었다."
+                        "최근 대화 맥락의 참조 물품 전달 요청이 "
+                        "deterministic shortcut으로 해소되었다."
                     ),
                     "task_type": TaskType.ROBOT_ACTION.value,
                     "intent": Intent.DELIVER_OBJECT.value,
@@ -541,8 +566,8 @@ class GraphNodes:
         llm_start = time.perf_counter()
         try:
             resolution = self._call_async_with_timeout(
-                self.dependencies.llm_client.complete_json,
-                min(max(self.dependencies.settings.llm_timeout_seconds, 3.0), 5.0),
+                self._reference_resolution_client().complete_json,
+                self.dependencies.settings.reference_model_timeout_seconds,
                 self._llm_messages(REFERENCE_RESOLUTION_PROMPT, state),
                 schema_name="reference_resolution",
             )
@@ -643,7 +668,7 @@ class GraphNodes:
         try:
             llm_start = time.perf_counter()
             selection = self._call_async(
-                self.dependencies.llm_client.complete_json,
+                self._reasoning_client().complete_json,
                 self._llm_messages(
                     ACTION_SELECTION_PROMPT,
                     state,
@@ -962,6 +987,15 @@ class GraphNodes:
             return {
                 **update,
                 **self._fallback_update(state, "WEB_SEARCH_FAILED", str(exc), validation="ERROR"),
+                "task_type": TaskType.FALLBACK.value,
+                "intent": Intent.UNKNOWN.value,
+                "response_text": build_response_text(
+                    {
+                        **state,
+                        "agent_state": AgentStateStatus.FALLBACK.value,
+                        "error_code": "WEB_SEARCH_FAILED",
+                    }
+                ),
             }
 
     def payload_build(self, state: dict[str, Any]) -> dict[str, Any]:
@@ -1014,7 +1048,7 @@ class GraphNodes:
         if not state.get("light_path_used"):
             try:
                 self._call_async(
-                    self.dependencies.llm_client.complete_json,
+                    self._reasoning_client().complete_json,
                     self._llm_messages(
                         PAYLOAD_BUILDER_PROMPT,
                         state,
@@ -1093,7 +1127,7 @@ class GraphNodes:
         try:
             llm_start = time.perf_counter()
             reflection_result = self._call_async(
-                self.dependencies.llm_client.complete_json,
+                self._reasoning_client().complete_json,
                 self._llm_messages(
                     REFLECTION_PROMPT,
                     state,
@@ -1163,44 +1197,203 @@ class GraphNodes:
             else AgentStateStatus.SUCCESS.value
         )
         fallback_response_text = build_response_text(state)
-        if (
-            state.get("intent") == Intent.INFO_REQUEST.value
-            and self._search_result_has_content(state.get("search_results"))
-        ):
+        if state.get("intent") == Intent.SMALL_TALK.value:
+            return self._small_talk_final_answer(
+                state,
+                update,
+                node_start,
+                fallback_response_text,
+                agent_state,
+            )
+
+        if state.get("intent") == Intent.INFO_REQUEST.value:
+            return self._info_request_final_answer(
+                state,
+                update,
+                node_start,
+                fallback_response_text,
+                agent_state,
+            )
+
+        response_text = self._safe_response_text(fallback_response_text, fallback_response_text)
+        return self._with_latency(
+            state,
+            {
+                **update,
+                "response_text": response_text,
+                "agent_state": agent_state,
+                "response_model_used": None,
+                "response_generation_mode": RESPONSE_MODE_DETERMINISTIC,
+                "response_model_elapsed_ms": 0,
+                "response_timeout_fallback_used": False,
+                "latency": {
+                    "finalAnswerLlmMs": 0,
+                    "responseModelElapsedMs": 0,
+                },
+            },
+            "finalAnswerLlmMs",
+            node_start,
+        )
+
+    def _small_talk_final_answer(
+        self,
+        state: dict[str, Any],
+        update: dict[str, Any],
+        node_start: float,
+        fallback_response_text: str,
+        agent_state: str,
+    ) -> dict[str, Any]:
+        response_text = fallback_response_text
+        response_client = self._response_client()
+        response_model_used = self._client_model_name(response_client)
+        response_mode = RESPONSE_MODE_RESPONSE_MODEL
+        timeout_fallback_used = False
+        llm_latency = 0
+        llm_update: dict[str, int] = {}
+
+        try:
+            llm_start = time.perf_counter()
+            response_text = self._call_async_with_timeout(
+                response_client.complete_text,
+                self.dependencies.settings.response_model_timeout_seconds,
+                self._llm_messages(
+                    SMALL_TALK_RESPONSE_PROMPT,
+                    state,
+                    {"fallback_response_text": fallback_response_text},
+                ),
+            )
+            llm_latency = self._elapsed_ms(llm_start)
+            llm_update = self._llm_count_update(state)
+        except Exception:
+            llm_latency = self._elapsed_ms(llm_start)
+            llm_update = self._llm_count_update(state)
             response_text = fallback_response_text
-            llm_update: dict[str, int] = {}
-            llm_latency = 0
-        else:
-            try:
-                llm_start = time.perf_counter()
-                response_text = self._call_async(
-                    self.dependencies.llm_client.complete_text,
-                    self._llm_messages(
-                        FINAL_ANSWER_PROMPT,
-                        state,
-                        {"fallback_response_text": fallback_response_text},
-                    ),
-                )
-                llm_update = self._llm_count_update(state)
-                llm_latency = self._elapsed_ms(llm_start)
-            except Exception:
-                response_text = fallback_response_text
-                llm_update = self._llm_count_update(state)
-                llm_latency = self._elapsed_ms(llm_start)
+            response_mode = RESPONSE_MODE_FALLBACK_TEMPLATE
+            timeout_fallback_used = True
 
-        latency_update = {"finalAnswerLlmMs": llm_latency}
-        if state.get("light_path_reason") == LIGHT_PATH_CLEAR_INFO_REQUEST:
-            latency_update["infoFinalAnswerLlmMs"] = llm_latency
-        if state.get("light_path_reason") == LIGHT_PATH_CLEAR_SMALL_TALK:
-            latency_update["smallTalkFinalAnswerLlmMs"] = llm_latency
-
+        response_text = self._limit_sentences(
+            self._safe_response_text(response_text, fallback_response_text),
+            max_sentences=3,
+        )
+        latency_update = {
+            "finalAnswerLlmMs": llm_latency,
+            "smallTalkFinalAnswerLlmMs": llm_latency,
+            "responseModelElapsedMs": llm_latency,
+        }
         return self._with_latency(
             state,
             {
                 **update,
                 **llm_update,
-                "response_text": self._safe_response_text(response_text, fallback_response_text),
+                "response_text": response_text,
                 "agent_state": agent_state,
+                "response_model_used": response_model_used,
+                "response_generation_mode": response_mode,
+                "response_model_elapsed_ms": llm_latency,
+                "response_timeout_fallback_used": timeout_fallback_used,
+                "latency": latency_update,
+            },
+            "finalAnswerLlmMs",
+            node_start,
+        )
+
+    def _info_request_final_answer(
+        self,
+        state: dict[str, Any],
+        update: dict[str, Any],
+        node_start: float,
+        fallback_response_text: str,
+        agent_state: str,
+    ) -> dict[str, Any]:
+        if not self._search_result_has_content(state.get("search_results")):
+            fallback_state = {
+                **state,
+                "agent_state": AgentStateStatus.FALLBACK.value,
+                "task_type": TaskType.FALLBACK.value,
+                "intent": Intent.UNKNOWN.value,
+                "error_code": state.get("error_code") or "WEB_SEARCH_NO_RESULT",
+            }
+            response_text = build_response_text(fallback_state)
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    **self._fallback_update(
+                        state,
+                        fallback_state["error_code"],
+                        state.get("error_message")
+                        or "Search results were unavailable for the information answer.",
+                        validation="ERROR",
+                    ),
+                    "task_type": TaskType.FALLBACK.value,
+                    "intent": Intent.UNKNOWN.value,
+                    "response_text": response_text,
+                    "response_model_used": None,
+                    "response_generation_mode": RESPONSE_MODE_FALLBACK_TEMPLATE,
+                    "response_model_elapsed_ms": 0,
+                    "response_timeout_fallback_used": True,
+                    "latency": {
+                        "finalAnswerLlmMs": 0,
+                        "infoFinalAnswerLlmMs": 0,
+                        "responseModelElapsedMs": 0,
+                    },
+                },
+                "finalAnswerLlmMs",
+                node_start,
+            )
+
+        deterministic_draft = build_info_answer_draft(state.get("search_results"))
+        response_text = deterministic_draft or fallback_response_text
+        info_client = self._info_answer_client()
+        response_model_used = self._client_model_name(info_client)
+        response_mode = RESPONSE_MODE_DETERMINISTIC
+        timeout_fallback_used = False
+        llm_latency = 0
+        llm_update: dict[str, int] = {}
+
+        try:
+            llm_start = time.perf_counter()
+            polished_text = self._call_async_with_timeout(
+                info_client.complete_text,
+                self.dependencies.settings.info_model_timeout_seconds,
+                self._llm_messages(
+                    INFO_ANSWER_POLISH_PROMPT,
+                    state,
+                    {
+                        "deterministic_answer_draft": response_text,
+                        "fallback_response_text": response_text,
+                    },
+                ),
+            )
+            llm_latency = self._elapsed_ms(llm_start)
+            llm_update = self._llm_count_update(state)
+            response_text = self._safe_response_text(polished_text, response_text)
+            response_mode = RESPONSE_MODE_RESPONSE_MODEL
+        except Exception:
+            llm_latency = self._elapsed_ms(llm_start)
+            llm_update = self._llm_count_update(state)
+            timeout_fallback_used = True
+
+        response_text = self._limit_sentences(
+            self._safe_response_text(response_text, fallback_response_text),
+            max_sentences=2,
+        )
+        latency_update = {
+            "finalAnswerLlmMs": llm_latency,
+            "infoFinalAnswerLlmMs": llm_latency,
+            "responseModelElapsedMs": llm_latency,
+        }
+        return self._with_latency(
+            state,
+            {
+                **update,
+                **llm_update,
+                "response_text": response_text,
+                "agent_state": agent_state,
+                "response_model_used": response_model_used,
+                "response_generation_mode": response_mode,
+                "response_model_elapsed_ms": llm_latency,
+                "response_timeout_fallback_used": timeout_fallback_used,
                 "latency": latency_update,
             },
             "finalAnswerLlmMs",
@@ -1249,6 +1442,21 @@ class GraphNodes:
             final_state["response_text"],
             build_response_text(final_state),
         )
+        if not final_state.get("response_generation_mode"):
+            final_state["response_generation_mode"] = (
+                RESPONSE_MODE_FALLBACK_TEMPLATE
+                if final_state.get("agent_state") in {
+                    AgentStateStatus.FALLBACK.value,
+                    AgentStateStatus.ERROR.value,
+                }
+                else RESPONSE_MODE_DETERMINISTIC
+            )
+        final_state["response_model_elapsed_ms"] = int(
+            final_state.get("response_model_elapsed_ms", 0) or 0
+        )
+        final_state["response_timeout_fallback_used"] = bool(
+            final_state.get("response_timeout_fallback_used", False)
+        )
         elapsed_ms = int((time.perf_counter() - state.get("_started_monotonic", 0)) * 1000)
         latency = self._complete_latency(
             {
@@ -1264,6 +1472,10 @@ class GraphNodes:
             "elapsed_ms": elapsed_ms,
             "latency": latency,
             "final_reason": self._final_reason(final_state),
+            "response_model_used": final_state.get("response_model_used"),
+            "response_generation_mode": final_state.get("response_generation_mode"),
+            "response_model_elapsed_ms": final_state.get("response_model_elapsed_ms"),
+            "response_timeout_fallback_used": final_state.get("response_timeout_fallback_used"),
             "continue_loop": False,
             "loop_count": min(
                 state.get("loop_count", 0),
@@ -1388,6 +1600,29 @@ class GraphNodes:
         return safe_response_text(response_text, fallback_response_text)
 
     @staticmethod
+    def _client_model_name(client: Any) -> str | None:
+        model = getattr(client, "model", None)
+        if isinstance(model, str) and model.strip():
+            return model.strip()
+        provider = getattr(client, "provider", None)
+        if isinstance(provider, str) and provider.strip():
+            return provider.strip()
+        if client.__class__.__name__ == "MockLLMClient":
+            return "mock"
+        return None
+
+    @staticmethod
+    def _limit_sentences(text: str, *, max_sentences: int) -> str:
+        stripped = " ".join(text.split())
+        if max_sentences <= 0 or not stripped:
+            return stripped
+        pieces = re.findall(r"[^.!?\n。！？]+[.!?。！？]?", stripped)
+        sentences = [piece.strip() for piece in pieces if piece.strip()]
+        if not sentences:
+            return stripped
+        return " ".join(sentences[:max_sentences]).strip()
+
+    @staticmethod
     def _search_result_has_content(search_results: Any) -> bool:
         if not isinstance(search_results, dict) or not search_results.get("success"):
             return False
@@ -1494,7 +1729,10 @@ class GraphNodes:
 
         confidence = analysis.get("intent_confidence", 0.0)
         try:
-            confidence = max(float(confidence), GraphNodes._route_confidence(decision.intent, decision.entities))
+            confidence = max(
+                float(confidence),
+                GraphNodes._route_confidence(decision.intent, decision.entities),
+            )
         except (TypeError, ValueError):
             confidence = GraphNodes._route_confidence(decision.intent, decision.entities)
         return {
