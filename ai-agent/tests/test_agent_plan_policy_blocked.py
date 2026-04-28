@@ -21,4 +21,4 @@ def test_medication_delivery_is_policy_blocked() -> None:
     assert data["actionPlan"] == []
     assert all(value is None for value in data["payload"].values())
     assert data["error"]["code"] == "POLICY_BLOCKED"
-    assert "GET_OBJECT_POLICY" in data["loopMeta"]["usedTools"]
+    assert "GET_OBJECT_POLICY" not in data["loopMeta"]["usedTools"]

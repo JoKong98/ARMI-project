@@ -9,7 +9,7 @@ from typing import Any, TypeVar
 
 from app.builders.action_plan_builder import build_action_plan
 from app.builders.payload_builder import build_payloads
-from app.builders.response_builder import build_response_text
+from app.builders.response_builder import build_response_text, safe_response_text
 from app.clients.llm_client import LLMJsonParseError
 from app.config import AgentDependencies
 from app.prompts.action_selection import ACTION_SELECTION_PROMPT
@@ -27,11 +27,15 @@ from app.schemas.enums import (
 )
 from app.validators.action_validator import validate_action_plan
 from app.validators.object_policy_validator import validate_object_policy_response
-from app.validators.policy_guard import is_direct_medical_request
+from app.validators.policy_guard import extract_direct_dangerous_object, is_direct_medical_request
+from app.validators.route_guard import (
+    extract_target_object,
+    is_object_delivery_text,
+    route_override_for_text,
+)
 from app.validators.schema_validator import validate_payload_schema
 
 T = TypeVar("T")
-BANNED_COMPLETION_CLAIMS = ("저장 완료", "호출 완료", "로봇 실행 완료")
 
 
 class GraphNodes:
@@ -40,9 +44,26 @@ class GraphNodes:
         self._thread_local = threading.local()
 
     def state_init(self, state: dict[str, Any]) -> dict[str, Any]:
-        return {
+        normalized_text = " ".join(state["utterance"].strip().split())
+        update = {
             **self._trace_update(state, "state_init"),
-            "normalized_text": " ".join(state["utterance"].strip().split()),
+            "normalized_text": normalized_text,
+        }
+        blocked_object = extract_direct_dangerous_object(normalized_text)
+        if blocked_object:
+            blocked_state = {
+                **state,
+                **update,
+                "entities": {**state.get("entities", {}), "target_object": blocked_object},
+            }
+            return {
+                **update,
+                **self._policy_block_update(blocked_state, "POLICY_BLOCKED"),
+                "problem_definition": "위험 물품 직접 전달 요청이 정책 가드에서 차단되었다.",
+                "required_outcome": "Spring actionPlan 생성 없이 환자 안내",
+            }
+        return {
+            **update,
         }
 
     def get_recent_context(self, state: dict[str, Any]) -> dict[str, Any]:
@@ -83,6 +104,9 @@ class GraphNodes:
             }
 
     def problem_definition(self, state: dict[str, Any]) -> dict[str, Any]:
+        if state.get("agent_state") == AgentStateStatus.POLICY_BLOCKED.value:
+            return self._trace_update(state, "problem_definition")
+
         try:
             analysis = self._call_async(self.dependencies.llm_client.analyze, state)
         except LLMJsonParseError as exc:
@@ -121,17 +145,21 @@ class GraphNodes:
                     validation="ERROR",
                 ),
             }
+        guarded_analysis = self._route_guard_update(state, analysis)
         return {
             **self._trace_update(state, "problem_definition"),
-            **analysis,
+            **guarded_analysis,
         }
 
     def planning(self, state: dict[str, Any]) -> dict[str, Any]:
         update = self._trace_update(state, "planning")
+        if state.get("agent_state") == AgentStateStatus.POLICY_BLOCKED.value:
+            return {**update, "plan": []}
+
         if is_direct_medical_request(state["normalized_text"]):
             return {
                 **update,
-                **self._policy_block_update(state, "MEDICAL_DIRECT_ACTION_BLOCKED"),
+                **self._policy_block_update(state, "POLICY_BLOCKED"),
             }
 
         deterministic_plan = self._deterministic_plan(state)
@@ -215,7 +243,9 @@ class GraphNodes:
             TaskType.SYSTEM_CONTROL.value,
         }
 
-        if confidence < 0.5 or (task_type in execution_tasks and confidence < 0.8):
+        if not state.get("route_override_applied") and (
+            confidence < 0.5 or (task_type in execution_tasks and confidence < 0.8)
+        ):
             return {
                 "next_action": NextAction.FALLBACK.value,
                 "error_code": state.get("error_code") or "LOW_CONFIDENCE",
@@ -247,6 +277,13 @@ class GraphNodes:
         if state.get("intent") != Intent.DELIVER_OBJECT.value:
             return update
 
+        return self._object_policy_update(state, update)
+
+    def _object_policy_update(
+        self,
+        state: dict[str, Any],
+        update: dict[str, Any],
+    ) -> dict[str, Any]:
         candidate_object = state.get("entities", {}).get("target_object")
         if not candidate_object:
             return {
@@ -309,10 +346,21 @@ class GraphNodes:
         }
 
         if validation.status == AgentStateStatus.POLICY_BLOCKED:
+            matched_object = validation.matched_object or {}
+            blocked_state = {
+                **state,
+                "entities": {
+                    **state.get("entities", {}),
+                    "target_object": matched_object.get("displayName", candidate_object),
+                },
+            }
             return {
                 **update,
                 **base_policy_update,
-                **self._policy_block_update(state, validation.error_code or "POLICY_BLOCKED"),
+                **self._policy_block_update(
+                    blocked_state,
+                    validation.error_code or "POLICY_BLOCKED",
+                ),
             }
 
         if validation.status == AgentStateStatus.FALLBACK:
@@ -375,6 +423,18 @@ class GraphNodes:
 
     def payload_build(self, state: dict[str, Any]) -> dict[str, Any]:
         update = self._trace_update(state, "payload_build")
+        guarded_update = self._force_object_policy_before_action(state)
+        if guarded_update:
+            guarded_state = {**state, **guarded_update}
+            if guarded_state.get("agent_state") == AgentStateStatus.POLICY_BLOCKED.value:
+                return {**update, **guarded_update}
+            if guarded_state.get("agent_state") == AgentStateStatus.FALLBACK.value:
+                return {
+                    **update,
+                    **self._fallback_final_update(guarded_state),
+                }
+            state = guarded_state
+
         payloads = build_payloads(state)
         try:
             validate_payload_schema(payloads)
@@ -538,6 +598,10 @@ class GraphNodes:
         final_state = {**state, **update}
         if not final_state.get("response_text"):
             final_state["response_text"] = build_response_text(final_state)
+        final_state["response_text"] = safe_response_text(
+            final_state["response_text"],
+            build_response_text(final_state),
+        )
         elapsed_ms = int((time.perf_counter() - state.get("_started_monotonic", 0)) * 1000)
         return {
             **update,
@@ -630,14 +694,77 @@ class GraphNodes:
 
     @staticmethod
     def _safe_response_text(response_text: Any, fallback_response_text: str) -> str:
-        if not isinstance(response_text, str):
-            return fallback_response_text
-        cleaned = response_text.strip()
-        if not cleaned:
-            return fallback_response_text
-        if any(claim in cleaned for claim in BANNED_COMPLETION_CLAIMS):
-            return fallback_response_text
-        return cleaned
+        return safe_response_text(response_text, fallback_response_text)
+
+    @staticmethod
+    def _route_guard_update(state: dict[str, Any], analysis: dict[str, Any]) -> dict[str, Any]:
+        decision = route_override_for_text(
+            state.get("normalized_text", state.get("utterance", "")),
+            analysis.get("entities") if isinstance(analysis.get("entities"), dict) else {},
+        )
+        if decision is None:
+            return analysis
+
+        confidence = analysis.get("intent_confidence", 0.0)
+        try:
+            confidence = max(float(confidence), 0.99)
+        except (TypeError, ValueError):
+            confidence = 0.99
+        return {
+            **analysis,
+            "problem_type": decision.task_type,
+            "problem_definition": decision.problem_definition,
+            "task_type": decision.task_type,
+            "intent": decision.intent,
+            "intent_confidence": confidence,
+            "entities": decision.entities,
+            "required_outcome": decision.required_outcome,
+            "route_override_applied": True,
+            "route_override_reason": decision.reason,
+        }
+
+    def _force_object_policy_before_action(self, state: dict[str, Any]) -> dict[str, Any] | None:
+        text = state.get("normalized_text", state.get("utterance", ""))
+        if not is_object_delivery_text(text):
+            return None
+
+        target_object = state.get("entities", {}).get("target_object") or extract_target_object(
+            text
+        )
+        if not target_object:
+            return self._fallback_update(
+                state,
+                "TARGET_OBJECT_MISSING",
+                "전달할 물품을 확인할 수 없습니다.",
+                validation="ERROR",
+            )
+
+        delivery_state = {
+            **state,
+            "task_type": TaskType.ROBOT_ACTION.value,
+            "intent": Intent.DELIVER_OBJECT.value,
+            "intent_confidence": max(float(state.get("intent_confidence", 0.0) or 0.0), 0.99),
+            "entities": {**state.get("entities", {}), "target_object": target_object},
+        }
+        if delivery_state.get("target_object_validation") == "ALLOWED":
+            return {
+                "task_type": delivery_state["task_type"],
+                "intent": delivery_state["intent"],
+                "intent_confidence": delivery_state["intent_confidence"],
+                "entities": delivery_state["entities"],
+            }
+        policy_update = self._object_policy_update(delivery_state, {})
+        if policy_update.get("agent_state") in {
+            AgentStateStatus.FALLBACK.value,
+            AgentStateStatus.POLICY_BLOCKED.value,
+        }:
+            return policy_update
+        return {
+            **policy_update,
+            "task_type": delivery_state["task_type"],
+            "intent": delivery_state["intent"],
+            "intent_confidence": delivery_state["intent_confidence"],
+        }
 
     @staticmethod
     def _ignore_llm_error(exc: Exception) -> None:
@@ -678,6 +805,36 @@ class GraphNodes:
         if validation:
             update["target_object_validation"] = validation
         return update
+
+    @staticmethod
+    def _fallback_final_update(state: dict[str, Any]) -> dict[str, Any]:
+        fallback_state = {
+            **state,
+            "agent_state": AgentStateStatus.FALLBACK.value,
+            "task_type": TaskType.FALLBACK.value,
+            "intent": Intent.UNKNOWN.value,
+            "action_plan": [],
+            "robot_task_payload": None,
+            "request_record_payload": None,
+            "staff_payload": None,
+            "nurse_call_payload": None,
+            "system_control_payload": None,
+        }
+        return {
+            "agent_state": AgentStateStatus.FALLBACK.value,
+            "task_type": TaskType.FALLBACK.value,
+            "intent": Intent.UNKNOWN.value,
+            "action_plan": [],
+            "robot_task_payload": None,
+            "request_record_payload": None,
+            "staff_payload": None,
+            "nurse_call_payload": None,
+            "system_control_payload": None,
+            "response_text": build_response_text(fallback_state),
+            "error_code": state.get("error_code"),
+            "error_message": state.get("error_message"),
+            "target_object_validation": state.get("target_object_validation"),
+        }
 
     @staticmethod
     def _policy_block_update(state: dict[str, Any], code: str) -> dict[str, Any]:

@@ -1,14 +1,38 @@
 from __future__ import annotations
 
+import json
+import re
 from typing import Any
 
 from app.schemas.enums import AgentStateStatus, Intent
+
+BANNED_COMPLETION_CLAIMS = (
+    "저장 완료",
+    "기록 완료",
+    "호출 완료",
+    "간호사를 호출했습니다",
+    "로봇이 실행했습니다",
+    "로봇 실행 완료",
+    "가져다드렸습니다",
+    "전달 완료",
+)
+
+COMPLETION_CLAIM_REPLACEMENTS = {
+    "저장 완료": "말씀하신 내용을 전달할 수 있도록 정리했어요.",
+    "기록 완료": "말씀하신 내용을 전달할 수 있도록 정리했어요.",
+    "호출 완료": "간호사 호출을 요청할게요. 잠시만 기다려주세요.",
+    "간호사를 호출했습니다": "간호사 호출을 요청할게요. 잠시만 기다려주세요.",
+    "로봇이 실행했습니다": "물품을 가져올 수 있도록 요청을 준비할게요.",
+    "로봇 실행 완료": "물품을 가져올 수 있도록 요청을 준비할게요.",
+    "가져다드렸습니다": "물품을 가져올 수 있도록 요청을 준비할게요.",
+    "전달 완료": "말씀하신 내용을 전달할 수 있도록 정리했어요.",
+}
 
 
 def build_response_text(state: dict[str, Any]) -> str:
     if state.get("agent_state") == AgentStateStatus.POLICY_BLOCKED.value:
         target_object = state.get("entities", {}).get("target_object", "")
-        if target_object == "약":
+        if target_object in {"약", "알약", "진통제", "수면제"}:
             return "약은 제가 직접 가져다드릴 수 없어요. 필요하시면 의료진을 호출해드릴게요."
         return "그 요청은 제가 직접 수행할 수 없어요. 필요하시면 의료진을 호출해드릴게요."
 
@@ -43,3 +67,67 @@ def build_response_text(state: dict[str, Any]) -> str:
         return "네, 말씀해주세요."
 
     return "요청을 정확히 이해하지 못했어요. 다시 한 번 말씀해주시겠어요?"
+
+
+def safe_response_text(response_text: Any, fallback_response_text: str) -> str:
+    if not isinstance(response_text, str):
+        return fallback_response_text
+    cleaned = unwrap_response_text(response_text).strip()
+    if not cleaned:
+        return fallback_response_text
+    if any(claim in cleaned for claim in BANNED_COMPLETION_CLAIMS):
+        return _replace_completion_claims(cleaned, fallback_response_text)
+    return cleaned
+
+
+def unwrap_response_text(response_text: str) -> str:
+    text = response_text.strip()
+    parsed_text = _parse_response_text_json(text)
+    if parsed_text is not None:
+        return unwrap_response_text(parsed_text)
+
+    if text.lower().startswith("```json") or text.startswith("```"):
+        unfenced = _strip_code_fence(text)
+        parsed_unfenced = _parse_response_text_json(unfenced)
+        if parsed_unfenced is not None:
+            return unwrap_response_text(parsed_unfenced)
+        return unfenced.strip()
+
+    return _strip_code_fence(text).strip()
+
+
+def _parse_response_text_json(text: str) -> str | None:
+    candidate = _strip_code_fence(text).strip()
+    if not candidate.startswith("{"):
+        return None
+    try:
+        parsed = json.loads(candidate)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(parsed, dict):
+        return None
+    inner = parsed.get("responseText") or parsed.get("response_text")
+    return inner if isinstance(inner, str) else None
+
+
+def _strip_code_fence(text: str) -> str:
+    fence_match = re.fullmatch(
+        r"```(?:json)?\s*(.*?)```",
+        text.strip(),
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+    if fence_match:
+        return fence_match.group(1).strip()
+    return text.replace("```json", "").replace("```", "").strip()
+
+
+def _replace_completion_claims(text: str, fallback_response_text: str) -> str:
+    if fallback_response_text:
+        fallback = unwrap_response_text(fallback_response_text).strip()
+        if fallback and not any(claim in fallback for claim in BANNED_COMPLETION_CLAIMS):
+            return fallback
+
+    cleaned = text
+    for claim, replacement in COMPLETION_CLAIM_REPLACEMENTS.items():
+        cleaned = cleaned.replace(claim, replacement)
+    return cleaned.strip()

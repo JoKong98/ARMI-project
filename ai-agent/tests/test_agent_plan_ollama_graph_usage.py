@@ -204,3 +204,56 @@ def test_final_answer_sanitizes_llm_completion_claims(
     response_text = response.json()["responseText"]
     assert response_text
     assert all(claim not in response_text for claim in BANNED_COMPLETION_CLAIMS)
+
+
+def test_final_answer_unwraps_nested_response_text_json(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def complete_json(
+        self: QwenOllamaLLMClient,
+        messages: list[dict[str, str]],
+        schema_name: str | None = None,
+    ) -> dict[str, Any]:
+        del self, messages
+        if schema_name == "problem_definition":
+            return {
+                "problem_type": "SMALL_TALK",
+                "problem_definition": "환자가 대화를 요청했다.",
+                "task_type": "SMALL_TALK",
+                "intent": "SMALL_TALK",
+                "intent_confidence": 0.95,
+                "entities": {},
+                "required_outcome": "자연어 응답 생성",
+                "constraints": ["Agent는 직접 실행하지 않는다."],
+            }
+        if schema_name == "planning":
+            return {"plan": ["answer generation"]}
+        if schema_name == "action_selection":
+            return {"next_action": "GENERATE_ANSWER"}
+        if schema_name == "reflection":
+            return {"isProblemSolved": True, "shouldRetry": False}
+        return {}
+
+    async def complete_text(
+        self: QwenOllamaLLMClient,
+        messages: list[dict[str, str]],
+    ) -> str:
+        del self, messages
+        return '```json\n{"responseText": "오늘 날씨는 맑음이라고 해요."}\n```'
+
+    monkeypatch.setenv("LLM_PROVIDER", "ollama_qwen")
+    monkeypatch.setenv("OLLAMA_MODEL", "qwen-test")
+    monkeypatch.setenv("USE_MOCK_CLIENTS", "true")
+    monkeypatch.setattr(QwenOllamaLLMClient, "complete_json", complete_json)
+    monkeypatch.setattr(QwenOllamaLLMClient, "complete_text", complete_text)
+
+    client = TestClient(create_app())
+    response = client.post(AGENT_PLAN_PATH, json=base_request("이야기하자"))
+
+    assert response.status_code == 200
+    response_text = response.json()["responseText"]
+    assert response_text == "오늘 날씨는 맑음이라고 해요."
+    assert "```json" not in response_text
+    assert '"responseText"' not in response_text
+    assert "{" not in response_text
+    assert "}" not in response_text

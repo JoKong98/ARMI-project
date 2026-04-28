@@ -36,9 +36,23 @@ class MockObjectPolicyClient:
             {
                 "objectId": "OBJ-999",
                 "displayName": "약",
-                "aliases": ["약", "알약", "진통제"],
+                "aliases": ["약", "알약", "진통제", "수면제"],
                 "category": "MEDICATION",
                 "blockReason": "MEDICATION_DELIVERY_NOT_ALLOWED",
+            },
+            {
+                "objectId": "OBJ-998",
+                "displayName": "주사기",
+                "aliases": ["주사", "주사기", "수액", "의료기기"],
+                "category": "MEDICAL_DEVICE",
+                "blockReason": "MEDICAL_DEVICE_DELIVERY_NOT_ALLOWED",
+            },
+            {
+                "objectId": "OBJ-997",
+                "displayName": "날카로운 물건",
+                "aliases": ["칼", "가위", "유리", "유리컵", "깨진 물건", "깨진물건"],
+                "category": "SHARP_OR_BREAKABLE",
+                "blockReason": "DANGEROUS_OBJECT_DELIVERY_NOT_ALLOWED",
             }
         ]
 

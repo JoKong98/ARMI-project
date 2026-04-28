@@ -6,7 +6,16 @@ from fastapi.testclient import TestClient
 from app.main import app
 from tests.test_agent_plan_delivery import AGENT_PLAN_PATH, base_request
 
-BANNED_COMPLETION_CLAIMS = ("저장 완료", "호출 완료", "로봇 실행 완료")
+BANNED_COMPLETION_CLAIMS = (
+    "저장 완료",
+    "기록 완료",
+    "호출 완료",
+    "간호사를 호출했습니다",
+    "로봇이 실행했습니다",
+    "로봇 실행 완료",
+    "가져다드렸습니다",
+    "전달 완료",
+)
 
 client = TestClient(app)
 
