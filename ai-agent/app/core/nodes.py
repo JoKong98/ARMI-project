@@ -478,7 +478,7 @@ class GraphNodes:
                     "problem_definition": "명확한 정보 요청이 Light Path에서 분류되었다.",
                     "task_type": TaskType.INFO_REQUEST.value,
                     "intent": Intent.INFO_REQUEST.value,
-                    "intent_confidence": 1.0,
+                    "intent_confidence": 0.9,
                     "entities": {**state.get("entities", {}), "query": state["utterance"]},
                     "required_outcome": "검색 결과를 바탕으로 환자에게 자연어로 안내",
                     "constraints": ["Agent는 직접 실행하지 않는다."],
@@ -496,7 +496,7 @@ class GraphNodes:
                     "problem_definition": "명확한 일반 대화 요청이 Light Path에서 분류되었다.",
                     "task_type": TaskType.SMALL_TALK.value,
                     "intent": Intent.SMALL_TALK.value,
-                    "intent_confidence": 1.0,
+                    "intent_confidence": 0.9,
                     "entities": state.get("entities", {}),
                     "required_outcome": "환자에게 자연어 대화 응답 생성",
                     "constraints": ["Agent는 직접 실행하지 않는다."],
@@ -508,10 +508,37 @@ class GraphNodes:
         if reason != LIGHT_PATH_CONTEXT_REFERENCE_DELIVERY:
             return self._with_latency(state, trace, "problemDefinitionLlmMs", node_start)
 
+        deterministic_target = self._deterministic_reference_target(state)
+        if deterministic_target:
+            return self._with_latency(
+                state,
+                {
+                    **trace,
+                    "problem_type": TaskType.ROBOT_ACTION.value,
+                    "problem_definition": (
+                        "최근 대화 맥락의 참조 물품 전달 요청이 deterministic shortcut으로 해소되었다."
+                    ),
+                    "task_type": TaskType.ROBOT_ACTION.value,
+                    "intent": Intent.DELIVER_OBJECT.value,
+                    "intent_confidence": 0.85,
+                    "entities": {
+                        **state.get("entities", {}),
+                        "target_object": deterministic_target,
+                    },
+                    "required_outcome": "물품 정책 확인 후 로봇 전달 payload/actionPlan 생성",
+                    "constraints": ["Agent는 직접 실행하지 않는다."],
+                    "reference_resolution_mode": "DETERMINISTIC",
+                    "latency": {"resolveReferenceLlmMs": 0},
+                },
+                "problemDefinitionLlmMs",
+                node_start,
+            )
+
         llm_start = time.perf_counter()
         try:
-            resolution = self._call_async(
+            resolution = self._call_async_with_timeout(
                 self.dependencies.llm_client.complete_json,
+                min(max(self.dependencies.settings.llm_timeout_seconds, 3.0), 5.0),
                 self._llm_messages(REFERENCE_RESOLUTION_PROMPT, state),
                 schema_name="reference_resolution",
             )
@@ -552,6 +579,7 @@ class GraphNodes:
                     "required_outcome": "물품 확인 요청 안내",
                     "entities": state.get("entities", {}),
                     "response_text": build_response_text(fallback_state),
+                    "reference_resolution_mode": "LLM",
                     **self._llm_count_update(state),
                     "latency": {"resolveReferenceLlmMs": llm_latency},
                 },
@@ -573,6 +601,7 @@ class GraphNodes:
                 "entities": {**state.get("entities", {}), "target_object": target_object},
                 "required_outcome": "물품 정책 확인 후 로봇 전달 payload/actionPlan 생성",
                 "constraints": ["Agent는 직접 실행하지 않는다."],
+                "reference_resolution_mode": "LLM",
                 **self._llm_count_update(state),
                 "latency": {"resolveReferenceLlmMs": llm_latency},
             },
@@ -890,6 +919,31 @@ class GraphNodes:
         }
         try:
             result = self._call_async(self.dependencies.web_search_client.search, payload)
+            if not self._search_result_has_content(result):
+                return {
+                    **update,
+                    **self._fallback_update(
+                        state,
+                        "WEB_SEARCH_NO_RESULT",
+                        "검색 결과를 확인하지 못했습니다.",
+                        validation="ERROR",
+                    ),
+                    "task_type": TaskType.FALLBACK.value,
+                    "intent": Intent.UNKNOWN.value,
+                    "search_results": result,
+                    "response_text": build_response_text(
+                        {
+                            **state,
+                            "agent_state": AgentStateStatus.FALLBACK.value,
+                            "error_code": "WEB_SEARCH_NO_RESULT",
+                        }
+                    ),
+                    "tool_results": self._tool_result_update(
+                        state,
+                        RuntimeTool.WEB_SEARCH.value,
+                        result,
+                    ),
+                }
             return {
                 **update,
                 "search_results": result,
@@ -1104,22 +1158,30 @@ class GraphNodes:
             else AgentStateStatus.SUCCESS.value
         )
         fallback_response_text = build_response_text(state)
-        try:
-            llm_start = time.perf_counter()
-            response_text = self._call_async(
-                self.dependencies.llm_client.complete_text,
-                self._llm_messages(
-                    FINAL_ANSWER_PROMPT,
-                    state,
-                    {"fallback_response_text": fallback_response_text},
-                ),
-            )
-            llm_update = self._llm_count_update(state)
-            llm_latency = self._elapsed_ms(llm_start)
-        except Exception:
+        if (
+            state.get("intent") == Intent.INFO_REQUEST.value
+            and self._search_result_has_content(state.get("search_results"))
+        ):
             response_text = fallback_response_text
-            llm_update = self._llm_count_update(state)
-            llm_latency = self._elapsed_ms(llm_start)
+            llm_update: dict[str, int] = {}
+            llm_latency = 0
+        else:
+            try:
+                llm_start = time.perf_counter()
+                response_text = self._call_async(
+                    self.dependencies.llm_client.complete_text,
+                    self._llm_messages(
+                        FINAL_ANSWER_PROMPT,
+                        state,
+                        {"fallback_response_text": fallback_response_text},
+                    ),
+                )
+                llm_update = self._llm_count_update(state)
+                llm_latency = self._elapsed_ms(llm_start)
+            except Exception:
+                response_text = fallback_response_text
+                llm_update = self._llm_count_update(state)
+                llm_latency = self._elapsed_ms(llm_start)
 
         latency_update = {"finalAnswerLlmMs": llm_latency}
         if state.get("light_path_reason") == LIGHT_PATH_CLEAR_INFO_REQUEST:
@@ -1249,6 +1311,25 @@ class GraphNodes:
             "Synchronous graph.invoke cannot call async clients inside an event loop."
         )
 
+    def _call_async_with_timeout(
+        self,
+        method: Callable[..., Awaitable[T]],
+        timeout_seconds: float,
+        *args: Any,
+        **kwargs: Any,
+    ) -> T:
+        async def _runner() -> T:
+            return await asyncio.wait_for(method(*args, **kwargs), timeout=timeout_seconds)
+
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            loop = self._get_or_create_event_loop()
+            return loop.run_until_complete(_runner())
+        raise RuntimeError(
+            "Synchronous graph.invoke cannot call async clients inside an event loop."
+        )
+
     def _get_or_create_event_loop(self) -> asyncio.AbstractEventLoop:
         loop = getattr(self._thread_local, "event_loop", None)
         if loop is None or loop.is_closed():
@@ -1302,6 +1383,71 @@ class GraphNodes:
         return safe_response_text(response_text, fallback_response_text)
 
     @staticmethod
+    def _search_result_has_content(search_results: Any) -> bool:
+        if not isinstance(search_results, dict) or not search_results.get("success"):
+            return False
+        answer = search_results.get("answer")
+        if isinstance(answer, str) and answer.strip():
+            return True
+        results = search_results.get("results")
+        if not isinstance(results, list):
+            return False
+        return any(
+            isinstance(item, dict) and str(item.get("snippet", "")).strip()
+            for item in results
+        )
+
+    @staticmethod
+    def _deterministic_reference_target(state: dict[str, Any]) -> str | None:
+        alias_map = GraphNodes._allowed_object_alias_map(state)
+        if not alias_map:
+            return None
+
+        recent_context = state.get("recent_context", [])
+        if not isinstance(recent_context, list):
+            return None
+
+        for item in reversed(recent_context):
+            if not isinstance(item, dict):
+                continue
+            role = str(item.get("role", "")).lower()
+            if role not in {"user", "assistant"}:
+                continue
+            text = str(item.get("text", ""))
+            for alias in sorted(alias_map, key=len, reverse=True):
+                if alias and alias in text:
+                    return alias_map[alias]
+        return None
+
+    @staticmethod
+    def _allowed_object_alias_map(state: dict[str, Any]) -> dict[str, str]:
+        alias_map = {
+            "휴대폰": "휴대폰",
+            "핸드폰": "휴대폰",
+            "폰": "휴대폰",
+            "리모컨": "리모컨",
+            "휴지": "휴지",
+            "티슈": "휴지",
+        }
+        allowed_objects = state.get("allowed_objects", [])
+        if not isinstance(allowed_objects, list):
+            return alias_map
+        for item in allowed_objects:
+            if not isinstance(item, dict):
+                continue
+            display_name = str(item.get("displayName") or item.get("display_name") or "").strip()
+            if not display_name:
+                continue
+            alias_map[display_name] = display_name
+            aliases = item.get("aliases", [])
+            if isinstance(aliases, list):
+                for alias in aliases:
+                    alias_text = str(alias).strip()
+                    if alias_text:
+                        alias_map[alias_text] = display_name
+        return alias_map
+
+    @staticmethod
     def _should_fetch_context(text: str) -> bool:
         if needs_recent_context(text):
             return True
@@ -1312,6 +1458,23 @@ class GraphNodes:
         if route_override_for_text(text, {}) is not None:
             return False
         return True
+
+    @staticmethod
+    def _route_confidence(intent: str, entities: dict[str, Any]) -> float:
+        if intent == Intent.EMERGENCY_STOP.value:
+            return 0.98
+        if intent == Intent.CALL_NURSE.value:
+            reason = str(entities.get("call_reason", ""))
+            return 0.93 if "호출벨" in reason else 0.95
+        if intent == Intent.SAVE_STAFF_MESSAGE.value:
+            return 0.92
+        if intent == Intent.DELIVER_OBJECT.value:
+            return 0.95
+        if intent == Intent.INFO_REQUEST.value:
+            return 0.9
+        if intent == Intent.SMALL_TALK.value:
+            return 0.9
+        return 0.3
 
     @staticmethod
     def _route_guard_update(state: dict[str, Any], analysis: dict[str, Any]) -> dict[str, Any]:
@@ -1326,9 +1489,9 @@ class GraphNodes:
 
         confidence = analysis.get("intent_confidence", 0.0)
         try:
-            confidence = max(float(confidence), 0.99)
+            confidence = max(float(confidence), GraphNodes._route_confidence(decision.intent, decision.entities))
         except (TypeError, ValueError):
-            confidence = 0.99
+            confidence = GraphNodes._route_confidence(decision.intent, decision.entities)
         return {
             **analysis,
             "problem_type": decision.task_type,
@@ -1358,11 +1521,19 @@ class GraphNodes:
                 validation="ERROR",
             )
 
+        confidence_floor = (
+            0.85
+            if state.get("light_path_reason") == LIGHT_PATH_CONTEXT_REFERENCE_DELIVERY
+            else 0.95
+        )
         delivery_state = {
             **state,
             "task_type": TaskType.ROBOT_ACTION.value,
             "intent": Intent.DELIVER_OBJECT.value,
-            "intent_confidence": max(float(state.get("intent_confidence", 0.0) or 0.0), 0.99),
+            "intent_confidence": max(
+                float(state.get("intent_confidence", 0.0) or 0.0),
+                confidence_floor,
+            ),
             "entities": {**state.get("entities", {}), "target_object": target_object},
         }
         if delivery_state.get("target_object_validation") == "ALLOWED":

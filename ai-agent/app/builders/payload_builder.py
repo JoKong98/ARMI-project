@@ -44,19 +44,28 @@ def _with_delivery_payloads(state: dict[str, Any]) -> dict[str, Any | None]:
 
     payloads["robot_task_payload"] = {
         **_base_payload(state),
-        "task_type": "DELIVER_OBJECT",
+        "task_type": TaskType.ROBOT_ACTION.value,
+        "intent": Intent.DELIVER_OBJECT.value,
         "target_object": target_object,
-        "object_id": matched_object.get("objectId"),
-        "policy_version": policy_version,
+        "target_location_hint": None,
+        "handover_target_location": "PATIENT_REACHABLE_AREA",
+        "urgency": _urgency(state),
+        "mission_id": None,
+        "policy_info": {
+            "objectId": matched_object.get("objectId"),
+            "policyVersion": policy_version,
+        },
         "metadata": state.get("metadata", {}),
     }
     payloads["request_record_payload"] = {
         **_base_payload(state),
-        "utterance": state["utterance"],
         "task_type": state.get("task_type", TaskType.ROBOT_ACTION.value),
         "intent": Intent.DELIVER_OBJECT.value,
+        "mission_type": Intent.DELIVER_OBJECT.value,
+        "original_utterance": state["utterance"],
         "target_object": target_object,
         "normalized_target_object": target_object,
+        "urgency": _urgency(state),
         "metadata": state.get("metadata", {}),
     }
     return payloads
@@ -66,9 +75,14 @@ def _with_return_home_payload(state: dict[str, Any]) -> dict[str, Any | None]:
     payloads = empty_payload()
     payloads["robot_task_payload"] = {
         **_base_payload(state),
-        "task_type": "RETURN_HOME",
-        "command": "RETURN_HOME",
+        "task_type": TaskType.ROBOT_ACTION.value,
+        "intent": Intent.RETURN_HOME.value,
         "target_object": None,
+        "target_location_hint": None,
+        "handover_target_location": None,
+        "urgency": _urgency(state),
+        "mission_id": None,
+        "policy_info": None,
         "metadata": state.get("metadata", {}),
     }
     return payloads
@@ -78,8 +92,12 @@ def _with_system_control_payload(state: dict[str, Any]) -> dict[str, Any | None]
     payloads = empty_payload()
     payloads["system_control_payload"] = {
         **_base_payload(state),
-        "command": "EMERGENCY_STOP",
-        "source": "PATIENT_UTTERANCE",
+        "task_type": TaskType.SYSTEM_CONTROL.value,
+        "intent": Intent.EMERGENCY_STOP.value,
+        "control_type": "EMERGENCY_STOP",
+        "reason": "환자가 로봇 동작의 긴급 정지를 요청함",
+        "urgency": "EMERGENCY",
+        "original_utterance": state["utterance"],
         "metadata": state.get("metadata", {}),
     }
     return payloads
@@ -88,10 +106,19 @@ def _with_system_control_payload(state: dict[str, Any]) -> dict[str, Any | None]
 def _with_staff_payload(state: dict[str, Any]) -> dict[str, Any | None]:
     payloads = empty_payload()
     message = state.get("entities", {}).get("message", state["utterance"])
+    message_type = _classify_staff_message(message)
     payloads["staff_payload"] = {
         **_base_payload(state),
-        "message": message,
+        "task_type": TaskType.STAFF_MESSAGE.value,
+        "intent": Intent.SAVE_STAFF_MESSAGE.value,
+        "message_type": message_type,
+        "category": _staff_category(message, message_type),
+        "raw_text": state["utterance"],
+        "content": _staff_content(message),
         "body_part": _extract_body_part(message),
+        "urgency": _staff_urgency(message, message_type),
+        "original_utterance": state["utterance"],
+        "target_role": "NURSE",
         "metadata": state.get("metadata", {}),
     }
     return payloads
@@ -101,10 +128,56 @@ def _with_nurse_call_payload(state: dict[str, Any]) -> dict[str, Any | None]:
     payloads = empty_payload()
     payloads["nurse_call_payload"] = {
         **_base_payload(state),
-        "reason": state.get("entities", {}).get("call_reason", state["utterance"]),
+        "task_type": TaskType.NURSE_CALL.value,
+        "intent": Intent.CALL_NURSE.value,
+        "reason": "환자가 간호사 호출을 요청함",
+        "urgency": "HIGH",
+        "original_utterance": state["utterance"],
         "metadata": state.get("metadata", {}),
     }
     return payloads
+
+
+def _urgency(state: dict[str, Any]) -> str:
+    urgency = state.get("entities", {}).get("urgency")
+    return urgency if isinstance(urgency, str) and urgency else "NORMAL"
+
+
+def _classify_staff_message(text: str) -> str:
+    if "?" in text or any(keyword in text for keyword in ("궁금", "물어", "질문")):
+        return "PATIENT_QUESTION"
+    if any(keyword in text for keyword in ("아파", "통증", "열", "어지", "속이 안", "메스꺼", "토할")):
+        return "SYMPTOM_REPORT"
+    if any(keyword in text for keyword in ("불편", "힘들", "저려", "답답")):
+        return "DISCOMFORT_REPORT"
+    if any(keyword in text for keyword in ("도와", "갈아", "부축", "물", "화장실")):
+        return "CARE_REQUEST"
+    return "OTHER"
+
+
+def _staff_category(text: str, message_type: str) -> str:
+    body_part = _extract_body_part(text)
+    if body_part:
+        normalized = body_part.replace(" ", "_").upper()
+        return f"{normalized}_DISCOMFORT"
+    if "속" in text:
+        return "NAUSEA_OR_ABDOMINAL_DISCOMFORT"
+    return message_type
+
+
+def _staff_content(text: str) -> str:
+    content = text
+    for token in ("기록해줘", "기록해", "전달해줘", "전달해", "라고"):
+        content = content.replace(token, " ")
+    return " ".join(content.split()).strip() or text
+
+
+def _staff_urgency(text: str, message_type: str) -> str:
+    if any(keyword in text for keyword in ("심하게", "너무", "많이", "통증", "아파", "속이 안")):
+        return "HIGH"
+    if message_type == "SYMPTOM_REPORT":
+        return "HIGH"
+    return "NORMAL"
 
 
 def _extract_body_part(text: str) -> str | None:

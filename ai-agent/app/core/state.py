@@ -66,6 +66,7 @@ class AgentState(TypedDict, total=False):
     fast_path_reason: str | None
     light_path_used: bool
     light_path_reason: str | None
+    reference_resolution_mode: str | None
     context_required: bool
     _started_monotonic: float
 
@@ -129,6 +130,7 @@ def initial_agent_state(request: AgentPlanRequest) -> AgentState:
         fast_path_reason=None,
         light_path_used=False,
         light_path_reason=None,
+        reference_resolution_mode=None,
         context_required=True,
         _started_monotonic=time.perf_counter(),
     )

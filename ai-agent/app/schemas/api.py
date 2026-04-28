@@ -39,6 +39,9 @@ class LoopMeta(CamelModel):
     fast_path_reason: str | None = None
     light_path_used: bool = False
     light_path_reason: str | None = None
+    reference_resolution_mode: str | None = None
+    policy_decision: str | None = None
+    object_policy_result: dict[str, Any] | None = None
 
 
 class ErrorDetail(CamelModel):
@@ -103,10 +106,25 @@ def response_from_state(state: dict[str, Any]) -> AgentPlanResponse:
                 "fast_path_reason": state.get("fast_path_reason"),
                 "light_path_used": state.get("light_path_used", False),
                 "light_path_reason": state.get("light_path_reason"),
+                "reference_resolution_mode": state.get("reference_resolution_mode"),
+                "policy_decision": state.get("target_object_validation"),
+                "object_policy_result": _object_policy_result(state),
             },
             "error": error,
         }
     )
+
+
+def _object_policy_result(state: dict[str, Any]) -> dict[str, Any] | None:
+    object_policy = state.get("object_policy")
+    if not isinstance(object_policy, dict):
+        return None
+    return {
+        "success": object_policy.get("success"),
+        "policyVersion": object_policy.get("policyVersion"),
+        "matchedObject": object_policy.get("matchedObject"),
+        "targetObjectValidation": state.get("target_object_validation"),
+    }
 
 
 def _final_reason_from_state(state: dict[str, Any]) -> FinalReason:

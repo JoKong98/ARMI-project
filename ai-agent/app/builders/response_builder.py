@@ -41,6 +41,10 @@ def build_response_text(state: dict[str, Any]) -> str:
             "요청하신 물품이 등록된 전달 가능 물품인지 확인이 필요해요. "
             "다른 물건을 말씀해주시거나 의료진에게 요청해드릴게요."
         )
+    if state.get("error_code") == "REFERENCE_RESOLUTION_FAILED":
+        return "어떤 물건을 말씀하시는 걸까요? 필요한 물건 이름을 다시 말씀해주세요."
+    if state.get("error_code") in {"WEB_SEARCH_FAILED", "WEB_SEARCH_NO_RESULT"}:
+        return "검색 결과를 확인하지 못했어요. 다시 한 번 질문해주시거나 의료진에게 말씀해주세요."
 
     intent = state.get("intent")
     if intent == Intent.DELIVER_OBJECT.value:
@@ -60,13 +64,32 @@ def build_response_text(state: dict[str, Any]) -> str:
         return "간호사 호출을 요청할게요. 잠시만 기다려주세요."
 
     if intent == Intent.INFO_REQUEST.value:
-        answer = state.get("search_results", {}).get("answer")
-        return answer or "요청하신 정보를 확인해서 알려드릴게요."
+        answer = _search_answer(state.get("search_results"))
+        return answer or "검색 결과를 확인하지 못했어요. 다시 한 번 질문해주세요."
 
     if intent == Intent.SMALL_TALK.value:
         return "네, 말씀해주세요."
 
     return "요청을 정확히 이해하지 못했어요. 다시 한 번 말씀해주시겠어요?"
+
+
+def _search_answer(search_results: Any) -> str | None:
+    if not isinstance(search_results, dict) or not search_results.get("success"):
+        return None
+    answer = search_results.get("answer")
+    if isinstance(answer, str) and answer.strip():
+        return answer.strip()
+    results = search_results.get("results")
+    if not isinstance(results, list):
+        return None
+    snippets = [
+        str(item.get("snippet", "")).strip()
+        for item in results
+        if isinstance(item, dict) and str(item.get("snippet", "")).strip()
+    ]
+    if not snippets:
+        return None
+    return " ".join(snippets[:2])
 
 
 def safe_response_text(response_text: Any, fallback_response_text: str) -> str:
