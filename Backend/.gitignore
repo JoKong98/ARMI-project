@@ -6,13 +6,26 @@ build/
 # IDE
 .idea/
 *.iml
+out/
 .vscode/
 *.swp
+*.swo
+.factorypath
 
 # OS
 .DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
 Thumbs.db
+desktop.ini
 
-# Application
+# Spring Boot
+HELP.md
+
+# Application (local secrets)
 *.log
 application-local.yml
+application-local.yaml
