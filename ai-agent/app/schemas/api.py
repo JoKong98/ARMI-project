@@ -37,6 +37,8 @@ class LoopMeta(CamelModel):
     runtime_tool_call_count: int = 0
     fast_path_used: bool = False
     fast_path_reason: str | None = None
+    light_path_used: bool = False
+    light_path_reason: str | None = None
 
 
 class ErrorDetail(CamelModel):
@@ -99,6 +101,8 @@ def response_from_state(state: dict[str, Any]) -> AgentPlanResponse:
                 "runtime_tool_call_count": state.get("runtime_tool_call_count", 0),
                 "fast_path_used": state.get("fast_path_used", False),
                 "fast_path_reason": state.get("fast_path_reason"),
+                "light_path_used": state.get("light_path_used", False),
+                "light_path_reason": state.get("light_path_reason"),
             },
             "error": error,
         }

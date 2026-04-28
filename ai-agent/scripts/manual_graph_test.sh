@@ -70,6 +70,9 @@ summary = {
     "llmCallCount": lm.get("llmCallCount"),
     "fastPathUsed": lm.get("fastPathUsed"),
     "fastPathReason": lm.get("fastPathReason"),
+    "lightPathUsed": lm.get("lightPathUsed"),
+    "lightPathReason": lm.get("lightPathReason"),
+    "runtimeToolCallCount": lm.get("runtimeToolCallCount"),
     "usedTools": lm.get("usedTools"),
 }
 if os.getenv("ACTION_PLAN_FULL", "").lower() == "true":

@@ -134,6 +134,8 @@ class MockLLMClient:
         messages: list[dict[str, str]],
         schema_name: str | None = None,
     ) -> dict[str, Any]:
+        if schema_name == "reference_resolution":
+            return self._mock_reference_resolution(messages)
         if schema_name in {"planning", "action_selection", "payload_builder", "reflection"}:
             return {}
         del schema_name
@@ -149,7 +151,9 @@ class MockLLMClient:
         }
 
     async def complete_text(self, messages: list[dict[str, str]]) -> str:
-        del messages
+        fallback = self._extract_fallback_response_text(messages)
+        if fallback:
+            return fallback
         return "요청을 정확히 이해하지 못했어요. 다시 한 번 말씀해주시겠어요?"
 
     @staticmethod
@@ -183,6 +187,46 @@ class MockLLMClient:
         for particle in ("을", "를", "이", "가", "은", "는"):
             candidate = candidate.replace(particle, " ")
         return " ".join(candidate.split()).strip()
+
+    @staticmethod
+    def _mock_reference_resolution(messages: list[dict[str, str]]) -> dict[str, Any]:
+        payload: dict[str, Any] = {}
+        try:
+            payload = json.loads(messages[-1].get("content", "{}"))
+        except (json.JSONDecodeError, IndexError):
+            payload = {}
+        recent_context = payload.get("recent_context") or payload.get("recentContext") or []
+        context_text = " ".join(
+            str(item.get("text", ""))
+            for item in recent_context
+            if isinstance(item, dict)
+        )
+        if "리모컨" in context_text:
+            return {
+                "resolvedTargetObject": "리모컨",
+                "confidence": 0.92,
+                "reason": "recentContext에서 리모컨이 언급되었다.",
+            }
+        if "휴대폰" in context_text or "핸드폰" in context_text or "폰" in context_text:
+            return {
+                "resolvedTargetObject": "휴대폰",
+                "confidence": 0.92,
+                "reason": "recentContext에서 휴대폰이 언급되었다.",
+            }
+        return {
+            "resolvedTargetObject": None,
+            "confidence": 0.0,
+            "reason": "recentContext에서 참조 대상을 찾지 못했다.",
+        }
+
+    @staticmethod
+    def _extract_fallback_response_text(messages: list[dict[str, str]]) -> str | None:
+        try:
+            payload = json.loads(messages[-1].get("content", "{}"))
+        except (json.JSONDecodeError, IndexError):
+            return None
+        fallback = payload.get("fallback_response_text") or payload.get("fallbackResponseText")
+        return fallback if isinstance(fallback, str) and fallback.strip() else None
 
 
 class BaseOllamaLLMClient:

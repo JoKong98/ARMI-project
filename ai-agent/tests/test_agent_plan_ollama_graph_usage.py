@@ -119,7 +119,7 @@ def test_payload_build_uses_complete_json(
     monkeypatch.setattr(QwenOllamaLLMClient, "complete_json", complete_json)
 
     client = TestClient(create_app())
-    response = client.post(AGENT_PLAN_PATH, json=base_request("그거 가져다줘"))
+    response = client.post(AGENT_PLAN_PATH, json=base_request("휴대폰 부탁"))
 
     assert response.status_code == 200
     assert response.json()["agentState"] == "SUCCESS"

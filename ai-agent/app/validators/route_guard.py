@@ -180,6 +180,13 @@ def has_context_reference(text: str) -> bool:
     return needs_recent_context(text)
 
 
+def is_context_reference_delivery_text(text: str) -> bool:
+    normalized = normalize_text(text)
+    return needs_recent_context(normalized) and any(
+        keyword in normalized for keyword in (*DELIVERY_KEYWORDS, *GENERIC_DELIVERY_SUFFIXES)
+    )
+
+
 def extract_target_object(text: str) -> str:
     candidate = normalize_text(text)
     for token in DELIVERY_REMOVE_TOKENS:

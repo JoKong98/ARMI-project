@@ -24,6 +24,7 @@ from app.prompts.action_selection import ACTION_SELECTION_PROMPT
 from app.prompts.final_answer import FINAL_ANSWER_PROMPT
 from app.prompts.payload_builder import PAYLOAD_BUILDER_PROMPT
 from app.prompts.planning import PLANNING_PROMPT
+from app.prompts.reference_resolution import REFERENCE_RESOLUTION_PROMPT
 from app.prompts.reflection import REFLECTION_PROMPT
 from app.schemas.enums import (
     AgentStateStatus,
@@ -39,6 +40,7 @@ from app.validators.policy_guard import extract_direct_dangerous_object, is_dire
 from app.validators.route_guard import (
     extract_target_object,
     has_context_reference,
+    is_context_reference_delivery_text,
     is_info_request_text,
     is_object_delivery_text,
     is_small_talk_text,
@@ -60,8 +62,14 @@ LATENCY_KEYS = (
     "payloadBuildMs",
     "reflectionLlmMs",
     "finalAnswerLlmMs",
+    "resolveReferenceLlmMs",
+    "infoFinalAnswerLlmMs",
+    "smallTalkFinalAnswerLlmMs",
     "finalizationMs",
 )
+LIGHT_PATH_CLEAR_INFO_REQUEST = "CLEAR_INFO_REQUEST"
+LIGHT_PATH_CLEAR_SMALL_TALK = "CLEAR_SMALL_TALK"
+LIGHT_PATH_CONTEXT_REFERENCE_DELIVERY = "CONTEXT_REFERENCE_DELIVERY"
 
 
 class GraphNodes:
@@ -94,8 +102,35 @@ class GraphNodes:
             }
             return self._with_latency(state, update, "stateInitMs", node_start)
 
-        update["latency"] = {**update.get("latency", {}), "fastPathMs": fast_path_ms}
+        light_update = self._light_path_candidate_update(normalized_text)
+        update = {
+            **update,
+            **light_update,
+            "latency": {**update.get("latency", {}), "fastPathMs": fast_path_ms},
+        }
         return self._with_latency(state, update, "stateInitMs", node_start)
+
+    @staticmethod
+    def _light_path_candidate_update(text: str) -> dict[str, Any]:
+        if is_context_reference_delivery_text(text):
+            return {
+                "light_path_used": True,
+                "light_path_reason": LIGHT_PATH_CONTEXT_REFERENCE_DELIVERY,
+                "context_required": True,
+            }
+        if is_info_request_text(text):
+            return {
+                "light_path_used": True,
+                "light_path_reason": LIGHT_PATH_CLEAR_INFO_REQUEST,
+                "context_required": False,
+            }
+        if is_small_talk_text(text):
+            return {
+                "light_path_used": True,
+                "light_path_reason": LIGHT_PATH_CLEAR_SMALL_TALK,
+                "context_required": True,
+            }
+        return {}
 
     def _fast_path_update(self, state: dict[str, Any]) -> dict[str, Any] | None:
         normalized_text = state["normalized_text"]
@@ -277,6 +312,9 @@ class GraphNodes:
                 node_start,
             )
 
+        if state.get("light_path_used"):
+            return self._light_path_problem_definition(state, node_start)
+
         try:
             llm_start = time.perf_counter()
             analysis = self._call_async(self.dependencies.llm_client.analyze, state)
@@ -348,6 +386,7 @@ class GraphNodes:
         update = self._trace_update(state, "planning")
         if (
             state.get("fast_path_used")
+            or state.get("light_path_used")
             or state.get("agent_state") == AgentStateStatus.POLICY_BLOCKED.value
         ):
             return self._with_latency(
@@ -423,6 +462,124 @@ class GraphNodes:
             return ["system control payload build"]
         return ["fallback response"]
 
+    def _light_path_problem_definition(
+        self,
+        state: dict[str, Any],
+        node_start: float,
+    ) -> dict[str, Any]:
+        reason = state.get("light_path_reason")
+        trace = self._trace_update(state, "problem_definition")
+        if reason == LIGHT_PATH_CLEAR_INFO_REQUEST:
+            return self._with_latency(
+                state,
+                {
+                    **trace,
+                    "problem_type": TaskType.INFO_REQUEST.value,
+                    "problem_definition": "명확한 정보 요청이 Light Path에서 분류되었다.",
+                    "task_type": TaskType.INFO_REQUEST.value,
+                    "intent": Intent.INFO_REQUEST.value,
+                    "intent_confidence": 1.0,
+                    "entities": {**state.get("entities", {}), "query": state["utterance"]},
+                    "required_outcome": "검색 결과를 바탕으로 환자에게 자연어로 안내",
+                    "constraints": ["Agent는 직접 실행하지 않는다."],
+                },
+                "problemDefinitionLlmMs",
+                node_start,
+            )
+
+        if reason == LIGHT_PATH_CLEAR_SMALL_TALK:
+            return self._with_latency(
+                state,
+                {
+                    **trace,
+                    "problem_type": TaskType.SMALL_TALK.value,
+                    "problem_definition": "명확한 일반 대화 요청이 Light Path에서 분류되었다.",
+                    "task_type": TaskType.SMALL_TALK.value,
+                    "intent": Intent.SMALL_TALK.value,
+                    "intent_confidence": 1.0,
+                    "entities": state.get("entities", {}),
+                    "required_outcome": "환자에게 자연어 대화 응답 생성",
+                    "constraints": ["Agent는 직접 실행하지 않는다."],
+                },
+                "problemDefinitionLlmMs",
+                node_start,
+            )
+
+        if reason != LIGHT_PATH_CONTEXT_REFERENCE_DELIVERY:
+            return self._with_latency(state, trace, "problemDefinitionLlmMs", node_start)
+
+        llm_start = time.perf_counter()
+        try:
+            resolution = self._call_async(
+                self.dependencies.llm_client.complete_json,
+                self._llm_messages(REFERENCE_RESOLUTION_PROMPT, state),
+                schema_name="reference_resolution",
+            )
+        except Exception:
+            resolution = {
+                "resolvedTargetObject": None,
+                "confidence": 0.0,
+                "reason": "reference resolution LLM failed",
+            }
+        llm_latency = self._elapsed_ms(llm_start)
+        target_object = self._coerce_optional_string(
+            resolution.get("resolvedTargetObject") or resolution.get("resolved_target_object")
+        )
+        confidence = self._coerce_float(resolution.get("confidence"), default=0.0)
+        if not target_object or confidence < 0.6:
+            fallback_state = {
+                **state,
+                "agent_state": AgentStateStatus.FALLBACK.value,
+                "task_type": TaskType.FALLBACK.value,
+                "intent": Intent.UNKNOWN.value,
+                "error_code": "REFERENCE_RESOLUTION_FAILED",
+            }
+            return self._with_latency(
+                state,
+                {
+                    **trace,
+                    **self._fallback_update(
+                        state,
+                        "REFERENCE_RESOLUTION_FAILED",
+                        "참조한 물품을 최근 대화에서 확인하지 못했습니다.",
+                        validation="ERROR",
+                    ),
+                    "task_type": TaskType.FALLBACK.value,
+                    "intent": Intent.UNKNOWN.value,
+                    "intent_confidence": confidence,
+                    "problem_type": TaskType.FALLBACK.value,
+                    "problem_definition": "참조 표현의 대상 물품을 확인하지 못했다.",
+                    "required_outcome": "물품 확인 요청 안내",
+                    "entities": state.get("entities", {}),
+                    "response_text": build_response_text(fallback_state),
+                    **self._llm_count_update(state),
+                    "latency": {"resolveReferenceLlmMs": llm_latency},
+                },
+                "problemDefinitionLlmMs",
+                node_start,
+            )
+
+        return self._with_latency(
+            state,
+            {
+                **trace,
+                "problem_type": TaskType.ROBOT_ACTION.value,
+                "problem_definition": (
+                    "최근 대화 맥락의 참조 물품 전달 요청이 Light Path에서 해소되었다."
+                ),
+                "task_type": TaskType.ROBOT_ACTION.value,
+                "intent": Intent.DELIVER_OBJECT.value,
+                "intent_confidence": confidence,
+                "entities": {**state.get("entities", {}), "target_object": target_object},
+                "required_outcome": "물품 정책 확인 후 로봇 전달 payload/actionPlan 생성",
+                "constraints": ["Agent는 직접 실행하지 않는다."],
+                **self._llm_count_update(state),
+                "latency": {"resolveReferenceLlmMs": llm_latency},
+            },
+            "problemDefinitionLlmMs",
+            node_start,
+        )
+
     def action_selection(self, state: dict[str, Any]) -> dict[str, Any]:
         node_start = time.perf_counter()
         update = self._trace_update(state, "action_selection")
@@ -430,6 +587,13 @@ class GraphNodes:
             return self._with_latency(
                 state,
                 {**update, "next_action": NextAction.FINAL.value},
+                "actionSelectionLlmMs",
+                node_start,
+            )
+        if state.get("light_path_used"):
+            return self._with_latency(
+                state,
+                {**update, **self._light_path_action_selection(state)},
                 "actionSelectionLlmMs",
                 node_start,
             )
@@ -477,6 +641,26 @@ class GraphNodes:
             "actionSelectionLlmMs",
             node_start,
         )
+
+    @staticmethod
+    def _light_path_action_selection(state: dict[str, Any]) -> dict[str, Any]:
+        if state.get("agent_state") in {
+            AgentStateStatus.FALLBACK.value,
+            AgentStateStatus.POLICY_BLOCKED.value,
+            AgentStateStatus.ERROR.value,
+        }:
+            return {"next_action": NextAction.FINAL.value}
+        if state.get("next_action") == NextAction.GENERATE_ANSWER.value:
+            return {"next_action": NextAction.GENERATE_ANSWER.value}
+        if state.get("task_type") == TaskType.INFO_REQUEST.value:
+            if state.get("search_results"):
+                return {"next_action": NextAction.GENERATE_ANSWER.value}
+            return {"next_action": NextAction.WEB_SEARCH.value}
+        if state.get("task_type") == TaskType.SMALL_TALK.value:
+            return {"next_action": NextAction.GENERATE_ANSWER.value}
+        if state.get("intent") == Intent.DELIVER_OBJECT.value:
+            return {"next_action": NextAction.BUILD_PAYLOAD.value}
+        return {"next_action": NextAction.FALLBACK.value}
 
     def _deterministic_action_selection(self, state: dict[str, Any]) -> dict[str, Any]:
         confidence = state.get("intent_confidence", 0.0)
@@ -768,26 +952,25 @@ class GraphNodes:
             )
 
         llm_update: dict[str, Any] = {}
-        try:
-            llm_start = time.perf_counter()
-            self._call_async(
-                self.dependencies.llm_client.complete_json,
-                self._llm_messages(
-                    PAYLOAD_BUILDER_PROMPT,
-                    state,
-                    {
-                        "deterministic_payload": payloads,
-                        "deterministic_action_plan": action_plan,
-                    },
-                ),
-                schema_name="payload_builder",
-            )
-            llm_update = self._llm_count_update(state)
-        except Exception as exc:
-            llm_update = self._llm_count_update(state)
-            self._ignore_llm_error(exc)
+        if not state.get("light_path_used"):
+            try:
+                self._call_async(
+                    self.dependencies.llm_client.complete_json,
+                    self._llm_messages(
+                        PAYLOAD_BUILDER_PROMPT,
+                        state,
+                        {
+                            "deterministic_payload": payloads,
+                            "deterministic_action_plan": action_plan,
+                        },
+                    ),
+                    schema_name="payload_builder",
+                )
+                llm_update = self._llm_count_update(state)
+            except Exception as exc:
+                llm_update = self._llm_count_update(state)
+                self._ignore_llm_error(exc)
 
-        del llm_start
         return self._with_latency(
             state,
             {
@@ -815,6 +998,24 @@ class GraphNodes:
             AgentStateStatus.ERROR.value,
         }
         deterministic_should_retry = not deterministic_solved and loop_count < max_loop_count
+        if (
+            state.get("light_path_reason") == LIGHT_PATH_CLEAR_INFO_REQUEST
+            and state.get("search_results")
+            and not state.get("response_text")
+        ):
+            reflection = {"isProblemSolved": False, "shouldRetry": True}
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    "loop_count": loop_count,
+                    "continue_loop": True,
+                    "next_action": NextAction.GENERATE_ANSWER.value,
+                    "reflections": [*state.get("reflections", []), reflection],
+                },
+                "reflectionLlmMs",
+                node_start,
+            )
         if deterministic_solved:
             reflection = {"isProblemSolved": True, "shouldRetry": False}
             return self._with_latency(
@@ -920,6 +1121,12 @@ class GraphNodes:
             llm_update = self._llm_count_update(state)
             llm_latency = self._elapsed_ms(llm_start)
 
+        latency_update = {"finalAnswerLlmMs": llm_latency}
+        if state.get("light_path_reason") == LIGHT_PATH_CLEAR_INFO_REQUEST:
+            latency_update["infoFinalAnswerLlmMs"] = llm_latency
+        if state.get("light_path_reason") == LIGHT_PATH_CLEAR_SMALL_TALK:
+            latency_update["smallTalkFinalAnswerLlmMs"] = llm_latency
+
         return self._with_latency(
             state,
             {
@@ -927,7 +1134,7 @@ class GraphNodes:
                 **llm_update,
                 "response_text": self._safe_response_text(response_text, fallback_response_text),
                 "agent_state": agent_state,
-                "latency": {"finalAnswerLlmMs": llm_latency},
+                "latency": latency_update,
             },
             "finalAnswerLlmMs",
             node_start,
@@ -1073,6 +1280,22 @@ class GraphNodes:
         if isinstance(value, bool):
             return value
         return default
+
+    @staticmethod
+    def _coerce_float(value: Any, *, default: float) -> float:
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return default
+
+    @staticmethod
+    def _coerce_optional_string(value: Any) -> str | None:
+        if not isinstance(value, str):
+            return None
+        stripped = value.strip()
+        if not stripped or stripped.lower() == "null":
+            return None
+        return stripped
 
     @staticmethod
     def _safe_response_text(response_text: Any, fallback_response_text: str) -> str:
