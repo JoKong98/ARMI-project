@@ -3,6 +3,8 @@ set -euo pipefail
 
 BASE_URL="${BASE_URL:-http://localhost:8000}"
 ENDPOINT="$BASE_URL/internal/api/v1/agent/plan"
+FULL_OUTPUT="${FULL_OUTPUT:-false}"
+ACTION_PLAN_FULL="${ACTION_PLAN_FULL:-false}"
 
 utterances=(
   "휴대폰 좀 줘"
@@ -33,15 +35,36 @@ for utterance in "${utterances[@]}"; do
       \"contextWindowSize\":5,
       \"channel\":\"VOICE\",
       \"metadata\":{\"roomId\":\"ROOM-501\",\"bedId\":\"BED-01\",\"deviceId\":\"DEVICE-001\"}
-    }" | python -c 'import json, sys
+    }" | FULL_OUTPUT="$FULL_OUTPUT" ACTION_PLAN_FULL="$ACTION_PLAN_FULL" python -c 'import json, os, sys
+
+EXPECTED_PAYLOAD_KEYS = [
+    "robotTaskPayload",
+    "requestRecordPayload",
+    "staffPayload",
+    "nurseCallPayload",
+    "systemControlPayload",
+]
+
 d = json.load(sys.stdin)
+if os.getenv("FULL_OUTPUT", "").lower() == "true":
+    print(json.dumps(d, ensure_ascii=False, indent=2))
+    raise SystemExit
+
 lm = d.get("loopMeta", {})
+payload = d.get("payload") if isinstance(d.get("payload"), dict) else {}
+payload_key_presence = {
+    key: key in payload
+    for key in EXPECTED_PAYLOAD_KEYS
+}
 summary = {
     "agentState": d.get("agentState"),
     "taskType": d.get("taskType"),
     "intent": d.get("intent"),
     "responseText": d.get("responseText"),
     "actionPlan": [item.get("actionType") for item in d.get("actionPlan", [])],
+    "payloadKeys": list(payload.keys()),
+    "payloadKeyPresence": payload_key_presence,
+    "missingPayloadKeys": [key for key, exists in payload_key_presence.items() if not exists],
     "elapsedMs": lm.get("elapsedMs"),
     "latency": lm.get("latency"),
     "llmCallCount": lm.get("llmCallCount"),
@@ -49,6 +72,8 @@ summary = {
     "fastPathReason": lm.get("fastPathReason"),
     "usedTools": lm.get("usedTools"),
 }
+if os.getenv("ACTION_PLAN_FULL", "").lower() == "true":
+    summary["actionPlanFull"] = d.get("actionPlan", [])
 print(json.dumps(summary, ensure_ascii=False, indent=2))'
   printf '\n'
 done
