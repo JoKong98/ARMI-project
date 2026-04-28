@@ -1,4 +1,4 @@
-package com.example.project.common.exception;
+package com.armi.project.common.exception;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

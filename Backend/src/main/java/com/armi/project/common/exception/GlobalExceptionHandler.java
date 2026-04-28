@@ -1,6 +1,6 @@
 package com.armi.project.common.exception;
 
-import com.example.project.common.response.ErrorResponse;
+import com.armi.project.common.response.ErrorResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;

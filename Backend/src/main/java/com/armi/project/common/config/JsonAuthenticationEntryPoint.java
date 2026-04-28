@@ -1,7 +1,7 @@
 package com.armi.project.common.config;
 
-import com.example.project.common.exception.SecurityErrorCode;
-import com.example.project.common.response.ErrorResponse;
+import com.armi.project.common.exception.SecurityErrorCode;
+import com.armi.project.common.response.ErrorResponse;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;

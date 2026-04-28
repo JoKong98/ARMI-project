@@ -1,4 +1,4 @@
-package com.example.project.common.config;
+package com.armi.project.common.config;
 
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.DisplayName;

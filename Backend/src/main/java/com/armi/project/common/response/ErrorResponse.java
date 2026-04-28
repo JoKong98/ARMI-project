@@ -1,6 +1,6 @@
 package com.armi.project.common.response;
 
-import com.example.project.common.exception.ErrorCode;
+import com.armi.project.common.exception.ErrorCode;
 import lombok.Getter;
 
 import java.time.LocalDateTime;
