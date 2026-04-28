@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../theme/armi_colors.dart';
 import '../home/models/assistant_ui_state.dart';
 import '../home/widgets/adaptive_ai_core.dart';
+import 'onboarding_metrics.dart';
 import 'armi_voice_screen.dart';
 import 'toss_page_route.dart';
 
@@ -107,6 +108,7 @@ class _ArmiWelcomeScreenState extends State<ArmiWelcomeScreen>
         child: LayoutBuilder(builder: (ctx, c) {
           final w = c.maxWidth;
           final h = c.maxHeight;
+          final metrics = OnboardingMetrics.fromHeight(h);
 
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -129,17 +131,20 @@ class _ArmiWelcomeScreenState extends State<ArmiWelcomeScreen>
               Center(
                 child: FadeTransition(
                   opacity: _robotFade,
-                    child: ScaleTransition(
-                      scale: _robotScale,
+                  child: ScaleTransition(
+                    scale: _robotScale,
+                    child: Transform.scale(
+                      scale: metrics.characterScale,
                       child: SizedBox(
-                        width: h * 0.36,
-                        height: h * 0.36,
+                        width: metrics.characterSize,
+                        height: metrics.characterSize,
                         child: AdaptiveAiCore(
                           state: AssistantUiState.idle,
-                          size: h * 0.36,
+                          size: metrics.characterSize,
                         ),
                       ),
                     ),
+                  ),
                 ),
               ),
 
@@ -159,7 +164,7 @@ class _ArmiWelcomeScreenState extends State<ArmiWelcomeScreen>
                         child: Text(
                           '안녕하세요! 👋',
                           style: TextStyle(
-                            fontSize: h * 0.100,
+                            fontSize: metrics.titleSize,
                             fontWeight: FontWeight.w800,
                             color: ArmiColors.primaryDeep,
                             letterSpacing: -1.8,
@@ -179,7 +184,7 @@ class _ArmiWelcomeScreenState extends State<ArmiWelcomeScreen>
                         child: Text(
                           '저는 ARMI 케어 로봇이에요',
                           style: TextStyle(
-                            fontSize: h * 0.062,
+                            fontSize: metrics.subtitleSize,
                             fontWeight: FontWeight.w700,
                             color: ArmiColors.textPrimary,
                             letterSpacing: -0.8,
@@ -198,7 +203,7 @@ class _ArmiWelcomeScreenState extends State<ArmiWelcomeScreen>
                         child: Text(
                           '이름을 말씀해 주시면\n바로 시작할게요',
                           style: TextStyle(
-                            fontSize: h * 0.052,
+                            fontSize: metrics.bodySize,
                             fontWeight: FontWeight.w500,
                             color: ArmiColors.textSecondary,
                             height: 1.45,

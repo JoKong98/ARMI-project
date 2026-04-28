@@ -6,6 +6,7 @@ import '../../theme/armi_colors.dart';
 import '../home/models/assistant_ui_state.dart';
 import '../home/widgets/adaptive_ai_core.dart';
 import 'armi_loading_screen.dart';
+import 'onboarding_metrics.dart';
 import 'armi_result_screen.dart';
 import 'toss_page_route.dart';
 
@@ -157,6 +158,7 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
           builder: (ctx, c) {
             final w = c.maxWidth;
             final h = c.maxHeight;
+            final metrics = OnboardingMetrics.fromHeight(h);
             final isListening = _voiceState == _VoiceState.listening;
 
             return Column(
@@ -188,14 +190,17 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
                 ),
 
                 // ── 로봇 (키워진 캐릭터) ──────────────────────────────────
-                SizedBox(
-                  width: h * 0.38,
-                  height: h * 0.38,
-                  child: AdaptiveAiCore(
-                    state: isListening
-                        ? AssistantUiState.listening
-                        : AssistantUiState.idle,
-                    size: h * 0.38,
+                Transform.scale(
+                  scale: metrics.characterScale,
+                  child: SizedBox(
+                    width: metrics.characterSize,
+                    height: metrics.characterSize,
+                    child: AdaptiveAiCore(
+                      state: isListening
+                          ? AssistantUiState.listening
+                          : AssistantUiState.idle,
+                      size: metrics.characterSize,
+                    ),
                   ),
                 ),
 
@@ -215,7 +220,7 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
                       key: ValueKey(_voiceState),
                       textAlign: TextAlign.center,
                       style: TextStyle(
-                        fontSize: h * 0.044,
+                        fontSize: metrics.titleSize,
                         fontWeight: FontWeight.w800,
                         color: isListening
                             ? ArmiColors.primaryDeep
@@ -238,7 +243,7 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
                             : '이름을 크고 명확하게 말씀해 주세요',
                     key: ValueKey('sub${_voiceState}_$_countdown'),
                     style: TextStyle(
-                      fontSize: h * 0.036,
+                      fontSize: metrics.bodySize,
                       fontWeight: FontWeight.w500,
                       color: isListening
                           ? ArmiColors.primary
@@ -251,8 +256,8 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
 
                 // ── 마이크 버튼 + 파형 ───────────────────────────────────
                 SizedBox(
-                  width: h * 0.22,
-                  height: h * 0.22,
+                  width: h * 0.19,
+                  height: h * 0.19,
                   child: Stack(
                     alignment: Alignment.center,
                     clipBehavior: Clip.none,
@@ -261,17 +266,17 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
                       if (isListening) ...[
                         _WaveRing(
                           ctrl: _wave1,
-                          maxSize: h * 0.20,
+                          maxSize: h * 0.17,
                           color: ArmiColors.primaryLight,
                         ),
                         _WaveRing(
                           ctrl: _wave2,
-                          maxSize: h * 0.16,
+                          maxSize: h * 0.14,
                           color: ArmiColors.primaryLight,
                         ),
                         _WaveRing(
                           ctrl: _wave3,
-                          maxSize: h * 0.12,
+                          maxSize: h * 0.11,
                           color: ArmiColors.primaryLight,
                         ),
                       ],

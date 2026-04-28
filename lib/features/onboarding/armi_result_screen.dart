@@ -5,6 +5,7 @@ import '../home/armi_home_screen.dart';
 import '../home/models/assistant_ui_state.dart';
 import '../home/widgets/adaptive_ai_core.dart';
 import 'armi_loading_screen.dart';
+import 'onboarding_metrics.dart';
 import 'armi_voice_screen.dart';
 import 'toss_page_route.dart';
 
@@ -87,6 +88,7 @@ class _ArmiResultScreenState extends State<ArmiResultScreen>
           builder: (ctx, c) {
             final w = c.maxWidth;
             final h = c.maxHeight;
+            final metrics = OnboardingMetrics.fromHeight(h);
             return FadeTransition(
               opacity: _fade,
               child: ScaleTransition(
@@ -95,12 +97,14 @@ class _ArmiResultScreenState extends State<ArmiResultScreen>
                     ? _SuccessBody(
                         w: w,
                         h: h,
+                        metrics: metrics,
                         name: widget.name,
                         onProceed: _proceed,
                       )
                     : _FailureBody(
                         w: w,
                         h: h,
+                        metrics: metrics,
                         onRetry: _retry,
                         onHome: _goHome,
                       ),
@@ -118,11 +122,13 @@ class _SuccessBody extends StatelessWidget {
   const _SuccessBody({
     required this.w,
     required this.h,
+    required this.metrics,
     required this.name,
     required this.onProceed,
   });
 
   final double w, h;
+  final OnboardingMetrics metrics;
   final String name;
   final VoidCallback onProceed;
 
@@ -137,12 +143,15 @@ class _SuccessBody extends StatelessWidget {
         const Spacer(flex: 2),
 
         // 로봇
-        SizedBox(
-          width: h * 0.36,
-          height: h * 0.36,
-          child: AdaptiveAiCore(
-            state: AssistantUiState.yes,
-            size: h * 0.36,
+        Transform.scale(
+          scale: metrics.characterScale,
+          child: SizedBox(
+            width: metrics.characterSize,
+            height: metrics.characterSize,
+            child: AdaptiveAiCore(
+              state: AssistantUiState.yes,
+              size: metrics.characterSize,
+            ),
           ),
         ),
 
@@ -185,7 +194,7 @@ class _SuccessBody extends StatelessWidget {
             greeting,
             textAlign: TextAlign.center,
             style: TextStyle(
-              fontSize: h * 0.052,
+              fontSize: metrics.titleSize,
               fontWeight: FontWeight.w800,
               color: ArmiColors.primaryDeep,
               letterSpacing: -1.0,
@@ -200,7 +209,7 @@ class _SuccessBody extends StatelessWidget {
           'ARMI가 곁에서 도움을 드릴게요',
           textAlign: TextAlign.center,
           style: TextStyle(
-            fontSize: h * 0.026,
+            fontSize: metrics.bodySize,
             fontWeight: FontWeight.w500,
             color: ArmiColors.textSecondary,
             height: 1.5,
@@ -247,11 +256,13 @@ class _FailureBody extends StatelessWidget {
   const _FailureBody({
     required this.w,
     required this.h,
+    required this.metrics,
     required this.onRetry,
     required this.onHome,
   });
 
   final double w, h;
+  final OnboardingMetrics metrics;
   final VoidCallback onRetry;
   final VoidCallback onHome;
 
@@ -263,12 +274,15 @@ class _FailureBody extends StatelessWidget {
         const Spacer(flex: 2),
 
         // 로봇
-        SizedBox(
-          width: h * 0.36,
-          height: h * 0.36,
-          child: AdaptiveAiCore(
-            state: AssistantUiState.no,
-            size: h * 0.36,
+        Transform.scale(
+          scale: metrics.characterScale,
+          child: SizedBox(
+            width: metrics.characterSize,
+            height: metrics.characterSize,
+            child: AdaptiveAiCore(
+              state: AssistantUiState.no,
+              size: metrics.characterSize,
+            ),
           ),
         ),
 
@@ -310,7 +324,7 @@ class _FailureBody extends StatelessWidget {
             '인식하지 못했어요 😔',
             textAlign: TextAlign.center,
             style: TextStyle(
-              fontSize: h * 0.046,
+              fontSize: metrics.titleSize,
               fontWeight: FontWeight.w800,
               color: ArmiColors.emergency,
               letterSpacing: -1.0,
@@ -326,7 +340,7 @@ class _FailureBody extends StatelessWidget {
             '다시 한번 말씀해 주세요\n이름을 크고 명확하게 말씀해 주시면 도움이 돼요',
             textAlign: TextAlign.center,
             style: TextStyle(
-              fontSize: h * 0.025,
+              fontSize: metrics.bodySize,
               fontWeight: FontWeight.w500,
               color: ArmiColors.textSecondary,
               height: 1.55,

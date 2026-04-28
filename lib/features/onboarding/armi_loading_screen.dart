@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../theme/armi_colors.dart';
 import '../home/models/assistant_ui_state.dart';
 import '../home/widgets/adaptive_ai_core.dart';
+import 'onboarding_metrics.dart';
 import 'toss_page_route.dart';
 
 /// 재사용 가능한 로딩 화면.
@@ -86,6 +87,7 @@ class _ArmiLoadingScreenState extends State<ArmiLoadingScreen>
         child: LayoutBuilder(
           builder: (ctx, c) {
             final h = c.maxHeight;
+            final metrics = OnboardingMetrics.fromHeight(h);
             return FadeTransition(
               opacity: CurvedAnimation(
                 parent: _fadeCtrl,
@@ -98,12 +100,15 @@ class _ArmiLoadingScreenState extends State<ArmiLoadingScreen>
                   const Spacer(flex: 2),
 
                   // ── 로봇 ───────────────────────────────────────────────
-                  SizedBox(
-                    width: h * 0.30,
-                    height: h * 0.30,
-                    child: AdaptiveAiCore(
-                      state: widget.robotState,
-                      size: h * 0.30,
+                  Transform.scale(
+                    scale: metrics.characterScale,
+                    child: SizedBox(
+                      width: metrics.characterSize,
+                      height: metrics.characterSize,
+                      child: AdaptiveAiCore(
+                        state: widget.robotState,
+                        size: metrics.characterSize,
+                      ),
                     ),
                   ),
 
@@ -114,7 +119,7 @@ class _ArmiLoadingScreenState extends State<ArmiLoadingScreen>
                     widget.message,
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      fontSize: h * 0.044,
+                      fontSize: metrics.titleSize,
                       fontWeight: FontWeight.w800,
                       color: ArmiColors.textPrimary,
                       letterSpacing: -0.5,
@@ -127,7 +132,7 @@ class _ArmiLoadingScreenState extends State<ArmiLoadingScreen>
                       widget.subMessage,
                       textAlign: TextAlign.center,
                       style: TextStyle(
-                        fontSize: h * 0.036,
+                        fontSize: metrics.bodySize,
                         fontWeight: FontWeight.w500,
                         color: ArmiColors.textSecondary,
                       ),
