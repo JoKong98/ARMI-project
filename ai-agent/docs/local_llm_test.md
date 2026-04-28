@@ -3,7 +3,7 @@
 ## Ollama 실행
 
 ```bash
-ollama serve
+CUDA_VISIBLE_DEVICES=1 nohup ollama serve > ~/ollama.log 2>&1 &
 ```
 
 GPU 서버에서 Ollama를 띄우는 경우 Agent 서버에서는 `OLLAMA_BASE_URL`만 해당 서버 주소로
@@ -12,8 +12,8 @@ GPU 서버에서 Ollama를 띄우는 경우 Agent 서버에서는 `OLLAMA_BASE_U
 ## 모델 pull
 
 ```bash
-ollama pull qwen2.5:7b
-ollama pull gemma3:4b
+ollama pull qwen3:30b-a3b-instruct-2507-q4_K_M
+ollama pull gemma4:31b-it-q4_K_M
 ```
 
 ## Provider 전환
@@ -23,13 +23,17 @@ ollama pull gemma3:4b
 ```bash
 export LLM_PROVIDER=ollama_qwen
 export OLLAMA_BASE_URL=http://localhost:11434
-export OLLAMA_QWEN_MODEL=qwen2.5:7b
+export OLLAMA_MODEL=qwen3:30b-a3b-instruct-2507-q4_K_M
 ```
 
 ```bash
 export LLM_PROVIDER=ollama_gemma
 export OLLAMA_BASE_URL=http://localhost:11434
-export OLLAMA_GEMMA_MODEL=gemma3:4b
+export OLLAMA_MODEL=gemma4:31b-it-q4_K_M
+```
+
+```bash
+export LLM_PROVIDER=mock
 ```
 
 선택 옵션:
@@ -66,7 +70,7 @@ curl -X POST http://localhost:8000/internal/api/v1/agent/plan \
   }'
 ```
 
-## Qwen/Gemma 비교 스크립트
+## Qwen/Gemma 호출 스크립트
 
 FastAPI 서버를 띄우지 않고 LLM client만 직접 호출한다.
 
@@ -74,7 +78,8 @@ FastAPI 서버를 띄우지 않고 LLM client만 직접 호출한다.
 python scripts/compare_ollama_models.py
 ```
 
-스크립트는 아래 utterance를 Qwen/Gemma 양쪽에 보내고 JSON Lines 형태로 출력한다.
+스크립트는 현재 `LLM_PROVIDER`와 `OLLAMA_MODEL` 조합의 모델에 아래 utterance를 보내고
+JSON Lines 형태로 출력한다. Qwen/Gemma 비교는 환경변수를 바꿔서 각각 한 번씩 실행한다.
 
 - 휴대폰 좀 줘
 - 핸드폰 가져다줘

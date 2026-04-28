@@ -14,6 +14,7 @@ from app.clients.llm_client import LLMJsonParseError
 from app.config import AgentDependencies
 from app.prompts.action_selection import ACTION_SELECTION_PROMPT
 from app.prompts.final_answer import FINAL_ANSWER_PROMPT
+from app.prompts.payload_builder import PAYLOAD_BUILDER_PROMPT
 from app.prompts.planning import PLANNING_PROMPT
 from app.prompts.reflection import REFLECTION_PROMPT
 from app.schemas.enums import (
@@ -102,6 +103,24 @@ class GraphNodes:
                     validation="ERROR",
                 ),
             }
+        except Exception as exc:
+            return {
+                **self._trace_update(state, "problem_definition"),
+                "problem_type": TaskType.FALLBACK.value,
+                "problem_definition": "LLM 호출에 실패했다.",
+                "task_type": TaskType.FALLBACK.value,
+                "intent": Intent.UNKNOWN.value,
+                "intent_confidence": 0.0,
+                "entities": {},
+                "required_outcome": "추가 확인 요청",
+                "constraints": ["Agent는 직접 실행하지 않는다."],
+                **self._fallback_update(
+                    state,
+                    "LLM_REQUEST_FAILED",
+                    str(exc),
+                    validation="ERROR",
+                ),
+            }
         return {
             **self._trace_update(state, "problem_definition"),
             **analysis,
@@ -127,7 +146,7 @@ class GraphNodes:
                 schema_name="planning",
             )
             plan = self._coerce_string_list(planning.get("plan"), deterministic_plan)
-        except LLMJsonParseError:
+        except Exception:
             plan = deterministic_plan
 
         return {**update, "plan": plan}
@@ -176,7 +195,7 @@ class GraphNodes:
                 selection.get("next_action") or selection.get("nextAction"),
                 allowed_next_action,
             )
-        except LLMJsonParseError:
+        except Exception:
             selected_next_action = allowed_next_action
 
         return {
@@ -367,6 +386,22 @@ class GraphNodes:
                 **self._fallback_update(state, "ACTION_PLAN_INVALID", str(exc), validation="ERROR"),
             }
 
+        try:
+            self._call_async(
+                self.dependencies.llm_client.complete_json,
+                self._llm_messages(
+                    PAYLOAD_BUILDER_PROMPT,
+                    state,
+                    {
+                        "deterministic_payload": payloads,
+                        "deterministic_action_plan": action_plan,
+                    },
+                ),
+                schema_name="payload_builder",
+            )
+        except Exception as exc:
+            self._ignore_llm_error(exc)
+
         return {
             **update,
             **payloads,
@@ -408,7 +443,7 @@ class GraphNodes:
                 reflection_result.get("shouldRetry"),
                 deterministic_should_retry,
             )
-        except LLMJsonParseError:
+        except Exception:
             solved = deterministic_solved
             should_retry = deterministic_should_retry
 
@@ -603,6 +638,10 @@ class GraphNodes:
         if any(claim in cleaned for claim in BANNED_COMPLETION_CLAIMS):
             return fallback_response_text
         return cleaned
+
+    @staticmethod
+    def _ignore_llm_error(exc: Exception) -> None:
+        del exc
 
     @staticmethod
     def _trace_update(state: dict[str, Any], node_name: str) -> dict[str, Any]:

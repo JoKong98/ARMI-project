@@ -10,6 +10,7 @@ import pytest
 from app.clients.llm_client import (
     GemmaOllamaLLMClient,
     LLMJsonParseError,
+    MockLLMClient,
     QwenOllamaLLMClient,
     extract_json_from_text,
     get_llm_client,
@@ -17,8 +18,14 @@ from app.clients.llm_client import (
 from app.config import Settings
 
 
+def test_provider_mock_selects_mock_client() -> None:
+    client = get_llm_client(Settings(llm_provider="mock"))
+
+    assert isinstance(client, MockLLMClient)
+
+
 def test_provider_qwen_selects_qwen_client() -> None:
-    settings = Settings(llm_provider="ollama_qwen", ollama_qwen_model="custom-qwen")
+    settings = Settings(llm_provider="ollama_qwen", ollama_model="custom-qwen")
 
     client = get_llm_client(settings)
 
@@ -27,14 +34,29 @@ def test_provider_qwen_selects_qwen_client() -> None:
     assert client.provider == "ollama_qwen"
 
 
+def test_ollama_model_env_is_used(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LLM_PROVIDER", "ollama_qwen")
+    monkeypatch.setenv("OLLAMA_MODEL", "qwen3:30b-a3b-instruct-2507-q4_K_M")
+
+    client = get_llm_client(Settings())
+
+    assert isinstance(client, QwenOllamaLLMClient)
+    assert client.model == "qwen3:30b-a3b-instruct-2507-q4_K_M"
+
+
 def test_provider_gemma_selects_gemma_client() -> None:
-    settings = Settings(llm_provider="ollama_gemma", ollama_gemma_model="custom-gemma")
+    settings = Settings(llm_provider="ollama_gemma", ollama_model="custom-gemma")
 
     client = get_llm_client(settings)
 
     assert isinstance(client, GemmaOllamaLLMClient)
     assert client.model == "custom-gemma"
     assert client.provider == "ollama_gemma"
+
+
+def test_ollama_provider_requires_model() -> None:
+    with pytest.raises(ValueError, match="OLLAMA_MODEL"):
+        get_llm_client(Settings(llm_provider="ollama_qwen", ollama_model=None))
 
 
 def test_extract_json_from_fenced_response() -> None:

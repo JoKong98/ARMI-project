@@ -134,7 +134,7 @@ class MockLLMClient:
         messages: list[dict[str, str]],
         schema_name: str | None = None,
     ) -> dict[str, Any]:
-        if schema_name in {"planning", "action_selection", "reflection"}:
+        if schema_name in {"planning", "action_selection", "payload_builder", "reflection"}:
             return {}
         del schema_name
         return {
@@ -297,24 +297,35 @@ def get_llm_client(settings: Any) -> BaseLLMClient:
     if provider == "mock":
         return MockLLMClient()
     if provider == "ollama_qwen":
+        model = _ollama_model(settings)
         return QwenOllamaLLMClient(
             base_url=settings.ollama_base_url,
-            model=settings.ollama_qwen_model,
+            model=model,
             timeout=settings.ollama_timeout_seconds,
             temperature=settings.ollama_temperature,
             top_p=settings.ollama_top_p,
             think=settings.ollama_think,
         )
     if provider == "ollama_gemma":
+        model = _ollama_model(settings)
         return GemmaOllamaLLMClient(
             base_url=settings.ollama_base_url,
-            model=settings.ollama_gemma_model,
+            model=model,
             timeout=settings.ollama_timeout_seconds,
             temperature=settings.ollama_temperature,
             top_p=settings.ollama_top_p,
             think=settings.ollama_think,
         )
     raise ValueError(f"Unsupported LLM_PROVIDER: {settings.llm_provider}")
+
+
+def _ollama_model(settings: Any) -> str:
+    model = getattr(settings, "ollama_model", None)
+    if not isinstance(model, str) or not model.strip():
+        raise ValueError(
+            "OLLAMA_MODEL must be set when LLM_PROVIDER is ollama_qwen or ollama_gemma"
+        )
+    return model.strip()
 
 
 def extract_json_from_text(text: str, schema_name: str | None = None) -> dict[str, Any]:

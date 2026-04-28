@@ -61,6 +61,7 @@ def test_agent_plan_route_uses_selected_ollama_client(
         return "네, 말씀해주세요."
 
     monkeypatch.setenv("LLM_PROVIDER", provider)
+    monkeypatch.setenv("OLLAMA_MODEL", "test-model")
     monkeypatch.setenv("USE_MOCK_CLIENTS", "true")
     monkeypatch.setattr(client_cls, "complete_json", complete_json)
     monkeypatch.setattr(client_cls, "complete_text", complete_text)
@@ -79,6 +80,52 @@ def test_agent_plan_route_uses_selected_ollama_client(
     assert (client_cls, "complete_text") in calls
 
 
+def test_payload_build_uses_complete_json(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[str] = []
+
+    async def complete_json(
+        self: QwenOllamaLLMClient,
+        messages: list[dict[str, str]],
+        schema_name: str | None = None,
+    ) -> dict[str, Any]:
+        del self, messages
+        calls.append(schema_name or "")
+        if schema_name == "problem_definition":
+            return {
+                "problem_type": "ROBOT_ACTION",
+                "problem_definition": "환자가 휴대폰 전달을 요청했다.",
+                "task_type": "ROBOT_ACTION",
+                "intent": "DELIVER_OBJECT",
+                "intent_confidence": 0.93,
+                "entities": {"target_object": "휴대폰"},
+                "required_outcome": "Spring actionPlan/payload 생성",
+                "constraints": ["Agent는 직접 실행하지 않는다."],
+            }
+        if schema_name == "planning":
+            return {"plan": ["payload build"]}
+        if schema_name == "action_selection":
+            return {"next_action": "BUILD_PAYLOAD"}
+        if schema_name == "payload_builder":
+            return {"isPayloadReady": True, "reason": "payload ready"}
+        if schema_name == "reflection":
+            return {"isProblemSolved": True, "shouldRetry": False}
+        return {}
+
+    monkeypatch.setenv("LLM_PROVIDER", "ollama_qwen")
+    monkeypatch.setenv("OLLAMA_MODEL", "qwen-test")
+    monkeypatch.setenv("USE_MOCK_CLIENTS", "true")
+    monkeypatch.setattr(QwenOllamaLLMClient, "complete_json", complete_json)
+
+    client = TestClient(create_app())
+    response = client.post(AGENT_PLAN_PATH, json=base_request("휴대폰 줘"))
+
+    assert response.status_code == 200
+    assert response.json()["agentState"] == "SUCCESS"
+    assert "payload_builder" in calls
+
+
 def test_ollama_json_parse_failure_returns_fallback_response(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -93,6 +140,7 @@ def test_ollama_json_parse_failure_returns_fallback_response(
         return "JSON 객체가 아닌 응답"
 
     monkeypatch.setenv("LLM_PROVIDER", "ollama_qwen")
+    monkeypatch.setenv("OLLAMA_MODEL", "qwen-test")
     monkeypatch.setenv("USE_MOCK_CLIENTS", "true")
     monkeypatch.setattr(QwenOllamaLLMClient, "_chat", bad_chat)
 
@@ -144,6 +192,7 @@ def test_final_answer_sanitizes_llm_completion_claims(
         return "호출 완료"
 
     monkeypatch.setenv("LLM_PROVIDER", "ollama_qwen")
+    monkeypatch.setenv("OLLAMA_MODEL", "qwen-test")
     monkeypatch.setenv("USE_MOCK_CLIENTS", "true")
     monkeypatch.setattr(QwenOllamaLLMClient, "complete_json", complete_json)
     monkeypatch.setattr(QwenOllamaLLMClient, "complete_text", complete_text)

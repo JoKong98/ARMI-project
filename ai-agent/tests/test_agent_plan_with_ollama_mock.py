@@ -34,10 +34,10 @@ def test_agent_plan_can_use_ollama_client_with_mock_transport() -> None:
             json={"message": {"content": json.dumps(analysis, ensure_ascii=False)}},
         )
 
-    settings = Settings(llm_provider="ollama_qwen")
+    settings = Settings(llm_provider="ollama_qwen", ollama_model="qwen-test")
     llm_client = QwenOllamaLLMClient(
         base_url=settings.ollama_base_url,
-        model=settings.ollama_qwen_model,
+        model=settings.ollama_model,
         timeout=settings.ollama_timeout_seconds,
         temperature=settings.ollama_temperature,
         top_p=settings.ollama_top_p,
