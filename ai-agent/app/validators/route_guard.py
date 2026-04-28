@@ -1,0 +1,239 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from app.schemas.enums import Intent, TaskType
+
+
+@dataclass(frozen=True)
+class RouteDecision:
+    task_type: str
+    intent: str
+    entities: dict[str, Any]
+    problem_definition: str
+    required_outcome: str
+    reason: str
+
+
+STOP_KEYWORDS = ("멈춰", "멈춰줘", "멈춰 주세요", "중지", "정지", "그만", "스톱", "stop")
+NURSE_CALL_KEYWORDS = (
+    "간호사 불러",
+    "간호사 호출",
+    "선생님 불러",
+    "선생님 호출",
+    "사람 불러",
+    "지금 와달라고",
+    "와달라고 해줘",
+    "호출벨 눌러",
+    "호출 벨 눌러",
+    "콜벨 눌러",
+)
+STAFF_MESSAGE_KEYWORDS = (
+    "기록해",
+    "적어",
+    "남겨",
+    "전달해",
+    "메모해",
+    "말해줘",
+    "알려줘야 해",
+    "알려 줘야 해",
+)
+INFO_KEYWORDS = ("날씨", "뉴스", "오늘 날짜", "날짜", "시간", "정보")
+INFO_REQUEST_KEYWORDS = ("알려", "말해", "검색", "몇 시", "몇시", "며칠")
+SMALL_TALK_KEYWORDS = ("심심해", "답답해", "이야기하자", "얘기하자", "대화하자", "말동무")
+CONTEXT_REFERENCE_KEYWORDS = (
+    "그거",
+    "저거",
+    "이거",
+    "아까 말한",
+    "방금 그거",
+    "방금",
+    "그 물건",
+    "저 물건",
+)
+DELIVERY_KEYWORDS = (
+    "가져다줘",
+    "가져다 줘",
+    "가져와줘",
+    "가져와 줘",
+    "갖다줘",
+    "갖다 줘",
+    "집어줘",
+    "집어 줘",
+    "건네줘",
+    "건네 줘",
+)
+GENERIC_DELIVERY_SUFFIXES = ("줘", "주세요")
+DELIVERY_REMOVE_TOKENS = (
+    "가져다줘",
+    "가져다 줘",
+    "가져와줘",
+    "가져와 줘",
+    "갖다줘",
+    "갖다 줘",
+    "집어줘",
+    "집어 줘",
+    "건네줘",
+    "건네 줘",
+    "주세요",
+    "줘",
+    "좀",
+)
+PARTICLES = ("을", "를", "이", "가", "은", "는", "좀")
+
+
+def route_override_for_text(
+    text: str,
+    entities: dict[str, Any] | None = None,
+) -> RouteDecision | None:
+    normalized = normalize_text(text)
+    base_entities = entities or {}
+
+    if is_emergency_stop_text(normalized):
+        return RouteDecision(
+            task_type=TaskType.SYSTEM_CONTROL.value,
+            intent=Intent.EMERGENCY_STOP.value,
+            entities={**base_entities, "system_command": "EMERGENCY_STOP"},
+            problem_definition="환자가 현재 동작의 중지를 요청했다.",
+            required_outcome="Spring이 Control PC 중지 명령을 실행할 수 있는 payload 생성",
+            reason="keyword:emergency_stop",
+        )
+
+    if is_nurse_call_text(normalized):
+        return RouteDecision(
+            task_type=TaskType.NURSE_CALL.value,
+            intent=Intent.CALL_NURSE.value,
+            entities={**base_entities, "call_reason": text},
+            problem_definition="환자가 명시적으로 간호사 또는 보호 인력 호출을 요청했다.",
+            required_outcome="Spring이 간호사 호출 이벤트를 생성할 수 있는 payload 생성",
+            reason="keyword:nurse_call",
+        )
+
+    if is_staff_message_text(normalized):
+        return RouteDecision(
+            task_type=TaskType.STAFF_MESSAGE.value,
+            intent=Intent.SAVE_STAFF_MESSAGE.value,
+            entities={**base_entities, "message": text},
+            problem_definition="환자가 의료진에게 전달할 내용을 기록해달라고 요청했다.",
+            required_outcome="Spring이 staff message를 저장할 수 있는 payload 생성",
+            reason="keyword:staff_message",
+        )
+
+    if is_object_delivery_text(normalized):
+        target_object = extract_target_object(normalized)
+        if target_object:
+            return RouteDecision(
+                task_type=TaskType.ROBOT_ACTION.value,
+                intent=Intent.DELIVER_OBJECT.value,
+                entities={**base_entities, "target_object": target_object},
+                problem_definition="환자가 특정 물품 전달을 요청했다.",
+                required_outcome="Spring이 로봇 물품 전달 mission을 실행할 수 있는 payload 생성",
+                reason="keyword:object_delivery",
+            )
+
+    if is_info_request_text(normalized):
+        return RouteDecision(
+            task_type=TaskType.INFO_REQUEST.value,
+            intent=Intent.INFO_REQUEST.value,
+            entities={**base_entities, "query": text},
+            problem_definition="환자가 정보성 답변을 요청했다.",
+            required_outcome="정보 검색 결과를 바탕으로 응답 생성",
+            reason="keyword:info_request",
+        )
+
+    if is_small_talk_text(normalized):
+        return RouteDecision(
+            task_type=TaskType.SMALL_TALK.value,
+            intent=Intent.SMALL_TALK.value,
+            entities=base_entities,
+            problem_definition="환자가 일반 대화 또는 정서적 대화를 요청했다.",
+            required_outcome="자연어 응답 생성",
+            reason="keyword:small_talk",
+        )
+
+    return None
+
+
+def is_object_delivery_text(text: str) -> bool:
+    normalized = normalize_text(text)
+    if (
+        is_info_request_text(normalized)
+        or is_staff_message_text(normalized)
+        or is_nurse_call_text(normalized)
+        or is_small_talk_text(normalized)
+    ):
+        return False
+    if any(keyword in normalized for keyword in DELIVERY_KEYWORDS):
+        return bool(extract_target_object(normalized))
+    return any(normalized.endswith(suffix) for suffix in GENERIC_DELIVERY_SUFFIXES) and bool(
+        extract_target_object(normalized)
+    )
+
+
+def needs_recent_context(text: str) -> bool:
+    normalized = normalize_text(text)
+    return any(keyword in normalized for keyword in CONTEXT_REFERENCE_KEYWORDS)
+
+
+def has_context_reference(text: str) -> bool:
+    return needs_recent_context(text)
+
+
+def is_context_reference_delivery_text(text: str) -> bool:
+    normalized = normalize_text(text)
+    return needs_recent_context(normalized) and any(
+        keyword in normalized for keyword in (*DELIVERY_KEYWORDS, *GENERIC_DELIVERY_SUFFIXES)
+    )
+
+
+def extract_target_object(text: str) -> str:
+    candidate = normalize_text(text)
+    for token in DELIVERY_REMOVE_TOKENS:
+        candidate = candidate.replace(token, " ")
+    for particle in PARTICLES:
+        candidate = candidate.replace(particle, " ")
+    return normalize_text(candidate)
+
+
+def is_emergency_stop_text(text: str) -> bool:
+    normalized = normalize_text(text).lower().strip(" .,!?\t\r\n")
+    if normalized in STOP_KEYWORDS:
+        return True
+    tokens = normalized.split()
+    if 1 < len(tokens) <= 3 and tokens[-1] in STOP_KEYWORDS:
+        return True
+    return False
+
+
+def is_nurse_call_text(text: str) -> bool:
+    return any(keyword in text for keyword in NURSE_CALL_KEYWORDS)
+
+
+def is_staff_message_text(text: str) -> bool:
+    if is_info_request_text(text):
+        return False
+    if not any(keyword in text for keyword in STAFF_MESSAGE_KEYWORDS):
+        return False
+    return bool(extract_staff_message_content(text))
+
+
+def is_info_request_text(text: str) -> bool:
+    return any(keyword in text for keyword in INFO_KEYWORDS) and any(
+        keyword in text for keyword in INFO_REQUEST_KEYWORDS
+    )
+
+
+def is_small_talk_text(text: str) -> bool:
+    return any(keyword in text for keyword in SMALL_TALK_KEYWORDS)
+
+
+def extract_staff_message_content(text: str) -> str:
+    candidate = normalize_text(text)
+    for keyword in STAFF_MESSAGE_KEYWORDS:
+        candidate = candidate.replace(keyword, " ")
+    return normalize_text(candidate)
+
+
+def normalize_text(text: str) -> str:
+    return " ".join(text.strip().split())

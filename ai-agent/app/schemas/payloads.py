@@ -9,15 +9,17 @@ from app.schemas.enums import Intent, SystemControlCommand, TaskType
 
 
 class RobotTaskPayload(CamelModel):
-    # TODO: Spring/Control PC 실행 계약 확정 후 robot task 세부 필드를 보강한다.
     request_id: str
     session_id: str
     patient_id: str
-    task_type: Literal["DELIVER_OBJECT", "RETURN_HOME"]
+    task_type: Literal["ROBOT_ACTION"]
+    intent: Literal["DELIVER_OBJECT", "RETURN_HOME"]
     target_object: str | None = None
-    command: Literal["RETURN_HOME"] | None = None
-    object_id: str | None = None
-    policy_version: str | None = None
+    target_location_hint: str | None = None
+    handover_target_location: str | None = None
+    urgency: str
+    mission_id: str | None = None
+    policy_info: dict[str, Any] | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -25,21 +27,30 @@ class RequestRecordPayload(CamelModel):
     request_id: str
     session_id: str
     patient_id: str
-    utterance: str
     task_type: TaskType
     intent: Intent
+    mission_type: str
+    original_utterance: str
     target_object: str | None = None
     normalized_target_object: str | None = None
+    urgency: str
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
 class StaffPayload(CamelModel):
-    # TODO: 의료진 메시지 severity/category 필드가 확정되면 명시 enum으로 분리한다.
     request_id: str
     session_id: str
     patient_id: str
-    message: str
+    task_type: Literal["STAFF_MESSAGE"]
+    intent: Literal["SAVE_STAFF_MESSAGE"]
+    message_type: str
+    category: str
+    raw_text: str
+    content: str
     body_part: str | None = None
+    urgency: str
+    original_utterance: str
+    target_role: str
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -47,7 +58,11 @@ class NurseCallPayload(CamelModel):
     request_id: str
     session_id: str
     patient_id: str
+    task_type: Literal["NURSE_CALL"]
+    intent: Literal["CALL_NURSE"]
     reason: str
+    urgency: str
+    original_utterance: str
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -55,8 +70,12 @@ class SystemControlPayload(CamelModel):
     request_id: str
     session_id: str
     patient_id: str
-    command: SystemControlCommand
-    source: Literal["PATIENT_UTTERANCE"]
+    task_type: Literal["SYSTEM_CONTROL"]
+    intent: Literal["EMERGENCY_STOP"]
+    control_type: SystemControlCommand
+    reason: str
+    urgency: str
+    original_utterance: str
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 

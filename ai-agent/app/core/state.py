@@ -59,6 +59,20 @@ class AgentState(TypedDict, total=False):
     object_policy_loaded: bool
     object_policy_error: str | None
     used_tools: list[str]
+    latency: dict[str, Any]
+    llm_call_count: int
+    runtime_tool_call_count: int
+    fast_path_used: bool
+    fast_path_reason: str | None
+    light_path_used: bool
+    light_path_reason: str | None
+    reference_resolution_mode: str | None
+    response_model_used: str | None
+    response_generation_mode: str | None
+    response_model_elapsed_ms: int
+    response_timeout_fallback_used: bool
+    detected_intent: str | None
+    context_required: bool
     _started_monotonic: float
 
 
@@ -114,5 +128,19 @@ def initial_agent_state(request: AgentPlanRequest) -> AgentState:
         object_policy_loaded=False,
         object_policy_error=None,
         used_tools=[],
+        latency={},
+        llm_call_count=0,
+        runtime_tool_call_count=0,
+        fast_path_used=False,
+        fast_path_reason=None,
+        light_path_used=False,
+        light_path_reason=None,
+        reference_resolution_mode=None,
+        response_model_used=None,
+        response_generation_mode=None,
+        response_model_elapsed_ms=0,
+        response_timeout_fallback_used=False,
+        detected_intent=None,
+        context_required=True,
         _started_monotonic=time.perf_counter(),
     )

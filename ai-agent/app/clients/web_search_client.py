@@ -13,8 +13,7 @@ class MockWebSearchClient:
         query = payload.get("query", "")
         if "날씨" in query:
             answer = (
-                "오늘 날씨는 병원 시스템에서 확인한 뒤 안내가 필요해요. "
-                "현재는 테스트 응답으로 맑음으로 안내할게요."
+                "Mock 검색 결과 기준으로 오늘 날씨는 맑음이고, 낮 동안 큰 비 예보는 없어요."
             )
         else:
             answer = "요청하신 정보를 확인했어요. 현재는 Mock 검색 결과를 바탕으로 안내드려요."

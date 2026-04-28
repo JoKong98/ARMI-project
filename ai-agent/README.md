@@ -117,8 +117,14 @@ python -m ruff check .
 
 | 이름 | 설명 | 기본값 |
 | --- | --- | --- |
-| `LLM_PROVIDER` | LLM provider 선택. MVP는 mock 사용 | `mock` |
+| `LLM_PROVIDER` | LLM provider 선택. `mock`, `ollama_gemma`, `ollama_qwen` | `mock` |
 | `LLM_API_KEY` | 실제 LLM 연동 시 사용할 API key | 없음 |
+| `OLLAMA_BASE_URL` | Ollama API base URL | `http://localhost:11434` |
+| `OLLAMA_MODEL` | Ollama에서 사용할 실제 모델명. Ollama provider 사용 시 필수 | 없음 |
+| `OLLAMA_TIMEOUT_SECONDS` | Ollama chat timeout | `30` |
+| `OLLAMA_TEMPERATURE` | Ollama generation temperature | `0.1` |
+| `OLLAMA_TOP_P` | Ollama top_p | `0.9` |
+| `OLLAMA_THINK` | Ollama think 옵션 | `false` |
 | `SPRING_BASE_URL` | Spring Runtime Tool base URL | 없음 |
 | `SPRING_API_KEY` | Spring Runtime Tool 인증 key | 없음 |
 | `SPRING_API_KEY_HEADER` | Spring 인증 헤더명. `Authorization`이면 Bearer로 전송 | `Authorization` |
@@ -138,6 +144,34 @@ export SPRING_API_KEY=your-key
 ```
 
 `SPRING_API_KEY_HEADER=X-API-Key`로 설정하면 `X-API-Key: <SPRING_API_KEY>` 형태로 전송합니다.
+
+Ollama 서버 실행 예시:
+
+```bash
+CUDA_VISIBLE_DEVICES=1 nohup ollama serve > ~/ollama.log 2>&1 &
+```
+
+Gemma4 사용:
+
+```bash
+export LLM_PROVIDER=ollama_gemma
+export OLLAMA_BASE_URL=http://localhost:11434
+export OLLAMA_MODEL=gemma4:31b-it-q4_K_M
+```
+
+Qwen3 사용:
+
+```bash
+export LLM_PROVIDER=ollama_qwen
+export OLLAMA_BASE_URL=http://localhost:11434
+export OLLAMA_MODEL=qwen3:30b-a3b-instruct-2507-q4_K_M
+```
+
+Mock 사용:
+
+```bash
+export LLM_PROVIDER=mock
+```
 
 ## 7. API 명세
 
