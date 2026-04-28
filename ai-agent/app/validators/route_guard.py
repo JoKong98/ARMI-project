@@ -42,6 +42,16 @@ STAFF_MESSAGE_KEYWORDS = (
 INFO_KEYWORDS = ("날씨", "뉴스", "오늘 날짜", "날짜", "시간", "정보")
 INFO_REQUEST_KEYWORDS = ("알려", "말해", "검색", "몇 시", "몇시", "며칠")
 SMALL_TALK_KEYWORDS = ("심심해", "답답해", "이야기하자", "얘기하자", "대화하자", "말동무")
+CONTEXT_REFERENCE_KEYWORDS = (
+    "그거",
+    "저거",
+    "이거",
+    "아까 말한",
+    "방금 그거",
+    "방금",
+    "그 물건",
+    "저 물건",
+)
 DELIVERY_KEYWORDS = (
     "가져다줘",
     "가져다 줘",
@@ -159,6 +169,15 @@ def is_object_delivery_text(text: str) -> bool:
     return any(normalized.endswith(suffix) for suffix in GENERIC_DELIVERY_SUFFIXES) and bool(
         extract_target_object(normalized)
     )
+
+
+def needs_recent_context(text: str) -> bool:
+    normalized = normalize_text(text)
+    return any(keyword in normalized for keyword in CONTEXT_REFERENCE_KEYWORDS)
+
+
+def has_context_reference(text: str) -> bool:
+    return needs_recent_context(text)
 
 
 def extract_target_object(text: str) -> str:

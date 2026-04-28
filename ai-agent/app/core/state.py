@@ -59,6 +59,12 @@ class AgentState(TypedDict, total=False):
     object_policy_loaded: bool
     object_policy_error: str | None
     used_tools: list[str]
+    latency: dict[str, Any]
+    llm_call_count: int
+    runtime_tool_call_count: int
+    fast_path_used: bool
+    fast_path_reason: str | None
+    context_required: bool
     _started_monotonic: float
 
 
@@ -114,5 +120,11 @@ def initial_agent_state(request: AgentPlanRequest) -> AgentState:
         object_policy_loaded=False,
         object_policy_error=None,
         used_tools=[],
+        latency={},
+        llm_call_count=0,
+        runtime_tool_call_count=0,
+        fast_path_used=False,
+        fast_path_reason=None,
+        context_required=True,
         _started_monotonic=time.perf_counter(),
     )

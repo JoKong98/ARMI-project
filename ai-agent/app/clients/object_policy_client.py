@@ -31,6 +31,14 @@ class MockObjectPolicyClient:
                 "maxWeightGram": 200,
                 "handoverAllowed": True,
             },
+            {
+                "objectId": "OBJ-003",
+                "displayName": "휴지",
+                "aliases": ["휴지", "티슈"],
+                "category": "PERSONAL_ITEM",
+                "maxWeightGram": 100,
+                "handoverAllowed": True,
+            },
         ]
         self._dangerous_objects = [
             {

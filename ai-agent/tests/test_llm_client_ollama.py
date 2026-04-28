@@ -106,4 +106,43 @@ def test_complete_json_sends_ollama_chat_options_and_parses_response() -> None:
     assert captured["body"]["model"] == "qwen-test"
     assert captured["body"]["stream"] is False
     assert captured["body"]["think"] is False
-    assert captured["body"]["options"] == {"temperature": 0.2, "top_p": 0.8}
+    assert captured["body"]["keep_alive"] == "30m"
+    assert captured["body"]["options"] == {
+        "temperature": 0.2,
+        "top_p": 0.8,
+        "num_ctx": 2048,
+        "num_predict": 256,
+    }
+
+
+def test_ollama_option_env_values_are_sent_in_chat_payload(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, Any] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["body"] = json.loads(request.content.decode())
+        return httpx.Response(200, json={"message": {"content": '{"ok": true}'}})
+
+    monkeypatch.setenv("OLLAMA_NUM_CTX", "4096")
+    monkeypatch.setenv("OLLAMA_NUM_PREDICT", "128")
+    monkeypatch.setenv("OLLAMA_KEEP_ALIVE", "45m")
+    settings = Settings(llm_provider="ollama_qwen", ollama_model="qwen-test")
+    client = QwenOllamaLLMClient(
+        base_url=settings.ollama_base_url,
+        model=settings.ollama_model or "qwen-test",
+        timeout=settings.ollama_timeout_seconds,
+        temperature=settings.ollama_temperature,
+        top_p=settings.ollama_top_p,
+        think=settings.ollama_think,
+        num_ctx=settings.ollama_num_ctx,
+        num_predict=settings.ollama_num_predict,
+        keep_alive=settings.ollama_keep_alive,
+        transport=httpx.MockTransport(handler),
+    )
+
+    asyncio.run(client.complete_json([{"role": "user", "content": "test"}]))
+
+    assert captured["body"]["keep_alive"] == "45m"
+    assert captured["body"]["options"]["num_ctx"] == 4096
+    assert captured["body"]["options"]["num_predict"] == 128

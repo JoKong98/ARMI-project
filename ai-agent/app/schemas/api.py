@@ -32,6 +32,11 @@ class LoopMeta(CamelModel):
     used_tools: list[RuntimeTool]
     final_reason: FinalReason
     elapsed_ms: int
+    latency: dict[str, Any] = Field(default_factory=dict)
+    llm_call_count: int = 0
+    runtime_tool_call_count: int = 0
+    fast_path_used: bool = False
+    fast_path_reason: str | None = None
 
 
 class ErrorDetail(CamelModel):
@@ -88,6 +93,11 @@ def response_from_state(state: dict[str, Any]) -> AgentPlanResponse:
                 "used_tools": state.get("used_tools", []),
                 "final_reason": _final_reason_from_state(state),
                 "elapsed_ms": state.get("elapsed_ms", 0),
+                "latency": state.get("latency", {}),
+                "llm_call_count": state.get("llm_call_count", 0),
+                "runtime_tool_call_count": state.get("runtime_tool_call_count", 0),
+                "fast_path_used": state.get("fast_path_used", False),
+                "fast_path_reason": state.get("fast_path_reason"),
             },
             "error": error,
         }

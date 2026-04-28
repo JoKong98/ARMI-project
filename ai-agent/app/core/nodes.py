@@ -8,6 +8,14 @@ from collections.abc import Awaitable, Callable
 from typing import Any, TypeVar
 
 from app.builders.action_plan_builder import build_action_plan
+from app.builders.fast_path_builder import (
+    build_emergency_stop_response,
+    build_nurse_call_response,
+    build_object_not_registered_response,
+    build_policy_blocked_response,
+    build_robot_delivery_response,
+    build_staff_message_response,
+)
 from app.builders.payload_builder import build_payloads
 from app.builders.response_builder import build_response_text, safe_response_text
 from app.clients.llm_client import LLMJsonParseError
@@ -30,12 +38,30 @@ from app.validators.object_policy_validator import validate_object_policy_respon
 from app.validators.policy_guard import extract_direct_dangerous_object, is_direct_medical_request
 from app.validators.route_guard import (
     extract_target_object,
+    has_context_reference,
+    is_info_request_text,
     is_object_delivery_text,
+    is_small_talk_text,
+    needs_recent_context,
     route_override_for_text,
 )
 from app.validators.schema_validator import validate_payload_schema
 
 T = TypeVar("T")
+LATENCY_KEYS = (
+    "totalElapsedMs",
+    "stateInitMs",
+    "fastPathMs",
+    "contextFetchMs",
+    "objectPolicyMs",
+    "problemDefinitionLlmMs",
+    "planningLlmMs",
+    "actionSelectionLlmMs",
+    "payloadBuildMs",
+    "reflectionLlmMs",
+    "finalAnswerLlmMs",
+    "finalizationMs",
+)
 
 
 class GraphNodes:
@@ -44,29 +70,154 @@ class GraphNodes:
         self._thread_local = threading.local()
 
     def state_init(self, state: dict[str, Any]) -> dict[str, Any]:
+        node_start = time.perf_counter()
         normalized_text = " ".join(state["utterance"].strip().split())
         update = {
             **self._trace_update(state, "state_init"),
             "normalized_text": normalized_text,
+            "context_required": self._should_fetch_context(normalized_text),
         }
+        fast_start = time.perf_counter()
+        fast_update = self._fast_path_update({**state, **update})
+        fast_path_ms = self._elapsed_ms(fast_start)
+        if fast_update:
+            update = {
+                **update,
+                **fast_update,
+                "fast_path_used": True,
+                "context_required": False,
+                "latency": {
+                    **update.get("latency", {}),
+                    **fast_update.get("latency", {}),
+                    "fastPathMs": fast_path_ms,
+                },
+            }
+            return self._with_latency(state, update, "stateInitMs", node_start)
+
+        update["latency"] = {**update.get("latency", {}), "fastPathMs": fast_path_ms}
+        return self._with_latency(state, update, "stateInitMs", node_start)
+
+    def _fast_path_update(self, state: dict[str, Any]) -> dict[str, Any] | None:
+        normalized_text = state["normalized_text"]
         blocked_object = extract_direct_dangerous_object(normalized_text)
         if blocked_object:
-            blocked_state = {
-                **state,
-                **update,
-                "entities": {**state.get("entities", {}), "target_object": blocked_object},
-            }
             return {
-                **update,
-                **self._policy_block_update(blocked_state, "POLICY_BLOCKED"),
-                "problem_definition": "위험 물품 직접 전달 요청이 정책 가드에서 차단되었다.",
-                "required_outcome": "Spring actionPlan 생성 없이 환자 안내",
+                **build_policy_blocked_response(state, target_object=blocked_object),
+                "fast_path_reason": "policy_blocked_direct_dangerous_object",
+            }
+
+        if has_context_reference(normalized_text):
+            return None
+
+        decision = route_override_for_text(normalized_text, state.get("entities", {}))
+        if decision is None:
+            return None
+
+        if decision.intent == Intent.EMERGENCY_STOP.value:
+            return {
+                **build_emergency_stop_response(state),
+                "fast_path_reason": "emergency_stop_keyword",
+            }
+
+        if decision.intent == Intent.CALL_NURSE.value:
+            return {
+                **build_nurse_call_response(state),
+                "fast_path_reason": "nurse_call_keyword",
+            }
+
+        if decision.intent == Intent.SAVE_STAFF_MESSAGE.value:
+            return {
+                **build_staff_message_response(state),
+                "fast_path_reason": "staff_message_keyword",
+            }
+
+        if decision.intent != Intent.DELIVER_OBJECT.value:
+            return None
+
+        target_object = decision.entities.get("target_object") or extract_target_object(
+            normalized_text
+        )
+        if not target_object:
+            return None
+
+        policy_start = time.perf_counter()
+        policy_update = self._lookup_object_policy(state, target_object)
+        policy_ms = self._elapsed_ms(policy_start)
+        if policy_update.get("target_object_validation") == "ALLOWED":
+            return {
+                **build_robot_delivery_response(
+                    {**state, **policy_update},
+                    target_object=target_object,
+                    object_policy=policy_update["object_policy"],
+                ),
+                **self._used_tool_update(state, RuntimeTool.GET_OBJECT_POLICY.value),
+                "tool_results": policy_update.get("tool_results", state.get("tool_results", {})),
+                "object_policy": policy_update["object_policy"],
+                "object_policy_loaded": True,
+                "allowed_objects": policy_update.get("allowed_objects", []),
+                "dangerous_objects": policy_update.get("dangerous_objects", []),
+                "object_aliases": policy_update.get("object_aliases", []),
+                "target_object_validation": "ALLOWED",
+                "fast_path_reason": "object_delivery_keyword_allowed",
+                "latency": {"objectPolicyMs": policy_ms},
+            }
+
+        common_update = {
+            **self._used_tool_update(state, RuntimeTool.GET_OBJECT_POLICY.value),
+            "tool_results": policy_update.get("tool_results", state.get("tool_results", {})),
+            "object_policy": policy_update.get("object_policy"),
+            "object_policy_loaded": policy_update.get("object_policy_loaded", False),
+            "allowed_objects": policy_update.get("allowed_objects", []),
+            "dangerous_objects": policy_update.get("dangerous_objects", []),
+            "object_aliases": policy_update.get("object_aliases", []),
+            "target_object_validation": policy_update.get("target_object_validation"),
+            "latency": {"objectPolicyMs": policy_ms},
+        }
+        if policy_update.get("target_object_validation") == "DANGEROUS":
+            return {
+                **build_policy_blocked_response(state, target_object=target_object),
+                **common_update,
+                "fast_path_reason": "object_delivery_policy_dangerous",
+            }
+        if policy_update.get("target_object_validation") == "NOT_REGISTERED":
+            return {
+                **build_object_not_registered_response(state, target_object=target_object),
+                **common_update,
+                "fast_path_reason": "object_delivery_not_registered",
             }
         return {
-            **update,
+            **self._fallback_update(
+                state,
+                policy_update.get("error_code") or "OBJECT_POLICY_LOOKUP_FAILED",
+                policy_update.get("error_message") or "물품 정책을 확인하지 못했습니다.",
+                validation=policy_update.get("target_object_validation") or "ERROR",
+            ),
+            **common_update,
+            "task_type": TaskType.FALLBACK.value,
+            "intent": Intent.UNKNOWN.value,
+            "response_text": build_response_text(
+                {
+                    **state,
+                    "agent_state": AgentStateStatus.FALLBACK.value,
+                    "error_code": "OBJECT_NOT_REGISTERED",
+                }
+            ),
+            "fast_path_reason": "object_delivery_policy_error",
         }
 
     def get_recent_context(self, state: dict[str, Any]) -> dict[str, Any]:
+        node_start = time.perf_counter()
+        if state.get("fast_path_used") or not state.get("context_required", True):
+            return self._with_latency(
+                state,
+                {
+                    **self._trace_update(state, "get_recent_context"),
+                    "recent_context": state.get("recent_context", []),
+                },
+                "contextFetchMs",
+                node_start,
+            )
+
         payload = {
             "requestId": state["request_id"],
             "sessionId": state["session_id"],
@@ -82,7 +233,9 @@ class GraphNodes:
                 self.dependencies.context_client.get_recent_context,
                 payload,
             )
-            return {
+            return self._with_latency(
+                state,
+                {
                 **update,
                 "tool_results": self._tool_result_update(
                     state,
@@ -90,10 +243,15 @@ class GraphNodes:
                     result,
                 ),
                 "recent_context": result.get("recentContext", []) if result.get("success") else [],
-            }
+                },
+                "contextFetchMs",
+                node_start,
+            )
         except Exception as exc:  # Runtime context is helpful but not required for MVP planning.
             result = {"success": False, "error": str(exc)}
-            return {
+            return self._with_latency(
+                state,
+                {
                 **update,
                 "tool_results": self._tool_result_update(
                     state,
@@ -101,16 +259,31 @@ class GraphNodes:
                     result,
                 ),
                 "recent_context": [],
-            }
+                },
+                "contextFetchMs",
+                node_start,
+            )
 
     def problem_definition(self, state: dict[str, Any]) -> dict[str, Any]:
-        if state.get("agent_state") == AgentStateStatus.POLICY_BLOCKED.value:
-            return self._trace_update(state, "problem_definition")
+        node_start = time.perf_counter()
+        if (
+            state.get("fast_path_used")
+            or state.get("agent_state") == AgentStateStatus.POLICY_BLOCKED.value
+        ):
+            return self._with_latency(
+                state,
+                self._trace_update(state, "problem_definition"),
+                "problemDefinitionLlmMs",
+                node_start,
+            )
 
         try:
+            llm_start = time.perf_counter()
             analysis = self._call_async(self.dependencies.llm_client.analyze, state)
         except LLMJsonParseError as exc:
-            return {
+            return self._with_latency(
+                state,
+                {
                 **self._trace_update(state, "problem_definition"),
                 "problem_type": TaskType.FALLBACK.value,
                 "problem_definition": "LLM 응답을 JSON으로 해석하지 못했다.",
@@ -126,9 +299,16 @@ class GraphNodes:
                     str(exc),
                     validation="ERROR",
                 ),
-            }
+                **self._llm_count_update(state),
+                "latency": {"problemDefinitionLlmMs": self._elapsed_ms(llm_start)},
+                },
+                "problemDefinitionLlmMs",
+                node_start,
+            )
         except Exception as exc:
-            return {
+            return self._with_latency(
+                state,
+                {
                 **self._trace_update(state, "problem_definition"),
                 "problem_type": TaskType.FALLBACK.value,
                 "problem_definition": "LLM 호출에 실패했다.",
@@ -144,26 +324,53 @@ class GraphNodes:
                     str(exc),
                     validation="ERROR",
                 ),
-            }
+                **self._llm_count_update(state),
+                "latency": {"problemDefinitionLlmMs": self._elapsed_ms(llm_start)},
+                },
+                "problemDefinitionLlmMs",
+                node_start,
+            )
         guarded_analysis = self._route_guard_update(state, analysis)
-        return {
-            **self._trace_update(state, "problem_definition"),
-            **guarded_analysis,
-        }
+        return self._with_latency(
+            state,
+            {
+                **self._trace_update(state, "problem_definition"),
+                **guarded_analysis,
+                **self._llm_count_update(state),
+                "latency": {"problemDefinitionLlmMs": self._elapsed_ms(llm_start)},
+            },
+            "problemDefinitionLlmMs",
+            node_start,
+        )
 
     def planning(self, state: dict[str, Any]) -> dict[str, Any]:
+        node_start = time.perf_counter()
         update = self._trace_update(state, "planning")
-        if state.get("agent_state") == AgentStateStatus.POLICY_BLOCKED.value:
-            return {**update, "plan": []}
+        if (
+            state.get("fast_path_used")
+            or state.get("agent_state") == AgentStateStatus.POLICY_BLOCKED.value
+        ):
+            return self._with_latency(
+                state,
+                {**update, "plan": []},
+                "planningLlmMs",
+                node_start,
+            )
 
         if is_direct_medical_request(state["normalized_text"]):
-            return {
-                **update,
-                **self._policy_block_update(state, "POLICY_BLOCKED"),
-            }
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    **self._policy_block_update(state, "POLICY_BLOCKED"),
+                },
+                "planningLlmMs",
+                node_start,
+            )
 
         deterministic_plan = self._deterministic_plan(state)
         try:
+            llm_start = time.perf_counter()
             planning = self._call_async(
                 self.dependencies.llm_client.complete_json,
                 self._llm_messages(
@@ -174,10 +381,24 @@ class GraphNodes:
                 schema_name="planning",
             )
             plan = self._coerce_string_list(planning.get("plan"), deterministic_plan)
+            llm_update = self._llm_count_update(state)
+            llm_latency = self._elapsed_ms(llm_start)
         except Exception:
             plan = deterministic_plan
+            llm_update = self._llm_count_update(state)
+            llm_latency = self._elapsed_ms(llm_start)
 
-        return {**update, "plan": plan}
+        return self._with_latency(
+            state,
+            {
+                **update,
+                **llm_update,
+                "plan": plan,
+                "latency": {"planningLlmMs": llm_latency},
+            },
+            "planningLlmMs",
+            node_start,
+        )
 
     def _deterministic_plan(self, state: dict[str, Any]) -> list[str]:
         task_type = state.get("task_type")
@@ -203,13 +424,27 @@ class GraphNodes:
         return ["fallback response"]
 
     def action_selection(self, state: dict[str, Any]) -> dict[str, Any]:
+        node_start = time.perf_counter()
         update = self._trace_update(state, "action_selection")
+        if state.get("fast_path_used"):
+            return self._with_latency(
+                state,
+                {**update, "next_action": NextAction.FINAL.value},
+                "actionSelectionLlmMs",
+                node_start,
+            )
         if state.get("agent_state") == AgentStateStatus.POLICY_BLOCKED.value:
-            return {**update, "next_action": NextAction.FINAL.value}
+            return self._with_latency(
+                state,
+                {**update, "next_action": NextAction.FINAL.value},
+                "actionSelectionLlmMs",
+                node_start,
+            )
 
         deterministic_update = self._deterministic_action_selection(state)
         allowed_next_action = deterministic_update["next_action"]
         try:
+            llm_start = time.perf_counter()
             selection = self._call_async(
                 self.dependencies.llm_client.complete_json,
                 self._llm_messages(
@@ -223,14 +458,25 @@ class GraphNodes:
                 selection.get("next_action") or selection.get("nextAction"),
                 allowed_next_action,
             )
+            llm_update = self._llm_count_update(state)
+            llm_latency = self._elapsed_ms(llm_start)
         except Exception:
             selected_next_action = allowed_next_action
+            llm_update = self._llm_count_update(state)
+            llm_latency = self._elapsed_ms(llm_start)
 
-        return {
-            **update,
-            **deterministic_update,
-            "next_action": selected_next_action,
-        }
+        return self._with_latency(
+            state,
+            {
+                **update,
+                **deterministic_update,
+                **llm_update,
+                "next_action": selected_next_action,
+                "latency": {"actionSelectionLlmMs": llm_latency},
+            },
+            "actionSelectionLlmMs",
+            node_start,
+        )
 
     def _deterministic_action_selection(self, state: dict[str, Any]) -> dict[str, Any]:
         confidence = state.get("intent_confidence", 0.0)
@@ -273,11 +519,17 @@ class GraphNodes:
         return {"next_action": next_action}
 
     def fetch_object_policy(self, state: dict[str, Any]) -> dict[str, Any]:
+        node_start = time.perf_counter()
         update = self._trace_update(state, "fetch_object_policy")
         if state.get("intent") != Intent.DELIVER_OBJECT.value:
-            return update
+            return self._with_latency(state, update, "objectPolicyMs", node_start)
 
-        return self._object_policy_update(state, update)
+        return self._with_latency(
+            state,
+            self._object_policy_update(state, update),
+            "objectPolicyMs",
+            node_start,
+        )
 
     def _object_policy_update(
         self,
@@ -387,6 +639,54 @@ class GraphNodes:
             "entities": entities,
         }
 
+    def _lookup_object_policy(
+        self,
+        state: dict[str, Any],
+        candidate_object: str,
+    ) -> dict[str, Any]:
+        payload = {
+            "requestId": state["request_id"],
+            "sessionId": state["session_id"],
+            "patientId": state["patient_id"],
+            "candidateObject": candidate_object,
+            "metadata": state.get("metadata", {}),
+        }
+        try:
+            policy_response = self._call_async(
+                self.dependencies.object_policy_client.get_object_policy,
+                payload,
+            )
+        except Exception as exc:
+            return {
+                "object_policy_error": str(exc),
+                "object_policy_loaded": False,
+                "target_object_validation": "ERROR",
+                "error_code": "OBJECT_POLICY_LOOKUP_FAILED",
+                "error_message": "물품 정책을 확인하지 못했습니다.",
+            }
+
+        validation = validate_object_policy_response(policy_response)
+        return {
+            "object_policy": policy_response,
+            "tool_results": self._tool_result_update(
+                state,
+                RuntimeTool.GET_OBJECT_POLICY.value,
+                policy_response,
+            ),
+            "object_policy_loaded": bool(policy_response.get("success")),
+            "allowed_objects": policy_response.get("allowedObjects", []),
+            "dangerous_objects": policy_response.get("dangerousObjects", []),
+            "object_aliases": [
+                alias
+                for item in policy_response.get("allowedObjects", [])
+                + policy_response.get("dangerousObjects", [])
+                for alias in item.get("aliases", [])
+            ],
+            "target_object_validation": validation.validation,
+            "error_code": validation.error_code,
+            "error_message": validation.error_message,
+        }
+
     def internal_tool_execution(self, state: dict[str, Any]) -> dict[str, Any]:
         update = self._trace_update(state, "internal_tool_execution")
         if state.get("next_action") != NextAction.WEB_SEARCH.value:
@@ -422,17 +722,28 @@ class GraphNodes:
             }
 
     def payload_build(self, state: dict[str, Any]) -> dict[str, Any]:
+        node_start = time.perf_counter()
         update = self._trace_update(state, "payload_build")
         guarded_update = self._force_object_policy_before_action(state)
         if guarded_update:
             guarded_state = {**state, **guarded_update}
             if guarded_state.get("agent_state") == AgentStateStatus.POLICY_BLOCKED.value:
-                return {**update, **guarded_update}
+                return self._with_latency(
+                    state,
+                    {**update, **guarded_update},
+                    "payloadBuildMs",
+                    node_start,
+                )
             if guarded_state.get("agent_state") == AgentStateStatus.FALLBACK.value:
-                return {
-                    **update,
-                    **self._fallback_final_update(guarded_state),
-                }
+                return self._with_latency(
+                    state,
+                    {
+                        **update,
+                        **self._fallback_final_update(guarded_state),
+                    },
+                    "payloadBuildMs",
+                    node_start,
+                )
             state = guarded_state
 
         payloads = build_payloads(state)
@@ -441,12 +752,24 @@ class GraphNodes:
             action_plan = build_action_plan(state)
             validate_action_plan(action_plan, payloads)
         except ValueError as exc:
-            return {
-                **update,
-                **self._fallback_update(state, "ACTION_PLAN_INVALID", str(exc), validation="ERROR"),
-            }
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    **self._fallback_update(
+                        state,
+                        "ACTION_PLAN_INVALID",
+                        str(exc),
+                        validation="ERROR",
+                    ),
+                },
+                "payloadBuildMs",
+                node_start,
+            )
 
+        llm_update: dict[str, Any] = {}
         try:
+            llm_start = time.perf_counter()
             self._call_async(
                 self.dependencies.llm_client.complete_json,
                 self._llm_messages(
@@ -459,18 +782,30 @@ class GraphNodes:
                 ),
                 schema_name="payload_builder",
             )
+            llm_update = self._llm_count_update(state)
         except Exception as exc:
+            llm_update = self._llm_count_update(state)
             self._ignore_llm_error(exc)
 
-        return {
-            **update,
-            **payloads,
-            "action_plan": action_plan,
-            "response_text": build_response_text({**state, **payloads, "action_plan": action_plan}),
-            "agent_state": AgentStateStatus.SUCCESS.value,
-        }
+        del llm_start
+        return self._with_latency(
+            state,
+            {
+                **update,
+                **llm_update,
+                **payloads,
+                "action_plan": action_plan,
+                "response_text": build_response_text(
+                    {**state, **payloads, "action_plan": action_plan}
+                ),
+                "agent_state": AgentStateStatus.SUCCESS.value,
+            },
+            "payloadBuildMs",
+            node_start,
+        )
 
     def reflection(self, state: dict[str, Any]) -> dict[str, Any]:
+        node_start = time.perf_counter()
         update = self._trace_update(state, "reflection")
         max_loop_count = self.dependencies.settings.max_loop_count
         loop_count = min(state.get("loop_count", 0) + 1, max_loop_count)
@@ -480,7 +815,23 @@ class GraphNodes:
             AgentStateStatus.ERROR.value,
         }
         deterministic_should_retry = not deterministic_solved and loop_count < max_loop_count
+        if deterministic_solved:
+            reflection = {"isProblemSolved": True, "shouldRetry": False}
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    "loop_count": loop_count,
+                    "continue_loop": False,
+                    "next_action": NextAction.FINAL.value,
+                    "reflections": [*state.get("reflections", []), reflection],
+                },
+                "reflectionLlmMs",
+                node_start,
+            )
+
         try:
+            llm_start = time.perf_counter()
             reflection_result = self._call_async(
                 self.dependencies.llm_client.complete_json,
                 self._llm_messages(
@@ -503,13 +854,14 @@ class GraphNodes:
                 reflection_result.get("shouldRetry"),
                 deterministic_should_retry,
             )
+            llm_update = self._llm_count_update(state)
+            llm_latency = self._elapsed_ms(llm_start)
         except Exception:
             solved = deterministic_solved
             should_retry = deterministic_should_retry
+            llm_update = self._llm_count_update(state)
+            llm_latency = self._elapsed_ms(llm_start)
 
-        if deterministic_solved:
-            solved = True
-            should_retry = False
         if loop_count >= max_loop_count:
             should_retry = False
 
@@ -527,15 +879,23 @@ class GraphNodes:
             next_action = NextAction.FALLBACK.value
             continue_loop = False
 
-        return {
-            **update,
-            "loop_count": loop_count,
-            "continue_loop": continue_loop,
-            "next_action": next_action,
-            "reflections": reflections,
-        }
+        return self._with_latency(
+            state,
+            {
+                **update,
+                **llm_update,
+                "loop_count": loop_count,
+                "continue_loop": continue_loop,
+                "next_action": next_action,
+                "reflections": reflections,
+                "latency": {"reflectionLlmMs": llm_latency},
+            },
+            "reflectionLlmMs",
+            node_start,
+        )
 
     def final_answer(self, state: dict[str, Any]) -> dict[str, Any]:
+        node_start = time.perf_counter()
         update = self._trace_update(state, "final_answer")
         agent_state = (
             state.get("agent_state")
@@ -544,6 +904,7 @@ class GraphNodes:
         )
         fallback_response_text = build_response_text(state)
         try:
+            llm_start = time.perf_counter()
             response_text = self._call_async(
                 self.dependencies.llm_client.complete_text,
                 self._llm_messages(
@@ -552,14 +913,25 @@ class GraphNodes:
                     {"fallback_response_text": fallback_response_text},
                 ),
             )
+            llm_update = self._llm_count_update(state)
+            llm_latency = self._elapsed_ms(llm_start)
         except Exception:
             response_text = fallback_response_text
+            llm_update = self._llm_count_update(state)
+            llm_latency = self._elapsed_ms(llm_start)
 
-        return {
-            **update,
-            "response_text": self._safe_response_text(response_text, fallback_response_text),
-            "agent_state": agent_state,
-        }
+        return self._with_latency(
+            state,
+            {
+                **update,
+                **llm_update,
+                "response_text": self._safe_response_text(response_text, fallback_response_text),
+                "agent_state": agent_state,
+                "latency": {"finalAnswerLlmMs": llm_latency},
+            },
+            "finalAnswerLlmMs",
+            node_start,
+        )
 
     def fallback(self, state: dict[str, Any]) -> dict[str, Any]:
         update = self._trace_update(state, "fallback")
@@ -594,6 +966,7 @@ class GraphNodes:
         }
 
     def finalization(self, state: dict[str, Any]) -> dict[str, Any]:
+        node_start = time.perf_counter()
         update = self._trace_update(state, "finalization")
         final_state = {**state, **update}
         if not final_state.get("response_text"):
@@ -603,10 +976,19 @@ class GraphNodes:
             build_response_text(final_state),
         )
         elapsed_ms = int((time.perf_counter() - state.get("_started_monotonic", 0)) * 1000)
+        latency = self._complete_latency(
+            {
+                **state.get("latency", {}),
+                **final_state.get("latency", {}),
+                "finalizationMs": self._elapsed_ms(node_start),
+                "totalElapsedMs": elapsed_ms,
+            }
+        )
         return {
             **update,
             "response_text": final_state["response_text"],
             "elapsed_ms": elapsed_ms,
+            "latency": latency,
             "final_reason": self._final_reason(final_state),
             "continue_loop": False,
             "loop_count": min(
@@ -697,7 +1079,21 @@ class GraphNodes:
         return safe_response_text(response_text, fallback_response_text)
 
     @staticmethod
+    def _should_fetch_context(text: str) -> bool:
+        if needs_recent_context(text):
+            return True
+        if is_small_talk_text(text):
+            return True
+        if is_info_request_text(text):
+            return False
+        if route_override_for_text(text, {}) is not None:
+            return False
+        return True
+
+    @staticmethod
     def _route_guard_update(state: dict[str, Any], analysis: dict[str, Any]) -> dict[str, Any]:
+        if has_context_reference(state.get("normalized_text", state.get("utterance", ""))):
+            return analysis
         decision = route_override_for_text(
             state.get("normalized_text", state.get("utterance", "")),
             analysis.get("entities") if isinstance(analysis.get("entities"), dict) else {},
@@ -778,7 +1174,34 @@ class GraphNodes:
     def _used_tool_update(state: dict[str, Any], tool_name: str) -> dict[str, Any]:
         used_tools = GraphNodes._append_unique(state.get("used_tools", []), tool_name)
         tool_plan = GraphNodes._append_unique(state.get("tool_plan", []), tool_name)
-        return {"used_tools": used_tools, "tool_plan": tool_plan}
+        return {
+            "used_tools": used_tools,
+            "tool_plan": tool_plan,
+            "runtime_tool_call_count": state.get("runtime_tool_call_count", 0) + 1,
+        }
+
+    @staticmethod
+    def _llm_count_update(state: dict[str, Any], count: int = 1) -> dict[str, int]:
+        return {"llm_call_count": state.get("llm_call_count", 0) + count}
+
+    @staticmethod
+    def _with_latency(
+        state: dict[str, Any],
+        update: dict[str, Any],
+        key: str,
+        started_at: float,
+    ) -> dict[str, Any]:
+        latency = {**state.get("latency", {}), **update.get("latency", {})}
+        latency[key] = GraphNodes._elapsed_ms(started_at)
+        return {**update, "latency": latency}
+
+    @staticmethod
+    def _complete_latency(latency: dict[str, Any]) -> dict[str, Any]:
+        return {key: int(latency.get(key, 0) or 0) for key in LATENCY_KEYS}
+
+    @staticmethod
+    def _elapsed_ms(started_at: float) -> int:
+        return int((time.perf_counter() - started_at) * 1000)
 
     @staticmethod
     def _tool_result_update(

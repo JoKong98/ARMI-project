@@ -45,6 +45,13 @@ class Settings:
     )
     ollama_top_p: float = field(default_factory=lambda: _env_float("OLLAMA_TOP_P", 0.9))
     ollama_think: bool = field(default_factory=lambda: _env_bool("OLLAMA_THINK", False))
+    ollama_num_ctx: int = field(default_factory=lambda: _env_int("OLLAMA_NUM_CTX", 2048))
+    ollama_num_predict: int = field(
+        default_factory=lambda: _env_int("OLLAMA_NUM_PREDICT", 256)
+    )
+    ollama_keep_alive: str = field(
+        default_factory=lambda: os.getenv("OLLAMA_KEEP_ALIVE", "30m")
+    )
 
 
 @dataclass(frozen=True)

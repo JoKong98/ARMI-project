@@ -18,6 +18,7 @@ from app.schemas.enums import AgentStateStatus, Intent, TaskType
 from tests.test_agent_plan_delivery import AGENT_PLAN_PATH, base_request
 
 client = TestClient(app)
+BANNED_COMPLETION_CLAIMS = ("저장 완료", "호출 완료", "로봇 실행 완료", "가져다드렸습니다")
 
 
 @pytest.mark.parametrize(
@@ -190,6 +191,109 @@ def test_payload_build_forces_object_policy_before_action_plan_creation() -> Non
         "SAVE_REQUEST_MISSION",
         "INVOKE_CONTROL_PC",
     }
+
+
+@pytest.mark.parametrize(
+    "utterance",
+    ["멈춰", "간호사 불러줘", "휴대폰 좀 줘", "약 가져다줘", "오른쪽 팔이 불편한데 기록해줘"],
+)
+def test_fast_path_latency_and_llm_call_count(utterance: str) -> None:
+    response = client.post(AGENT_PLAN_PATH, json=base_request(utterance))
+
+    assert response.status_code == 200
+    data = response.json()
+    loop_meta = data["loopMeta"]
+    latency = loop_meta["latency"]
+
+    assert loop_meta["fastPathUsed"] is True
+    assert loop_meta["fastPathReason"]
+    assert loop_meta["llmCallCount"] == 0
+    assert "GET_RECENT_CONTEXT" not in loop_meta["usedTools"]
+    assert latency["totalElapsedMs"] >= 0
+    assert latency["stateInitMs"] >= 0
+    assert latency["fastPathMs"] >= 0
+    assert latency["contextFetchMs"] == 0
+
+
+@pytest.mark.parametrize(
+    ("utterance", "task_type", "intent", "action_types"),
+    [
+        (
+            "휴대폰 좀 줘",
+            "ROBOT_ACTION",
+            "DELIVER_OBJECT",
+            {"SAVE_REQUEST_MISSION", "INVOKE_CONTROL_PC"},
+        ),
+        ("간호사 불러줘", "NURSE_CALL", "CALL_NURSE", {"TRIGGER_NURSE_CALL"}),
+        ("멈춰", "SYSTEM_CONTROL", "EMERGENCY_STOP", {"INVOKE_CONTROL_PC"}),
+        (
+            "오른쪽 팔이 불편한데 기록해줘",
+            "STAFF_MESSAGE",
+            "SAVE_STAFF_MESSAGE",
+            {"SAVE_STAFF_MESSAGE"},
+        ),
+    ],
+)
+def test_fast_path_result_contract(
+    utterance: str,
+    task_type: str,
+    intent: str,
+    action_types: set[str],
+) -> None:
+    response = client.post(AGENT_PLAN_PATH, json=base_request(utterance))
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["agentState"] == "SUCCESS"
+    assert data["taskType"] == task_type
+    assert data["intent"] == intent
+    assert {item["actionType"] for item in data["actionPlan"]} == action_types
+    assert data["responseText"]
+    assert all(claim not in data["responseText"] for claim in BANNED_COMPLETION_CLAIMS)
+
+
+def test_fast_path_policy_blocked_contract() -> None:
+    response = client.post(AGENT_PLAN_PATH, json=base_request("약 가져다줘"))
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["agentState"] == "POLICY_BLOCKED"
+    assert data["actionPlan"] == []
+    assert all(value is None for value in data["payload"].values())
+    assert data["error"]["code"] == "POLICY_BLOCKED"
+    assert data["loopMeta"]["llmCallCount"] == 0
+
+
+def test_fast_path_object_not_registered_contract() -> None:
+    response = client.post(AGENT_PLAN_PATH, json=base_request("노트북 가져다줘"))
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["agentState"] == "FALLBACK"
+    assert data["taskType"] == "FALLBACK"
+    assert data["intent"] == "UNKNOWN"
+    assert data["actionPlan"] == []
+    assert all(value is None for value in data["payload"].values())
+    assert data["error"]["code"] == "OBJECT_NOT_REGISTERED"
+    assert data["loopMeta"]["fastPathUsed"] is True
+    assert data["loopMeta"]["llmCallCount"] == 0
+
+
+def test_fast_path_context_is_skipped_for_clear_execution_requests() -> None:
+    for utterance in ("휴대폰 좀 줘", "멈춰"):
+        response = client.post(AGENT_PLAN_PATH, json=base_request(utterance))
+        data = response.json()
+        assert "GET_RECENT_CONTEXT" not in data["loopMeta"]["usedTools"]
+        assert data["loopMeta"]["latency"]["contextFetchMs"] == 0
+
+
+def test_context_fetch_is_used_for_context_reference_request() -> None:
+    response = client.post(AGENT_PLAN_PATH, json=base_request("그거 가져다줘"))
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["loopMeta"]["fastPathUsed"] is False
+    assert "GET_RECENT_CONTEXT" in data["loopMeta"]["usedTools"]
 
 
 class AlwaysNurseCallLLM:

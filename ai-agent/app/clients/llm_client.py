@@ -197,6 +197,9 @@ class BaseOllamaLLMClient:
         temperature: float,
         top_p: float,
         think: bool,
+        num_ctx: int = 2048,
+        num_predict: int = 256,
+        keep_alive: str = "30m",
         transport: httpx.AsyncBaseTransport | httpx.BaseTransport | None = None,
     ) -> None:
         self._base_url = base_url.rstrip("/")
@@ -205,6 +208,9 @@ class BaseOllamaLLMClient:
         self._temperature = temperature
         self._top_p = top_p
         self._think = think
+        self._num_ctx = num_ctx
+        self._num_predict = num_predict
+        self._keep_alive = keep_alive
         self._transport = transport
 
     @property
@@ -253,9 +259,12 @@ class BaseOllamaLLMClient:
             "messages": self._with_system_instruction(messages, json_mode=json_mode),
             "stream": False,
             "think": self._think,
+            "keep_alive": self._keep_alive,
             "options": {
                 "temperature": self._temperature,
                 "top_p": self._top_p,
+                "num_ctx": self._num_ctx,
+                "num_predict": self._num_predict,
             },
         }
         client_kwargs: dict[str, Any] = {"timeout": self._timeout}
@@ -305,6 +314,9 @@ def get_llm_client(settings: Any) -> BaseLLMClient:
             temperature=settings.ollama_temperature,
             top_p=settings.ollama_top_p,
             think=settings.ollama_think,
+            num_ctx=settings.ollama_num_ctx,
+            num_predict=settings.ollama_num_predict,
+            keep_alive=settings.ollama_keep_alive,
         )
     if provider == "ollama_gemma":
         model = _ollama_model(settings)
@@ -315,6 +327,9 @@ def get_llm_client(settings: Any) -> BaseLLMClient:
             temperature=settings.ollama_temperature,
             top_p=settings.ollama_top_p,
             think=settings.ollama_think,
+            num_ctx=settings.ollama_num_ctx,
+            num_predict=settings.ollama_num_predict,
+            keep_alive=settings.ollama_keep_alive,
         )
     raise ValueError(f"Unsupported LLM_PROVIDER: {settings.llm_provider}")
 

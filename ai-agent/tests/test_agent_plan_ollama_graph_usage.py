@@ -76,8 +76,8 @@ def test_agent_plan_route_uses_selected_ollama_client(
     assert (client_cls, "problem_definition") in calls
     assert (client_cls, "planning") in calls
     assert (client_cls, "action_selection") in calls
-    assert (client_cls, "reflection") in calls
     assert (client_cls, "complete_text") in calls
+    assert (client_cls, "reflection") not in calls
 
 
 def test_payload_build_uses_complete_json(
@@ -119,7 +119,7 @@ def test_payload_build_uses_complete_json(
     monkeypatch.setattr(QwenOllamaLLMClient, "complete_json", complete_json)
 
     client = TestClient(create_app())
-    response = client.post(AGENT_PLAN_PATH, json=base_request("휴대폰 줘"))
+    response = client.post(AGENT_PLAN_PATH, json=base_request("그거 가져다줘"))
 
     assert response.status_code == 200
     assert response.json()["agentState"] == "SUCCESS"
