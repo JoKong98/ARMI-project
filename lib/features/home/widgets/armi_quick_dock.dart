@@ -1,12 +1,10 @@
 import 'package:flutter/material.dart';
 
-import '../../../theme/armi_colors.dart';
 import '../models/quick_request.dart';
 import 'animated_pressable.dart';
 import 'armi_screen_metrics.dart';
+import '../../../theme/armi_colors.dart';
 
-/// 하단 원형 quick action dock.
-/// 자주 쓰는 요청 버튼 4개 + 직접 입력 1개.
 class ArmiQuickDock extends StatelessWidget {
   const ArmiQuickDock({
     super.key,

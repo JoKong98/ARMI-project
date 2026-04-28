@@ -9,7 +9,7 @@ class ArmiTopBar extends StatelessWidget {
     super.key,
     required this.metrics,
     required this.onNurseCallTap,
-    this.roomLabel = '행복병원  501호',
+    this.roomLabel = '행복병원 501호',
     this.statusLabel = '간호 스테이션 연결됨',
   });
 

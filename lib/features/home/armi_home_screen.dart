@@ -1,7 +1,8 @@
-import 'dart:async';
+﻿import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../voice/armi_voice_page.dart';
 import '../../theme/armi_colors.dart';
 import 'models/armi_flow_screen.dart';
 import 'models/assistant_ui_state.dart';
@@ -16,16 +17,6 @@ import 'widgets/armi_screen_metrics.dart';
 import 'widgets/armi_status_card.dart';
 import 'widgets/armi_top_bar.dart';
 
-/// ARMI 메인 컨테이너.
-/// 모든 화면 상태를 [ArmiFlowScreen]으로 전환하며, 화면 전환은 AnimatedSwitcher로
-/// 일관된 fade + slide-up 트랜지션을 사용한다.
-///
-/// Mock 흐름:
-///   home → listening → confirming → progress(자동 단계 전환) → completed → home
-///   listening 도중 취소 → home
-///   directInput → progress (확인 후) → completed
-///   요청 실패/잘못 들음 → retry → listening 또는 directInput
-///   nurse call → emergency → 호출 취소로 home 복귀
 class ArmiHomeScreen extends StatefulWidget {
   const ArmiHomeScreen({super.key});
 
@@ -55,8 +46,6 @@ class _ArmiHomeScreenState extends State<ArmiHomeScreen> {
     super.dispose();
   }
 
-  // ── 상태 전환 ──────────────────────────────────────────────────────────────
-
   void _setScreen(ArmiFlowScreen next) {
     _autoTimer?.cancel();
     setState(() => _screen = next);
@@ -72,12 +61,12 @@ class _ArmiHomeScreenState extends State<ArmiHomeScreen> {
   }
 
   void _openListening() {
-    _setScreen(ArmiFlowScreen.listening);
-    // Mock: 1.6s 후 인식 완료된 것처럼 confirming으로
-    _autoTimer = Timer(const Duration(milliseconds: 1600), () {
-      if (!mounted) return;
-      _openConfirming(QuickRequest.water); // 데모용 기본값
-    });
+    _autoTimer?.cancel();
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => const ArmiVoicePage(),
+      ),
+    );
   }
 
   void _openConfirming(QuickRequest req) {
@@ -116,7 +105,6 @@ class _ArmiHomeScreenState extends State<ArmiHomeScreen> {
   void _openCompleted() {
     _autoTimer?.cancel();
     setState(() => _screen = ArmiFlowScreen.completed);
-    // 자동 홈 복귀 (3.0s)
     _autoTimer = Timer(const Duration(milliseconds: 3000), () {
       if (!mounted) return;
       _goHome();
@@ -135,10 +123,9 @@ class _ArmiHomeScreenState extends State<ArmiHomeScreen> {
       _openRetry();
       return;
     }
-    _openConfirming(QuickRequest.directInput);
+    _request = QuickRequest.directInput;
+    _startProgress();
   }
-
-  // ── 빌드 ──────────────────────────────────────────────────────────────────
 
   QuickRequest get _activeRequest => _request ?? QuickRequest.water;
 
@@ -257,8 +244,6 @@ class _ArmiHomeScreenState extends State<ArmiHomeScreen> {
   }
 }
 
-// ── 화면별 body ──────────────────────────────────────────────────────────────
-
 class _HomeBody extends StatelessWidget {
   const _HomeBody({
     required this.metrics,
@@ -280,7 +265,8 @@ class _HomeBody extends StatelessWidget {
           child: ArmiHeroSection(
             metrics: metrics,
             state: AssistantUiState.idle,
-            headline: '무엇이\n필요하세요?',
+            headline: '무엇을\n도와드릴까요?',
+            subtitle: '말로 요청하거나 버튼을 눌러주세요',
             primaryAction: PrimaryActionButton(
               metrics: metrics,
               label: '말로 요청하기',
@@ -321,10 +307,10 @@ class _ListeningBody extends StatelessWidget {
             metrics: metrics,
             state: AssistantUiState.listening,
             headline: '듣고 있어요',
-            subtitle: '천천히 말씀해 주세요',
+            subtitle: '천천히 말씀해 주세요.',
             helper: ArmiHelperChip(
               metrics: metrics,
-              label: '예: 물 가져다줘',
+              label: '예: 물 좀 가져다줘',
               icon: Icons.chat_bubble_outline_rounded,
             ),
           ),
@@ -366,7 +352,7 @@ class _ConfirmingBody extends StatelessWidget {
             metrics: metrics,
             state: AssistantUiState.thinking,
             headline: '이 요청이\n맞나요?',
-            subtitle: '확인 후 바로 도와드릴게요',
+            subtitle: '확인 후 바로 전달할게요.',
             compactCharacter: true,
           ),
         ),
@@ -401,7 +387,7 @@ class _ProgressBody extends StatelessWidget {
           child: ArmiHeroSection(
             metrics: metrics,
             state: AssistantUiState.yes,
-            headline: '조심히\n도와드리는 중이에요',
+            headline: request.progressHeadline,
             subtitle: request.progressSubtitle,
             compactCharacter: true,
           ),
@@ -444,7 +430,7 @@ class _CompletedBody extends StatelessWidget {
         SizedBox(height: metrics.sectionGap),
         ArmiCompletedCheck(
           metrics: metrics,
-          message: '필요한 게 더 있으신가요?',
+          message: '요청한 내용을 처리했어요.',
         ),
         SizedBox(height: metrics.sectionGap),
         SingleActionButton(
@@ -480,7 +466,7 @@ class _DirectInputBody extends StatelessWidget {
             metrics: metrics,
             state: AssistantUiState.thinking,
             headline: '직접 입력',
-            subtitle: '원하시는 내용을 천천히 적어 주세요',
+            subtitle: '원하시는 내용을 천천히 적어 주세요.',
             compactCharacter: true,
           ),
         ),
@@ -521,14 +507,14 @@ class _RetryBody extends StatelessWidget {
             metrics: metrics,
             state: AssistantUiState.jump,
             headline: '다시 확인이\n필요해요',
-            subtitle: '요청을 정확히 듣지 못했어요',
+            subtitle: '요청을 정확하게 듣지 못했어요.',
             compactCharacter: true,
           ),
         ),
         SizedBox(height: metrics.sectionGap),
         ArmiPromptCard(
           metrics: metrics,
-          label: '한 번만 다시 천천히 말씀해 주세요',
+          label: '한 번만 더 천천히 말씀해 주세요.',
           icon: Icons.mic_none_rounded,
           tintColor: ArmiColors.warning,
           tintSoft: const Color(0xFFFFF4E0),
@@ -564,14 +550,14 @@ class _EmergencyBody extends StatelessWidget {
             metrics: metrics,
             state: AssistantUiState.alert,
             headline: '간호사를\n호출하고 있어요',
-            subtitle: '잠시만 기다려 주세요',
+            subtitle: '잠시만 기다려 주세요.',
             compactCharacter: true,
           ),
         ),
         SizedBox(height: metrics.sectionGap),
         ArmiPromptCard(
           metrics: metrics,
-          label: '가장 가까운 병동으로 알림을 보냈어요',
+          label: '가장 가까운 병동으로 알림을 보내고 있어요.',
           icon: Icons.notifications_active_rounded,
           tintColor: ArmiColors.nurseCall,
           tintSoft: const Color(0xFFFFEBEE),

@@ -1,0 +1,43 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python -c ' *)",
+      "PowerShell(python \"C:\\\\Users\\\\SSAFY\\\\Downloads\\\\add_speaking.py\")",
+      "PowerShell(python \"C:\\\\Users\\\\SSAFY\\\\Downloads\\\\verify_speaking.py\")",
+      "PowerShell(python \"C:\\\\Users\\\\SSAFY\\\\Downloads\\\\pack_lottie.py\")",
+      "PowerShell(Copy-Item \"C:\\\\Users\\\\SSAFY\\\\Downloads\\\\AI_robo_speaking.lottie\" \"C:\\\\Users\\\\SSAFY\\\\Desktop\\\\S14P31A208\\\\assets\\\\animations\\\\armi_robot.lottie\" -Force)",
+      "PowerShell(Copy-Item \"C:\\\\Users\\\\SSAFY\\\\Downloads\\\\AI_robo_speaking.json\" \"C:\\\\Users\\\\SSAFY\\\\Desktop\\\\S14P31A208\\\\assets\\\\animations\\\\armi_robot.json\" -Force)",
+      "PowerShell(python \"C:\\\\Users\\\\SSAFY\\\\Downloads\\\\diagnose_speaking.py\")",
+      "PowerShell(python \"C:\\\\Users\\\\SSAFY\\\\Downloads\\\\diagnose2.py\" 2>&1)",
+      "PowerShell(head -80)",
+      "PowerShell(python \"C:\\\\Users\\\\SSAFY\\\\Downloads\\\\diagnose3.py\")",
+      "PowerShell(python \"C:\\\\Users\\\\SSAFY\\\\Downloads\\\\diagnose4.py\")",
+      "PowerShell(python \"C:\\\\Users\\\\SSAFY\\\\Downloads\\\\fix_speaking_body.py\")",
+      "PowerShell(python \"C:\\\\Users\\\\SSAFY\\\\Downloads\\\\fix_no_eyes.py\")",
+      "PowerShell(python \"C:\\\\Users\\\\SSAFY\\\\Downloads\\\\check_segments.py\")",
+      "PowerShell(python \"C:\\\\Users\\\\SSAFY\\\\Downloads\\\\split_animations.py\")",
+      "Bash(flutter pub *)",
+      "Bash(flutter devices *)",
+      "Bash(flutter run *)",
+      "Bash(C:\\\\Users\\\\SSAFY\\\\AppData\\\\Local\\\\Android\\\\sdk\\\\platform-tools\\\\adb.exe kill-server *)",
+      "Bash(Start-Sleep -Seconds 2)",
+      "Bash(C:\\\\Users\\\\SSAFY\\\\AppData\\\\Local\\\\Android\\\\sdk\\\\platform-tools\\\\adb.exe start-server *)",
+      "PowerShell(& \"C:\\\\Users\\\\SSAFY\\\\AppData\\\\Local\\\\Android\\\\sdk\\\\platform-tools\\\\adb.exe\" kill-server)",
+      "PowerShell(& \"C:\\\\Users\\\\SSAFY\\\\AppData\\\\Local\\\\Android\\\\sdk\\\\platform-tools\\\\adb.exe\" start-server)",
+      "PowerShell(& \"C:\\\\Users\\\\SSAFY\\\\AppData\\\\Local\\\\Android\\\\sdk\\\\platform-tools\\\\adb.exe\" devices)",
+      "PowerShell(python \"C:\\\\Users\\\\SSAFY\\\\Downloads\\\\split_optimize_v2.py\")",
+      "Bash(flutter analyze *)",
+      "PowerShell(python \"C:\\\\Users\\\\SSAFY\\\\Downloads\\\\check_lottie.py\" 2>&1)",
+      "PowerShell(python \"C:\\\\Users\\\\SSAFY\\\\Downloads\\\\check_lottie2.py\" 2>&1)",
+      "PowerShell(python \"C:\\\\Users\\\\SSAFY\\\\Downloads\\\\fix_lottie_json.py\")",
+      "Bash(Get-Content \"C:\\\\Users\\\\SSAFY\\\\AppData\\\\Local\\\\Temp\\\\claude\\\\C--Users-SSAFY-Desktop-S14P31A208\\\\a7e06db5-1afa-4d10-8108-3cbb252a7437\\\\tasks\\\\b217p3098.output\" -Wait)",
+      "Bash(Select-String --line-buffered -Pattern \"flutter|error|Error|Exception|lottie|Lottie|Running|Launched|Syncing|Installing|Connecting|double|beginArray|frames|✓|✗|Finished\")",
+      "PowerShell(python \"C:\\\\Users\\\\SSAFY\\\\Downloads\\\\check_ip_op.py\")",
+      "PowerShell(python \"C:\\\\Users\\\\SSAFY\\\\Downloads\\\\prepare_robot_json.py\")",
+      "Bash(python \"C:\\\\Users\\\\SSAFY\\\\Downloads\\\\split_lottie.py\")",
+      "Bash(dir \"C:\\\\Users\\\\SSAFY\\\\Desktop\\\\S14P31A208\\\\assets\\\\animations\\\\\" /b)",
+      "Bash(python3 -c ' *)",
+      "Bash(node -e ' *)"
+    ]
+  }
+}

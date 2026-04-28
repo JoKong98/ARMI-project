@@ -19,7 +19,7 @@ extension AssistantUiStateX on AssistantUiState {
       case AssistantUiState.idle:
         return '기본 대기';
       case AssistantUiState.yes:
-        return '기쁜 응답';
+        return '긍정 응답';
       case AssistantUiState.no:
         return '안내 응답';
       case AssistantUiState.alert:

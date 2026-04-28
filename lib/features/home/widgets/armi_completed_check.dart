@@ -4,14 +4,12 @@ import '../../../theme/armi_colors.dart';
 import 'armi_screen_metrics.dart';
 import 'armi_status_card.dart';
 
-/// 완료 상태 카드.
-/// 큰 체크 원이 한 번 부드럽게 등장 (scale + fade). 과한 축하 모션은 없음.
 class ArmiCompletedCheck extends StatefulWidget {
   const ArmiCompletedCheck({
     super.key,
     required this.metrics,
     required this.message,
-    this.subMessage = '필요한 게 더 있으면 다시 불러주세요',
+    this.subMessage = '추가로 필요한 것이 있으면 다시 불러주세요.',
   });
 
   final ArmiScreenMetrics metrics;

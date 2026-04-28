@@ -5,7 +5,6 @@ import 'animated_pressable.dart';
 import 'armi_screen_metrics.dart';
 import 'armi_status_card.dart';
 
-/// 인식한 요청을 큰 카드로 보여주고 예/아니오 선택을 받는 컴포넌트.
 class ArmiConfirmCard extends StatelessWidget {
   const ArmiConfirmCard({
     super.key,

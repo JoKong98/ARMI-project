@@ -44,15 +44,15 @@ extension QuickRequestX on QuickRequest {
   String get homePrompt {
     switch (this) {
       case QuickRequest.water:
-        return '물을 가져다줘';
+        return '물 좀 가져다줘';
       case QuickRequest.phone:
-        return '휴대폰을 가져다줘';
+        return '휴대폰 가져다줘';
       case QuickRequest.tissue:
-        return '티슈를 가져다줘';
+        return '티슈 가져다줘';
       case QuickRequest.towel:
-        return '수건을 가져다줘';
+        return '수건 가져다줘';
       case QuickRequest.directInput:
-        return '직접 입력';
+        return '직접 입력하기';
     }
   }
 
@@ -82,7 +82,7 @@ extension QuickRequestX on QuickRequest {
       case QuickRequest.towel:
         return '수건을 가져다드릴까요?';
       case QuickRequest.directInput:
-        return '입력하신 내용을\n전달해드릴까요?';
+        return '입력하신 내용을 전달할까요?';
     }
   }
 
@@ -97,22 +97,22 @@ extension QuickRequestX on QuickRequest {
       case QuickRequest.towel:
         return '수건을\n전달해드렸어요';
       case QuickRequest.directInput:
-        return '내용을\n전달했어요';
+        return '요청 내용을\n전달했어요';
     }
   }
 
   String get progressSubtitle {
     switch (this) {
       case QuickRequest.water:
-        return '곧 전달해드릴게요';
+        return '곧 전달해드릴게요.';
       case QuickRequest.phone:
-        return '병실에서 바로 찾아볼게요';
+        return '병실에서 바로 찾아볼게요.';
       case QuickRequest.tissue:
-        return '필요한 수량을 준비하고 있어요';
+        return '필요한 수량을 준비하고 있어요.';
       case QuickRequest.towel:
-        return '깨끗한 수건을 전달해드릴게요';
+        return '깨끗한 수건을 전달해드릴게요.';
       case QuickRequest.directInput:
-        return '입력하신 내용을 확인하고 있어요';
+        return '입력하신 내용을 확인하고 있어요.';
     }
   }
 

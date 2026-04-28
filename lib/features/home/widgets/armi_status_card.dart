@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../../../theme/armi_colors.dart';
 import 'armi_screen_metrics.dart';
 
-/// 라운드 + 부드러운 그림자가 있는 기본 표면 카드.
 class ArmiSurfaceCard extends StatelessWidget {
   const ArmiSurfaceCard({
     super.key,
@@ -40,7 +39,6 @@ class ArmiSurfaceCard extends StatelessWidget {
   }
 }
 
-/// 좌측 아이콘 원 + 우측 본문의 안내 카드.
 class ArmiPromptCard extends StatelessWidget {
   const ArmiPromptCard({
     super.key,
@@ -98,13 +96,12 @@ class ArmiPromptCard extends StatelessWidget {
   }
 }
 
-/// 직접 입력 텍스트 카드.
 class ArmiInputCard extends StatelessWidget {
   const ArmiInputCard({
     super.key,
     required this.metrics,
     required this.controller,
-    this.hint = '예: 어제 수술한 부위가 조금 아파요',
+    this.hint = '예: 어제 수술한 부위가 조금씩 아파요.',
   });
 
   final ArmiScreenMetrics metrics;
