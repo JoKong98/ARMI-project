@@ -139,6 +139,8 @@ class GraphNodes:
             return {
                 **build_policy_blocked_response(state, target_object=blocked_object),
                 "fast_path_reason": "policy_blocked_direct_dangerous_object",
+                "detected_intent": Intent.DELIVER_OBJECT.value,
+                "target_object_validation": "DANGEROUS",
             }
 
         if has_context_reference(normalized_text):
@@ -194,6 +196,7 @@ class GraphNodes:
                 "object_aliases": policy_update.get("object_aliases", []),
                 "target_object_validation": "ALLOWED",
                 "fast_path_reason": "object_delivery_keyword_allowed",
+                "detected_intent": Intent.DELIVER_OBJECT.value,
                 "latency": {"objectPolicyMs": policy_ms},
             }
 
@@ -206,6 +209,7 @@ class GraphNodes:
             "dangerous_objects": policy_update.get("dangerous_objects", []),
             "object_aliases": policy_update.get("object_aliases", []),
             "target_object_validation": policy_update.get("target_object_validation"),
+            "detected_intent": Intent.DELIVER_OBJECT.value,
             "latency": {"objectPolicyMs": policy_ms},
         }
         if policy_update.get("target_object_validation") == "DANGEROUS":
@@ -808,6 +812,7 @@ class GraphNodes:
                 for alias in item.get("aliases", [])
             ],
             "target_object_validation": validation.validation,
+            "detected_intent": Intent.DELIVER_OBJECT.value,
         }
 
         if validation.status == AgentStateStatus.POLICY_BLOCKED:

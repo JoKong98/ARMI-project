@@ -2,7 +2,14 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
+from app.clients.llm_client import MockLLMClient
+from app.clients.object_policy_client import MockObjectPolicyClient
+from app.clients.web_search_client import MockWebSearchClient
+from app.config import AgentDependencies, Settings
+from app.core.graph import compile_graph
+from app.core.state import initial_agent_state
 from app.main import app
+from app.schemas.api import AgentPlanRequest, response_from_state
 from tests.test_agent_plan_delivery import AGENT_PLAN_PATH, base_request
 
 client = TestClient(app)
@@ -42,6 +49,24 @@ def test_policy_blocked_medication() -> None:
     assert data["agentState"] == "POLICY_BLOCKED"
     assert data["actionPlan"] == []
     assert data["error"]["code"] == "POLICY_BLOCKED"
+    assert data["loopMeta"]["detectedIntent"] == "DELIVER_OBJECT"
+    assert data["loopMeta"]["policyDecision"] == "BLOCKED"
+
+
+def test_medication_question_is_not_delivery() -> None:
+    data = _post("약 먹어도 돼?")
+
+    assert data["intent"] != "DELIVER_OBJECT"
+    assert data["actionPlan"] == []
+
+
+def test_medication_record_request_is_not_direct_delivery_block() -> None:
+    data = _post("약 먹는 시간 기록해줘")
+
+    assert data["agentState"] != "POLICY_BLOCKED"
+    assert data["intent"] in {"SAVE_STAFF_MESSAGE", "UNKNOWN"}
+    if data["intent"] == "SAVE_STAFF_MESSAGE":
+        assert data["payload"]["staffPayload"]["taskType"] == "STAFF_MESSAGE"
 
 
 def test_object_not_registered() -> None:
@@ -94,6 +119,20 @@ def test_emergency_stop_contract() -> None:
     assert system_control_payload["controlType"] == "EMERGENCY_STOP"
 
 
+def test_stop_keyword_inside_small_talk_is_not_emergency_stop() -> None:
+    data = _post("멈춰서 심심해")
+
+    assert data["intent"] != "EMERGENCY_STOP"
+    assert data["taskType"] != "SYSTEM_CONTROL"
+
+
+def test_delivery_verb_without_target_does_not_confirm_delivery() -> None:
+    data = _post("가져다줘")
+
+    assert data["intent"] != "DELIVER_OBJECT"
+    assert data["actionPlan"] == []
+
+
 def test_info_request_uses_search_result_in_response() -> None:
     data = _post("오늘 날씨 알려줘")
 
@@ -113,7 +152,39 @@ def test_context_reference_delivery_shortcut() -> None:
     assert data["loopMeta"]["lightPathReason"] == "CONTEXT_REFERENCE_DELIVERY"
 
 
+def test_context_reference_delivery_falls_back_without_allowed_context_object() -> None:
+    graph = compile_graph(
+        AgentDependencies(
+            settings=Settings(),
+            llm_client=MockLLMClient(),
+            context_client=EmptyContextClient(),
+            object_policy_client=MockObjectPolicyClient(),
+            web_search_client=MockWebSearchClient(),
+        )
+    )
+    request = AgentPlanRequest.model_validate(base_request("그거 가져다줘"))
+    state = graph.invoke(initial_agent_state(request))
+    data = response_from_state(state).model_dump(by_alias=True)
+
+    assert data["agentState"] == "FALLBACK"
+    assert data["actionPlan"] == []
+    assert data["error"]["code"] == "REFERENCE_RESOLUTION_FAILED"
+
+
+def test_discomfort_report_requires_record_or_delivery_context() -> None:
+    data = _post("불편한 이야기는 그만할래")
+
+    assert data["intent"] != "SAVE_STAFF_MESSAGE"
+    assert data["taskType"] != "STAFF_MESSAGE"
+
+
 def _post(utterance: str) -> dict:
     response = client.post(AGENT_PLAN_PATH, json=base_request(utterance))
     assert response.status_code == 200
     return response.json()
+
+
+class EmptyContextClient:
+    async def get_recent_context(self, payload: dict) -> dict:
+        del payload
+        return {"success": True, "recentContext": [], "error": None}

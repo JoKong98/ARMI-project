@@ -40,6 +40,7 @@ class LoopMeta(CamelModel):
     light_path_used: bool = False
     light_path_reason: str | None = None
     reference_resolution_mode: str | None = None
+    detected_intent: str | None = None
     policy_decision: str | None = None
     object_policy_result: dict[str, Any] | None = None
 
@@ -107,7 +108,8 @@ def response_from_state(state: dict[str, Any]) -> AgentPlanResponse:
                 "light_path_used": state.get("light_path_used", False),
                 "light_path_reason": state.get("light_path_reason"),
                 "reference_resolution_mode": state.get("reference_resolution_mode"),
-                "policy_decision": state.get("target_object_validation"),
+                "detected_intent": state.get("detected_intent"),
+                "policy_decision": _policy_decision(state.get("target_object_validation")),
                 "object_policy_result": _object_policy_result(state),
             },
             "error": error,
@@ -125,6 +127,14 @@ def _object_policy_result(state: dict[str, Any]) -> dict[str, Any] | None:
         "matchedObject": object_policy.get("matchedObject"),
         "targetObjectValidation": state.get("target_object_validation"),
     }
+
+
+def _policy_decision(validation: Any) -> str | None:
+    if validation == "DANGEROUS":
+        return "BLOCKED"
+    if isinstance(validation, str):
+        return validation
+    return None
 
 
 def _final_reason_from_state(state: dict[str, Any]) -> FinalReason:

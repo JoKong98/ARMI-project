@@ -16,7 +16,7 @@ class RouteDecision:
     reason: str
 
 
-STOP_KEYWORDS = ("멈춰", "멈춰줘", "중지", "정지", "그만", "스톱", "stop")
+STOP_KEYWORDS = ("멈춰", "멈춰줘", "멈춰 주세요", "중지", "정지", "그만", "스톱", "stop")
 NURSE_CALL_KEYWORDS = (
     "간호사 불러",
     "간호사 호출",
@@ -197,8 +197,13 @@ def extract_target_object(text: str) -> str:
 
 
 def is_emergency_stop_text(text: str) -> bool:
-    lower_text = text.lower()
-    return any(keyword in lower_text for keyword in STOP_KEYWORDS)
+    normalized = normalize_text(text).lower().strip(" .,!?\t\r\n")
+    if normalized in STOP_KEYWORDS:
+        return True
+    tokens = normalized.split()
+    if 1 < len(tokens) <= 3 and tokens[-1] in STOP_KEYWORDS:
+        return True
+    return False
 
 
 def is_nurse_call_text(text: str) -> bool:
@@ -208,7 +213,9 @@ def is_nurse_call_text(text: str) -> bool:
 def is_staff_message_text(text: str) -> bool:
     if is_info_request_text(text):
         return False
-    return any(keyword in text for keyword in STAFF_MESSAGE_KEYWORDS)
+    if not any(keyword in text for keyword in STAFF_MESSAGE_KEYWORDS):
+        return False
+    return bool(extract_staff_message_content(text))
 
 
 def is_info_request_text(text: str) -> bool:
@@ -219,6 +226,13 @@ def is_info_request_text(text: str) -> bool:
 
 def is_small_talk_text(text: str) -> bool:
     return any(keyword in text for keyword in SMALL_TALK_KEYWORDS)
+
+
+def extract_staff_message_content(text: str) -> str:
+    candidate = normalize_text(text)
+    for keyword in STAFF_MESSAGE_KEYWORDS:
+        candidate = candidate.replace(keyword, " ")
+    return normalize_text(candidate)
 
 
 def normalize_text(text: str) -> str:

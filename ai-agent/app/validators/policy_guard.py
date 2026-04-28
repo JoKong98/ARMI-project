@@ -49,9 +49,6 @@ DIRECT_OBJECT_ACTION_KEYWORDS = (
     "집어 줘",
     "건네줘",
     "건네 줘",
-    "달라",
-    "주세요",
-    "줘",
 )
 
 
@@ -64,16 +61,13 @@ def is_direct_medical_request(text: str) -> bool:
 def extract_direct_dangerous_object(text: str) -> str | None:
     normalized = _normalize(text)
     compact = normalized.replace(" ", "")
-    has_direct_action = any(
-        _normalize(keyword).replace(" ", "") in compact
-        for keyword in DIRECT_OBJECT_ACTION_KEYWORDS
-    )
-    if not has_direct_action:
-        return None
 
     for keyword in DANGEROUS_OBJECT_KEYWORDS:
         normalized_keyword = _normalize(keyword)
-        if normalized_keyword in normalized or normalized_keyword.replace(" ", "") in compact:
+        compact_keyword = normalized_keyword.replace(" ", "")
+        if not (normalized_keyword in normalized or compact_keyword in compact):
+            continue
+        if _has_direct_object_action(compact, compact_keyword):
             return normalized_keyword
     return None
 
@@ -105,3 +99,24 @@ def apply_policy_block(
 
 def _normalize(text: str) -> str:
     return " ".join(text.strip().split())
+
+
+def _has_direct_object_action(compact_text: str, compact_object: str) -> bool:
+    if any(
+        _normalize(keyword).replace(" ", "") in compact_text
+        for keyword in DIRECT_OBJECT_ACTION_KEYWORDS
+    ):
+        return True
+
+    direct_suffixes = (
+        "줘",
+        "주세요",
+        "달라",
+        "좀줘",
+        "좀주세요",
+        "을줘",
+        "를줘",
+        "을주세요",
+        "를주세요",
+    )
+    return any(f"{compact_object}{suffix}" in compact_text for suffix in direct_suffixes)
