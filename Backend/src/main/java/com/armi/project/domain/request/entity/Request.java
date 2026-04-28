@@ -2,6 +2,8 @@ package com.armi.project.domain.request.entity;
 
 import java.time.OffsetDateTime;
 
+import com.armi.project.common.exception.BusinessException;
+import com.armi.project.common.exception.RequestErrorCode;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -53,8 +55,11 @@ public class Request {
 		return new Request(sessionId, patientId);
 	}
 
-	public void changeStatus(RequestStatus status) {
-		this.requestStatus = status;
+	public void changeStatus(RequestStatus newStatus) {
+		if (!this.requestStatus.canTransitionTo(newStatus)) {
+			throw new BusinessException(RequestErrorCode.INVALID_STATUS_TRANSITION);
+		}
+		this.requestStatus = newStatus;
 		this.updatedAt = OffsetDateTime.now();
 	}
 }
