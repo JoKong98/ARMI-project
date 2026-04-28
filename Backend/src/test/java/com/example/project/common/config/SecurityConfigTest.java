@@ -45,8 +45,9 @@ class SecurityConfigTest {
 			.andExpect(status().isUnauthorized())
 			.andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
 			.andExpect(jsonPath("$.status").value(401))
+			.andExpect(jsonPath("$.code").value("AUTH_001"))
 			.andExpect(jsonPath("$.message").value("인증이 필요합니다."))
-			.andExpect(jsonPath("$.data").value(null));
+			.andExpect(jsonPath("$.path").value("/test/protected"));
 	}
 
 	@Test
@@ -54,6 +55,7 @@ class SecurityConfigTest {
 	void unknownPathRequiresAuthentication() throws Exception {
 		mockMvc.perform(get("/some/random/api"))
 			.andExpect(status().isUnauthorized())
-			.andExpect(jsonPath("$.status").value(401));
+			.andExpect(jsonPath("$.status").value(401))
+			.andExpect(jsonPath("$.code").value("AUTH_001"));
 	}
 }
