@@ -24,6 +24,9 @@ desktop.ini
 
 # Spring Boot
 HELP.md
+Enum.md
+ERD.md
+CLAUDE.md
 
 # Application (local secrets)
 *.log
