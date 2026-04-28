@@ -24,6 +24,7 @@ def test_provider_qwen_selects_qwen_client() -> None:
 
     assert isinstance(client, QwenOllamaLLMClient)
     assert client.model == "custom-qwen"
+    assert client.provider == "ollama_qwen"
 
 
 def test_provider_gemma_selects_gemma_client() -> None:
@@ -33,6 +34,7 @@ def test_provider_gemma_selects_gemma_client() -> None:
 
     assert isinstance(client, GemmaOllamaLLMClient)
     assert client.model == "custom-gemma"
+    assert client.provider == "ollama_gemma"
 
 
 def test_extract_json_from_fenced_response() -> None:

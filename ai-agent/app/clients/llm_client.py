@@ -186,6 +186,8 @@ class MockLLMClient:
 
 
 class BaseOllamaLLMClient:
+    provider_name = "ollama"
+
     def __init__(
         self,
         *,
@@ -208,6 +210,10 @@ class BaseOllamaLLMClient:
     @property
     def model(self) -> str:
         return self._model
+
+    @property
+    def provider(self) -> str:
+        return self.provider_name
 
     async def analyze(self, state: dict[str, Any]) -> dict[str, Any]:
         messages = [
@@ -279,11 +285,11 @@ class BaseOllamaLLMClient:
 
 
 class QwenOllamaLLMClient(BaseOllamaLLMClient):
-    pass
+    provider_name = "ollama_qwen"
 
 
 class GemmaOllamaLLMClient(BaseOllamaLLMClient):
-    pass
+    provider_name = "ollama_gemma"
 
 
 def get_llm_client(settings: Any) -> BaseLLMClient:
