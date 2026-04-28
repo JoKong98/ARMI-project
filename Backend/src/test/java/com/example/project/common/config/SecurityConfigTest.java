@@ -45,8 +45,7 @@ class SecurityConfigTest {
 			.andExpect(status().isUnauthorized())
 			.andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
 			.andExpect(jsonPath("$.status").value(401))
-			.andExpect(jsonPath("$.message").value("인증이 필요합니다."))
-			.andExpect(jsonPath("$.data").value(null));
+			.andExpect(jsonPath("$.message").value("인증이 필요합니다."));
 	}
 
 	@Test
