@@ -21,7 +21,7 @@ def build_response_text(state: dict[str, Any]) -> str:
     intent = state.get("intent")
     if intent == Intent.DELIVER_OBJECT.value:
         target_object = state.get("entities", {}).get("target_object", "요청하신 물품")
-        return f"{target_object}을 가져다드릴게요."
+        return f"{target_object} 전달을 요청할게요."
 
     if intent == Intent.RETURN_HOME.value:
         return "로봇팔을 제자리로 이동하도록 요청할게요."
@@ -30,7 +30,7 @@ def build_response_text(state: dict[str, Any]) -> str:
         return "멈춤 요청을 전달할게요."
 
     if intent == Intent.SAVE_STAFF_MESSAGE.value:
-        return "불편하신 내용을 의료진에게 전달할 수 있도록 기록해둘게요."
+        return "불편하신 내용을 의료진에게 전달할 수 있도록 기록을 요청할게요."
 
     if intent == Intent.CALL_NURSE.value:
         return "간호사 호출을 요청할게요. 잠시만 기다려주세요."

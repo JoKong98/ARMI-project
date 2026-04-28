@@ -134,6 +134,8 @@ class MockLLMClient:
         messages: list[dict[str, str]],
         schema_name: str | None = None,
     ) -> dict[str, Any]:
+        if schema_name in {"planning", "action_selection", "reflection"}:
+            return {}
         del schema_name
         return {
             "problem_type": TaskType.FALLBACK.value,

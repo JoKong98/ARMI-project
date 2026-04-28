@@ -1,15 +1,21 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import threading
 import time
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import Any, TypeVar
 
 from app.builders.action_plan_builder import build_action_plan
 from app.builders.payload_builder import build_payloads
 from app.builders.response_builder import build_response_text
 from app.clients.llm_client import LLMJsonParseError
 from app.config import AgentDependencies
+from app.prompts.action_selection import ACTION_SELECTION_PROMPT
+from app.prompts.final_answer import FINAL_ANSWER_PROMPT
+from app.prompts.planning import PLANNING_PROMPT
+from app.prompts.reflection import REFLECTION_PROMPT
 from app.schemas.enums import (
     AgentStateStatus,
     FinalReason,
@@ -23,10 +29,14 @@ from app.validators.object_policy_validator import validate_object_policy_respon
 from app.validators.policy_guard import is_direct_medical_request
 from app.validators.schema_validator import validate_payload_schema
 
+T = TypeVar("T")
+BANNED_COMPLETION_CLAIMS = ("저장 완료", "호출 완료", "로봇 실행 완료")
+
 
 class GraphNodes:
     def __init__(self, dependencies: AgentDependencies) -> None:
         self.dependencies = dependencies
+        self._thread_local = threading.local()
 
     def state_init(self, state: dict[str, Any]) -> dict[str, Any]:
         return {
@@ -105,35 +115,77 @@ class GraphNodes:
                 **self._policy_block_update(state, "MEDICAL_DIRECT_ACTION_BLOCKED"),
             }
 
+        deterministic_plan = self._deterministic_plan(state)
+        try:
+            planning = self._call_async(
+                self.dependencies.llm_client.complete_json,
+                self._llm_messages(
+                    PLANNING_PROMPT,
+                    state,
+                    {"deterministic_plan": deterministic_plan},
+                ),
+                schema_name="planning",
+            )
+            plan = self._coerce_string_list(planning.get("plan"), deterministic_plan)
+        except LLMJsonParseError:
+            plan = deterministic_plan
+
+        return {**update, "plan": plan}
+
+    def _deterministic_plan(self, state: dict[str, Any]) -> list[str]:
         task_type = state.get("task_type")
         intent = state.get("intent")
         if intent == Intent.DELIVER_OBJECT.value:
-            plan = [
+            return [
                 "target object extraction",
                 "GET_OBJECT_POLICY runtime lookup",
                 "request record payload build",
                 "robot task payload build",
             ]
-        elif intent == Intent.RETURN_HOME.value:
-            plan = ["robot return-home payload build"]
-        elif task_type == TaskType.INFO_REQUEST.value:
-            plan = ["WEB_SEARCH runtime lookup", "answer generation"]
-        elif task_type == TaskType.STAFF_MESSAGE.value:
-            plan = ["staff message payload build"]
-        elif task_type == TaskType.NURSE_CALL.value:
-            plan = ["nurse call payload build"]
-        elif task_type == TaskType.SYSTEM_CONTROL.value:
+        if intent == Intent.RETURN_HOME.value:
+            return ["robot return-home payload build"]
+        if task_type == TaskType.INFO_REQUEST.value:
+            return ["WEB_SEARCH runtime lookup", "answer generation"]
+        if task_type == TaskType.STAFF_MESSAGE.value:
+            return ["staff message payload build"]
+        if task_type == TaskType.NURSE_CALL.value:
+            return ["nurse call payload build"]
+        if task_type == TaskType.SYSTEM_CONTROL.value:
             # TODO: 응급 키워드 목록 확정 후 EMERGENCY_STOP 분류 기준을 보강한다.
-            plan = ["system control payload build"]
-        else:
-            plan = ["fallback response"]
-        return {**update, "plan": plan}
+            return ["system control payload build"]
+        return ["fallback response"]
 
     def action_selection(self, state: dict[str, Any]) -> dict[str, Any]:
         update = self._trace_update(state, "action_selection")
         if state.get("agent_state") == AgentStateStatus.POLICY_BLOCKED.value:
             return {**update, "next_action": NextAction.FINAL.value}
 
+        deterministic_update = self._deterministic_action_selection(state)
+        allowed_next_action = deterministic_update["next_action"]
+        try:
+            selection = self._call_async(
+                self.dependencies.llm_client.complete_json,
+                self._llm_messages(
+                    ACTION_SELECTION_PROMPT,
+                    state,
+                    {"allowed_next_action": allowed_next_action},
+                ),
+                schema_name="action_selection",
+            )
+            selected_next_action = self._coerce_next_action(
+                selection.get("next_action") or selection.get("nextAction"),
+                allowed_next_action,
+            )
+        except LLMJsonParseError:
+            selected_next_action = allowed_next_action
+
+        return {
+            **update,
+            **deterministic_update,
+            "next_action": selected_next_action,
+        }
+
+    def _deterministic_action_selection(self, state: dict[str, Any]) -> dict[str, Any]:
         confidence = state.get("intent_confidence", 0.0)
         task_type = state.get("task_type")
         intent = state.get("intent")
@@ -146,7 +198,6 @@ class GraphNodes:
 
         if confidence < 0.5 or (task_type in execution_tasks and confidence < 0.8):
             return {
-                **update,
                 "next_action": NextAction.FALLBACK.value,
                 "error_code": state.get("error_code") or "LOW_CONFIDENCE",
                 "error_message": state.get("error_message") or "의도 신뢰도가 낮습니다.",
@@ -170,7 +221,7 @@ class GraphNodes:
             next_action = NextAction.BUILD_PAYLOAD.value
         else:
             next_action = NextAction.FALLBACK.value
-        return {**update, "next_action": next_action}
+        return {"next_action": next_action}
 
     def fetch_object_policy(self, state: dict[str, Any]) -> dict[str, Any]:
         update = self._trace_update(state, "fetch_object_policy")
@@ -328,12 +379,45 @@ class GraphNodes:
         update = self._trace_update(state, "reflection")
         max_loop_count = self.dependencies.settings.max_loop_count
         loop_count = min(state.get("loop_count", 0) + 1, max_loop_count)
-        solved = bool(state.get("response_text")) or state.get("agent_state") in {
+        deterministic_solved = bool(state.get("response_text")) or state.get("agent_state") in {
             AgentStateStatus.POLICY_BLOCKED.value,
             AgentStateStatus.FALLBACK.value,
             AgentStateStatus.ERROR.value,
         }
-        should_retry = not solved and loop_count < max_loop_count
+        deterministic_should_retry = not deterministic_solved and loop_count < max_loop_count
+        try:
+            reflection_result = self._call_async(
+                self.dependencies.llm_client.complete_json,
+                self._llm_messages(
+                    REFLECTION_PROMPT,
+                    state,
+                    {
+                        "deterministic_is_problem_solved": deterministic_solved,
+                        "deterministic_should_retry": deterministic_should_retry,
+                        "loop_count": loop_count,
+                        "max_loop_count": max_loop_count,
+                    },
+                ),
+                schema_name="reflection",
+            )
+            solved = self._coerce_bool(
+                reflection_result.get("isProblemSolved"),
+                deterministic_solved,
+            )
+            should_retry = self._coerce_bool(
+                reflection_result.get("shouldRetry"),
+                deterministic_should_retry,
+            )
+        except LLMJsonParseError:
+            solved = deterministic_solved
+            should_retry = deterministic_should_retry
+
+        if deterministic_solved:
+            solved = True
+            should_retry = False
+        if loop_count >= max_loop_count:
+            should_retry = False
+
         reflection = {"isProblemSolved": solved, "shouldRetry": should_retry}
         reflections = [*state.get("reflections", []), reflection]
 
@@ -363,9 +447,22 @@ class GraphNodes:
             if state.get("error_code")
             else AgentStateStatus.SUCCESS.value
         )
+        fallback_response_text = build_response_text(state)
+        try:
+            response_text = self._call_async(
+                self.dependencies.llm_client.complete_text,
+                self._llm_messages(
+                    FINAL_ANSWER_PROMPT,
+                    state,
+                    {"fallback_response_text": fallback_response_text},
+                ),
+            )
+        except Exception:
+            response_text = fallback_response_text
+
         return {
             **update,
-            "response_text": build_response_text(state),
+            "response_text": self._safe_response_text(response_text, fallback_response_text),
             "agent_state": agent_state,
         }
 
@@ -419,18 +516,93 @@ class GraphNodes:
             ),
         }
 
+    def _llm_messages(
+        self,
+        prompt: str,
+        state: dict[str, Any],
+        extra: dict[str, Any] | None = None,
+    ) -> list[dict[str, str]]:
+        payload = {
+            "utterance": state.get("utterance"),
+            "normalized_text": state.get("normalized_text"),
+            "recent_context": state.get("recent_context", []),
+            "problem_definition": state.get("problem_definition"),
+            "task_type": state.get("task_type"),
+            "intent": state.get("intent"),
+            "intent_confidence": state.get("intent_confidence"),
+            "entities": state.get("entities", {}),
+            "plan": state.get("plan", []),
+            "next_action": state.get("next_action"),
+            "agent_state": state.get("agent_state"),
+            "search_results": state.get("search_results"),
+            "action_plan": state.get("action_plan", []),
+            "error_code": state.get("error_code"),
+            "error_message": state.get("error_message"),
+        }
+        if extra:
+            payload.update(extra)
+        return [
+            {"role": "system", "content": prompt},
+            {"role": "user", "content": json.dumps(payload, ensure_ascii=False, default=str)},
+        ]
+
     def _call_async(
         self,
-        method: Callable[[dict[str, Any]], Awaitable[dict[str, Any]]],
-        payload: dict[str, Any],
-    ) -> dict[str, Any]:
+        method: Callable[..., Awaitable[T]],
+        *args: Any,
+        **kwargs: Any,
+    ) -> T:
         try:
             asyncio.get_running_loop()
         except RuntimeError:
-            return asyncio.run(method(payload))
+            loop = self._get_or_create_event_loop()
+            return loop.run_until_complete(method(*args, **kwargs))
         raise RuntimeError(
             "Synchronous graph.invoke cannot call async clients inside an event loop."
         )
+
+    def _get_or_create_event_loop(self) -> asyncio.AbstractEventLoop:
+        loop = getattr(self._thread_local, "event_loop", None)
+        if loop is None or loop.is_closed():
+            loop = asyncio.new_event_loop()
+            self._thread_local.event_loop = loop
+        return loop
+
+    @staticmethod
+    def _coerce_string_list(value: Any, default: list[str]) -> list[str]:
+        if not isinstance(value, list):
+            return default
+        result = [str(item).strip() for item in value if str(item).strip()]
+        return result or default
+
+    @staticmethod
+    def _coerce_next_action(value: Any, allowed_next_action: str) -> str:
+        if not isinstance(value, str):
+            return allowed_next_action
+        try:
+            candidate = NextAction(value).value
+        except ValueError:
+            return allowed_next_action
+        if candidate != allowed_next_action:
+            return allowed_next_action
+        return candidate
+
+    @staticmethod
+    def _coerce_bool(value: Any, default: bool) -> bool:
+        if isinstance(value, bool):
+            return value
+        return default
+
+    @staticmethod
+    def _safe_response_text(response_text: Any, fallback_response_text: str) -> str:
+        if not isinstance(response_text, str):
+            return fallback_response_text
+        cleaned = response_text.strip()
+        if not cleaned:
+            return fallback_response_text
+        if any(claim in cleaned for claim in BANNED_COMPLETION_CLAIMS):
+            return fallback_response_text
+        return cleaned
 
     @staticmethod
     def _trace_update(state: dict[str, Any], node_name: str) -> dict[str, Any]:
