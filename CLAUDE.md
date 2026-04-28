@@ -234,21 +234,21 @@ if (exp == null) return false;
 
 ### Gitmoji Reference Table
 
-| **Emoji** | **Type** | **When to Use** |
-| --- | --- | --- |
-| 🎉 | init | Begin a project (initial commit) |
-| ✨ | feat | Introduce new features |
-| ♻️ | refactor | Refactor code |
-| 🔥 | remove | Remove code or files |
-| 🐛 | fix | Fix a bug |
-| ✅ | test | Add or update tests |
-| 📝 | docs | Add or update documentation |
-| ➕ | deps | Add a dependency |
-| ➖ | deps | Remove a dependency |
-| 🔧 | config | Add or update configuration files |
-| ⏪ | revert | Revert changes |
+| **Emoji** | **Type** | **When to Use**                                 |
+| --- | --- |-------------------------------------------------|
+| 🎉 | init | Begin a project (initial commit)                |
+| ✨ | feat | Introduce new features                          |
+| ♻️ | refactor | Refactor code                                   |
+| 🔥 | remove | Remove code or files                            |
+| 🐛 | fix | Fix a bug                                       |
+| ✅ | test | Add or update tests                             |
+| 📝 | docs | Add or update documentation                     |
+| ➕ | deps | Add a dependency                                |
+| ➖ | deps | Remove a dependegㅏncy                           |
+| 🔧 | config | Add or update configuration files               |
+| ⏪ | revert | Revert changes                                  |
 | 🚚 | rename | Move or rename resources (files, paths, routes) |
-| 💡 | comment | Add or update comments in source code |
+| 💡 | comment | Add or update comments in source code           |
 
 ## Commit Message Format
 
@@ -389,7 +389,7 @@ Before committing, verify:
 
 - [ ] Unicode gitmoji used (not text code)
 - [ ] Type is lowercase
-- [ ] Subject is under 50 characters
+- [ ] Subject is zㅓㅁ그under 50 characters
 - [ ] Subject uses imperative mood
 - [ ] No period at end of subject
 - [ ] Empty line after subject
