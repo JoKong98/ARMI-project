@@ -71,6 +71,36 @@ extension QuickRequestX on QuickRequest {
     }
   }
 
+  String get confirmHeadline {
+    switch (this) {
+      case QuickRequest.water:
+        return '물을 가져다드릴까요?';
+      case QuickRequest.phone:
+        return '휴대폰을 가져다드릴까요?';
+      case QuickRequest.tissue:
+        return '티슈를 가져다드릴까요?';
+      case QuickRequest.towel:
+        return '수건을 가져다드릴까요?';
+      case QuickRequest.directInput:
+        return '입력하신 내용을\n전달해드릴까요?';
+    }
+  }
+
+  String get completedHeadline {
+    switch (this) {
+      case QuickRequest.water:
+        return '물을\n전달해드렸어요';
+      case QuickRequest.phone:
+        return '휴대폰을\n전달해드렸어요';
+      case QuickRequest.tissue:
+        return '티슈를\n전달해드렸어요';
+      case QuickRequest.towel:
+        return '수건을\n전달해드렸어요';
+      case QuickRequest.directInput:
+        return '내용을\n전달했어요';
+    }
+  }
+
   String get progressSubtitle {
     switch (this) {
       case QuickRequest.water:
@@ -106,11 +136,11 @@ extension QuickRequestX on QuickRequest {
       case QuickRequest.water:
         return ArmiColors.primary;
       case QuickRequest.phone:
-        return const Color(0xFF3F8DFF);
+        return const Color(0xFF86D8B1);
       case QuickRequest.tissue:
-        return const Color(0xFF4D8DFF);
+        return const Color(0xFF9BDEC0);
       case QuickRequest.towel:
-        return const Color(0xFF4B83FF);
+        return const Color(0xFF68C89B);
       case QuickRequest.directInput:
         return ArmiColors.primaryDeep;
     }

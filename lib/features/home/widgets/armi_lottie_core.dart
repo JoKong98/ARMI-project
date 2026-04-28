@@ -110,7 +110,8 @@ class _ArmiLottieCoreState extends State<ArmiLottieCore>
 
     final nextExpression = _toExpression(widget.state);
     final nextScale = _stateScale(widget.state);
-    if (nextExpression != _current || nextScale != _stateScale(oldWidget.state)) {
+    if (nextExpression != _current ||
+        nextScale != _stateScale(oldWidget.state)) {
       _switchTo(nextExpression, nextScale);
     }
   }

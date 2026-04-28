@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../features/home/armi_home_screen.dart';
+import '../features/onboarding/armi_welcome_screen.dart';
 import '../theme/armi_colors.dart';
 
 class ArmiApp extends StatelessWidget {
@@ -13,9 +13,11 @@ class ArmiApp extends StatelessWidget {
       title: 'ARMI',
       theme: ThemeData(
         scaffoldBackgroundColor: ArmiColors.background,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: ArmiColors.primary,
-          surface: Colors.white,
+        colorScheme: const ColorScheme.light(
+          primary: ArmiColors.primary,
+          secondary: ArmiColors.nurseCall,
+          surface: ArmiColors.surface,
+          outline: ArmiColors.border,
         ),
         textTheme: const TextTheme(
           displayMedium: TextStyle(
@@ -44,7 +46,7 @@ class ArmiApp extends StatelessWidget {
         ),
         useMaterial3: true,
       ),
-      home: const ArmiHomeScreen(),
+      home: const ArmiWelcomeScreen(),
     );
   }
 }
