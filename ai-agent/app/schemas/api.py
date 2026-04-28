@@ -14,7 +14,7 @@ from app.schemas.enums import (
     RuntimeTool,
     TaskType,
 )
-from app.schemas.payloads import PayloadEnvelope
+from app.schemas.payloads import PayloadEnvelope, empty_payload
 
 
 class AgentPlanRequest(CamelModel):
@@ -62,6 +62,7 @@ class AgentPlanResponse(CamelModel):
 
 def response_from_state(state: dict[str, Any]) -> AgentPlanResponse:
     payload = {
+        **empty_payload(),
         "robot_task_payload": state.get("robot_task_payload"),
         "request_record_payload": state.get("request_record_payload"),
         "staff_payload": state.get("staff_payload"),
@@ -85,8 +86,8 @@ def response_from_state(state: dict[str, Any]) -> AgentPlanResponse:
             "intent": state.get("intent", Intent.UNKNOWN),
             "intent_confidence": state.get("intent_confidence", 0.0),
             "problem_definition": state.get("problem_definition", ""),
-            "response_text": state.get("response_text", ""),
-            "action_plan": state.get("action_plan", []),
+            "response_text": state.get("response_text") or "",
+            "action_plan": state.get("action_plan") or [],
             "payload": payload,
             "loop_meta": {
                 "loop_count": state.get("loop_count", 0),
