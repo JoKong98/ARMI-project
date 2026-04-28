@@ -25,8 +25,4 @@ public class ApiResponse<T> {
 	public static <T> ApiResponse<T> success() {
 		return new ApiResponse<>(200, "SUCCESS", null);
 	}
-
-	public static <T> ApiResponse<T> error(int status, String message) {
-		return new ApiResponse<>(status, message, null);
-	}
 }
