@@ -21,7 +21,8 @@
       "Bash(JAVA_HOME=\"C:\\\\Users\\\\SSAFY\\\\.jdks\\\\temurin-21.0.10\" ./gradlew clean build -x test)",
       "Bash(JAVA_HOME=\"C:\\\\Users\\\\SSAFY\\\\.jdks\\\\temurin-21.0.10\" ./gradlew compileJava)",
       "Bash(JAVA_HOME=\"C:\\\\Users\\\\SSAFY\\\\.jdks\\\\temurin-21.0.10\" ./gradlew test --tests \"com.armi.project.common.security.jwt.JwtProviderTest\")",
-      "Bash(JAVA_HOME=\"C:\\\\Users\\\\SSAFY\\\\.jdks\\\\temurin-21.0.10\" ./gradlew test --tests \"com.armi.project.domain.bedstation.service.BedStationServiceImplTest\")"
+      "Bash(JAVA_HOME=\"C:\\\\Users\\\\SSAFY\\\\.jdks\\\\temurin-21.0.10\" ./gradlew test --tests \"com.armi.project.domain.bedstation.service.BedStationServiceImplTest\")",
+      "Bash(JAVA_HOME=\"C:\\\\Users\\\\SSAFY\\\\.jdks\\\\temurin-21.0.10\" ./gradlew test --tests \"com.armi.project.domain.tablet.service.TabletServiceImplTest\")"
     ]
   }
 }
