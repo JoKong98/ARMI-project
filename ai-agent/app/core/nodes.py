@@ -43,7 +43,7 @@ from app.schemas.enums import (
     TaskType,
 )
 from app.validators.action_validator import validate_action_plan
-from app.validators.object_policy_validator import validate_object_policy_response
+from app.validators.object_policy_validator import get_policy_data, validate_object_policy_response
 from app.validators.policy_guard import extract_direct_dangerous_object, is_direct_medical_request
 from app.validators.route_guard import (
     extract_target_object,
@@ -284,8 +284,13 @@ class GraphNodes:
         payload = {
             "requestId": state["request_id"],
             "sessionId": state["session_id"],
+            "tabletId": state["tablet_id"],
             "patientId": state["patient_id"],
             "contextWindowSize": state["context_window_size"],
+            "includeConversationHistory": True,
+            "includeActiveMission": True,
+            "includeActiveNurseCall": True,
+            "includeTabletRuntime": True,
         }
         update = {
             **self._trace_update(state, "get_recent_context"),
@@ -296,6 +301,7 @@ class GraphNodes:
                 self.dependencies.context_client.get_recent_context,
                 payload,
             )
+            context_data = self._context_data(result)
             return self._with_latency(
                 state,
                 {
@@ -305,7 +311,10 @@ class GraphNodes:
                     RuntimeTool.GET_RECENT_CONTEXT.value,
                     result,
                 ),
-                "recent_context": result.get("recentContext", []) if result.get("success") else [],
+                "recent_context": self._recent_context_from_tool(result),
+                "active_mission": context_data.get("activeMission"),
+                "active_nurse_call": context_data.get("activeNurseCall"),
+                "tablet_runtime": context_data.get("tabletRuntime"),
                 },
                 "contextFetchMs",
                 node_start,
@@ -793,6 +802,7 @@ class GraphNodes:
         payload = {
             "requestId": state["request_id"],
             "sessionId": state["session_id"],
+            "tabletId": state["tablet_id"],
             "patientId": state["patient_id"],
             "candidateObject": candidate_object,
             "metadata": state.get("metadata", {}),
@@ -820,6 +830,7 @@ class GraphNodes:
             }
 
         validation = validate_object_policy_response(policy_response)
+        policy_objects = self._policy_objects(policy_response)
         base_policy_update = {
             "object_policy": policy_response,
             "tool_results": self._tool_result_update(
@@ -828,12 +839,11 @@ class GraphNodes:
                 policy_response,
             ),
             "object_policy_loaded": bool(policy_response.get("success")),
-            "allowed_objects": policy_response.get("allowedObjects", []),
-            "dangerous_objects": policy_response.get("dangerousObjects", []),
+            "allowed_objects": policy_objects["allowed"],
+            "dangerous_objects": policy_objects["dangerous"],
             "object_aliases": [
                 alias
-                for item in policy_response.get("allowedObjects", [])
-                + policy_response.get("dangerousObjects", [])
+                for item in policy_objects["allowed"] + policy_objects["dangerous"]
                 for alias in item.get("aliases", [])
             ],
             "target_object_validation": validation.validation,
@@ -890,6 +900,7 @@ class GraphNodes:
         payload = {
             "requestId": state["request_id"],
             "sessionId": state["session_id"],
+            "tabletId": state["tablet_id"],
             "patientId": state["patient_id"],
             "candidateObject": candidate_object,
             "metadata": state.get("metadata", {}),
@@ -909,6 +920,7 @@ class GraphNodes:
             }
 
         validation = validate_object_policy_response(policy_response)
+        policy_objects = self._policy_objects(policy_response)
         return {
             "object_policy": policy_response,
             "tool_results": self._tool_result_update(
@@ -917,12 +929,11 @@ class GraphNodes:
                 policy_response,
             ),
             "object_policy_loaded": bool(policy_response.get("success")),
-            "allowed_objects": policy_response.get("allowedObjects", []),
-            "dangerous_objects": policy_response.get("dangerousObjects", []),
+            "allowed_objects": policy_objects["allowed"],
+            "dangerous_objects": policy_objects["dangerous"],
             "object_aliases": [
                 alias
-                for item in policy_response.get("allowedObjects", [])
-                + policy_response.get("dangerousObjects", [])
+                for item in policy_objects["allowed"] + policy_objects["dangerous"]
                 for alias in item.get("aliases", [])
             ],
             "target_object_validation": validation.validation,
@@ -1481,6 +1492,53 @@ class GraphNodes:
                 state.get("loop_count", 0),
                 self.dependencies.settings.max_loop_count,
             ),
+        }
+
+    @staticmethod
+    def _context_data(result: dict[str, Any]) -> dict[str, Any]:
+        data = result.get("data")
+        return data if isinstance(data, dict) else result
+
+    @staticmethod
+    def _recent_context_from_tool(result: dict[str, Any]) -> list[dict[str, Any]]:
+        if not result.get("success"):
+            return []
+        data = GraphNodes._context_data(result)
+        if isinstance(data.get("recentContext"), list):
+            return data["recentContext"]
+
+        history = data.get("conversationHistory")
+        if not isinstance(history, list):
+            return []
+        normalized: list[dict[str, Any]] = []
+        for item in history:
+            if not isinstance(item, dict):
+                continue
+            speaker = str(item.get("speaker", "")).upper()
+            normalized.append(
+                {
+                    "role": "assistant" if speaker == "AI" else "user",
+                    "text": item.get("text", ""),
+                    "timestamp": item.get("createdAt"),
+                }
+            )
+        return normalized
+
+    @staticmethod
+    def _policy_objects(policy_response: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
+        data = get_policy_data(policy_response)
+        allowed = policy_response.get("allowedObjects") or data.get("allowedObjects") or []
+        dangerous = policy_response.get("dangerousObjects") or data.get("dangerousObjects") or []
+        matched_object = data.get("matchedObject")
+        if isinstance(matched_object, dict):
+            policy = matched_object.get("policy")
+            if policy == "ALLOWED" and not allowed:
+                allowed = [matched_object]
+            if policy in {"BLOCKED", "RESTRICTED", "DANGEROUS"} and not dangerous:
+                dangerous = [matched_object]
+        return {
+            "allowed": allowed if isinstance(allowed, list) else [],
+            "dangerous": dangerous if isinstance(dangerous, list) else [],
         }
 
     def _llm_messages(

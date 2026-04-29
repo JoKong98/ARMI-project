@@ -20,7 +20,7 @@ class Settings:
     spring_base_url: str | None = field(default_factory=lambda: os.getenv("SPRING_BASE_URL"))
     spring_api_key: str | None = field(default_factory=lambda: os.getenv("SPRING_API_KEY"))
     spring_api_key_header: str = field(
-        default_factory=lambda: os.getenv("SPRING_API_KEY_HEADER", "Authorization")
+        default_factory=lambda: os.getenv("SPRING_API_KEY_HEADER", "X-Internal-Token")
     )
     use_mock_clients: bool = field(default_factory=lambda: _env_bool("USE_MOCK_CLIENTS", False))
     spring_tool_timeout_seconds: float = field(

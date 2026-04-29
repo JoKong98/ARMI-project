@@ -8,6 +8,7 @@ from app.builders.response_builder import build_response_text
 from app.schemas.enums import AgentStateStatus, Intent, TaskType
 from app.schemas.payloads import empty_payload
 from app.validators.action_validator import validate_action_plan
+from app.validators.object_policy_validator import get_policy_data
 from app.validators.schema_validator import validate_payload_schema
 
 
@@ -17,7 +18,8 @@ def build_robot_delivery_response(
     target_object: str,
     object_policy: dict[str, Any],
 ) -> dict[str, Any]:
-    matched_object = object_policy.get("matchedObject") or object_policy.get("matched_object") or {}
+    policy_data = get_policy_data(object_policy)
+    matched_object = policy_data.get("matchedObject") or policy_data.get("matched_object") or {}
     normalized_target = matched_object.get("displayName", target_object)
     delivery_state = {
         **state,

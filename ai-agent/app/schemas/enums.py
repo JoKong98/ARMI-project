@@ -86,6 +86,7 @@ class PayloadRef(StrEnum):
 class Channel(StrEnum):
     VOICE = "VOICE"
     TEXT = "TEXT"
+    QUICK_BUTTON = "QUICK_BUTTON"
 
 
 class MessageRole(StrEnum):

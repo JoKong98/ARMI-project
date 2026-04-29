@@ -10,12 +10,19 @@ from app.schemas.payloads import empty_payload
 
 
 class AgentState(TypedDict, total=False):
-    request_id: str
-    session_id: str
-    patient_id: str
+    request_id: int | str
+    trace_id: str | None
+    session_id: int | str
+    tablet_id: str
+    patient_id: int | str
+    input_type: str
+    quick_action_code: str | None
     utterance: str
     normalized_text: str
     recent_context: list[dict[str, Any]]
+    active_mission: dict[str, Any] | None
+    active_nurse_call: dict[str, Any] | None
+    tablet_runtime: dict[str, Any] | None
     context_window_size: int
     channel: str
     metadata: dict[str, Any]
@@ -78,15 +85,23 @@ class AgentState(TypedDict, total=False):
 
 def initial_agent_state(request: AgentPlanRequest) -> AgentState:
     payloads = empty_payload()
+    utterance = request.utterance or request.quick_action_code or ""
     return AgentState(
         request_id=request.request_id,
+        trace_id=request.trace_id,
         session_id=request.session_id,
+        tablet_id=request.tablet_id,
         patient_id=request.patient_id,
-        utterance=request.utterance,
-        normalized_text=" ".join(request.utterance.strip().split()),
+        input_type=request.input_type,
+        quick_action_code=request.quick_action_code,
+        utterance=utterance,
+        normalized_text=" ".join(utterance.strip().split()),
         recent_context=[],
+        active_mission=None,
+        active_nurse_call=None,
+        tablet_runtime=None,
         context_window_size=request.context_window_size,
-        channel=request.channel,
+        channel=request.channel or request.input_type,
         metadata=request.metadata,
         problem_type=TaskType.FALLBACK.value,
         problem_definition="",
