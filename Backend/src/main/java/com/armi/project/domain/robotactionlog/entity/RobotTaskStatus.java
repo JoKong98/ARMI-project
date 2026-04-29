@@ -1,0 +1,20 @@
+package com.armi.project.domain.robotactionlog.entity;
+
+public enum RobotTaskStatus {
+	READY,
+	RECEIVED,
+	VALIDATED,
+	DETECTING,
+	PENDING,
+	TARGET_SELECTED,
+	PLANNING,
+	EXECUTING,
+	PICKED,
+	DELIVERING,
+	COMPLETED,
+	FAILED,
+	CANCELED,
+	HW_ERROR,
+	SAFETY_STOP,
+	WAITING_CONFIRMATION
+}
