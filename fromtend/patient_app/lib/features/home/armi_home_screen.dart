@@ -143,6 +143,15 @@ class _ArmiHomeScreenState extends State<ArmiHomeScreen> {
     );
   }
 
+  void _openVoiceTextInput() {
+    _autoTimer?.cancel();
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => const ArmiVoicePage(startWithTextInput: true),
+      ),
+    );
+  }
+
   void _openConfirming(QuickRequest req) {
     _autoTimer?.cancel();
     setState(() {
@@ -248,7 +257,7 @@ class _ArmiHomeScreenState extends State<ArmiHomeScreen> {
     });
   }
 
-  void _openDirectInput() => _setScreen(ArmiFlowScreen.directInput);
+  void _openDirectInput() => _openVoiceTextInput();
 
   void _openRetry() => _setScreen(ArmiFlowScreen.retry);
 

@@ -12,60 +12,13 @@ import '../ai/services/armi_local_ai_service.dart';
 import '../home/models/assistant_ui_state.dart';
 import '../home/widgets/adaptive_ai_core.dart';
 
-enum ArmiVoiceStatus {
-  idle,
-  listening,
-  speaking,
-}
-
-/// 추후 Spring Boot API 호출로 교체 예정.
-/// 현재는 Flutter 내부 STT/TTS 테스트 단계에서만 사용하는 임시 응답 로직이다.
-///
-/// 확장 포인트:
-/// - 추후 외부 STT/TTS API 연동
-/// - 웨이크워드 감지
-/// - 화자 검증
-/// - WebSocket 상태 수신
-String createTemporaryResponse(String text) {
-  final normalized = text.trim().replaceAll(' ', '');
-
-  if (normalized.contains('물')) {
-    return '네, 물을 가져다드릴게요.';
-  }
-  if (normalized.contains('핸드폰') || normalized.contains('휴대폰')) {
-    return '네, 핸드폰을 가져다드릴게요.';
-  }
-  if (normalized.contains('티슈') || normalized.contains('휴지')) {
-    return '네, 티슈를 가져다드릴게요.';
-  }
-  if (normalized.contains('간호사') || normalized.contains('도와')) {
-    return '간호사를 호출할게요.';
-  }
-  if (normalized.contains('날씨')) {
-    return '현재 날씨 정보는 서버 연결 후 알려드릴 수 있어요.';
-  }
-  return '네, 말씀하신 내용을 확인했어요.';
-}
-
-// ── 대화 메시지 모델 ─────────────────────────────────────────────────────────
-
-class _ChatMessage {
-  const _ChatMessage({
-    required this.text,
-    required this.isUser,
-    required this.id,
+class ArmiVoicePage extends StatefulWidget {
+  const ArmiVoicePage({
+    super.key,
+    this.startWithTextInput = false,
   });
 
-  /// true = 사용자(좌측), false = ARMI(우측)
-  final bool isUser;
-  final String text;
-  final int id;
-}
-
-// ── 메인 페이지 ──────────────────────────────────────────────────────────────
-
-class ArmiVoicePage extends StatefulWidget {
-  const ArmiVoicePage({super.key});
+  final bool startWithTextInput;
 
   @override
   State<ArmiVoicePage> createState() => _ArmiVoicePageState();
@@ -76,18 +29,25 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
   final FlutterTts _flutterTts = FlutterTts();
   final ArmiLocalAiService _localAiService = ArmiLocalAiService();
   final ScrollController _scrollController = ScrollController();
-  final List<_ChatMessage> _messages = [];
+  final TextEditingController _textController = TextEditingController();
+  final FocusNode _textFocusNode = FocusNode();
+  final List<_ChatMessage> _messages = <_ChatMessage>[];
 
-  ArmiVoiceStatus _status = ArmiVoiceStatus.idle;
   bool _speechAvailable = false;
   bool _hasMicPermission = false;
   bool _hasProcessedResult = false;
+  bool _isListening = false;
+  bool _isProcessing = false;
+  bool _isSpeaking = false;
+  bool _showTextComposer = false;
+
   double _soundLevel = 0.0;
   double _minSoundLevel = 50000.0;
   double _maxSoundLevel = -50000.0;
   String _localeId = 'ko_KR';
   String _recognizedText = '';
   int _messageIdCounter = 0;
+  AssistantUiState _assistantState = AssistantUiState.idle;
 
   @override
   void initState() {
@@ -101,15 +61,31 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
     unawaited(_flutterTts.stop());
     _localAiService.dispose();
     _scrollController.dispose();
+    _textController.dispose();
+    _textFocusNode.dispose();
     super.dispose();
   }
-
-  // ── 초기화 ────────────────────────────────────────────────────────────────
 
   Future<void> _initializeVoiceFeatures() async {
     await _requestMicrophonePermission();
     await _initializeSpeechToText();
     await _initializeTts();
+
+    if (!mounted) return;
+
+    if (widget.startWithTextInput) {
+      setState(() => _showTextComposer = true);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _textFocusNode.requestFocus();
+      });
+      return;
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(_startListening());
+    });
   }
 
   Future<void> _requestMicrophonePermission() async {
@@ -152,8 +128,8 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
   Future<void> _resolveListeningLocale() async {
     try {
       final locales = await _speechToText.locales();
-
       LocaleName? selected;
+
       for (final locale in locales) {
         final id = locale.localeId.toLowerCase();
         if (id == 'ko_kr' || id == 'ko-kr') {
@@ -191,41 +167,61 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
 
       _flutterTts.setStartHandler(() {
         if (!mounted) return;
-        setState(() => _status = ArmiVoiceStatus.speaking);
+        setState(() {
+          _isSpeaking = true;
+          _assistantState = AssistantUiState.speaking;
+        });
       });
 
-      _flutterTts.setCompletionHandler(() {
+      void endSpeaking() {
         if (!mounted) return;
-        setState(() => _status = ArmiVoiceStatus.idle);
-      });
+        setState(() {
+          _isSpeaking = false;
+          if (!_isListening && !_isProcessing) {
+            _assistantState = AssistantUiState.idle;
+          }
+        });
+      }
 
-      _flutterTts.setCancelHandler(() {
-        if (!mounted) return;
-        setState(() => _status = ArmiVoiceStatus.idle);
-      });
-
+      _flutterTts.setCompletionHandler(endSpeaking);
+      _flutterTts.setCancelHandler(endSpeaking);
       _flutterTts.setErrorHandler((message) {
         debugPrint('TTS error: $message');
-        if (!mounted) return;
-        setState(() => _status = ArmiVoiceStatus.idle);
+        endSpeaking();
       });
     } catch (error) {
       debugPrint('TTS initialize error: $error');
     }
   }
 
-  // ── 음성 제어 ─────────────────────────────────────────────────────────────
+  Future<void> _toggleListening() async {
+    if (_isListening) {
+      await _stopListening();
+      return;
+    }
+    await _startListening();
+  }
 
   Future<void> _startListening() async {
+    if (_isProcessing || _isSpeaking) return;
+
     if (!_hasMicPermission) {
       await _requestMicrophonePermission();
-      if (!_hasMicPermission) return;
+      if (!_hasMicPermission) {
+        _showToast('마이크 권한이 필요합니다.');
+        return;
+      }
     }
 
     if (!_speechAvailable) {
       await _initializeSpeechToText();
-      if (!_speechAvailable) return;
+      if (!_speechAvailable) {
+        _showToast('음성 인식을 사용할 수 없습니다.');
+        return;
+      }
     }
+
+    _textFocusNode.unfocus();
 
     try {
       _hasProcessedResult = false;
@@ -233,7 +229,10 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
 
       if (!mounted) return;
       setState(() {
-        _status = ArmiVoiceStatus.listening;
+        _isListening = true;
+        _isSpeaking = false;
+        _showTextComposer = false;
+        _assistantState = AssistantUiState.listening;
         _recognizedText = '';
         _soundLevel = 0.0;
         _minSoundLevel = 50000.0;
@@ -255,7 +254,10 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
     } catch (error) {
       debugPrint('Speech listen error: $error');
       if (!mounted) return;
-      setState(() => _status = ArmiVoiceStatus.idle);
+      setState(() {
+        _isListening = false;
+        _assistantState = AssistantUiState.idle;
+      });
     }
   }
 
@@ -273,32 +275,38 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
 
     if (!mounted) return;
     setState(() {
-      _status = ArmiVoiceStatus.idle;
+      _isListening = false;
       _soundLevel = 0.0;
+      if (!_isProcessing && !_isSpeaking) {
+        _assistantState = AssistantUiState.idle;
+      }
     });
   }
-
-  // ── 이벤트 핸들러 ─────────────────────────────────────────────────────────
 
   void _handleSpeechStatus(String status) {
     debugPrint('Speech status: $status');
     if (!mounted) return;
 
     if (status == 'listening') {
-      setState(() => _status = ArmiVoiceStatus.listening);
+      setState(() {
+        _isListening = true;
+        _assistantState = AssistantUiState.listening;
+      });
       return;
     }
 
     if (status == 'done' || status == 'notListening') {
-      if (_status == ArmiVoiceStatus.listening &&
+      if (_isListening &&
           _recognizedText.trim().isNotEmpty &&
           !_hasProcessedResult) {
         unawaited(_processRecognizedText(_recognizedText));
-      } else if (_status == ArmiVoiceStatus.listening &&
-          _recognizedText.trim().isEmpty) {
+      } else if (_isListening && _recognizedText.trim().isEmpty) {
         setState(() {
-          _status = ArmiVoiceStatus.idle;
+          _isListening = false;
           _soundLevel = 0.0;
+          if (!_isProcessing && !_isSpeaking) {
+            _assistantState = AssistantUiState.idle;
+          }
         });
       }
     }
@@ -309,22 +317,20 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
     if (!mounted) return;
 
     final message = error.errorMsg;
-    if (message.contains('error_speech_timeout') ||
-        message.contains('error_no_match')) {
-      if (_recognizedText.trim().isNotEmpty && !_hasProcessedResult) {
-        unawaited(_processRecognizedText(_recognizedText));
-        return;
-      }
-      setState(() {
-        _status = ArmiVoiceStatus.idle;
-        _soundLevel = 0.0;
-      });
+    if ((message.contains('error_speech_timeout') ||
+            message.contains('error_no_match')) &&
+        _recognizedText.trim().isNotEmpty &&
+        !_hasProcessedResult) {
+      unawaited(_processRecognizedText(_recognizedText));
       return;
     }
 
     setState(() {
-      _status = ArmiVoiceStatus.idle;
+      _isListening = false;
       _soundLevel = 0.0;
+      if (!_isProcessing && !_isSpeaking) {
+        _assistantState = AssistantUiState.idle;
+      }
     });
   }
 
@@ -354,23 +360,65 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
     }
   }
 
+  Future<void> _submitDirectInput() async {
+    final text = _textController.text.trim();
+    if (text.isEmpty || _isProcessing || _isSpeaking) return;
+
+    _textController.clear();
+    _textFocusNode.unfocus();
+    _hasProcessedResult = true;
+
+    setState(() {
+      _showTextComposer = false;
+      _isListening = false;
+      _isProcessing = true;
+      _soundLevel = 0.0;
+      _assistantState = AssistantUiState.thinking;
+    });
+
+    _addMessage(text, isUser: true);
+    final response = await _buildReply(text);
+    if (!mounted) return;
+
+    _addMessage(response, isUser: false);
+    setState(() {
+      _isProcessing = false;
+      _assistantState = AssistantUiState.jump;
+    });
+
+    await Future<void>.delayed(const Duration(milliseconds: 750));
+    if (!mounted) return;
+    await _speakResponse(response);
+  }
+
   Future<void> _processRecognizedText(String text) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty || _hasProcessedResult) return;
 
     _hasProcessedResult = true;
-    final response = await _buildReply(trimmed);
 
-    if (!mounted) return;
-    setState(() {
-      _status = ArmiVoiceStatus.idle;
-      _soundLevel = 0.0;
-    });
+    if (mounted) {
+      setState(() {
+        _isListening = false;
+        _isProcessing = true;
+        _soundLevel = 0.0;
+        _assistantState = AssistantUiState.thinking;
+      });
+    }
 
     _addMessage(trimmed, isUser: true);
-    await Future.delayed(const Duration(milliseconds: 320));
-    _addMessage(response, isUser: false);
 
+    final response = await _buildReply(trimmed);
+    if (!mounted) return;
+
+    _addMessage(response, isUser: false);
+    setState(() {
+      _isProcessing = false;
+      _assistantState = AssistantUiState.jump;
+    });
+
+    await Future<void>.delayed(const Duration(milliseconds: 750));
+    if (!mounted) return;
     await _speakResponse(response);
   }
 
@@ -386,245 +434,339 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
     } catch (error) {
       debugPrint('Speak error: $error');
       if (!mounted) return;
-      setState(() => _status = ArmiVoiceStatus.idle);
+      setState(() {
+        _isSpeaking = false;
+        if (!_isListening && !_isProcessing) {
+          _assistantState = AssistantUiState.idle;
+        }
+      });
     }
   }
-
-  // ── 대화 메시지 추가 ──────────────────────────────────────────────────────
 
   void _addMessage(String text, {required bool isUser}) {
     if (!mounted) return;
     setState(() {
-      _messages.add(_ChatMessage(
-        text: text,
-        isUser: isUser,
-        id: _messageIdCounter++,
-      ));
+      _messages.add(
+        _ChatMessage(
+          id: _messageIdCounter++,
+          text: text,
+          isUser: isUser,
+          createdAt: DateTime.now(),
+        ),
+      );
     });
-    // 새 메시지 등장 후 맨 아래로 스크롤
+
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scrollController.hasClients) {
         _scrollController.animateTo(
           _scrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 320),
+          duration: const Duration(milliseconds: 280),
           curve: Curves.easeOut,
         );
       }
     });
   }
 
-  // ── getter ────────────────────────────────────────────────────────────────
-
-  AssistantUiState get _coreState {
-    switch (_status) {
-      case ArmiVoiceStatus.listening:
-        return AssistantUiState.listening;
-      case ArmiVoiceStatus.speaking:
-        return AssistantUiState.speaking;
-      case ArmiVoiceStatus.idle:
-        return AssistantUiState.idle;
+  void _openTextComposer() {
+    if (_isProcessing || _isSpeaking) return;
+    if (_showTextComposer) {
+      _textFocusNode.requestFocus();
+      return;
     }
+    setState(() {
+      _showTextComposer = true;
+      _isListening = false;
+      _soundLevel = 0.0;
+      if (!_isProcessing && !_isSpeaking) {
+        _assistantState = AssistantUiState.idle;
+      }
+    });
+    unawaited(_speechToText.stop());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _textFocusNode.requestFocus();
+    });
   }
 
-  // ── build ─────────────────────────────────────────────────────────────────
+  Future<void> _goHome() async {
+    _textFocusNode.unfocus();
+    try {
+      await _speechToText.stop();
+    } catch (_) {}
+    try {
+      await _flutterTts.stop();
+    } catch (_) {}
+    if (!mounted) return;
+    Navigator.of(context).pop();
+  }
+
+  void _showToast(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  Future<void> _showNurseCallToast() async {
+    _showToast('간호사 호출은 준비 중입니다.');
+  }
 
   @override
   Widget build(BuildContext context) {
-    final media = MediaQuery.sizeOf(context);
-    final h = media.height;
-    final hasMessages = _messages.isNotEmpty;
+    final size = MediaQuery.sizeOf(context);
+    final width = size.width;
+    final compact = width < 900;
+    final topPadding = compact ? 18.0 : 24.0;
+    final characterSize = compact ? width * 0.68 : width * 0.44;
+    final stageSize = compact ? characterSize * 1.15 : characterSize * 1.12;
 
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: ArmiColors.pageBackground,
       body: SafeArea(
-        child: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 480),
-          switchInCurve: Curves.easeOutCubic,
-          switchOutCurve: Curves.easeInCubic,
-          transitionBuilder: (child, anim) => FadeTransition(
-            opacity: anim,
-            child: child,
-          ),
-          child: hasMessages
-              ? _ConversationLayout(
-                  key: const ValueKey('conversation'),
-                  messages: _messages,
-                  scrollController: _scrollController,
-                  coreState: _coreState,
-                  status: _status,
-                  soundLevel: _soundLevel,
-                  screenHeight: h,
-                  onMicTap: _status == ArmiVoiceStatus.listening
-                      ? _stopListening
-                      : _startListening,
-                )
-              : _IdleLayout(
-                  key: const ValueKey('idle'),
-                  coreState: _coreState,
-                  screenHeight: h,
-                ),
-        ),
-      ),
-    );
-  }
-}
-
-// ── 대기 레이아웃 (메시지 없음) ──────────────────────────────────────────────
-
-class _IdleLayout extends StatelessWidget {
-  const _IdleLayout({
-    super.key,
-    required this.coreState,
-    required this.screenHeight,
-  });
-
-  final AssistantUiState coreState;
-  final double screenHeight;
-
-  @override
-  Widget build(BuildContext context) {
-    final robotSize = screenHeight * 0.72;
-
-    return Center(
-      child: SizedBox(
-        width: robotSize,
-        height: robotSize,
-        child: AdaptiveAiCore(state: coreState, size: robotSize),
-      ),
-    );
-  }
-}
-
-// ── 대화 레이아웃 (메시지 있음) ───────────────────────────────────────────────
-
-class _ConversationLayout extends StatelessWidget {
-  const _ConversationLayout({
-    super.key,
-    required this.messages,
-    required this.scrollController,
-    required this.coreState,
-    required this.status,
-    required this.soundLevel,
-    required this.screenHeight,
-    required this.onMicTap,
-  });
-
-  final List<_ChatMessage> messages;
-  final ScrollController scrollController;
-  final AssistantUiState coreState;
-  final ArmiVoiceStatus status;
-  final double soundLevel;
-  final double screenHeight;
-  final VoidCallback onMicTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final h = screenHeight;
-    final robotSize = h * 0.46;
-    final micSize = h * 0.095;
-    final isListening = status == ArmiVoiceStatus.listening;
-    final isCompact = MediaQuery.sizeOf(context).width < 900;
-
-    if (isCompact) {
-      return Column(
-        children: [
-          SizedBox(
-            height: h * 0.32,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(20, topPadding, 20, 20),
+          child: Container(
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(compact ? 26 : 34),
+            ),
+            padding: EdgeInsets.all(compact ? 18 : 28),
             child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Stack(
-                  alignment: Alignment.center,
+                _Header(
+                  compact: compact,
+                  onHomeTap: () => Navigator.of(context).pop(),
+                  onNurseCallTap: _showNurseCallToast,
+                ),
+                SizedBox(height: compact ? 14 : 20),
+                Expanded(
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: _ConversationList(
+                          messages: _messages,
+                          scrollController: _scrollController,
+                          compact: compact,
+                        ),
+                      ),
+                      Align(
+                        alignment: Alignment.center,
+                        child: GestureDetector(
+                          onTap: _toggleListening,
+                          child: _CharacterStage(
+                            compact: compact,
+                            assistantState: _assistantState,
+                            characterSize: characterSize,
+                            stageSize: stageSize,
+                            soundLevel: _soundLevel,
+                            isListening: _isListening,
+                            isProcessing: _isProcessing,
+                            isSpeaking: _isSpeaking,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                SizedBox(height: compact ? 12 : 20),
+                Text(
+                  _buildStatusText(),
+                  style: TextStyle(
+                    fontSize: compact ? 18 : 22,
+                    fontWeight: FontWeight.w700,
+                    color: ArmiColors.textSecondary,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+                AnimatedSize(
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  child: _showTextComposer
+                      ? Padding(
+                          padding: EdgeInsets.only(top: compact ? 14 : 18),
+                          child: _InlineComposer(
+                            compact: compact,
+                            controller: _textController,
+                            focusNode: _textFocusNode,
+                            onCancel: () {
+                              _textFocusNode.unfocus();
+                              setState(() => _showTextComposer = false);
+                            },
+                            onSubmit: _submitDirectInput,
+                          ),
+                        )
+                      : const SizedBox.shrink(),
+                ),
+                SizedBox(height: compact ? 14 : 18),
+                Row(
                   children: [
-                    AnimatedContainer(
-                      duration: const Duration(milliseconds: 120),
-                      curve: Curves.easeOutCubic,
-                      width: robotSize * (0.76 + soundLevel * 0.18),
-                      height: robotSize * (0.76 + soundLevel * 0.18),
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: isListening
-                            ? ArmiColors.primaryTint
-                            : Colors.transparent,
-                        boxShadow: isListening
-                            ? [
-                                BoxShadow(
-                                  color: ArmiColors.primary.withValues(
-                                    alpha: 0.14 + soundLevel * 0.24,
-                                  ),
-                                  blurRadius: 32 + soundLevel * 40,
-                                  spreadRadius: 4 + soundLevel * 8,
-                                ),
-                              ]
-                            : null,
+                    Expanded(
+                      child: SizedBox(
+                        height: compact ? 64 : 78,
+                        child: ElevatedButton.icon(
+                          onPressed: _openTextComposer,
+                          icon: const Icon(Icons.keyboard_alt_outlined),
+                          label: const Text('직접 입력하기'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: ArmiColors.primary,
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                          ),
+                        ),
                       ),
                     ),
-                    Transform.scale(
-                      scale: isListening ? (1.0 + soundLevel * 0.05) : 1.0,
+                    SizedBox(width: compact ? 12 : 16),
+                    Expanded(
                       child: SizedBox(
-                        width: robotSize,
-                        height: robotSize,
-                        child: AdaptiveAiCore(
-                          state: coreState,
-                          size: robotSize,
+                        height: compact ? 64 : 78,
+                        child: OutlinedButton.icon(
+                          onPressed: _goHome,
+                          icon: const Icon(Icons.home_outlined),
+                          label: const Text('홈으로 가기'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: ArmiColors.primaryDeep,
+                            side: const BorderSide(
+                              color: ArmiColors.border,
+                              width: 1.6,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                          ),
                         ),
                       ),
                     ),
                   ],
                 ),
-                SizedBox(height: h * 0.016),
-                GestureDetector(
-                  onTap: onMicTap,
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 250),
-                    curve: Curves.easeOutCubic,
-                    width: micSize,
-                    height: micSize,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: isListening
-                          ? ArmiColors.primary
-                          : ArmiColors.primaryTint,
-                      boxShadow: [
-                        BoxShadow(
-                          color: ArmiColors.primary.withValues(
-                            alpha: isListening ? 0.38 : 0.12,
-                          ),
-                          blurRadius: isListening ? 28 : 14,
-                          spreadRadius: isListening ? 6 : 2,
-                        ),
-                      ],
-                    ),
-                    child: Icon(
-                      isListening ? Icons.stop_rounded : Icons.mic_rounded,
-                      size: micSize * 0.44,
-                      color:
-                          isListening ? Colors.white : ArmiColors.primary,
-                    ),
-                  ),
-                ),
               ],
             ),
           ),
-          Expanded(
-            child: ListView.builder(
-              controller: scrollController,
-              padding: EdgeInsets.fromLTRB(
-                h * 0.024,
-                h * 0.018,
-                h * 0.024,
-                h * 0.024,
-              ),
-              itemCount: messages.length,
-              itemBuilder: (context, index) => Padding(
-                padding: EdgeInsets.only(bottom: h * 0.018),
-                child: _ChatBubble(
-                  key: ValueKey(messages[index].id),
-                  message: messages[index],
-                  screenHeight: h,
-                ),
+        ),
+      ),
+    );
+  }
+
+  String _buildStatusText() {
+    if (_isProcessing) {
+      return 'ARMI가 생각하고 있어요.';
+    }
+    if (_isSpeaking) {
+      return 'ARMI가 답변을 읽어드리고 있어요.';
+    }
+    if (_isListening) {
+      return _recognizedText.trim().isEmpty
+          ? '듣고 있어요. 캐릭터를 다시 누르면 멈출 수 있어요.'
+          : _recognizedText;
+    }
+    if (_showTextComposer) {
+      return '말하기 어려운 상황이면 텍스트로 요청해 주세요.';
+    }
+    return '캐릭터를 눌러 말씀하시거나, 아래에서 직접 입력할 수 있어요.';
+  }
+}
+
+class _Header extends StatelessWidget {
+  const _Header({
+    required this.compact,
+    required this.onHomeTap,
+    required this.onNurseCallTap,
+  });
+
+  final bool compact;
+  final VoidCallback onHomeTap;
+  final VoidCallback onNurseCallTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final title = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '행복병원 | 501호',
+          style: TextStyle(
+            fontSize: compact ? 17 : 24,
+            fontWeight: FontWeight.w800,
+            color: ArmiColors.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 8,
+              height: 8,
+              decoration: const BoxDecoration(
+                color: ArmiColors.primary,
+                shape: BoxShape.circle,
               ),
             ),
+            const SizedBox(width: 6),
+            Text(
+              '간호 스테이션 연결됨',
+              style: TextStyle(
+                fontSize: compact ? 12 : 14,
+                fontWeight: FontWeight.w600,
+                color: ArmiColors.textSecondary,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+
+    final nurseButton = GestureDetector(
+      onTap: onNurseCallTap,
+      child: Container(
+        padding: EdgeInsets.symmetric(
+          horizontal: compact ? 16 : 22,
+          vertical: compact ? 12 : 16,
+        ),
+        decoration: BoxDecoration(
+          color: ArmiColors.nurseCall,
+          borderRadius: BorderRadius.circular(999),
+          boxShadow: [
+            BoxShadow(
+              color: ArmiColors.nurseCall.withValues(alpha: 0.24),
+              blurRadius: 18,
+              offset: const Offset(0, 6),
+            ),
+          ],
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.notifications_active_rounded,
+              color: Colors.white,
+            ),
+            const SizedBox(width: 8),
+            Text(
+              '간호사 호출',
+              style: TextStyle(
+                fontSize: compact ? 16 : 20,
+                fontWeight: FontWeight.w800,
+                color: Colors.white,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (compact) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          title,
+          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerRight,
+            child: nurseButton,
           ),
         ],
       );
@@ -632,255 +774,331 @@ class _ConversationLayout extends StatelessWidget {
 
     return Row(
       children: [
-        // ── 좌측: 대화 버블 리스트 ──────────────────────────────────────
-        Expanded(
-          flex: 56,
-          child: ListView.builder(
-            controller: scrollController,
-            padding: EdgeInsets.fromLTRB(
-              h * 0.038,
-              h * 0.042,
-              h * 0.020,
-              h * 0.042,
-            ),
-            itemCount: messages.length,
-            itemBuilder: (context, index) => Padding(
-              padding: EdgeInsets.only(bottom: h * 0.022),
-              child: _ChatBubble(
-                key: ValueKey(messages[index].id),
-                message: messages[index],
-                screenHeight: h,
-              ),
-            ),
-          ),
-        ),
-
-        // ── 우측: 캐릭터 + 마이크 버튼 ──────────────────────────────────
-        Expanded(
-          flex: 44,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              // 사운드 레벨 pulse ring
-              Stack(
-                alignment: Alignment.center,
-                children: [
-                  // 외곽 glow ring (듣는 중에만)
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 120),
-                    curve: Curves.easeOutCubic,
-                    width: robotSize * (0.76 + soundLevel * 0.18),
-                    height: robotSize * (0.76 + soundLevel * 0.18),
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: isListening
-                          ? ArmiColors.primaryTint
-                          : Colors.transparent,
-                      boxShadow: isListening
-                          ? [
-                              BoxShadow(
-                                color: ArmiColors.primary.withValues(
-                                  alpha: 0.14 + soundLevel * 0.24,
-                                ),
-                                blurRadius: 32 + soundLevel * 40,
-                                spreadRadius: 4 + soundLevel * 8,
-                              ),
-                            ]
-                          : null,
-                    ),
-                  ),
-                  // 캐릭터
-                  Transform.scale(
-                    scale: isListening ? (1.0 + soundLevel * 0.05) : 1.0,
-                    child: SizedBox(
-                      width: robotSize,
-                      height: robotSize,
-                      child: AdaptiveAiCore(
-                        state: coreState,
-                        size: robotSize,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              SizedBox(height: h * 0.028),
-
-              // 마이크 버튼
-              GestureDetector(
-                onTap: onMicTap,
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 250),
-                  curve: Curves.easeOutCubic,
-                  width: micSize,
-                  height: micSize,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: isListening
-                        ? ArmiColors.primary
-                        : ArmiColors.primaryTint,
-                    boxShadow: [
-                      BoxShadow(
-                        color: ArmiColors.primary.withValues(
-                          alpha: isListening ? 0.38 : 0.12,
-                        ),
-                        blurRadius: isListening ? 28 : 14,
-                        spreadRadius: isListening ? 6 : 2,
-                      ),
-                    ],
-                  ),
-                  child: Icon(
-                    isListening ? Icons.stop_rounded : Icons.mic_rounded,
-                    size: micSize * 0.44,
-                    color: isListening ? Colors.white : ArmiColors.primary,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
+        title,
+        const Spacer(),
+        nurseButton,
       ],
     );
   }
 }
 
-// ── 대화 버블 위젯 ───────────────────────────────────────────────────────────
-
-class _ChatBubble extends StatefulWidget {
-  const _ChatBubble({
-    super.key,
-    required this.message,
-    required this.screenHeight,
+class _ConversationList extends StatelessWidget {
+  const _ConversationList({
+    required this.messages,
+    required this.scrollController,
+    required this.compact,
   });
 
-  final _ChatMessage message;
-  final double screenHeight;
-
-  @override
-  State<_ChatBubble> createState() => _ChatBubbleState();
-}
-
-class _ChatBubbleState extends State<_ChatBubble>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl;
-  late final Animation<Offset> _slideAnim;
-  late final Animation<double> _fadeAnim;
-
-  @override
-  void initState() {
-    super.initState();
-    _ctrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 380),
-    );
-
-    final isUser = widget.message.isUser;
-    _slideAnim = Tween<Offset>(
-      begin: Offset(isUser ? -0.25 : 0.25, 0.08),
-      end: Offset.zero,
-    ).animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeOutCubic));
-
-    _fadeAnim = CurvedAnimation(
-      parent: _ctrl,
-      curve: const Interval(0.0, 0.65, curve: Curves.easeOut),
-    );
-
-    _ctrl.forward();
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
+  final List<_ChatMessage> messages;
+  final ScrollController scrollController;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
-    final h = widget.screenHeight;
-    final isUser = widget.message.isUser;
-    final textSize = (h * 0.026).clamp(14.0, 22.0);
-    final labelSize = (h * 0.018).clamp(10.0, 15.0);
-    final hPad = (h * 0.030).clamp(14.0, 28.0);
-    final vPad = (h * 0.022).clamp(10.0, 20.0);
-    final radius = (h * 0.030).clamp(14.0, 26.0);
+    if (messages.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: compact ? 24 : 40),
+          child: Text(
+            '첫 요청을 시작해 보세요.',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: compact ? 18 : 22,
+              fontWeight: FontWeight.w700,
+              color: ArmiColors.textMuted,
+            ),
+          ),
+        ),
+      );
+    }
 
-    return FadeTransition(
-      opacity: _fadeAnim,
-      child: SlideTransition(
-        position: _slideAnim,
-        child: Align(
-          alignment:
-              isUser ? Alignment.centerLeft : Alignment.centerRight,
-          child: Column(
-            crossAxisAlignment: isUser
-                ? CrossAxisAlignment.start
-                : CrossAxisAlignment.end,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // 발신자 라벨
-              Padding(
-                padding: EdgeInsets.only(
-                  left: isUser ? hPad * 0.3 : 0,
-                  right: isUser ? 0 : hPad * 0.3,
-                  bottom: 5,
+    return ListView.builder(
+      controller: scrollController,
+      padding: EdgeInsets.fromLTRB(
+        compact ? 4 : 20,
+        compact ? 8 : 20,
+        compact ? 4 : 20,
+        compact ? 8 : 20,
+      ),
+      itemCount: messages.length,
+      itemBuilder: (context, index) {
+        final message = messages[index];
+        return Padding(
+          padding: EdgeInsets.only(bottom: compact ? 12 : 16),
+          child: _ChatBubble(message: message, compact: compact),
+        );
+      },
+    );
+  }
+}
+
+class _CharacterStage extends StatelessWidget {
+  const _CharacterStage({
+    required this.compact,
+    required this.assistantState,
+    required this.characterSize,
+    required this.stageSize,
+    required this.soundLevel,
+    required this.isListening,
+    required this.isProcessing,
+    required this.isSpeaking,
+  });
+
+  final bool compact;
+  final AssistantUiState assistantState;
+  final double characterSize;
+  final double stageSize;
+  final double soundLevel;
+  final bool isListening;
+  final bool isProcessing;
+  final bool isSpeaking;
+
+  @override
+  Widget build(BuildContext context) {
+    final glowOpacity = isListening
+        ? 0.18 + soundLevel * 0.18
+        : isProcessing
+            ? 0.16
+            : isSpeaking
+                ? 0.20
+                : 0.08;
+
+    final scale = isListening
+        ? 1.0 + soundLevel * 0.05
+        : isProcessing
+            ? 1.02
+            : 1.0;
+
+    return SizedBox(
+      width: stageSize,
+      height: stageSize,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 140),
+            width: characterSize * (1.02 + soundLevel * 0.10),
+            height: characterSize * (1.02 + soundLevel * 0.10),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: ArmiColors.primary.withValues(alpha: glowOpacity),
+                  blurRadius: 24 + soundLevel * 20,
+                  spreadRadius: 2 + soundLevel * 4,
                 ),
-                child: Text(
-                  isUser ? '사용자' : 'ARMI',
-                  style: TextStyle(
-                    fontSize: labelSize,
-                    fontWeight: FontWeight.w700,
-                    color: isUser
-                        ? ArmiColors.textMuted
-                        : ArmiColors.primaryDeep,
-                    letterSpacing: -0.2,
+              ],
+            ),
+          ),
+          AnimatedScale(
+            duration: const Duration(milliseconds: 180),
+            scale: scale,
+            child: SizedBox(
+              width: characterSize,
+              height: characterSize,
+              child: AdaptiveAiCore(
+                state: assistantState,
+                size: characterSize,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _InlineComposer extends StatelessWidget {
+  const _InlineComposer({
+    required this.compact,
+    required this.controller,
+    required this.focusNode,
+    required this.onCancel,
+    required this.onSubmit,
+  });
+
+  final bool compact;
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final VoidCallback onCancel;
+  final VoidCallback onSubmit;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.all(compact ? 14 : 18),
+      decoration: BoxDecoration(
+        color: ArmiColors.surfaceSoft,
+        borderRadius: BorderRadius.circular(compact ? 22 : 28),
+        border: Border.all(
+          color: ArmiColors.border.withValues(alpha: 0.8),
+        ),
+      ),
+      child: Column(
+        children: [
+          TextField(
+            controller: controller,
+            focusNode: focusNode,
+            keyboardType: TextInputType.multiline,
+            textInputAction: TextInputAction.done,
+            minLines: 3,
+            maxLines: 5,
+            autocorrect: false,
+            enableSuggestions: true,
+            style: TextStyle(
+              fontSize: compact ? 19 : 22,
+              fontWeight: FontWeight.w600,
+              color: ArmiColors.textPrimary,
+              height: 1.45,
+            ),
+            onSubmitted: (_) => onSubmit(),
+            decoration: InputDecoration(
+              hintText: '예: 어제 수술한 부위가 조금 아파요.',
+              hintStyle: TextStyle(
+                fontSize: compact ? 18 : 20,
+                fontWeight: FontWeight.w500,
+                color: ArmiColors.textMuted,
+              ),
+              filled: true,
+              fillColor: Colors.white,
+              contentPadding: const EdgeInsets.all(18),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(22),
+                borderSide: BorderSide.none,
+              ),
+            ),
+          ),
+          SizedBox(height: compact ? 12 : 16),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: onCancel,
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(56),
+                    foregroundColor: ArmiColors.primaryDeep,
+                    side: const BorderSide(color: ArmiColors.border),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(999),
+                    ),
                   ),
+                  child: const Text('닫기'),
                 ),
               ),
-              // 버블 본체
-              Container(
-                constraints: BoxConstraints(
-                  maxWidth: MediaQuery.sizeOf(context).width * 0.30,
-                ),
-                padding: EdgeInsets.symmetric(
-                  horizontal: hPad,
-                  vertical: vPad,
-                ),
-                decoration: BoxDecoration(
-                  color: isUser ? ArmiColors.surfaceSoft : ArmiColors.primaryTint,
-                  borderRadius: BorderRadius.only(
-                    topLeft: Radius.circular(radius),
-                    topRight: Radius.circular(radius),
-                    bottomLeft: Radius.circular(isUser ? radius * 0.3 : radius),
-                    bottomRight: Radius.circular(isUser ? radius : radius * 0.3),
-                  ),
-                  border: Border.all(
-                    color: isUser
-                        ? ArmiColors.border.withValues(alpha: 0.45)
-                        : ArmiColors.primary.withValues(alpha: 0.18),
-                    width: 1.2,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: ArmiColors.shadow.withValues(alpha: 0.05),
-                      blurRadius: 12,
-                      offset: const Offset(0, 4),
+              const SizedBox(width: 12),
+              Expanded(
+                child: ElevatedButton.icon(
+                  onPressed: onSubmit,
+                  icon: const Icon(Icons.send_rounded),
+                  label: const Text('전달하기'),
+                  style: ElevatedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(56),
+                    backgroundColor: ArmiColors.primary,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(999),
                     ),
-                  ],
-                ),
-                child: Text(
-                  widget.message.text,
-                  style: TextStyle(
-                    fontSize: textSize,
-                    fontWeight: FontWeight.w600,
-                    color: ArmiColors.textPrimary,
-                    height: 1.45,
-                    letterSpacing: -0.3,
                   ),
                 ),
               ),
             ],
           ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ChatBubble extends StatelessWidget {
+  const _ChatBubble({
+    required this.message,
+    required this.compact,
+  });
+
+  final _ChatMessage message;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final alignRight = message.isUser;
+    final maxWidth = MediaQuery.sizeOf(context).width * (compact ? 0.58 : 0.34);
+    final textSize = compact ? 18.0 : 22.0;
+    final metaSize = compact ? 12.0 : 14.0;
+
+    return Align(
+      alignment: alignRight ? Alignment.centerRight : Alignment.centerLeft,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth),
+        child: Column(
+          crossAxisAlignment:
+              alignRight ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+          children: [
+            Text(
+              _formatMeta(message),
+              style: TextStyle(
+                fontSize: metaSize,
+                fontWeight: FontWeight.w600,
+                color: ArmiColors.textMuted,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Container(
+              padding: EdgeInsets.symmetric(
+                horizontal: compact ? 18 : 24,
+                vertical: compact ? 16 : 20,
+              ),
+              decoration: BoxDecoration(
+                color: alignRight ? ArmiColors.primaryTint : Colors.white,
+                borderRadius: BorderRadius.circular(compact ? 22 : 28),
+                border: Border.all(
+                  color: alignRight
+                      ? ArmiColors.primary.withValues(alpha: 0.12)
+                      : ArmiColors.border.withValues(alpha: 0.8),
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: ArmiColors.shadow.withValues(alpha: 0.05),
+                    blurRadius: 16,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
+              ),
+              child: Text(
+                message.text,
+                style: TextStyle(
+                  fontSize: textSize,
+                  fontWeight: FontWeight.w700,
+                  color: ArmiColors.textPrimary,
+                  height: 1.4,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
+
+  String _formatMeta(_ChatMessage message) {
+    final hour = message.createdAt.hour >= 12
+        ? (message.createdAt.hour == 12 ? 12 : message.createdAt.hour - 12)
+        : (message.createdAt.hour == 0 ? 12 : message.createdAt.hour);
+    final minute = message.createdAt.minute.toString().padLeft(2, '0');
+    final period = message.createdAt.hour >= 12 ? '오후' : '오전';
+    return '$period $hour:$minute · ${message.isUser ? '사용자 요청' : 'ARMI 응답'}';
+  }
+}
+
+class _ChatMessage {
+  const _ChatMessage({
+    required this.id,
+    required this.text,
+    required this.isUser,
+    required this.createdAt,
+  });
+
+  final int id;
+  final String text;
+  final bool isUser;
+  final DateTime createdAt;
 }
