@@ -7,7 +7,7 @@ import com.armi.project.common.runtime.model.UpdateMissionRuntimeStateCommand;
 
 public interface MissionRuntimeStateStore {
 
-	Optional<MissionRuntimeState> findByMissionId(Long missionId);
+    Optional<MissionRuntimeState> findByMissionId(Long missionId);
 
-	void update(UpdateMissionRuntimeStateCommand command);
+    void update(UpdateMissionRuntimeStateCommand command);
 }

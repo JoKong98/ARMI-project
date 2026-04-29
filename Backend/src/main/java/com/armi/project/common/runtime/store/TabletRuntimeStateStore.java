@@ -7,7 +7,7 @@ import com.armi.project.common.runtime.model.UpdateTabletRuntimeStateCommand;
 
 public interface TabletRuntimeStateStore {
 
-	Optional<TabletRuntimeState> findByTabletId(String tabletId);
+    Optional<TabletRuntimeState> findByTabletId(String tabletId);
 
-	void update(UpdateTabletRuntimeStateCommand command);
+    void update(UpdateTabletRuntimeStateCommand command);
 }

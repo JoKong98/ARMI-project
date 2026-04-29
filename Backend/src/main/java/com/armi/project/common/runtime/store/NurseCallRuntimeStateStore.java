@@ -7,7 +7,7 @@ import com.armi.project.common.runtime.model.UpdateNurseCallRuntimeStateCommand;
 
 public interface NurseCallRuntimeStateStore {
 
-	Optional<NurseCallRuntimeState> findByNurseCallId(Long nurseCallId);
+    Optional<NurseCallRuntimeState> findByNurseCallId(Long nurseCallId);
 
-	void update(UpdateNurseCallRuntimeStateCommand command);
+    void update(UpdateNurseCallRuntimeStateCommand command);
 }
