@@ -21,12 +21,12 @@ class JwtProviderTest {
 
 	@BeforeEach
 	void setUp() {
-		JwtProperties properties = new JwtProperties(SECRET, EXPIRATION_SECONDS);
+		JwtProperties properties = new JwtProperties(SECRET, EXPIRATION_SECONDS, EXPIRATION_SECONDS);
 		jwtProvider = new JwtProvider(properties);
 	}
 
 	@Test
-	@DisplayName("TABLET 타입 JWT를 정상 발급한다")
+	@DisplayName("TABLET JWT를 발급한다")
 	void issueTabletToken_success() {
 		String token = jwtProvider.issueTabletToken("TAB-001", 1L, 1L);
 
@@ -34,7 +34,7 @@ class JwtProviderTest {
 	}
 
 	@Test
-	@DisplayName("발급된 토큰의 payload에 필수 클레임이 포함된다")
+	@DisplayName("TABLET 토큰은 필수 claim을 포함한다")
 	void issueTabletToken_containsRequiredClaims() {
 		String token = jwtProvider.issueTabletToken("TAB-001", 1L, 1L);
 
@@ -48,7 +48,34 @@ class JwtProviderTest {
 	}
 
 	@Test
-	@DisplayName("발급된 토큰의 만료 시간이 tabletExpirationSeconds 후이다")
+	@DisplayName("STAFF 토큰은 staffId, loginId, staffRole claim을 포함한다")
+	void issueStaffToken_containsRequiredClaims() {
+		String token = jwtProvider.issueStaffToken(1L, "staff01", "NURSE");
+
+		Claims claims = parseToken(token);
+
+		assertThat(claims.getSubject()).isEqualTo("staff01");
+		assertThat(claims.get("tokenType", String.class)).isEqualTo("STAFF");
+		assertThat(((Number) claims.get("staffId")).longValue()).isEqualTo(1L);
+		assertThat(claims.get("loginId", String.class)).isEqualTo("staff01");
+		assertThat(claims.get("staffRole", String.class)).isEqualTo("NURSE");
+	}
+
+	@Test
+	@DisplayName("검증된 토큰은 JwtClaims로 변환된다")
+	void validateToken_returnsJwtClaims() {
+		String token = jwtProvider.issueTabletToken("TAB-001", 1L, 1L);
+
+		JwtClaims claims = jwtProvider.validateToken(token);
+
+		assertThat(claims.subject()).isEqualTo("TAB-001");
+		assertThat(claims.tokenType()).isEqualTo(TokenType.TABLET);
+		assertThat(claims.getStringClaim("tabletId")).isEqualTo("TAB-001");
+		assertThat(claims.getLongClaim("patientId")).isEqualTo(1L);
+	}
+
+	@Test
+	@DisplayName("TABLET 토큰 만료 시간은 설정 값을 따른다")
 	void issueTabletToken_expirationIsCorrect() {
 		String token = jwtProvider.issueTabletToken("TAB-001", 1L, 1L);
 

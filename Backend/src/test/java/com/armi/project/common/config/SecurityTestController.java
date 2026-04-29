@@ -19,4 +19,14 @@ public class SecurityTestController {
 	public String protectedEndpoint() {
 		return "protected";
 	}
+
+	@GetMapping("/tablet")
+	public String tabletEndpoint() {
+		return "tablet";
+	}
+
+	@GetMapping("/staff")
+	public String staffEndpoint() {
+		return "staff";
+	}
 }
