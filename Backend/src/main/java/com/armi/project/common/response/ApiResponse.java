@@ -8,21 +8,19 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public class ApiResponse<T> {
 
-	private int status;
-	private String message;
+	private boolean success;
 	private T data;
 
-	private ApiResponse(int status, String message, T data) {
-		this.status = status;
-		this.message = message;
+	private ApiResponse(boolean success, T data) {
+		this.success = success;
 		this.data = data;
 	}
 
 	public static <T> ApiResponse<T> success(T data) {
-		return new ApiResponse<>(200, "SUCCESS", data);
+		return new ApiResponse<>(true, data);
 	}
 
 	public static <T> ApiResponse<T> success() {
-		return new ApiResponse<>(200, "SUCCESS", null);
+		return new ApiResponse<>(true, null);
 	}
 }

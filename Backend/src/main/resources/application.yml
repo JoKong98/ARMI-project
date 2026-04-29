@@ -20,6 +20,7 @@ app:
       - /error
       - /actuator/health
       - /actuator/health/**
+      - /api/v1/tablets/auth/setup
   cors:
     allowed-origins: []
     allowed-methods:
