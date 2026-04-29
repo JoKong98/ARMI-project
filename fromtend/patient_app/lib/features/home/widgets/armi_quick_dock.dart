@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../../../theme/armi_colors.dart';
 import '../models/quick_request.dart';
 import 'animated_pressable.dart';
 import 'armi_screen_metrics.dart';
-import '../../../theme/armi_colors.dart';
 
 class ArmiQuickDock extends StatelessWidget {
   const ArmiQuickDock({
@@ -42,7 +42,7 @@ class ArmiQuickDock extends StatelessWidget {
           Expanded(
             child: _DockItem(
               metrics: metrics,
-              label: '직접 입력',
+              label: QuickRequest.directInput.label,
               icon: Icons.keyboard_alt_outlined,
               isSelected: false,
               onTap: onDirectInputTap,

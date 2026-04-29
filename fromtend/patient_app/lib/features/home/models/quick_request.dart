@@ -26,6 +26,21 @@ extension QuickRequestX on QuickRequest {
     }
   }
 
+  String get apiCode {
+    switch (this) {
+      case QuickRequest.water:
+        return 'WATER';
+      case QuickRequest.phone:
+        return 'PHONE';
+      case QuickRequest.tissue:
+        return 'TISSUE';
+      case QuickRequest.towel:
+        return 'TOWEL';
+      case QuickRequest.directInput:
+        return 'TEXT';
+    }
+  }
+
   IconData get icon {
     switch (this) {
       case QuickRequest.water:
@@ -106,7 +121,7 @@ extension QuickRequestX on QuickRequest {
       case QuickRequest.water:
         return '곧 전달해드릴게요.';
       case QuickRequest.phone:
-        return '병실에서 바로 찾아볼게요.';
+        return '병동에서 바로 찾아볼게요.';
       case QuickRequest.tissue:
         return '필요한 수량을 준비하고 있어요.';
       case QuickRequest.towel:
@@ -119,13 +134,13 @@ extension QuickRequestX on QuickRequest {
   List<String> get progressSteps {
     switch (this) {
       case QuickRequest.water:
-        return ['요청 확인', '물 찾는 중', '곧 전달'];
+        return ['요청 확인', '물 찾는 중', '전달 완료'];
       case QuickRequest.phone:
-        return ['요청 확인', '휴대폰 찾는 중', '곧 전달'];
+        return ['요청 확인', '휴대폰 찾는 중', '전달 완료'];
       case QuickRequest.tissue:
-        return ['요청 확인', '티슈 준비 중', '곧 전달'];
+        return ['요청 확인', '티슈 준비 중', '전달 완료'];
       case QuickRequest.towel:
-        return ['요청 확인', '수건 준비 중', '곧 전달'];
+        return ['요청 확인', '수건 준비 중', '전달 완료'];
       case QuickRequest.directInput:
         return ['내용 확인', '의료진 전달', '확인 대기'];
     }
@@ -143,6 +158,21 @@ extension QuickRequestX on QuickRequest {
         return const Color(0xFF68C89B);
       case QuickRequest.directInput:
         return ArmiColors.primaryDeep;
+    }
+  }
+
+  static QuickRequest? fromApiCode(String code) {
+    switch (code.toUpperCase()) {
+      case 'WATER':
+        return QuickRequest.water;
+      case 'PHONE':
+        return QuickRequest.phone;
+      case 'TISSUE':
+        return QuickRequest.tissue;
+      case 'TOWEL':
+        return QuickRequest.towel;
+      default:
+        return null;
     }
   }
 }
