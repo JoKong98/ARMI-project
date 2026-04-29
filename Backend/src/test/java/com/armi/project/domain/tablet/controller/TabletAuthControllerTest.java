@@ -18,6 +18,7 @@ import org.springframework.web.context.WebApplicationContext;
 import java.util.Optional;
 
 import static org.mockito.Mockito.when;
+import static org.springframework.test.util.ReflectionTestUtils.setField;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -51,6 +52,7 @@ class TabletAuthControllerTest {
 		bedStation.assignTablet("TAB-001");
 		bedStation.assignPatient(1L);
 		bedStation.assignRobot("ROB-001");
+		setField(bedStation, "bedStationId", 10L);
 
 		when(tabletRepository.findById("TAB-001")).thenReturn(Optional.of(tablet));
 		when(bedStationRepository.findByTabletId("TAB-001")).thenReturn(Optional.of(bedStation));
@@ -66,7 +68,9 @@ class TabletAuthControllerTest {
 			.andExpect(jsonPath("$.data.patientId").value(1))
 			.andExpect(jsonPath("$.data.accessToken").isNotEmpty())
 			.andExpect(jsonPath("$.data.tokenType").value("Bearer"))
-			.andExpect(jsonPath("$.data.expiresIn").value(86400));
+			.andExpect(jsonPath("$.data.expiresIn").value(86400))
+			.andExpect(jsonPath("$.data.bedStationId").value(10))
+			.andExpect(jsonPath("$.data.robotId").value("ROB-001"));
 	}
 
 	@Test
@@ -110,6 +114,23 @@ class TabletAuthControllerTest {
 					"""))
 			.andExpect(status().isBadRequest())
 			.andExpect(jsonPath("$.code").value("TABLET_400_INACTIVE"));
+	}
+
+	@Test
+	@DisplayName("태블릿에 연결된 병상 스테이션이 없으면 404 BED_STATION_NOT_FOUND를 반환한다")
+	void setup_bedStationNotFound() throws Exception {
+		Tablet tablet = Tablet.create("TAB-001", "HW-TAB-001");
+
+		when(tabletRepository.findById("TAB-001")).thenReturn(Optional.of(tablet));
+		when(bedStationRepository.findByTabletId("TAB-001")).thenReturn(Optional.empty());
+
+		mockMvc.perform(post("/api/v1/tablets/auth/setup")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+					{"tabletId":"TAB-001","setupPassword":"hospital-setup-password"}
+					"""))
+			.andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.code").value("BED_STATION_404"));
 	}
 
 	@Test
