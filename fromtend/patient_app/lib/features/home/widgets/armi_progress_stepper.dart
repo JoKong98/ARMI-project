@@ -21,6 +21,38 @@ class ArmiProgressStepper extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (metrics.isCompact) {
+      return ArmiSurfaceCard(
+        metrics: metrics,
+        child: Column(
+          children: [
+            for (int i = 0; i < steps.length; i++) ...[
+              _CompactNode(
+                metrics: metrics,
+                index: i,
+                label: '${i + 1}. ${steps[i]}',
+                state: _stateFor(i),
+              ),
+              if (i < steps.length - 1)
+                Padding(
+                  padding: EdgeInsets.symmetric(vertical: metrics.smallGap),
+                  child: Container(
+                    width: 3,
+                    height: metrics.sectionGap * 1.2,
+                    decoration: BoxDecoration(
+                      color: i < currentStep
+                          ? ArmiColors.primary
+                          : ArmiColors.primaryLight,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                ),
+            ],
+          ],
+        ),
+      );
+    }
+
     return ArmiSurfaceCard(
       metrics: metrics,
       child: Row(
@@ -46,6 +78,77 @@ class ArmiProgressStepper extends StatelessWidget {
     if (i < currentStep) return _NodeState.done;
     if (i == currentStep) return _NodeState.active;
     return _NodeState.pending;
+  }
+}
+
+class _CompactNode extends StatelessWidget {
+  const _CompactNode({
+    required this.metrics,
+    required this.index,
+    required this.label,
+    required this.state,
+  });
+
+  final ArmiScreenMetrics metrics;
+  final int index;
+  final String label;
+  final _NodeState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDone = state == _NodeState.done;
+    final isActive = state == _NodeState.active;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Container(
+          width: metrics.progressNodeSize,
+          height: metrics.progressNodeSize,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: isDone ? ArmiColors.primary : Colors.white,
+            border: Border.all(
+              color: isDone || isActive
+                  ? ArmiColors.primary
+                  : ArmiColors.primaryLight,
+              width: isActive ? 4 : 2.4,
+            ),
+          ),
+          child: Center(
+            child: isDone
+                ? Icon(
+                    Icons.check_rounded,
+                    color: Colors.white,
+                    size: metrics.progressNodeSize * 0.44,
+                  )
+                : Container(
+                    width: metrics.progressNodeSize * 0.30,
+                    height: metrics.progressNodeSize * 0.30,
+                    decoration: BoxDecoration(
+                      color: isActive
+                          ? ArmiColors.primary
+                          : ArmiColors.primaryLight.withValues(alpha: 0.65),
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+          ),
+        ),
+        SizedBox(width: metrics.cardGap),
+        Expanded(
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: metrics.progressLabelSize,
+              fontWeight: FontWeight.w700,
+              color: isActive
+                  ? ArmiColors.primaryDeep
+                  : ArmiColors.textSecondary,
+              letterSpacing: -0.4,
+            ),
+          ),
+        ),
+      ],
+    );
   }
 }
 

@@ -214,6 +214,28 @@ class ActionRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (metrics.isCompact) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          PrimaryActionButton(
+            metrics: metrics,
+            label: primaryLabel,
+            icon: primaryIcon,
+            onTap: onPrimaryTap,
+            color: primaryColor,
+          ),
+          SizedBox(height: metrics.cardGap),
+          SecondaryActionButton(
+            metrics: metrics,
+            label: secondaryLabel,
+            icon: secondaryIcon,
+            onTap: onSecondaryTap,
+          ),
+        ],
+      );
+    }
+
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [

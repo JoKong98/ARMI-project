@@ -23,31 +23,62 @@ class ArmiQuickDock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final items = [
+      ...requests.map(
+        (request) => (
+          label: request.label,
+          icon: request.icon,
+          selected: selectedRequest == request,
+          onTap: () => onRequestTap(request),
+        ),
+      ),
+      (
+        label: QuickRequest.directInput.label,
+        icon: Icons.keyboard_alt_outlined,
+        selected: false,
+        onTap: onDirectInputTap,
+      ),
+    ];
+
+    if (metrics.isPhone) {
+      return SizedBox(
+        height: metrics.bottomDockHeight,
+        child: GridView.builder(
+          physics: const NeverScrollableScrollPhysics(),
+          itemCount: items.length,
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: metrics.quickDockColumns,
+            mainAxisSpacing: metrics.dockGap,
+            crossAxisSpacing: metrics.dockGap,
+            childAspectRatio: 0.92,
+          ),
+          itemBuilder: (context, index) => _DockItem(
+            metrics: metrics,
+            label: items[index].label,
+            icon: items[index].icon,
+            isSelected: items[index].selected,
+            onTap: items[index].onTap,
+          ),
+        ),
+      );
+    }
+
     return SizedBox(
       height: metrics.bottomDockHeight,
       child: Row(
         children: [
-          for (int i = 0; i < requests.length; i++) ...[
+          for (int i = 0; i < items.length; i++) ...[
             Expanded(
               child: _DockItem(
                 metrics: metrics,
-                label: requests[i].label,
-                icon: requests[i].icon,
-                isSelected: selectedRequest == requests[i],
-                onTap: () => onRequestTap(requests[i]),
+                label: items[i].label,
+                icon: items[i].icon,
+                isSelected: items[i].selected,
+                onTap: items[i].onTap,
               ),
             ),
-            SizedBox(width: metrics.dockGap),
+            if (i < items.length - 1) SizedBox(width: metrics.dockGap),
           ],
-          Expanded(
-            child: _DockItem(
-              metrics: metrics,
-              label: QuickRequest.directInput.label,
-              icon: Icons.keyboard_alt_outlined,
-              isSelected: false,
-              onTap: onDirectInputTap,
-            ),
-          ),
         ],
       ),
     );

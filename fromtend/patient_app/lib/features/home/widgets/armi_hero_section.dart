@@ -53,17 +53,25 @@ class ArmiHeroSection extends StatelessWidget {
             ? (compactCharacter ? h * 0.80 : h * 0.96)
             : metrics.characterSize;
 
-        return Row(
+        final useColumn = metrics.isCompact;
+
+        return Flex(
+          direction: useColumn ? Axis.vertical : Axis.horizontal,
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             // ── 좌측: 텍스트 컬럼 ──────────────────────────────────────
-            Expanded(
-              flex: 40,
+            Flexible(
+              flex: useColumn ? 0 : 40,
               child: Padding(
-                padding: EdgeInsets.only(left: metrics.heroInset),
+                padding: EdgeInsets.only(
+                  left: metrics.heroInset,
+                  bottom: useColumn ? metrics.sectionGap : 0,
+                ),
                 child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisAlignment:
+                      useColumn ? MainAxisAlignment.start : MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     AnimatedSwitcher(
                       duration: const Duration(milliseconds: 360),
@@ -139,8 +147,8 @@ class ArmiHeroSection extends StatelessWidget {
             ),
 
             // ── 우측: 캐릭터 + 버블/ZZZ ────────────────────────────────
-            Expanded(
-              flex: 48,
+            Flexible(
+              flex: useColumn ? 0 : 48,
               child: Center(
                 child: Stack(
                   alignment: Alignment.center,

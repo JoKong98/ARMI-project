@@ -8,6 +8,7 @@ import 'package:speech_to_text/speech_recognition_result.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
 import '../../theme/armi_colors.dart';
+import '../ai/services/armi_local_ai_service.dart';
 import '../home/models/assistant_ui_state.dart';
 import '../home/widgets/adaptive_ai_core.dart';
 
@@ -73,6 +74,7 @@ class ArmiVoicePage extends StatefulWidget {
 class _ArmiVoicePageState extends State<ArmiVoicePage> {
   final SpeechToText _speechToText = SpeechToText();
   final FlutterTts _flutterTts = FlutterTts();
+  final ArmiLocalAiService _localAiService = ArmiLocalAiService();
   final ScrollController _scrollController = ScrollController();
   final List<_ChatMessage> _messages = [];
 
@@ -84,8 +86,6 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
   double _minSoundLevel = 50000.0;
   double _maxSoundLevel = -50000.0;
   String _localeId = 'ko_KR';
-  String _localeLabel = 'ko_KR';
-
   String _recognizedText = '';
   int _messageIdCounter = 0;
 
@@ -99,6 +99,7 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
   void dispose() {
     unawaited(_speechToText.stop());
     unawaited(_flutterTts.stop());
+    _localAiService.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -171,12 +172,10 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
 
       if (selected != null) {
         _localeId = selected.localeId;
-        _localeLabel = selected.name;
       }
     } catch (error) {
       debugPrint('Speech locale resolve error: $error');
       _localeId = 'ko_KR';
-      _localeLabel = 'ko_KR';
     }
   }
 
@@ -279,17 +278,6 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
     });
   }
 
-  Future<void> _runVoiceTest() async {
-    const sampleInput = '물 좀 줘';
-    final response = createTemporaryResponse(sampleInput);
-
-    _addMessage(sampleInput, isUser: true);
-    await Future.delayed(const Duration(milliseconds: 300));
-    _addMessage(response, isUser: false);
-
-    await _speakResponse(response);
-  }
-
   // ── 이벤트 핸들러 ─────────────────────────────────────────────────────────
 
   void _handleSpeechStatus(String status) {
@@ -371,7 +359,7 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
     if (trimmed.isEmpty || _hasProcessedResult) return;
 
     _hasProcessedResult = true;
-    final response = createTemporaryResponse(trimmed);
+    final response = await _buildReply(trimmed);
 
     if (!mounted) return;
     setState(() {
@@ -384,6 +372,11 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
     _addMessage(response, isUser: false);
 
     await _speakResponse(response);
+  }
+
+  Future<String> _buildReply(String text) async {
+    final analysis = await _localAiService.analyzePatientRequest(text);
+    return analysis.replyText;
   }
 
   Future<void> _speakResponse(String text) async {
@@ -530,6 +523,112 @@ class _ConversationLayout extends StatelessWidget {
     final robotSize = h * 0.46;
     final micSize = h * 0.095;
     final isListening = status == ArmiVoiceStatus.listening;
+    final isCompact = MediaQuery.sizeOf(context).width < 900;
+
+    if (isCompact) {
+      return Column(
+        children: [
+          SizedBox(
+            height: h * 0.32,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 120),
+                      curve: Curves.easeOutCubic,
+                      width: robotSize * (0.76 + soundLevel * 0.18),
+                      height: robotSize * (0.76 + soundLevel * 0.18),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: isListening
+                            ? ArmiColors.primaryTint
+                            : Colors.transparent,
+                        boxShadow: isListening
+                            ? [
+                                BoxShadow(
+                                  color: ArmiColors.primary.withValues(
+                                    alpha: 0.14 + soundLevel * 0.24,
+                                  ),
+                                  blurRadius: 32 + soundLevel * 40,
+                                  spreadRadius: 4 + soundLevel * 8,
+                                ),
+                              ]
+                            : null,
+                      ),
+                    ),
+                    Transform.scale(
+                      scale: isListening ? (1.0 + soundLevel * 0.05) : 1.0,
+                      child: SizedBox(
+                        width: robotSize,
+                        height: robotSize,
+                        child: AdaptiveAiCore(
+                          state: coreState,
+                          size: robotSize,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                SizedBox(height: h * 0.016),
+                GestureDetector(
+                  onTap: onMicTap,
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 250),
+                    curve: Curves.easeOutCubic,
+                    width: micSize,
+                    height: micSize,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: isListening
+                          ? ArmiColors.primary
+                          : ArmiColors.primaryTint,
+                      boxShadow: [
+                        BoxShadow(
+                          color: ArmiColors.primary.withValues(
+                            alpha: isListening ? 0.38 : 0.12,
+                          ),
+                          blurRadius: isListening ? 28 : 14,
+                          spreadRadius: isListening ? 6 : 2,
+                        ),
+                      ],
+                    ),
+                    child: Icon(
+                      isListening ? Icons.stop_rounded : Icons.mic_rounded,
+                      size: micSize * 0.44,
+                      color:
+                          isListening ? Colors.white : ArmiColors.primary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: ListView.builder(
+              controller: scrollController,
+              padding: EdgeInsets.fromLTRB(
+                h * 0.024,
+                h * 0.018,
+                h * 0.024,
+                h * 0.024,
+              ),
+              itemCount: messages.length,
+              itemBuilder: (context, index) => Padding(
+                padding: EdgeInsets.only(bottom: h * 0.018),
+                child: _ChatBubble(
+                  key: ValueKey(messages[index].id),
+                  message: messages[index],
+                  screenHeight: h,
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
 
     return Row(
       children: [

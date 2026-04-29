@@ -2,10 +2,11 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
-/// Galaxy Tab S11 가로형 기준의 반응형 메트릭.
-/// 1600x1000 기준 scale 산출 후 0.72~1.0 사이 클램프.
 class ArmiScreenMetrics {
   const ArmiScreenMetrics({
+    required this.isCompact,
+    required this.isPhone,
+    required this.quickDockColumns,
     required this.outerPadding,
     required this.innerPadding,
     required this.panelRadius,
@@ -52,6 +53,9 @@ class ArmiScreenMetrics {
     required this.dockTextSize,
   });
 
+  final bool isCompact;
+  final bool isPhone;
+  final int quickDockColumns;
   final double outerPadding;
   final double innerPadding;
   final double panelRadius;
@@ -98,6 +102,9 @@ class ArmiScreenMetrics {
   final double dockTextSize;
 
   factory ArmiScreenMetrics.zero() => const ArmiScreenMetrics(
+        isCompact: false,
+        isPhone: false,
+        quickDockColumns: 5,
         outerPadding: 0,
         innerPadding: 0,
         panelRadius: 0,
@@ -150,57 +157,92 @@ class ArmiScreenMetrics {
     if (width < 1 || height < 1) {
       return ArmiScreenMetrics.zero();
     }
-    final scale = math.min(width / 1600, height / 1000).clamp(0.72, 1.0);
 
-    final outerPadding = (16 * scale).clamp(12, 22).toDouble();
-    final innerPadding = (42 * scale).clamp(22, 50).toDouble();
-    final cardGap = (18 * scale).clamp(12, 22).toDouble();
+    final shortest = math.min(width, height);
+    final isPhone = shortest < 700;
+    final isCompact = width < 980;
+
+    final baseWidth = isPhone ? 430.0 : 1600.0;
+    final baseHeight = isPhone ? 932.0 : 1000.0;
+    final minScale = isPhone ? 0.88 : 0.72;
+    final maxScale = isPhone ? 1.08 : 1.0;
+    final scale =
+        math.min(width / baseWidth, height / baseHeight).clamp(minScale, maxScale);
+
+    final outerPadding =
+        (isPhone ? 10 * scale : 16 * scale).clamp(8, 22).toDouble();
+    final innerPadding =
+        (isPhone ? 18 * scale : 42 * scale).clamp(14, 50).toDouble();
+    final cardGap =
+        (isPhone ? 12 * scale : 18 * scale).clamp(10, 22).toDouble();
 
     return ArmiScreenMetrics(
+      isCompact: isCompact,
+      isPhone: isPhone,
+      quickDockColumns: isPhone ? 3 : 5,
       outerPadding: outerPadding,
       innerPadding: innerPadding,
-      panelRadius: (34 * scale).clamp(24.0, 38.0),
-      topGap: (16 * scale).clamp(12.0, 22.0),
-      sectionGap: (22 * scale).clamp(16.0, 28.0),
-      smallGap: (14 * scale).clamp(10.0, 16.0),
+      panelRadius: (isPhone ? 24 * scale : 34 * scale).clamp(18.0, 38.0),
+      topGap: (isPhone ? 12 * scale : 16 * scale).clamp(8.0, 22.0),
+      sectionGap: (isPhone ? 16 * scale : 22 * scale).clamp(12.0, 28.0),
+      smallGap: (isPhone ? 10 * scale : 14 * scale).clamp(8.0, 16.0),
       cardGap: cardGap,
-      topLabelSize: (25 * scale).clamp(19.0, 27.0),
-      nurseCallHeight: (72 * scale).clamp(56.0, 78.0),
-      nurseCallIconSize: (26 * scale).clamp(20.0, 28.0),
-      nurseCallTextSize: (22 * scale).clamp(18.0, 24.0),
-      nurseCallHorizontalPadding: (26 * scale).clamp(18.0, 28.0),
-      nurseCallVerticalPadding: (14 * scale).clamp(10.0, 16.0),
+      topLabelSize: (isPhone ? 17 * scale : 25 * scale).clamp(15.0, 27.0),
+      nurseCallHeight: (isPhone ? 54 * scale : 72 * scale).clamp(48.0, 78.0),
+      nurseCallIconSize:
+          (isPhone ? 18 * scale : 26 * scale).clamp(16.0, 28.0),
+      nurseCallTextSize:
+          (isPhone ? 16 * scale : 22 * scale).clamp(14.0, 24.0),
+      nurseCallHorizontalPadding:
+          (isPhone ? 16 * scale : 26 * scale).clamp(14.0, 28.0),
+      nurseCallVerticalPadding:
+          (isPhone ? 10 * scale : 14 * scale).clamp(8.0, 16.0),
       heroInset: (8 * scale).clamp(0.0, 12.0),
-      heroTitleSize: (80 * scale).clamp(48.0, 84.0),
-      heroSubtitleSize: (22 * scale).clamp(18.0, 26.0),
-      textGap: (14 * scale).clamp(10.0, 18.0),
-      helperGap: (30 * scale).clamp(18.0, 32.0),
-      helperHorizontalPadding: (22 * scale).clamp(16.0, 24.0),
-      helperVerticalPadding: (14 * scale).clamp(10.0, 14.0),
-      helperIconCircle: (44 * scale).clamp(36.0, 48.0),
-      helperTextSize: (22 * scale).clamp(18.0, 24.0),
-      characterSize: (400 * scale).clamp(260.0, 420.0),
-      actionHeight: (116 * scale).clamp(86.0, 124.0),
-      singleActionHeight: (86 * scale).clamp(64.0, 92.0),
-      actionHorizontalPadding: (44 * scale).clamp(30.0, 52.0),
-      actionIconCircle: (76 * scale).clamp(58.0, 82.0),
-      secondaryIconSize: (30 * scale).clamp(22.0, 32.0),
-      actionTextSize: (36 * scale).clamp(28.0, 40.0),
-      surfacePaddingX: (32 * scale).clamp(20.0, 36.0),
-      surfacePaddingY: (26 * scale).clamp(18.0, 30.0),
-      surfaceRadius: (26 * scale).clamp(20.0, 30.0),
-      progressNodeSize: (74 * scale).clamp(54.0, 78.0),
-      progressLabelSize: (20 * scale).clamp(16.0, 24.0),
-      promptIconCircle: (68 * scale).clamp(52.0, 72.0),
-      promptTextSize: (24 * scale).clamp(18.0, 28.0),
-      inputTextSize: (26 * scale).clamp(20.0, 30.0),
-      bottomDockTopGap: (18 * scale).clamp(10.0, 22.0),
-      bottomDockHeight: (220 * scale).clamp(170.0, 238.0),
-      dockGap: (4 * scale).clamp(2.0, 6.0),
-      dockIconCircle: (148 * scale).clamp(112.0, 156.0),
-      dockIconSize: (80 * scale).clamp(60.0, 88.0),
-      dockLabelGap: (12 * scale).clamp(8.0, 14.0),
-      dockTextSize: (34 * scale).clamp(26.0, 38.0),
+      heroTitleSize: (isPhone ? 42 * scale : 80 * scale).clamp(30.0, 84.0),
+      heroSubtitleSize:
+          (isPhone ? 18 * scale : 22 * scale).clamp(15.0, 26.0),
+      textGap: (isPhone ? 10 * scale : 14 * scale).clamp(8.0, 18.0),
+      helperGap: (isPhone ? 16 * scale : 30 * scale).clamp(12.0, 32.0),
+      helperHorizontalPadding:
+          (isPhone ? 16 * scale : 22 * scale).clamp(12.0, 24.0),
+      helperVerticalPadding:
+          (isPhone ? 10 * scale : 14 * scale).clamp(8.0, 14.0),
+      helperIconCircle: (isPhone ? 34 * scale : 44 * scale).clamp(28.0, 48.0),
+      helperTextSize: (isPhone ? 15 * scale : 22 * scale).clamp(13.0, 24.0),
+      characterSize: (isPhone ? 240 * scale : 400 * scale).clamp(180.0, 420.0),
+      actionHeight: (isPhone ? 72 * scale : 116 * scale).clamp(64.0, 124.0),
+      singleActionHeight:
+          (isPhone ? 64 * scale : 86 * scale).clamp(56.0, 92.0),
+      actionHorizontalPadding:
+          (isPhone ? 22 * scale : 44 * scale).clamp(18.0, 52.0),
+      actionIconCircle:
+          (isPhone ? 46 * scale : 76 * scale).clamp(38.0, 82.0),
+      secondaryIconSize:
+          (isPhone ? 22 * scale : 30 * scale).clamp(18.0, 32.0),
+      actionTextSize: (isPhone ? 22 * scale : 36 * scale).clamp(18.0, 40.0),
+      surfacePaddingX:
+          (isPhone ? 18 * scale : 32 * scale).clamp(14.0, 36.0),
+      surfacePaddingY:
+          (isPhone ? 16 * scale : 26 * scale).clamp(12.0, 30.0),
+      surfaceRadius: (isPhone ? 20 * scale : 26 * scale).clamp(16.0, 30.0),
+      progressNodeSize:
+          (isPhone ? 54 * scale : 74 * scale).clamp(44.0, 78.0),
+      progressLabelSize:
+          (isPhone ? 16 * scale : 20 * scale).clamp(13.0, 24.0),
+      promptIconCircle:
+          (isPhone ? 52 * scale : 68 * scale).clamp(42.0, 72.0),
+      promptTextSize: (isPhone ? 18 * scale : 24 * scale).clamp(14.0, 28.0),
+      inputTextSize: (isPhone ? 18 * scale : 26 * scale).clamp(16.0, 30.0),
+      bottomDockTopGap:
+          (isPhone ? 14 * scale : 18 * scale).clamp(8.0, 22.0),
+      bottomDockHeight:
+          (isPhone ? 280 * scale : 220 * scale).clamp(220.0, 320.0),
+      dockGap: (isPhone ? 10 * scale : 4 * scale).clamp(4.0, 12.0),
+      dockIconCircle:
+          (isPhone ? 82 * scale : 148 * scale).clamp(68.0, 156.0),
+      dockIconSize: (isPhone ? 34 * scale : 80 * scale).clamp(28.0, 88.0),
+      dockLabelGap: (isPhone ? 8 * scale : 12 * scale).clamp(6.0, 14.0),
+      dockTextSize: (isPhone ? 18 * scale : 34 * scale).clamp(15.0, 38.0),
     );
   }
 }

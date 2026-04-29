@@ -20,50 +20,83 @@ class ArmiTopBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (metrics.isCompact) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _RoomStatus(metrics: metrics, roomLabel: roomLabel, statusLabel: statusLabel),
+          SizedBox(height: metrics.cardGap),
+          Align(
+            alignment: Alignment.centerRight,
+            child: _NurseCallButton(metrics: metrics, onTap: onNurseCallTap),
+          ),
+        ],
+      );
+    }
+
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        _RoomStatus(metrics: metrics, roomLabel: roomLabel, statusLabel: statusLabel),
+        const Spacer(),
+        _NurseCallButton(metrics: metrics, onTap: onNurseCallTap),
+      ],
+    );
+  }
+}
+
+class _RoomStatus extends StatelessWidget {
+  const _RoomStatus({
+    required this.metrics,
+    required this.roomLabel,
+    required this.statusLabel,
+  });
+
+  final ArmiScreenMetrics metrics;
+  final String roomLabel;
+  final String statusLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          roomLabel,
+          style: TextStyle(
+            fontSize: metrics.topLabelSize,
+            fontWeight: FontWeight.w800,
+            color: ArmiColors.textPrimary,
+            letterSpacing: -0.4,
+          ),
+        ),
+        SizedBox(height: metrics.smallGap * 0.3),
+        Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              roomLabel,
-              style: TextStyle(
-                fontSize: metrics.topLabelSize,
-                fontWeight: FontWeight.w800,
-                color: ArmiColors.textPrimary,
-                letterSpacing: -0.4,
+            Container(
+              width: 8,
+              height: 8,
+              decoration: const BoxDecoration(
+                color: ArmiColors.primary,
+                shape: BoxShape.circle,
               ),
             ),
-            SizedBox(height: metrics.smallGap * 0.3),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 8,
-                  height: 8,
-                  decoration: const BoxDecoration(
-                    color: ArmiColors.primary,
-                    shape: BoxShape.circle,
-                  ),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                statusLabel,
+                style: TextStyle(
+                  fontSize: metrics.topLabelSize * 0.60,
+                  fontWeight: FontWeight.w600,
+                  color: ArmiColors.textSecondary,
+                  letterSpacing: -0.2,
                 ),
-                const SizedBox(width: 6),
-                Text(
-                  statusLabel,
-                  style: TextStyle(
-                    fontSize: metrics.topLabelSize * 0.60,
-                    fontWeight: FontWeight.w600,
-                    color: ArmiColors.textSecondary,
-                    letterSpacing: -0.2,
-                  ),
-                ),
-              ],
+              ),
             ),
           ],
         ),
-        const Spacer(),
-        _NurseCallButton(metrics: metrics, onTap: onNurseCallTap),
       ],
     );
   }

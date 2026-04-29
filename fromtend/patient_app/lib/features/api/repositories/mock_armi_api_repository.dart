@@ -1,8 +1,12 @@
+import '../../ai/models/patient_ai_analysis.dart';
+import '../../ai/services/armi_local_ai_service.dart';
 import '../models/armi_api_models.dart';
 import 'armi_api_repository.dart';
 
 class MockArmiApiRepository implements ArmiApiRepository {
-  MockArmiApiRepository();
+  MockArmiApiRepository({
+    ArmiLocalAiService? localAiService,
+  }) : _localAiService = localAiService ?? ArmiLocalAiService();
 
   static const _tabletId = 'TAB-05';
   static const _patientId = 101;
@@ -18,6 +22,7 @@ class MockArmiApiRepository implements ArmiApiRepository {
   bool _voiceRegistered = true;
   bool _hasActiveMission = false;
   bool _hasActiveNurseCall = false;
+  final ArmiLocalAiService _localAiService;
 
   final Map<int, RequestStatusResDto> _requestStatuses = {};
   final Map<int, List<ChatMessageItemDto>> _sessionMessages = {
@@ -57,7 +62,7 @@ class MockArmiApiRepository implements ArmiApiRepository {
     final chatMessageId = _nextChatMessageId++;
     final acceptedAt = DateTime.now().toIso8601String();
 
-    final normalized = _normalizeRequest(request);
+    final normalized = await _normalizeRequest(request);
     final userMessage = ChatMessageItemDto(
       chatMessageId: chatMessageId,
       requestId: requestId,
@@ -247,7 +252,9 @@ class MockArmiApiRepository implements ArmiApiRepository {
     );
   }
 
-  _NormalizedRequest _normalizeRequest(CreatePatientRequestReqDto request) {
+  Future<_NormalizedRequest> _normalizeRequest(
+    CreatePatientRequestReqDto request,
+  ) async {
     final quickAction = request.quickActionCode?.toUpperCase();
     final utterance = (request.utterance ?? '').trim();
 
@@ -294,6 +301,11 @@ class MockArmiApiRepository implements ArmiApiRepository {
             progressMessage: 'ARMI가 {step} 단계를 진행하고 있어요.',
           );
       }
+    }
+
+    if (utterance.isNotEmpty) {
+      final analysis = await _localAiService.analyzePatientRequest(utterance);
+      return _fromAiAnalysis(analysis, utterance);
     }
 
     final lower = utterance.toLowerCase();
@@ -364,6 +376,35 @@ class MockArmiApiRepository implements ArmiApiRepository {
       intent: 'SMALL_TALK',
       stepLabels: const [],
       progressMessage: '',
+    );
+  }
+  _NormalizedRequest _fromAiAnalysis(
+    PatientAiAnalysis analysis,
+    String originalText,
+  ) {
+    final fallbackUserText =
+        originalText.isEmpty ? '요청 내용을 다시 말씀해 주세요.' : originalText;
+    final needsMission = analysis.needsMission && analysis.targetCode != 'NONE';
+
+    return _NormalizedRequest(
+      userText: analysis.normalizedUserText.isEmpty
+          ? fallbackUserText
+          : analysis.normalizedUserText,
+      responseText: analysis.replyText,
+      targetLabel: analysis.targetLabel,
+      needsMission: needsMission,
+      intent: analysis.intent,
+      stepLabels: needsMission
+          ? (analysis.stepLabels.isEmpty
+              ? const ['요청 확인', '물품 준비 중', '전달 완료']
+              : analysis.stepLabels)
+          : const [],
+      progressMessage: needsMission
+          ? (analysis.progressMessage.isEmpty
+              ? 'ARMI가 {step} 단계를 진행하고 있어요.'
+              : analysis.progressMessage)
+          : '',
+      isInquiry: analysis.isInquiry,
     );
   }
 }
