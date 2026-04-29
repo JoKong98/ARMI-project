@@ -1,0 +1,13 @@
+# Infra local certbot files
+/certbot/conf/
+/certbot/logs/
+/certbot/www/
+
+
+# Infra local env files
+.env
+.env.dev
+.env.prod
+
+# Local backup files
+*.bak
