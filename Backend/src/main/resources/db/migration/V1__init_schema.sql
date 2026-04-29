@@ -218,7 +218,7 @@ CREATE TABLE robot_action_logs (
 
 CREATE TABLE prohibited_items (
                                   prohibited_item_id BIGSERIAL PRIMARY KEY,
-                                  item_name VARCHAR(100) NOT NULL,
+                                  item_name VARCHAR(100) NOT NULL UNIQUE,
                                   category VARCHAR(50) NOT NULL,
                                   reason TEXT NOT NULL,
                                   prohibited_item_status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',

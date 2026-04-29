@@ -2,6 +2,8 @@ package com.armi.project.domain.mission.entity;
 
 import java.time.OffsetDateTime;
 
+import com.armi.project.common.exception.BusinessException;
+import com.armi.project.common.exception.MissionErrorCode;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -77,12 +79,18 @@ public class Mission {
 		return new Mission(requestId, sessionId, taskType, intent, inputType);
 	}
 
-	public void changeStatus(MissionStatus status) {
-		this.missionStatus = status;
+	public void changeStatus(MissionStatus newStatus) {
+		if (!this.missionStatus.canTransitionTo(newStatus)) {
+			throw new BusinessException(MissionErrorCode.INVALID_STATUS_TRANSITION);
+		}
+		this.missionStatus = newStatus;
 		this.updatedAt = OffsetDateTime.now();
 	}
 
 	public void fail(String reason) {
+		if (!this.missionStatus.canTransitionTo(MissionStatus.FAILED)) {
+			throw new BusinessException(MissionErrorCode.INVALID_STATUS_TRANSITION);
+		}
 		this.missionStatus = MissionStatus.FAILED;
 		this.failReason = reason;
 		this.updatedAt = OffsetDateTime.now();
