@@ -55,7 +55,7 @@ def test_agent_plan_can_use_ollama_client_with_mock_transport() -> None:
     graph = compile_graph(dependencies)
     request = AgentPlanRequest.model_validate(base_request("휴대폰 좀 줘"))
     result = graph.invoke(initial_agent_state(request))
-    response = response_from_state(result).model_dump(by_alias=True)
+    response = response_from_state(result).model_dump(by_alias=True)["data"]
 
     assert response["agentState"] == "SUCCESS"
     assert response["taskType"] == "ROBOT_ACTION"

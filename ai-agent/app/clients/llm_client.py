@@ -9,7 +9,8 @@ import httpx
 
 from app.prompts.problem_definition import PROBLEM_DEFINITION_PROMPT
 from app.prompts.system import COMMON_SYSTEM_INSTRUCTION, JSON_ONLY_SYSTEM_INSTRUCTION
-from app.schemas.enums import Intent, TaskType
+from app.schemas.enums import ActionType, Intent, NextAction, RuntimeTool, TaskType
+from app.validators.route_guard import has_context_reference, route_override_for_text
 
 OLLAMA_CHAT_PATH = "/api/chat"
 
@@ -134,9 +135,13 @@ class MockLLMClient:
         messages: list[dict[str, str]],
         schema_name: str | None = None,
     ) -> dict[str, Any]:
+        if schema_name == "router":
+            return self._mock_router(messages)
         if schema_name == "reference_resolution":
             return self._mock_reference_resolution(messages)
-        if schema_name in {"planning", "action_selection", "payload_builder", "reflection"}:
+        if schema_name == "reflection":
+            return self._mock_reflection(messages)
+        if schema_name in {"planning", "action_selection", "payload_builder"}:
             return {}
         del schema_name
         return {
@@ -181,6 +186,314 @@ class MockLLMClient:
                 "Agent는 직접 실행하지 않고 Spring actionPlan과 payload만 생성한다.",
             ],
         }
+
+    @staticmethod
+    def _mock_router(messages: list[dict[str, str]]) -> dict[str, Any]:
+        payload = MockLLMClient._message_payload(messages)
+        text = str(payload.get("normalizedText") or payload.get("normalized_text") or "")
+        utterance = str(payload.get("utterance") or text)
+        normalized = " ".join((text or utterance).split())
+
+        if has_context_reference(normalized) or any(
+            keyword in normalized for keyword in ("그거", "아까", "방금", "그 물건")
+        ):
+            return MockLLMClient._router_result(
+                task_type=TaskType.ROBOT_ACTION,
+                intent=Intent.DELIVER_OBJECT,
+                confidence=0.82,
+                problem_definition="Patient is referring to a previous object delivery request.",
+                entities={},
+                required_tools=[RuntimeTool.GET_RECENT_CONTEXT],
+                required_actions=[ActionType.SAVE_REQUEST_MISSION, ActionType.INVOKE_CONTROL_PC],
+                reason="context reference requires resolution",
+            )
+
+        korean = MockLLMClient._korean_router(normalized, utterance)
+        if korean is not None:
+            return korean
+
+        decision = route_override_for_text(normalized, {})
+        if decision is not None:
+            return MockLLMClient._router_result(
+                task_type=TaskType(decision.task_type),
+                intent=Intent(decision.intent),
+                confidence=MockLLMClient._route_confidence(decision.intent),
+                problem_definition=decision.problem_definition,
+                entities=decision.entities,
+                required_tools=MockLLMClient._required_tools(decision.intent, decision.task_type),
+                required_actions=MockLLMClient._required_actions(decision.intent),
+                reason=decision.reason,
+            )
+
+        return MockLLMClient._router_result(
+            task_type=TaskType.FALLBACK,
+            intent=Intent.UNKNOWN,
+            confidence=0.3,
+            problem_definition="Patient request is unclear.",
+            entities={},
+            required_tools=[],
+            required_actions=[],
+            reason="no bounded route matched",
+        )
+
+    @staticmethod
+    def _mock_reflection(messages: list[dict[str, str]]) -> dict[str, Any]:
+        payload = MockLLMClient._message_payload(messages)
+        response_draft = str(payload.get("responseDraft") or "").strip()
+        action_summary = payload.get("actionPlanSummary")
+        action_count = 0
+        if isinstance(action_summary, dict):
+            action_count = int(action_summary.get("count") or 0)
+        tool_summary = payload.get("toolResultsSummary")
+        has_search = (
+            isinstance(tool_summary, dict)
+            and isinstance(tool_summary.get("webSearch"), dict)
+            and tool_summary["webSearch"].get("hasResults")
+        )
+        missing = payload.get("missingInformation")
+        if not isinstance(missing, list):
+            missing = []
+        payload_validation = payload.get("payloadValidationSummary")
+        if isinstance(payload_validation, dict) and payload_validation.get("errorCode"):
+            return {
+                "isProblemSolved": True,
+                "policyRiskFound": payload_validation.get("errorCode") == "POLICY_BLOCKED",
+                "contractValid": True,
+                "missingInformation": [],
+                "shouldRetry": False,
+                "nextAction": NextAction.FINAL.value,
+                "reason": "terminal policy or fallback result is ready",
+            }
+
+        if response_draft:
+            return {
+                "isProblemSolved": True,
+                "policyRiskFound": False,
+                "contractValid": True,
+                "missingInformation": [],
+                "shouldRetry": False,
+                "nextAction": NextAction.FINAL.value,
+                "reason": "response draft is ready",
+            }
+        if action_count > 0:
+            return {
+                "isProblemSolved": False,
+                "policyRiskFound": False,
+                "contractValid": True,
+                "missingInformation": ["responseDraft"],
+                "shouldRetry": True,
+                "nextAction": NextAction.GENERATE_ANSWER.value,
+                "reason": "action plan exists but response draft is missing",
+            }
+        if has_search:
+            return {
+                "isProblemSolved": False,
+                "policyRiskFound": False,
+                "contractValid": True,
+                "missingInformation": ["responseDraft"],
+                "shouldRetry": True,
+                "nextAction": NextAction.GENERATE_ANSWER.value,
+                "reason": "search result exists but answer is missing",
+            }
+        return {
+            "isProblemSolved": False,
+            "policyRiskFound": False,
+            "contractValid": False,
+            "missingInformation": missing or ["responseDraft"],
+            "shouldRetry": False,
+            "nextAction": NextAction.FALLBACK.value,
+            "reason": "missing executable plan or response",
+        }
+
+    @staticmethod
+    def _router_result(
+        *,
+        task_type: TaskType,
+        intent: Intent,
+        confidence: float,
+        problem_definition: str,
+        entities: dict[str, Any],
+        required_tools: list[RuntimeTool],
+        required_actions: list[ActionType],
+        reason: str,
+    ) -> dict[str, Any]:
+        urgency = "NORMAL"
+        if intent == Intent.EMERGENCY_STOP:
+            urgency = "EMERGENCY"
+        elif intent == Intent.CALL_NURSE:
+            urgency = "HIGH"
+        return {
+            "problemDefinition": problem_definition,
+            "taskType": task_type.value,
+            "intent": intent.value,
+            "intentConfidence": confidence,
+            "urgency": urgency,
+            "entities": MockLLMClient._router_entities(intent, entities, urgency),
+            "requiredTools": [tool.value for tool in required_tools],
+            "requiredActions": [action.value for action in required_actions],
+            "requiresSpringAction": bool(required_actions),
+            "requiresConfirmation": False,
+            "confirmationQuestion": None,
+            "replaceActiveRobotMission": False,
+            "reason": reason,
+        }
+
+    @staticmethod
+    def _router_entities(intent: Intent, entities: dict[str, Any], urgency: str) -> dict[str, Any]:
+        target_object = entities.get("target_object") or entities.get("targetObject")
+        staff_message = entities.get("staff_message") or entities.get("message")
+        return {
+            "targetObject": target_object,
+            "targetLocationHint": entities.get("target_location_hint"),
+            "handoverTargetLocation": entities.get("handover_target_location"),
+            "staffMessage": staff_message,
+            "bodyPart": entities.get("body_part"),
+            "messageType": entities.get("message_type"),
+            "targetRole": entities.get("target_role") or ("NURSE" if staff_message else None),
+            "query": entities.get("query"),
+            "callReason": entities.get("call_reason"),
+            "systemCommand": (
+                entities.get("system_command") if intent == Intent.EMERGENCY_STOP else None
+            ),
+            "urgency": urgency,
+        }
+
+    @staticmethod
+    def _required_tools(intent: str, task_type: str) -> list[RuntimeTool]:
+        if intent == Intent.DELIVER_OBJECT.value:
+            return [RuntimeTool.GET_OBJECT_POLICY]
+        if task_type == TaskType.INFO_REQUEST.value or intent == Intent.INFO_REQUEST.value:
+            return [RuntimeTool.WEB_SEARCH]
+        return []
+
+    @staticmethod
+    def _required_actions(intent: str) -> list[ActionType]:
+        if intent == Intent.DELIVER_OBJECT.value:
+            return [ActionType.SAVE_REQUEST_MISSION, ActionType.INVOKE_CONTROL_PC]
+        if intent in {Intent.RETURN_HOME.value, Intent.EMERGENCY_STOP.value}:
+            return [ActionType.INVOKE_CONTROL_PC]
+        if intent == Intent.SAVE_STAFF_MESSAGE.value:
+            return [ActionType.SAVE_STAFF_MESSAGE]
+        if intent == Intent.CALL_NURSE.value:
+            return [ActionType.TRIGGER_NURSE_CALL]
+        return []
+
+    @staticmethod
+    def _route_confidence(intent: str) -> float:
+        if intent == Intent.EMERGENCY_STOP.value:
+            return 0.98
+        if intent == Intent.CALL_NURSE.value:
+            return 0.95
+        if intent == Intent.DELIVER_OBJECT.value:
+            return 0.94
+        if intent in {Intent.SAVE_STAFF_MESSAGE.value, Intent.INFO_REQUEST.value}:
+            return 0.9
+        return 0.85
+
+    @staticmethod
+    def _korean_router(text: str, utterance: str) -> dict[str, Any] | None:
+        compact = text.replace(" ", "")
+        if compact in {"멈춰", "정지", "중지", "스톱", "stop"}:
+            return MockLLMClient._router_result(
+                task_type=TaskType.SYSTEM_CONTROL,
+                intent=Intent.EMERGENCY_STOP,
+                confidence=0.98,
+                problem_definition="환자가 로봇 동작 중지를 요청했다.",
+                entities={"system_command": "EMERGENCY_STOP"},
+                required_tools=[],
+                required_actions=[ActionType.INVOKE_CONTROL_PC],
+                reason="explicit emergency stop command",
+            )
+        if any(keyword in text for keyword in ("제자리", "돌아가", "복귀")):
+            return MockLLMClient._router_result(
+                task_type=TaskType.ROBOT_ACTION,
+                intent=Intent.RETURN_HOME,
+                confidence=0.9,
+                problem_definition="환자가 로봇 복귀를 요청했다.",
+                entities={"system_command": "RETURN_HOME"},
+                required_tools=[],
+                required_actions=[ActionType.INVOKE_CONTROL_PC],
+                reason="return-home command",
+            )
+        if "간호사" in text or "호출벨" in text:
+            return MockLLMClient._router_result(
+                task_type=TaskType.NURSE_CALL,
+                intent=Intent.CALL_NURSE,
+                confidence=0.95,
+                problem_definition="환자가 간호사 호출을 요청했다.",
+                entities={"call_reason": utterance},
+                required_tools=[],
+                required_actions=[ActionType.TRIGGER_NURSE_CALL],
+                reason="explicit nurse call",
+            )
+        if any(keyword in text for keyword in ("알려줘", "뉴스", "날씨", "몇 시")):
+            return MockLLMClient._router_result(
+                task_type=TaskType.INFO_REQUEST,
+                intent=Intent.INFO_REQUEST,
+                confidence=0.9,
+                problem_definition="환자가 정보를 요청했다.",
+                entities={"query": utterance},
+                required_tools=[RuntimeTool.WEB_SEARCH],
+                required_actions=[],
+                reason="information request",
+            )
+        if any(keyword in text for keyword in ("기록", "전달", "남겨")):
+            return MockLLMClient._router_result(
+                task_type=TaskType.STAFF_MESSAGE,
+                intent=Intent.SAVE_STAFF_MESSAGE,
+                confidence=0.9,
+                problem_definition="환자가 의료진에게 남길 메시지 기록을 요청했다.",
+                entities={"message": utterance},
+                required_tools=[],
+                required_actions=[ActionType.SAVE_STAFF_MESSAGE],
+                reason="staff message request",
+            )
+        if any(keyword in text for keyword in ("심심", "이야기", "안녕", "고마워")):
+            return MockLLMClient._router_result(
+                task_type=TaskType.SMALL_TALK,
+                intent=Intent.SMALL_TALK,
+                confidence=0.86,
+                problem_definition="환자가 짧은 대화를 요청했다.",
+                entities={},
+                required_tools=[],
+                required_actions=[],
+                reason="small talk",
+            )
+        if any(keyword in text for keyword in ("가져다줘", "가져와", "휴대폰", "핸드폰")):
+            target = MockLLMClient._extract_korean_target(text)
+            if not target:
+                return None
+            return MockLLMClient._router_result(
+                task_type=TaskType.ROBOT_ACTION,
+                intent=Intent.DELIVER_OBJECT,
+                confidence=0.94,
+                problem_definition="환자가 물품 전달을 요청했다.",
+                entities={"target_object": target},
+                required_tools=[RuntimeTool.GET_OBJECT_POLICY],
+                required_actions=[ActionType.SAVE_REQUEST_MISSION, ActionType.INVOKE_CONTROL_PC],
+                reason="object delivery request",
+            )
+        return None
+
+    @staticmethod
+    def _extract_korean_target(text: str) -> str | None:
+        candidate = text
+        for token in ("가져다줘", "가져와", "좀", "주세요", "줘"):
+            candidate = candidate.replace(token, " ")
+        candidate = " ".join(candidate.split()).strip()
+        if candidate in {"그거", "이거", "저거", ""}:
+            return None
+        if candidate == "핸드폰":
+            return "휴대폰"
+        return candidate
+
+    @staticmethod
+    def _message_payload(messages: list[dict[str, str]]) -> dict[str, Any]:
+        try:
+            payload = json.loads(messages[-1].get("content", "{}"))
+        except (json.JSONDecodeError, IndexError):
+            return {}
+        return payload if isinstance(payload, dict) else {}
 
     @staticmethod
     def _extract_target_object(text: str) -> str:

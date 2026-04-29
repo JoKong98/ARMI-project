@@ -148,8 +148,10 @@ def test_context_reference_delivery_shortcut() -> None:
 
     assert data["payload"]["robotTaskPayload"]["targetObject"] == "리모컨"
     assert data["loopMeta"]["referenceResolutionMode"] == "DETERMINISTIC"
-    assert data["loopMeta"]["llmCallCount"] == 0
-    assert data["loopMeta"]["lightPathReason"] == "CONTEXT_REFERENCE_DELIVERY"
+    assert data["loopMeta"]["llmCallCount"] >= 2
+    assert data["loopMeta"]["lightPathUsed"] is False
+    assert "router" in data["loopMeta"]["loopTrace"]
+    assert "reflection" in data["loopMeta"]["loopTrace"]
 
 
 def test_context_reference_delivery_falls_back_without_allowed_context_object() -> None:
@@ -164,7 +166,7 @@ def test_context_reference_delivery_falls_back_without_allowed_context_object() 
     )
     request = AgentPlanRequest.model_validate(base_request("그거 가져다줘"))
     state = graph.invoke(initial_agent_state(request))
-    data = response_from_state(state).model_dump(by_alias=True)
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
 
     assert data["agentState"] == "FALLBACK"
     assert data["actionPlan"] == []
@@ -181,7 +183,7 @@ def test_discomfort_report_requires_record_or_delivery_context() -> None:
 def _post(utterance: str) -> dict:
     response = client.post(AGENT_PLAN_PATH, json=base_request(utterance))
     assert response.status_code == 200
-    return response.json()
+    return response.json()["data"]
 
 
 class EmptyContextClient:

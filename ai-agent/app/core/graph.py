@@ -7,9 +7,10 @@ from langgraph.graph import END, START, StateGraph
 from app.config import AgentDependencies, build_dependencies
 from app.core.nodes import GraphNodes
 from app.core.router import (
-    route_after_action_selection,
     route_after_object_policy,
+    route_after_reference_resolution,
     route_after_reflection,
+    route_after_router,
 )
 from app.core.state import AgentState
 
@@ -23,7 +24,9 @@ def compile_graph(
     graph = StateGraph(AgentState)
 
     graph.add_node("state_init", nodes.state_init)
+    graph.add_node("router", nodes.router)
     graph.add_node("get_recent_context", nodes.get_recent_context)
+    graph.add_node("reference_resolution", nodes.reference_resolution)
     graph.add_node("problem_definition", nodes.problem_definition)
     graph.add_node("planning", nodes.planning)
     graph.add_node("action_selection", nodes.action_selection)
@@ -36,14 +39,24 @@ def compile_graph(
     graph.add_node("fallback", nodes.fallback)
 
     graph.add_edge(START, "state_init")
-    graph.add_edge("state_init", "get_recent_context")
-    graph.add_edge("get_recent_context", "problem_definition")
-    graph.add_edge("problem_definition", "planning")
-    graph.add_edge("planning", "action_selection")
-
+    graph.add_edge("state_init", "router")
     graph.add_conditional_edges(
-        "action_selection",
-        route_after_action_selection,
+        "router",
+        route_after_router,
+        {
+            "get_recent_context": "get_recent_context",
+            "fetch_object_policy": "fetch_object_policy",
+            "internal_tool_execution": "internal_tool_execution",
+            "payload_build": "payload_build",
+            "final_answer": "final_answer",
+            "fallback": "fallback",
+            "reflection": "reflection",
+        },
+    )
+    graph.add_edge("get_recent_context", "reference_resolution")
+    graph.add_conditional_edges(
+        "reference_resolution",
+        route_after_reference_resolution,
         {
             "internal_tool_execution": "internal_tool_execution",
             "fetch_object_policy": "fetch_object_policy",
@@ -60,10 +73,10 @@ def compile_graph(
         {
             "payload_build": "payload_build",
             "fallback": "fallback",
-            "finalization": "finalization",
+            "reflection": "reflection",
         },
     )
-    graph.add_edge("internal_tool_execution", "reflection")
+    graph.add_edge("internal_tool_execution", "final_answer")
     graph.add_edge("payload_build", "reflection")
     graph.add_edge("final_answer", "reflection")
     graph.add_conditional_edges(
@@ -71,11 +84,16 @@ def compile_graph(
         route_after_reflection,
         {
             "action_selection": "action_selection",
+            "get_recent_context": "get_recent_context",
+            "fetch_object_policy": "fetch_object_policy",
+            "internal_tool_execution": "internal_tool_execution",
+            "payload_build": "payload_build",
+            "final_answer": "final_answer",
             "fallback": "fallback",
             "finalization": "finalization",
         },
     )
-    graph.add_edge("fallback", "finalization")
+    graph.add_edge("fallback", "reflection")
     graph.add_edge("finalization", END)
 
     return graph.compile(checkpointer=checkpointer)

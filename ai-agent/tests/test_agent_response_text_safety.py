@@ -38,6 +38,6 @@ def test_agent_plan_response_text_is_present_and_not_completion_claim(
     response = client.post(AGENT_PLAN_PATH, json=base_request(utterance))
 
     assert response.status_code == 200
-    response_text = response.json()["responseText"]
+    response_text = response.json()["data"]["responseText"]
     assert response_text
     assert all(claim not in response_text for claim in BANNED_COMPLETION_CLAIMS)

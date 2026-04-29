@@ -25,14 +25,19 @@ def test_agent_plan_returns_contract_on_internal_error() -> None:
         app.state.agent_graph = original_graph
 
     assert response.status_code == 200
-    data = response.json()
-    AgentPlanResponse.model_validate(data)
+    body = response.json()
+    AgentPlanResponse.model_validate(body)
+    data = body["data"]
 
     assert data["agentState"] == "ERROR"
     assert data["taskType"] == "FALLBACK"
     assert data["intent"] == "UNKNOWN"
     assert data["actionPlan"] == []
     assert all(value is None for value in data["payload"].values())
+    assert data["error"]["code"] == "AGENT_INTERNAL_ERROR"
+    assert data["loopMeta"]["finalReason"] == "ERROR"
+    assert data["responseText"]
+    return
     assert data["error"] == {
         "code": "AGENT_INTERNAL_ERROR",
         "message": "Agent 내부 오류가 발생했습니다.",

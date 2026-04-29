@@ -43,6 +43,7 @@ class FinalReason(StrEnum):
 
 class NextAction(StrEnum):
     GET_RECENT_CONTEXT = "GET_RECENT_CONTEXT"
+    GET_OBJECT_POLICY = "GET_OBJECT_POLICY"
     WEB_SEARCH = "WEB_SEARCH"
     BUILD_PAYLOAD = "BUILD_PAYLOAD"
     GENERATE_ANSWER = "GENERATE_ANSWER"
@@ -86,6 +87,7 @@ class PayloadRef(StrEnum):
 class Channel(StrEnum):
     VOICE = "VOICE"
     TEXT = "TEXT"
+    QUICK_BUTTON = "QUICK_BUTTON"
 
 
 class MessageRole(StrEnum):

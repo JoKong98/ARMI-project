@@ -12,8 +12,9 @@ client = TestClient(app)
 def test_return_home_builds_robot_task_without_object_policy() -> None:
     response = client.post(AGENT_PLAN_PATH, json=base_request("제자리로 돌아가"))
     assert response.status_code == 200
-    data = response.json()
-    AgentPlanResponse.model_validate(data)
+    body = response.json()
+    AgentPlanResponse.model_validate(body)
+    data = body["data"]
 
     assert data["agentState"] == "SUCCESS"
     assert data["taskType"] == "ROBOT_ACTION"

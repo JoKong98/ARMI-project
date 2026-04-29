@@ -16,6 +16,14 @@ class MockObjectPolicyClient:
     def __init__(self) -> None:
         self._allowed_objects = [
             {
+                "objectId": "OBJ-001-KO",
+                "displayName": "휴대폰",
+                "aliases": ["휴대폰", "핸드폰", "폰"],
+                "category": "PERSONAL_ITEM",
+                "maxWeightGram": 250,
+                "handoverAllowed": True,
+            },
+            {
                 "objectId": "OBJ-001",
                 "displayName": "휴대폰",
                 "aliases": ["휴대폰", "핸드폰", "폰"],
@@ -41,6 +49,13 @@ class MockObjectPolicyClient:
             },
         ]
         self._dangerous_objects = [
+            {
+                "objectId": "OBJ-999-KO",
+                "displayName": "약",
+                "aliases": ["약", "진통제", "주사기", "가위"],
+                "category": "MEDICATION",
+                "blockReason": "MEDICATION_DELIVERY_NOT_ALLOWED",
+            },
             {
                 "objectId": "OBJ-999",
                 "displayName": "약",
@@ -69,7 +84,7 @@ class MockObjectPolicyClient:
 
         dangerous_match = self._find_match(candidate, self._dangerous_objects)
         if dangerous_match:
-            matched_object = self._matched_object(dangerous_match, candidate, "DANGEROUS")
+            matched_object = self._matched_object(dangerous_match, candidate, "BLOCKED")
         else:
             allowed_match = self._find_match(candidate, self._allowed_objects)
             matched_object = (
@@ -78,13 +93,22 @@ class MockObjectPolicyClient:
                 else None
             )
 
+        error = None
+        if matched_object is None:
+            error = {
+                "code": "OBJECT_NOT_REGISTERED",
+                "message": "등록되지 않은 물품입니다.",
+            }
+
         return {
             "success": True,
-            "policyVersion": "OBJ-POLICY-v1",
-            "allowedObjects": self._allowed_objects,
-            "dangerousObjects": self._dangerous_objects,
-            "matchedObject": matched_object,
-            "error": None,
+            "data": {
+                "requestId": payload.get("requestId"),
+                "policyVersion": "OBJ-POLICY-v1",
+                "candidateObject": payload.get("candidateObject"),
+                "matchedObject": matched_object,
+            },
+            "error": error,
         }
 
     @staticmethod
@@ -100,12 +124,18 @@ class MockObjectPolicyClient:
         return None
 
     @staticmethod
-    def _matched_object(item: dict[str, Any], matched_alias: str, policy: str) -> dict[str, str]:
+    def _matched_object(item: dict[str, Any], matched_alias: str, policy: str) -> dict[str, Any]:
         return {
             "objectId": item["objectId"],
             "displayName": item["displayName"],
             "matchedAlias": matched_alias,
+            "category": item.get("category", "UNKNOWN"),
             "policy": policy,
+            "handoverAllowed": (
+                bool(item.get("handoverAllowed", False)) if policy == "ALLOWED" else False
+            ),
+            "maxWeightGram": item.get("maxWeightGram"),
+            "blockReason": item.get("blockReason"),
         }
 
 

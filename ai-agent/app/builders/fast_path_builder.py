@@ -8,6 +8,7 @@ from app.builders.response_builder import build_response_text
 from app.schemas.enums import AgentStateStatus, Intent, TaskType
 from app.schemas.payloads import empty_payload
 from app.validators.action_validator import validate_action_plan
+from app.validators.object_policy_validator import get_policy_data
 from app.validators.schema_validator import validate_payload_schema
 
 
@@ -17,7 +18,8 @@ def build_robot_delivery_response(
     target_object: str,
     object_policy: dict[str, Any],
 ) -> dict[str, Any]:
-    matched_object = object_policy.get("matchedObject") or object_policy.get("matched_object") or {}
+    policy_data = get_policy_data(object_policy)
+    matched_object = policy_data.get("matchedObject") or policy_data.get("matched_object") or {}
     normalized_target = matched_object.get("displayName", target_object)
     delivery_state = {
         **state,
@@ -45,34 +47,17 @@ def build_policy_blocked_response(
     target_object: str | None = None,
     code: str = "POLICY_BLOCKED",
 ) -> dict[str, Any]:
-    blocked_state = {
-        **state,
-        "agent_state": AgentStateStatus.POLICY_BLOCKED.value,
-        "task_type": TaskType.FALLBACK.value,
-        "intent": Intent.UNKNOWN.value,
-        "intent_confidence": 0.95,
-        "problem_type": TaskType.FALLBACK.value,
-        "problem_definition": "위험 물품 직접 전달 요청이 Fast Path 정책 가드에서 차단되었다.",
-        "required_outcome": "Spring actionPlan 생성 없이 환자 안내",
-        "entities": {
-            **state.get("entities", {}),
-            **({"target_object": target_object} if target_object else {}),
-        },
-    }
-    return {
-        **_empty_execution_update(),
-        "agent_state": AgentStateStatus.POLICY_BLOCKED.value,
-        "task_type": TaskType.FALLBACK.value,
-        "intent": Intent.UNKNOWN.value,
-        "intent_confidence": 0.95,
-        "problem_type": TaskType.FALLBACK.value,
-        "problem_definition": blocked_state["problem_definition"],
-        "required_outcome": blocked_state["required_outcome"],
-        "entities": blocked_state["entities"],
-        "error_code": code,
-        "error_message": "정책상 Agent가 직접 수행할 수 없는 요청입니다.",
-        "response_text": build_response_text(blocked_state),
-    }
+    entities = {**state.get("entities", {}), **({"target_object": target_object} if target_object else {})}
+    return _build_error_response(
+        state,
+        agent_status=AgentStateStatus.POLICY_BLOCKED,
+        problem_definition="위험 물품 직접 전달 요청이 Fast Path 정책 가드에서 차단되었다.",
+        required_outcome="Spring actionPlan 생성 없이 환자 안내",
+        error_code=code,
+        error_message="정책상 Agent가 직접 수행할 수 없는 요청입니다.",
+        intent_confidence=0.95,
+        entities=entities,
+    )
 
 
 def build_object_not_registered_response(
@@ -80,35 +65,18 @@ def build_object_not_registered_response(
     *,
     target_object: str,
 ) -> dict[str, Any]:
-    fallback_state = {
-        **state,
-        "agent_state": AgentStateStatus.FALLBACK.value,
-        "task_type": TaskType.FALLBACK.value,
-        "intent": Intent.UNKNOWN.value,
-        "intent_confidence": 0.8,
-        "problem_type": TaskType.FALLBACK.value,
-        "problem_definition": (
-            "요청 물품이 등록된 전달 가능 물품이 아니어서 Fast Path에서 중단되었다."
-        ),
-        "required_outcome": "등록되지 않은 물품 안내",
-        "entities": {**state.get("entities", {}), "target_object": target_object},
-        "error_code": "OBJECT_NOT_REGISTERED",
-    }
-    return {
-        **_empty_execution_update(),
-        "agent_state": AgentStateStatus.FALLBACK.value,
-        "task_type": TaskType.FALLBACK.value,
-        "intent": Intent.UNKNOWN.value,
-        "intent_confidence": 0.8,
-        "problem_type": TaskType.FALLBACK.value,
-        "problem_definition": fallback_state["problem_definition"],
-        "required_outcome": fallback_state["required_outcome"],
-        "entities": fallback_state["entities"],
-        "error_code": "OBJECT_NOT_REGISTERED",
-        "error_message": "등록된 전달 가능 물품인지 확인이 필요합니다.",
-        "target_object_validation": "NOT_REGISTERED",
-        "response_text": build_response_text(fallback_state),
-    }
+    entities = {**state.get("entities", {}), "target_object": target_object}
+    return _build_error_response(
+        state,
+        agent_status=AgentStateStatus.FALLBACK,
+        problem_definition="요청 물품이 등록된 전달 가능 물품이 아니어서 Fast Path에서 중단되었다.",
+        required_outcome="등록되지 않은 물품 안내",
+        error_code="OBJECT_NOT_REGISTERED",
+        error_message="등록된 전달 가능 물품인지 확인이 필요합니다.",
+        intent_confidence=0.8,
+        entities=entities,
+        extra_fields={"target_object_validation": "NOT_REGISTERED"},
+    )
 
 
 def build_staff_message_response(state: dict[str, Any]) -> dict[str, Any]:
@@ -196,3 +164,44 @@ def _success_update(state: dict[str, Any]) -> dict[str, Any]:
 
 def _empty_execution_update() -> dict[str, Any]:
     return {**empty_payload(), "action_plan": []}
+
+
+def _build_error_response(
+    state: dict[str, Any],
+    *,
+    agent_status: AgentStateStatus,
+    problem_definition: str,
+    required_outcome: str,
+    error_code: str,
+    error_message: str,
+    intent_confidence: float,
+    entities: dict[str, Any],
+    extra_fields: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """에러 또는 폴백 응답을 생성하는 헬퍼 함수"""
+    error_state = {
+        **state,
+        "agent_state": agent_status.value,
+        "task_type": TaskType.FALLBACK.value,
+        "intent": Intent.UNKNOWN.value,
+        "problem_definition": problem_definition,
+        "required_outcome": required_outcome,
+        "entities": entities,
+        "error_code": error_code,
+        **(extra_fields or {}),
+    }
+    return {
+        **_empty_execution_update(),
+        "agent_state": agent_status.value,
+        "task_type": TaskType.FALLBACK.value,
+        "intent": Intent.UNKNOWN.value,
+        "intent_confidence": intent_confidence,
+        "problem_type": TaskType.FALLBACK.value,
+        "problem_definition": problem_definition,
+        "required_outcome": required_outcome,
+        "entities": entities,
+        "error_code": error_code,
+        "error_message": error_message,
+        "response_text": build_response_text(error_state),
+        **(extra_fields or {}), # extra_fields는 error_state와 최종 반환 딕셔너리 모두에 적용
+    }
