@@ -27,7 +27,7 @@ export default function App() {
     setRequests(prev =>
       prev.map(r =>
         r.id === id
-          ? { ...r, status: 'responding', assignedStaff: MOCK_STAFF, responseStartedAt: new Date().toISOString() }
+          ? { ...r, status: 'IN_PROGRESS' as const, assignedStaff: MOCK_STAFF, responseStartedAt: new Date().toISOString() }
           : r
       )
     );
@@ -38,7 +38,7 @@ export default function App() {
     setRequests(prev =>
       prev.map(r =>
         r.id === id
-          ? { ...r, status: 'completed', completedAt: new Date().toISOString(), notes: notes || r.notes }
+          ? { ...r, status: 'RESOLVED' as const, resolvedAt: new Date().toISOString(), notes: notes || r.notes }
           : r
       )
     );
@@ -47,13 +47,13 @@ export default function App() {
   // ---------- Memo handlers ----------
   const handleMemoCheck = (id: string) => {
     setMemos(prev =>
-      prev.map(m => m.id === id ? { ...m, memoStatus: 'checked' } : m)
+      prev.map(m => m.id === id ? { ...m, inquiryStatus: 'CHECKED' as const } : m)
     );
   };
 
   const handleMemoSaveNote = (id: string, note: string) => {
     setMemos(prev =>
-      prev.map(m => m.id === id ? { ...m, staffMemo: note } : m)
+      prev.map(m => m.id === id ? { ...m, memoText: note } : m)
     );
   };
 

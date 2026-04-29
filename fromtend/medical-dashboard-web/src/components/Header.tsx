@@ -28,10 +28,10 @@ export default function Header({ requests, activeTab, onTabChange }: Props) {
     return () => clearInterval(id);
   }, []);
 
-  const emergency   = requests.filter(r => r.priority === 'emergency' && r.status !== 'completed').length;
-  const unconfirmed = requests.filter(r => r.status === 'unconfirmed').length;
-  const responding  = requests.filter(r => r.status === 'responding').length;
-  const completed   = requests.filter(r => r.status === 'completed').length;
+  const emergency   = requests.filter(r => r.priority === 'EMERGENCY' && r.status !== 'RESOLVED').length;
+  const unconfirmed = requests.filter(r => r.status === 'PENDING').length;
+  const responding  = requests.filter(r => r.status === 'IN_PROGRESS').length;
+  const completed   = requests.filter(r => r.status === 'RESOLVED').length;
 
   return (
     <header className="bg-white border-b border-slate-200 px-6 py-3 flex items-center gap-6 select-none">

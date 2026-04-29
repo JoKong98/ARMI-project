@@ -25,14 +25,20 @@ function PainBar({ score }: { score: number }) {
   );
 }
 
+const STATUS_CONFIG = {
+  PENDING:  { label: '미확인',    className: 'bg-amber-100 text-amber-700 border-amber-200' },
+  CHECKED:  { label: '확인됨',    className: 'bg-emerald-100 text-emerald-700 border-emerald-200' },
+  RESOLVED: { label: '처리 완료', className: 'bg-slate-100 text-slate-500 border-slate-200' },
+} as const;
+
 export default function MemoDetail({ memo, onCheck, onSaveNote }: Props) {
   const [noteInput, setNoteInput] = useState('');
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
-    setNoteInput(memo?.staffMemo ?? '');
+    setNoteInput(memo?.memoText ?? '');
     setSaved(false);
-  }, [memo?.id, memo?.staffMemo]);
+  }, [memo?.id, memo?.memoText]);
 
   if (!memo) {
     return (
@@ -46,13 +52,20 @@ export default function MemoDetail({ memo, onCheck, onSaveNote }: Props) {
     );
   }
 
-  const isChecked = memo.memoStatus === 'checked';
+  const statusCfg = STATUS_CONFIG[memo.inquiryStatus];
+  const canCheck = memo.inquiryStatus === 'PENDING';
 
   const handleSave = () => {
     onSaveNote(memo.id, noteInput);
     setSaved(true);
     setTimeout(() => setSaved(false), 2000);
   };
+
+  const patientMeta = [
+    memo.gender,
+    memo.age !== undefined ? `${memo.age}세` : undefined,
+    memo.admissionDay !== undefined ? `입원 ${memo.admissionDay}일차` : undefined,
+  ].filter(Boolean).join(' · ');
 
   return (
     <div className="flex flex-col h-full">
@@ -61,33 +74,37 @@ export default function MemoDetail({ memo, onCheck, onSaveNote }: Props) {
         <div className="flex items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-2 mb-1">
-              <span className="text-2xl font-bold text-slate-800">{memo.roomNumber}호</span>
+              <span className="text-2xl font-bold text-slate-800">{memo.roomCode}호</span>
+              {memo.bedNumber && (
+                <span className="text-base text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md">
+                  침상 {memo.bedNumber}
+                </span>
+              )}
               <span className="text-xl text-slate-700">{memo.patientName}</span>
             </div>
-            <p className="text-base text-slate-500">
-              {memo.gender} · {memo.age}세 · 입원 {memo.admissionDay}일차
-            </p>
+            {patientMeta && (
+              <p className="text-base text-slate-500">{patientMeta}</p>
+            )}
           </div>
           <span
-            className={`text-sm font-semibold px-3 py-1.5 rounded-full border ${
-              isChecked
-                ? 'bg-emerald-100 text-emerald-700 border-emerald-200'
-                : 'bg-amber-100 text-amber-700 border-amber-200'
-            }`}
+            className={`text-sm font-semibold px-3 py-1.5 rounded-full border ${statusCfg.className}`}
           >
-            {isChecked ? '확인됨' : '미확인'}
+            {statusCfg.label}
           </span>
         </div>
         <p className="text-sm text-slate-400 mt-2">{formatTime(memo.createdAt)}</p>
+        {memo.resolvedAt && (
+          <p className="text-sm text-slate-400 mt-0.5">처리 완료: {formatTime(memo.resolvedAt)}</p>
+        )}
       </div>
 
       {/* Body */}
       <div className="flex-1 overflow-y-auto scrollbar-thin px-6 py-4 space-y-5">
-        {/* Symptom */}
+        {/* Content (was: symptom) */}
         <div>
-          <p className="text-sm font-semibold text-slate-400 uppercase tracking-wide mb-2">증상</p>
+          <p className="text-sm font-semibold text-slate-400 uppercase tracking-wide mb-2">내용</p>
           <div className="bg-slate-50 rounded-xl px-4 py-3 border border-slate-200">
-            <p className="text-base text-slate-700 leading-relaxed">{memo.symptom}</p>
+            <p className="text-base text-slate-700 leading-relaxed">{memo.content}</p>
           </div>
         </div>
 
@@ -121,7 +138,7 @@ export default function MemoDetail({ memo, onCheck, onSaveNote }: Props) {
           </div>
         )}
 
-        {/* Staff memo */}
+        {/* Staff memo (was: staffMemo → memoText) */}
         <div>
           <p className="text-sm font-semibold text-slate-400 uppercase tracking-wide mb-2">의료진 메모</p>
           <textarea
@@ -146,7 +163,7 @@ export default function MemoDetail({ memo, onCheck, onSaveNote }: Props) {
         >
           {saved ? '저장됨 ✓' : '메모 저장'}
         </button>
-        {!isChecked && (
+        {canCheck && (
           <button
             onClick={() => onCheck(memo.id)}
             className="flex-1 py-3 rounded-xl bg-emerald-600 text-white font-semibold text-base hover:bg-emerald-700 active:bg-emerald-800 transition-colors"
