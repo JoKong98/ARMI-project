@@ -77,7 +77,7 @@ class SecurityConfigTest {
 	void tabletTokenCanAccessTabletPath() throws Exception {
 		String token = jwtProvider.issueTabletToken("TAB-001", 1L, 1L);
 
-		mockMvc.perform(get("/test/tablet")
+		mockMvc.perform(get("/api/v1/tablets/test")
 				.header("Authorization", "Bearer " + token))
 			.andExpect(status().isOk())
 			.andExpect(content().string("tablet"));
@@ -88,7 +88,7 @@ class SecurityConfigTest {
 	void tabletTokenCannotAccessStaffPath() throws Exception {
 		String token = jwtProvider.issueTabletToken("TAB-001", 1L, 1L);
 
-		mockMvc.perform(get("/test/staff")
+		mockMvc.perform(get("/api/v1/staff/test")
 				.header("Authorization", "Bearer " + token))
 			.andExpect(status().isForbidden())
 			.andExpect(jsonPath("$.status").value(403))
@@ -100,7 +100,7 @@ class SecurityConfigTest {
 	void staffTokenCanAccessStaffPath() throws Exception {
 		String token = jwtProvider.issueStaffToken(1L, "staff01", "NURSE");
 
-		mockMvc.perform(get("/test/staff")
+		mockMvc.perform(get("/api/v1/staff/test")
 				.header("Authorization", "Bearer " + token))
 			.andExpect(status().isOk())
 			.andExpect(content().string("staff"));
@@ -109,7 +109,7 @@ class SecurityConfigTest {
 	@Test
 	@DisplayName("유효하지 않은 토큰은 401 JSON 응답을 반환한다")
 	void invalidTokenReturnsUnauthorizedJson() throws Exception {
-		mockMvc.perform(get("/test/tablet")
+		mockMvc.perform(get("/api/v1/tablets/test")
 				.header("Authorization", "Bearer invalid-token"))
 			.andExpect(status().isUnauthorized())
 			.andExpect(jsonPath("$.status").value(401))

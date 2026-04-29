@@ -38,8 +38,8 @@ public class SecurityConfig {
 				if (publicPaths.length > 0) {
 					auth.requestMatchers(publicPaths).permitAll();
 				}
-				auth.requestMatchers("/api/v1/staff/**", "/test/staff").hasRole("STAFF");
-				auth.requestMatchers("/api/v1/tablets/**", "/test/tablet").hasRole("TABLET");
+				auth.requestMatchers("/api/v1/staff/**").hasRole("STAFF");
+				auth.requestMatchers("/api/v1/tablets/**").hasRole("TABLET");
 				auth.anyRequest().authenticated();
 			})
 			.exceptionHandling(handling -> handling
