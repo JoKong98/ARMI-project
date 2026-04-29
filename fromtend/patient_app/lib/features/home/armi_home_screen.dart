@@ -84,7 +84,7 @@ class _ArmiHomeScreenState extends State<ArmiHomeScreen> {
       QuickRequest.water,
       QuickRequest.phone,
       QuickRequest.tissue,
-      QuickRequest.towel,
+      QuickRequest.restroom,
     ];
   }
 

@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="AutoImportSettings">
+    <option name="autoReloadType" value="NONE" />
+  </component>
+  <component name="ChangeListManager">
+    <list default="true" id="a6cc9742-277e-49d7-af63-ecc247b6bff4" name="Changes" comment="">
+      <change beforePath="$PROJECT_DIR$/android/.gitignore" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/android/app/build.gradle.kts" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/android/app/src/debug/AndroidManifest.xml" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/android/app/src/main/AndroidManifest.xml" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/android/app/src/main/kotlin/com/example/armi_tablet_ui/MainActivity.kt" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/android/app/src/main/res/drawable-v21/launch_background.xml" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/android/app/src/main/res/drawable/launch_background.xml" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/android/app/src/main/res/mipmap-hdpi/ic_launcher.png" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/android/app/src/main/res/mipmap-mdpi/ic_launcher.png" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/android/app/src/main/res/mipmap-xhdpi/ic_launcher.png" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/android/app/src/main/res/values-night/styles.xml" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/android/app/src/main/res/values/styles.xml" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/android/app/src/profile/AndroidManifest.xml" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/android/build.gradle.kts" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/android/build/reports/problems/problems-report.html" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/android/gradle.properties" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/android/gradle/wrapper/gradle-wrapper.properties" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/android/settings.gradle.kts" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/assets/animations/alert.json" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/assets/animations/idle.json" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/assets/animations/jump.json" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/assets/animations/listen.json" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/assets/animations/no.json" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/assets/animations/speaking.json" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/assets/animations/thinking.json" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/assets/animations/yes.json" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/lib/app/armi_app.dart" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/lib/features/home/armi_home_screen.dart" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/lib/features/home/models/armi_flow_screen.dart" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/lib/features/home/models/assistant_ui_state.dart" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/lib/features/home/models/quick_request.dart" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/lib/features/home/widgets/adaptive_ai_core.dart" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/lib/features/home/widgets/animated_pressable.dart" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/lib/features/home/widgets/armi_action_buttons.dart" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/lib/features/home/widgets/armi_completed_check.dart" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/lib/features/home/widgets/armi_confirm_card.dart" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/lib/features/home/widgets/armi_hero_section.dart" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/lib/features/home/widgets/armi_listening_pulse.dart" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/lib/features/home/widgets/armi_lottie_core.dart" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/lib/features/home/widgets/armi_progress_stepper.dart" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/lib/features/home/widgets/armi_quick_dock.dart" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/lib/features/home/widgets/armi_screen_metrics.dart" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/lib/features/home/widgets/armi_status_card.dart" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/lib/features/home/widgets/armi_top_bar.dart" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/lib/features/home/widgets/quick_action_button.dart" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/lib/features/onboarding/armi_loading_screen.dart" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/lib/features/onboarding/armi_result_screen.dart" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/lib/features/onboarding/armi_voice_screen.dart" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/lib/features/onboarding/armi_welcome_screen.dart" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/lib/features/onboarding/onboarding_metrics.dart" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/lib/features/onboarding/onboarding_reveal_line.dart" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/lib/features/onboarding/toss_page_route.dart" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/lib/features/voice/armi_voice_page.dart" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/lib/main.dart" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/lib/theme/armi_colors.dart" beforeDir="false" />
+    </list>
+    <option name="SHOW_DIALOG" value="false" />
+    <option name="HIGHLIGHT_CONFLICTS" value="true" />
+    <option name="HIGHLIGHT_NON_ACTIVE_CHANGELIST" value="false" />
+    <option name="LAST_RESOLUTION" value="IGNORE" />
+  </component>
+  <component name="ClangdSettings">
+    <option name="formatViaClangd" value="false" />
+  </component>
+  <component name="FileEditorManager">
+    <leaf>
+      <file leaf-file-name="main.dart" pinned="false" current-in-tab="true">
+        <entry file="file://$PROJECT_DIR$/lib/main.dart">
+          <provider selected="true" editor-type-id="text-editor">
+            <state relative-caret-position="0">
+              <caret line="0" column="0" lean-forward="false" selection-start-line="0" selection-start-column="0" selection-end-line="0" selection-end-column="0" />
+            </state>
+          </provider>
+        </entry>
+      </file>
+    </leaf>
+  </component>
+  <component name="Git.Settings">
+    <option name="RECENT_GIT_ROOT_PATH" value="$PROJECT_DIR$" />
+  </component>
+  <component name="ProjectColorInfo">{
+  &quot;associatedIndex&quot;: 6
+}</component>
+  <component name="ProjectId" id="3Ck8waxASwnDt3hvBdkS79Fmx59" />
+  <component name="ProjectView">
+    <navigator currentView="ProjectPane" proportions="" version="1" />
+    <panes>
+      <pane id="ProjectPane">
+        <option name="show-excluded-files" value="false" />
+      </pane>
+    </panes>
+  </component>
+  <component name="ProjectViewState">
+    <option name="hideEmptyMiddlePackages" value="true" />
+    <option name="showLibraryContents" value="true" />
+  </component>
+  <component name="PropertiesComponent">{
+  &quot;keyToString&quot;: {
+    &quot;Flutter.main.dart.executor&quot;: &quot;Run&quot;,
+    &quot;ModuleVcsDetector.initialDetectionPerformed&quot;: &quot;true&quot;,
+    &quot;RunOnceActivity.ShowReadmeOnStart&quot;: &quot;true&quot;,
+    &quot;RunOnceActivity.TerminalTabsStorage.copyFrom.TerminalArrangementManager.252&quot;: &quot;true&quot;,
+    &quot;RunOnceActivity.cidr.known.project.marker&quot;: &quot;true&quot;,
+    &quot;RunOnceActivity.git.unshallow&quot;: &quot;true&quot;,
+    &quot;RunOnceActivity.readMode.enableVisualFormatting&quot;: &quot;true&quot;,
+    &quot;cf.first.check.clang-format&quot;: &quot;false&quot;,
+    &quot;cidr.known.project.marker&quot;: &quot;true&quot;,
+    &quot;com.google.services.firebase.aqiPopupShown&quot;: &quot;true&quot;,
+    &quot;dart.analysis.tool.window.visible&quot;: &quot;false&quot;,
+    &quot;git-widget-placeholder&quot;: &quot;dev-fe&quot;,
+    &quot;io.flutter.project.isFirstOpen&quot;: &quot;true&quot;,
+    &quot;io.flutter.reload.alreadyRun&quot;: &quot;true&quot;,
+    &quot;kotlin-language-version-configured&quot;: &quot;true&quot;,
+    &quot;last_opened_file_path&quot;: &quot;C:/Users/SSAFY/Desktop/S14P31A208&quot;,
+    &quot;settings.editor.selected.configurable&quot;: &quot;device.mirroring&quot;,
+    &quot;show.migrate.to.gradle.popup&quot;: &quot;false&quot;
+  }
+}</component>
+  <component name="TaskManager">
+    <task active="true" id="Default" summary="Default task">
+      <changelist id="a6cc9742-277e-49d7-af63-ecc247b6bff4" name="Changes" comment="" />
+      <created>1776918451015</created>
+      <option name="number" value="Default" />
+      <option name="presentableId" value="Default" />
+      <updated>1776918451015</updated>
+    </task>
+    <servers />
+  </component>
+  <component name="ToolWindowManager">
+    <editor active="true" />
+    <layout>
+      <window_info id="Project" active="false" anchor="left" auto_hide="false" internal_type="DOCKED" type="DOCKED" visible="true" show_stripe_button="true" weight="0.25" sideWeight="0.5" order="0" side_tool="false" content_ui="combo" />
+    </layout>
+  </component>
+  <component name="Vcs.Log.Tabs.Properties">
+    <option name="TAB_STATES">
+      <map>
+        <entry key="MAIN">
+          <value>
+            <State />
+          </value>
+        </entry>
+      </map>
+    </option>
+  </component>
+</project>
