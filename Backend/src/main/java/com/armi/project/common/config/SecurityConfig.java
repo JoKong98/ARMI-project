@@ -10,6 +10,8 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.util.matcher.AntPathRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.cors.CorsConfigurationSource;
 
 @Configuration
@@ -25,7 +27,9 @@ public class SecurityConfig {
 
 	@Bean
 	public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
-		String[] publicPaths = securityProperties.publicPaths().toArray(String[]::new);
+		RequestMatcher[] publicPathMatchers = securityProperties.publicPaths().stream()
+			.map(AntPathRequestMatcher::new)
+			.toArray(RequestMatcher[]::new);
 
 		http
 			.cors(cors -> cors.configurationSource(corsConfigurationSource))
@@ -35,8 +39,8 @@ public class SecurityConfig {
 			.logout(AbstractHttpConfigurer::disable)
 			.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 			.authorizeHttpRequests(auth -> {
-				if (publicPaths.length > 0) {
-					auth.requestMatchers(publicPaths).permitAll();
+				if (publicPathMatchers.length > 0) {
+					auth.requestMatchers(publicPathMatchers).permitAll();
 				}
 				auth.requestMatchers("/api/v1/staff/**").hasRole("STAFF");
 				auth.requestMatchers("/api/v1/tablets/**").hasRole("TABLET");
