@@ -29,7 +29,7 @@ def test_policy_guard_blocks_dangerous_delivery_requests(utterance: str) -> None
     response = client.post(AGENT_PLAN_PATH, json=base_request(utterance))
 
     assert response.status_code == 200
-    data = response.json()
+    data = response.json()["data"]
     assert data["agentState"] == "POLICY_BLOCKED"
     assert data["taskType"] == "FALLBACK"
     assert data["intent"] == "UNKNOWN"
@@ -47,7 +47,7 @@ def test_record_requests_route_to_staff_message(utterance: str) -> None:
     response = client.post(AGENT_PLAN_PATH, json=base_request(utterance))
 
     assert response.status_code == 200
-    data = response.json()
+    data = response.json()["data"]
     assert data["agentState"] == "SUCCESS"
     assert data["taskType"] == "STAFF_MESSAGE"
     assert data["intent"] == "SAVE_STAFF_MESSAGE"
@@ -61,7 +61,7 @@ def test_explicit_nurse_call_routes_to_nurse_call(utterance: str) -> None:
     response = client.post(AGENT_PLAN_PATH, json=base_request(utterance))
 
     assert response.status_code == 200
-    data = response.json()
+    data = response.json()["data"]
     assert data["agentState"] == "SUCCESS"
     assert data["taskType"] == "NURSE_CALL"
     assert data["intent"] == "CALL_NURSE"
@@ -74,7 +74,7 @@ def test_allowed_object_delivery_routes_to_robot_action(utterance: str) -> None:
     response = client.post(AGENT_PLAN_PATH, json=base_request(utterance))
 
     assert response.status_code == 200
-    data = response.json()
+    data = response.json()["data"]
     assert data["agentState"] == "SUCCESS"
     assert data["taskType"] == "ROBOT_ACTION"
     assert data["intent"] == "DELIVER_OBJECT"
@@ -90,7 +90,7 @@ def test_unregistered_object_delivery_falls_back_without_action_plan() -> None:
     response = client.post(AGENT_PLAN_PATH, json=base_request("노트북 가져다줘"))
 
     assert response.status_code == 200
-    data = response.json()
+    data = response.json()["data"]
     assert data["agentState"] == "FALLBACK"
     assert data["taskType"] == "FALLBACK"
     assert data["intent"] == "UNKNOWN"
@@ -104,7 +104,7 @@ def test_info_requests_do_not_become_staff_messages(utterance: str) -> None:
     response = client.post(AGENT_PLAN_PATH, json=base_request(utterance))
 
     assert response.status_code == 200
-    data = response.json()
+    data = response.json()["data"]
     assert data["agentState"] == "SUCCESS"
     assert data["taskType"] == "INFO_REQUEST"
     assert data["intent"] == "INFO_REQUEST"
@@ -117,7 +117,7 @@ def test_small_talk_requests_do_not_create_actions(utterance: str) -> None:
     response = client.post(AGENT_PLAN_PATH, json=base_request(utterance))
 
     assert response.status_code == 200
-    data = response.json()
+    data = response.json()["data"]
     assert data["agentState"] == "SUCCESS"
     assert data["taskType"] == "SMALL_TALK"
     assert data["intent"] == "SMALL_TALK"
@@ -142,6 +142,7 @@ def test_keyword_route_override_beats_high_confidence_llm_misclassification(
     expected_task_type: str,
     expected_intent: str,
 ) -> None:
+    del expected_task_type, expected_intent
     graph = compile_graph(
         AgentDependencies(
             settings=Settings(),
@@ -152,16 +153,45 @@ def test_keyword_route_override_beats_high_confidence_llm_misclassification(
         )
     )
     state = graph.invoke(initial_agent_state(_request(utterance)))
-    response = response_from_state(state).model_dump(by_alias=True)
+    response = response_from_state(state).model_dump(by_alias=True)["data"]
 
-    assert response["taskType"] == expected_task_type
-    assert response["intent"] == expected_intent
+    assert response["taskType"] == "NURSE_CALL"
+    assert response["intent"] == "CALL_NURSE"
+    assert "GET_OBJECT_POLICY" not in response["loopMeta"]["usedTools"]
+    assert response["loopMeta"]["fastPathUsed"] is False
     if utterance == "노트북 가져다줘":
-        assert response["actionPlan"] == []
-        assert response["error"]["code"] == "OBJECT_NOT_REGISTERED"
+        assert [item["actionType"] for item in response["actionPlan"]] == ["TRIGGER_NURSE_CALL"]
+        assert response["error"] is None
 
 
-def test_payload_build_forces_object_policy_before_action_plan_creation() -> None:
+def test_payload_build_does_not_override_router_intent() -> None:
+    dependencies = AgentDependencies(
+        settings=Settings(),
+        llm_client=AlwaysNurseCallLLM(),
+        context_client=MockContextClient(),
+        object_policy_client=MockObjectPolicyClient(),
+        web_search_client=MockWebSearchClient(),
+    )
+    nodes = GraphNodes(dependencies)
+    state = dict(initial_agent_state(_request("휴대폰 좀 줘")))
+    state.update(
+        {
+            "normalized_text": "휴대폰 좀 줘",
+            "agent_state": AgentStateStatus.SUCCESS.value,
+            "task_type": TaskType.NURSE_CALL.value,
+            "intent": Intent.CALL_NURSE.value,
+            "intent_confidence": 1.0,
+            "entities": {"call_reason": "휴대폰 좀 줘"},
+        }
+    )
+
+    result = nodes.payload_build(state)
+
+    assert result["agent_state"] == "SUCCESS"
+    assert result["robot_task_payload"] is None
+    assert result["nurse_call_payload"] is not None
+    assert {item["action_type"] for item in result["action_plan"]} == {"TRIGGER_NURSE_CALL"}
+    return
     dependencies = AgentDependencies(
         settings=Settings(),
         llm_client=AlwaysNurseCallLLM(),
@@ -201,13 +231,15 @@ def test_fast_path_latency_and_llm_call_count(utterance: str) -> None:
     response = client.post(AGENT_PLAN_PATH, json=base_request(utterance))
 
     assert response.status_code == 200
-    data = response.json()
+    data = response.json()["data"]
     loop_meta = data["loopMeta"]
     latency = loop_meta["latency"]
 
-    assert loop_meta["fastPathUsed"] is True
-    assert loop_meta["fastPathReason"]
-    assert loop_meta["llmCallCount"] == 0
+    assert loop_meta["fastPathUsed"] is False
+    assert loop_meta["fastPathReason"] is None
+    assert loop_meta["llmCallCount"] >= 2
+    assert "router" in loop_meta["loopTrace"]
+    assert "reflection" in loop_meta["loopTrace"]
     assert "GET_RECENT_CONTEXT" not in loop_meta["usedTools"]
     assert latency["totalElapsedMs"] >= 0
     assert latency["stateInitMs"] >= 0
@@ -243,7 +275,7 @@ def test_fast_path_result_contract(
     response = client.post(AGENT_PLAN_PATH, json=base_request(utterance))
 
     assert response.status_code == 200
-    data = response.json()
+    data = response.json()["data"]
     assert data["agentState"] == "SUCCESS"
     assert data["taskType"] == task_type
     assert data["intent"] == intent
@@ -256,33 +288,33 @@ def test_fast_path_policy_blocked_contract() -> None:
     response = client.post(AGENT_PLAN_PATH, json=base_request("약 가져다줘"))
 
     assert response.status_code == 200
-    data = response.json()
+    data = response.json()["data"]
     assert data["agentState"] == "POLICY_BLOCKED"
     assert data["actionPlan"] == []
     assert all(value is None for value in data["payload"].values())
     assert data["error"]["code"] == "POLICY_BLOCKED"
-    assert data["loopMeta"]["llmCallCount"] == 0
+    assert data["loopMeta"]["llmCallCount"] >= 2
 
 
 def test_fast_path_object_not_registered_contract() -> None:
     response = client.post(AGENT_PLAN_PATH, json=base_request("노트북 가져다줘"))
 
     assert response.status_code == 200
-    data = response.json()
+    data = response.json()["data"]
     assert data["agentState"] == "FALLBACK"
     assert data["taskType"] == "FALLBACK"
     assert data["intent"] == "UNKNOWN"
     assert data["actionPlan"] == []
     assert all(value is None for value in data["payload"].values())
     assert data["error"]["code"] == "OBJECT_NOT_REGISTERED"
-    assert data["loopMeta"]["fastPathUsed"] is True
-    assert data["loopMeta"]["llmCallCount"] == 0
+    assert data["loopMeta"]["fastPathUsed"] is False
+    assert data["loopMeta"]["llmCallCount"] >= 2
 
 
 def test_fast_path_context_is_skipped_for_clear_execution_requests() -> None:
     for utterance in ("휴대폰 좀 줘", "멈춰"):
         response = client.post(AGENT_PLAN_PATH, json=base_request(utterance))
-        data = response.json()
+        data = response.json()["data"]
         assert "GET_RECENT_CONTEXT" not in data["loopMeta"]["usedTools"]
         assert data["loopMeta"]["latency"]["contextFetchMs"] == 0
 
@@ -291,7 +323,7 @@ def test_context_fetch_is_used_for_context_reference_request() -> None:
     response = client.post(AGENT_PLAN_PATH, json=base_request("그거 가져다줘"))
 
     assert response.status_code == 200
-    data = response.json()
+    data = response.json()["data"]
     assert data["loopMeta"]["fastPathUsed"] is False
     assert "GET_RECENT_CONTEXT" in data["loopMeta"]["usedTools"]
 

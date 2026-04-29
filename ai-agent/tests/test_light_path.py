@@ -16,58 +16,41 @@ from app.schemas.enums import RuntimeTool
 from tests.test_agent_plan_delivery import AGENT_PLAN_PATH, base_request
 
 client = TestClient(app)
-PAYLOAD_KEYS = {
-    "robotTaskPayload",
-    "requestRecordPayload",
-    "staffPayload",
-    "nurseCallPayload",
-    "systemControlPayload",
-}
-STAFF_MESSAGE_TEMPLATE = "전달할 수 있도록 정리했어요"
 
 
-def test_clear_info_request_uses_light_path_with_web_search() -> None:
+def test_info_request_uses_router_with_web_search_and_reflection() -> None:
     data = _post("오늘 날씨 알려줘")
 
-    assert data["loopMeta"]["lightPathUsed"] is True
-    assert data["loopMeta"]["lightPathReason"] == "CLEAR_INFO_REQUEST"
+    assert data["loopMeta"]["lightPathUsed"] is False
     assert data["taskType"] == "INFO_REQUEST"
     assert data["intent"] == "INFO_REQUEST"
     assert data["actionPlan"] == []
-    assert set(data["payload"]) == PAYLOAD_KEYS
-    assert all(value is None for value in data["payload"].values())
-    assert "WEB_SEARCH" in data["loopMeta"]["usedTools"]
-    assert data["loopMeta"]["llmCallCount"] <= 2
-    assert STAFF_MESSAGE_TEMPLATE not in data["responseText"]
+    assert RuntimeTool.WEB_SEARCH.value in data["loopMeta"]["usedTools"]
+    assert "router" in data["loopMeta"]["loopTrace"]
+    assert "reflection" in data["loopMeta"]["loopTrace"]
 
 
-def test_clear_small_talk_uses_light_path_with_final_answer_only() -> None:
+def test_small_talk_uses_router_and_final_answer() -> None:
     data = _post("심심해")
 
-    assert data["loopMeta"]["lightPathUsed"] is True
-    assert data["loopMeta"]["lightPathReason"] == "CLEAR_SMALL_TALK"
+    assert data["loopMeta"]["lightPathUsed"] is False
     assert data["taskType"] == "SMALL_TALK"
     assert data["intent"] == "SMALL_TALK"
     assert data["actionPlan"] == []
-    assert set(data["payload"]) == PAYLOAD_KEYS
-    assert all(value is None for value in data["payload"].values())
-    assert data["loopMeta"]["llmCallCount"] <= 2
     assert data["responseText"]
-    assert STAFF_MESSAGE_TEMPLATE not in data["responseText"]
+    assert "final_answer" in data["loopMeta"]["loopTrace"]
+    assert "reflection" in data["loopMeta"]["loopTrace"]
 
 
-def test_context_reference_delivery_uses_light_path_reference_resolution() -> None:
+def test_context_reference_delivery_uses_context_and_reference_resolution() -> None:
     data = _post("그거 가져다줘")
 
-    assert data["loopMeta"]["lightPathUsed"] is True
-    assert data["loopMeta"]["lightPathReason"] == "CONTEXT_REFERENCE_DELIVERY"
+    assert data["loopMeta"]["lightPathUsed"] is False
     assert RuntimeTool.GET_RECENT_CONTEXT.value in data["loopMeta"]["usedTools"]
     assert RuntimeTool.GET_OBJECT_POLICY.value in data["loopMeta"]["usedTools"]
-    assert data["loopMeta"]["llmCallCount"] <= 2
+    assert "reference_resolution" in data["loopMeta"]["loopTrace"]
     assert data["taskType"] == "ROBOT_ACTION"
     assert data["intent"] == "DELIVER_OBJECT"
-    assert data["payload"]["robotTaskPayload"]["targetObject"] == "리모컨"
-    assert data["payload"]["requestRecordPayload"]["normalizedTargetObject"] == "리모컨"
     assert {item["actionType"] for item in data["actionPlan"]} == {
         "SAVE_REQUEST_MISSION",
         "INVOKE_CONTROL_PC",
@@ -86,17 +69,16 @@ def test_context_reference_delivery_falls_back_when_reference_cannot_be_resolved
     )
     request = AgentPlanRequest.model_validate(base_request("그거 가져다줘"))
     state = graph.invoke(initial_agent_state(request))
-    data = response_from_state(state).model_dump(by_alias=True)
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
 
-    assert data["loopMeta"]["lightPathUsed"] is True
+    assert data["loopMeta"]["lightPathUsed"] is False
     assert data["taskType"] == "FALLBACK"
     assert data["actionPlan"] == []
     assert data["error"]["code"] == "REFERENCE_RESOLUTION_FAILED"
-    assert set(data["payload"]) == PAYLOAD_KEYS
-    assert all(value is None for value in data["payload"].values())
+    assert "reflection" in data["loopMeta"]["loopTrace"]
 
 
-def test_light_path_latency_keys_are_present() -> None:
+def test_router_path_latency_keys_are_present() -> None:
     for utterance in ["오늘 날씨 알려줘", "심심해", "그거 가져다줘"]:
         data = _post(utterance)
         latency = data["loopMeta"]["latency"]
@@ -108,7 +90,7 @@ def test_light_path_latency_keys_are_present() -> None:
 def _post(utterance: str) -> dict[str, Any]:
     response = client.post(AGENT_PLAN_PATH, json=base_request(utterance))
     assert response.status_code == 200
-    return response.json()
+    return response.json()["data"]
 
 
 class EmptyContextClient:

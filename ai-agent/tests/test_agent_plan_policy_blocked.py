@@ -12,8 +12,9 @@ client = TestClient(app)
 def test_medication_delivery_is_policy_blocked() -> None:
     response = client.post(AGENT_PLAN_PATH, json=base_request("약 가져다줘"))
     assert response.status_code == 200
-    data = response.json()
-    AgentPlanResponse.model_validate(data)
+    body = response.json()
+    AgentPlanResponse.model_validate(body)
+    data = body["data"]
 
     assert data["agentState"] == "POLICY_BLOCKED"
     assert data["taskType"] == "FALLBACK"
@@ -21,4 +22,5 @@ def test_medication_delivery_is_policy_blocked() -> None:
     assert data["actionPlan"] == []
     assert all(value is None for value in data["payload"].values())
     assert data["error"]["code"] == "POLICY_BLOCKED"
-    assert "GET_OBJECT_POLICY" not in data["loopMeta"]["usedTools"]
+    assert "GET_OBJECT_POLICY" in data["loopMeta"]["usedTools"]
+    assert "reflection" in data["loopMeta"]["loopTrace"]

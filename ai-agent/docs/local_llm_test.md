@@ -64,8 +64,10 @@ curl -X POST http://localhost:8000/internal/api/v1/agent/plan \
     "contextWindowSize": 5,
     "channel": "VOICE",
     "metadata": {
+      "timestamp": "2026-04-28T12:00:00+09:00",
       "roomId": "ROOM-501",
-      "bedId": "BED-01"
+      "bedId": "BED-01",
+      "deviceId": "DEVICE-001"
     }
   }'
 ```

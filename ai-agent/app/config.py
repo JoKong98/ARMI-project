@@ -12,6 +12,37 @@ from app.clients.object_policy_client import (
 )
 from app.clients.web_search_client import MockWebSearchClient, WebSearchClient
 
+NODE_LLM_POLICY = {
+    "router": {
+        "model": "reasoning",
+        "timeoutSeconds": 5.0,
+        "required": True,
+        "canSkip": False,
+        "maxTokens": 512,
+    },
+    "reference_resolution": {
+        "model": "reference",
+        "timeoutSeconds": 5.0,
+        "required": False,
+        "canSkip": True,
+        "maxTokens": 256,
+    },
+    "reflection": {
+        "model": "reasoning",
+        "timeoutSeconds": 2.0,
+        "required": True,
+        "canSkip": False,
+        "maxTokens": 256,
+    },
+    "final_answer": {
+        "model": "response",
+        "timeoutSeconds": 2.5,
+        "required": False,
+        "canSkip": True,
+        "maxTokens": 256,
+    },
+}
+
 
 @dataclass(frozen=True)
 class Settings:

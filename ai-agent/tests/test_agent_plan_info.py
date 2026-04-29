@@ -12,8 +12,9 @@ client = TestClient(app)
 def test_info_request_weather_uses_web_search_without_action_plan() -> None:
     response = client.post(AGENT_PLAN_PATH, json=base_request("오늘 날씨 알려줘"))
     assert response.status_code == 200
-    data = response.json()
-    AgentPlanResponse.model_validate(data)
+    body = response.json()
+    AgentPlanResponse.model_validate(body)
+    data = body["data"]
 
     assert data["agentState"] == "SUCCESS"
     assert data["taskType"] == "INFO_REQUEST"

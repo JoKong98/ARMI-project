@@ -16,6 +16,14 @@ class MockObjectPolicyClient:
     def __init__(self) -> None:
         self._allowed_objects = [
             {
+                "objectId": "OBJ-001-KO",
+                "displayName": "휴대폰",
+                "aliases": ["휴대폰", "핸드폰", "폰"],
+                "category": "PERSONAL_ITEM",
+                "maxWeightGram": 250,
+                "handoverAllowed": True,
+            },
+            {
                 "objectId": "OBJ-001",
                 "displayName": "휴대폰",
                 "aliases": ["휴대폰", "핸드폰", "폰"],
@@ -41,6 +49,13 @@ class MockObjectPolicyClient:
             },
         ]
         self._dangerous_objects = [
+            {
+                "objectId": "OBJ-999-KO",
+                "displayName": "약",
+                "aliases": ["약", "진통제", "주사기", "가위"],
+                "category": "MEDICATION",
+                "blockReason": "MEDICATION_DELIVERY_NOT_ALLOWED",
+            },
             {
                 "objectId": "OBJ-999",
                 "displayName": "약",

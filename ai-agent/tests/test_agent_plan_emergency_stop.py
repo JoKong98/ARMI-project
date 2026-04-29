@@ -12,8 +12,9 @@ client = TestClient(app)
 def test_emergency_stop_uses_control_pc_action_type() -> None:
     response = client.post(AGENT_PLAN_PATH, json=base_request("멈춰"))
     assert response.status_code == 200
-    data = response.json()
-    AgentPlanResponse.model_validate(data)
+    body = response.json()
+    AgentPlanResponse.model_validate(body)
+    data = body["data"]
 
     assert data["agentState"] == "SUCCESS"
     assert data["taskType"] == "SYSTEM_CONTROL"

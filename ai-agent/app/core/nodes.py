@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import re
 import threading
 import time
@@ -25,8 +24,18 @@ from app.builders.response_builder import (
 )
 from app.clients.llm_client import LLMJsonParseError
 from app.config import AgentDependencies
+from app.prompting.input_builders import (
+    build_final_answer_input,
+    build_reference_resolution_input,
+    build_reflection_input,
+    build_router_input,
+    summarize_action_plan,
+    summarize_context,
+    summarize_payload_validation,
+    summarize_search_results,
+)
+from app.prompting.message_builder import build_json_messages
 from app.prompts.action_selection import ACTION_SELECTION_PROMPT
-from app.prompts.payload_builder import PAYLOAD_BUILDER_PROMPT
 from app.prompts.planning import PLANNING_PROMPT
 from app.prompts.reference_resolution import REFERENCE_RESOLUTION_PROMPT
 from app.prompts.reflection import REFLECTION_PROMPT
@@ -34,13 +43,21 @@ from app.prompts.response_generation import (
     INFO_ANSWER_POLISH_PROMPT,
     SMALL_TALK_RESPONSE_PROMPT,
 )
+from app.prompts.router import ROUTER_PROMPT
 from app.schemas.enums import (
+    ActionType,
     AgentStateStatus,
     FinalReason,
     Intent,
     NextAction,
     RuntimeTool,
     TaskType,
+)
+from app.schemas.node_outputs import (
+    ReflectionOutput,
+    RouterOutput,
+    reflection_output_from_raw,
+    router_output_from_raw,
 )
 from app.validators.action_validator import validate_action_plan
 from app.validators.object_policy_validator import get_policy_data, validate_object_policy_response
@@ -84,6 +101,15 @@ RESPONSE_MODE_RESPONSE_MODEL = "RESPONSE_MODEL"
 RESPONSE_MODE_FALLBACK_TEMPLATE = "FALLBACK_TEMPLATE"
 
 
+def _camel_to_snake(value: str) -> str:
+    return re.sub(r"(?<!^)(?=[A-Z])", "_", value).lower()
+
+
+def _enum_text(value: Any) -> str:
+    enum_value = getattr(value, "value", None)
+    return enum_value if isinstance(enum_value, str) else str(value)
+
+
 class GraphNodes:
     def __init__(self, dependencies: AgentDependencies) -> None:
         self.dependencies = dependencies
@@ -107,32 +133,92 @@ class GraphNodes:
         update = {
             **self._trace_update(state, "state_init"),
             "normalized_text": normalized_text,
-            "context_required": self._should_fetch_context(normalized_text),
-        }
-        fast_start = time.perf_counter()
-        fast_update = self._fast_path_update({**state, **update})
-        fast_path_ms = self._elapsed_ms(fast_start)
-        if fast_update:
-            update = {
-                **update,
-                **fast_update,
-                "fast_path_used": True,
-                "context_required": False,
-                "latency": {
-                    **update.get("latency", {}),
-                    **fast_update.get("latency", {}),
-                    "fastPathMs": fast_path_ms,
-                },
-            }
-            return self._with_latency(state, update, "stateInitMs", node_start)
-
-        light_update = self._light_path_candidate_update(normalized_text)
-        update = {
-            **update,
-            **light_update,
-            "latency": {**update.get("latency", {}), "fastPathMs": fast_path_ms},
+            "context_required": False,
+            "fast_path_used": False,
+            "fast_path_reason": None,
+            "light_path_used": False,
+            "light_path_reason": None,
+            "latency": {"fastPathMs": 0},
         }
         return self._with_latency(state, update, "stateInitMs", node_start)
+
+    def router(self, state: dict[str, Any]) -> dict[str, Any]:
+        node_start = time.perf_counter()
+        update = self._trace_update(state, "router")
+        router_input = build_router_input(state)
+        llm_start = time.perf_counter()
+        try:
+            raw_result = self._call_async(
+                self._reasoning_client().complete_json,
+                build_json_messages(ROUTER_PROMPT, router_input),
+                schema_name="router",
+            )
+            if not raw_result:
+                raw_result = self._call_async(
+                    self._reasoning_client().analyze,
+                    router_input.model_dump(mode="json"),
+                )
+            router_output = self._normalize_router_output(state, raw_result)
+            llm_update = self._llm_count_update(state)
+            llm_latency = self._elapsed_ms(llm_start)
+        except LLMJsonParseError as exc:
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    **self._fallback_update(
+                        state,
+                        "LLM_JSON_PARSE_FAILED",
+                        str(exc),
+                        validation="ERROR",
+                    ),
+                    "problem_type": TaskType.FALLBACK.value,
+                    "problem_definition": "Router LLM response could not be parsed as JSON.",
+                    "task_type": TaskType.FALLBACK.value,
+                    "intent": Intent.UNKNOWN.value,
+                    "intent_confidence": 0.0,
+                    "entities": {},
+                    **self._llm_count_update(state),
+                    "latency": {"problemDefinitionLlmMs": self._elapsed_ms(llm_start)},
+                },
+                "problemDefinitionLlmMs",
+                node_start,
+            )
+        except Exception as exc:
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    **self._fallback_update(
+                        state,
+                        "LLM_REQUEST_FAILED",
+                        str(exc),
+                        validation="ERROR",
+                    ),
+                    "problem_type": TaskType.FALLBACK.value,
+                    "problem_definition": "Router LLM call failed.",
+                    "task_type": TaskType.FALLBACK.value,
+                    "intent": Intent.UNKNOWN.value,
+                    "intent_confidence": 0.0,
+                    "entities": {},
+                    **self._llm_count_update(state),
+                    "latency": {"problemDefinitionLlmMs": self._elapsed_ms(llm_start)},
+                },
+                "problemDefinitionLlmMs",
+                node_start,
+            )
+
+        return self._with_latency(
+            state,
+            {
+                **update,
+                **llm_update,
+                **self._router_state_update(state, router_output),
+                "latency": {"problemDefinitionLlmMs": llm_latency},
+            },
+            "problemDefinitionLlmMs",
+            node_start,
+        )
 
     @staticmethod
     def _light_path_candidate_update(text: str) -> dict[str, Any]:
@@ -270,7 +356,7 @@ class GraphNodes:
 
     def get_recent_context(self, state: dict[str, Any]) -> dict[str, Any]:
         node_start = time.perf_counter()
-        if state.get("fast_path_used") or not state.get("context_required", True):
+        if RuntimeTool.GET_RECENT_CONTEXT.value in state.get("used_tools", []):
             return self._with_latency(
                 state,
                 {
@@ -302,6 +388,13 @@ class GraphNodes:
                 payload,
             )
             context_data = self._context_data(result)
+            recent_context = self._recent_context_from_tool(result)
+            context_update = {
+                "recent_context": recent_context,
+                "active_mission": context_data.get("activeMission"),
+                "active_nurse_call": context_data.get("activeNurseCall"),
+                "tablet_runtime": context_data.get("tabletRuntime"),
+            }
             return self._with_latency(
                 state,
                 {
@@ -311,10 +404,8 @@ class GraphNodes:
                     RuntimeTool.GET_RECENT_CONTEXT.value,
                     result,
                 ),
-                "recent_context": self._recent_context_from_tool(result),
-                "active_mission": context_data.get("activeMission"),
-                "active_nurse_call": context_data.get("activeNurseCall"),
-                "tablet_runtime": context_data.get("tabletRuntime"),
+                **context_update,
+                "context_summary": summarize_context({**state, **context_update}),
                 },
                 "contextFetchMs",
                 node_start,
@@ -335,6 +426,118 @@ class GraphNodes:
                 "contextFetchMs",
                 node_start,
             )
+
+    def reference_resolution(self, state: dict[str, Any]) -> dict[str, Any]:
+        node_start = time.perf_counter()
+        update = {
+            **self._trace_update(state, "reference_resolution"),
+            "context_summary": summarize_context(state),
+        }
+        if state.get("agent_state") in {
+            AgentStateStatus.FALLBACK.value,
+            AgentStateStatus.POLICY_BLOCKED.value,
+            AgentStateStatus.ERROR.value,
+        }:
+            return self._with_latency(state, update, "resolveReferenceLlmMs", node_start)
+
+        if state.get("intent") != Intent.DELIVER_OBJECT.value:
+            return self._with_latency(state, update, "resolveReferenceLlmMs", node_start)
+
+        entities = state.get("entities", {})
+        if isinstance(entities, dict) and entities.get("target_object"):
+            return self._with_latency(state, update, "resolveReferenceLlmMs", node_start)
+
+        deterministic_target = self._deterministic_reference_target({**state, **update})
+        if deterministic_target:
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    "entities": {
+                        **state.get("entities", {}),
+                        "target_object": deterministic_target,
+                    },
+                    "reference_resolution_mode": "DETERMINISTIC",
+                    "latency": {"resolveReferenceLlmMs": 0},
+                },
+                "resolveReferenceLlmMs",
+                node_start,
+            )
+
+        llm_start = time.perf_counter()
+        try:
+            resolution = self._call_async_with_timeout(
+                self._reference_resolution_client().complete_json,
+                self.dependencies.settings.reference_model_timeout_seconds,
+                build_json_messages(
+                    REFERENCE_RESOLUTION_PROMPT,
+                    build_reference_resolution_input({**state, **update}),
+                ),
+                schema_name="reference_resolution",
+            )
+            llm_update = self._llm_count_update(state)
+        except Exception:
+            resolution = {
+                "resolvedTargetObject": None,
+                "confidence": 0.0,
+                "reason": "reference resolution LLM failed",
+            }
+            llm_update = self._llm_count_update(state)
+        llm_latency = self._elapsed_ms(llm_start)
+        target_object = self._coerce_optional_string(
+            resolution.get("resolvedTargetObject") or resolution.get("resolved_target_object")
+        )
+        confidence = self._coerce_float(resolution.get("confidence"), default=0.0)
+        if not target_object or confidence < 0.6:
+            fallback_state = {
+                **state,
+                "agent_state": AgentStateStatus.FALLBACK.value,
+                "task_type": TaskType.FALLBACK.value,
+                "intent": Intent.UNKNOWN.value,
+                "error_code": "REFERENCE_RESOLUTION_FAILED",
+            }
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    **self._fallback_update(
+                        state,
+                        "REFERENCE_RESOLUTION_FAILED",
+                        "Could not resolve the referenced object from recent context.",
+                        validation="ERROR",
+                    ),
+                    "task_type": TaskType.FALLBACK.value,
+                    "intent": Intent.UNKNOWN.value,
+                    "intent_confidence": confidence,
+                    "problem_type": TaskType.FALLBACK.value,
+                    "problem_definition": "Reference target object could not be resolved.",
+                    "required_outcome": "Ask for a clearer object request.",
+                    "entities": state.get("entities", {}),
+                    "response_text": build_response_text(fallback_state),
+                    "reference_resolution_mode": "LLM",
+                    **llm_update,
+                    "latency": {"resolveReferenceLlmMs": llm_latency},
+                },
+                "resolveReferenceLlmMs",
+                node_start,
+            )
+
+        return self._with_latency(
+            state,
+            {
+                **update,
+                "entities": {**state.get("entities", {}), "target_object": target_object},
+                "intent_confidence": max(
+                    float(state.get("intent_confidence", 0.0) or 0.0),
+                    confidence,
+                ),
+                "reference_resolution_mode": "LLM",
+                **llm_update,
+                "latency": {"resolveReferenceLlmMs": llm_latency},
+            },
+            "resolveReferenceLlmMs",
+            node_start,
+        )
 
     def problem_definition(self, state: dict[str, Any]) -> dict[str, Any]:
         node_start = time.perf_counter()
@@ -498,6 +701,165 @@ class GraphNodes:
             # TODO: 응급 키워드 목록 확정 후 EMERGENCY_STOP 분류 기준을 보강한다.
             return ["system control payload build"]
         return ["fallback response"]
+
+    def _normalize_router_output(
+        self,
+        state: dict[str, Any],
+        raw_result: dict[str, Any],
+    ) -> RouterOutput:
+        data = dict(raw_result)
+        if "requiredTools" not in data and "required_tools" not in data:
+            data["requiredTools"] = self._required_tools_for_router_result(state, data)
+        if "requiredActions" not in data and "required_actions" not in data:
+            data["requiredActions"] = self._required_actions_for_intent(
+                data.get("intent") or Intent.UNKNOWN.value
+            )
+        if "urgency" not in data:
+            data["urgency"] = self._urgency_for_router_result(data)
+        if "requiresSpringAction" not in data and "requires_spring_action" not in data:
+            data["requiresSpringAction"] = bool(data.get("requiredActions"))
+        if "reason" not in data:
+            data["reason"] = "router structured output"
+        return router_output_from_raw(data)
+
+    def _router_state_update(
+        self,
+        state: dict[str, Any],
+        router_output: RouterOutput,
+    ) -> dict[str, Any]:
+        entities = router_output.entities.model_dump(mode="json", exclude_none=True)
+        intent = _enum_text(router_output.intent)
+        task_type = _enum_text(router_output.task_type)
+        normalized_entities = self._legacy_entities(intent, entities)
+        required_tools = [_enum_text(item) for item in router_output.required_tools]
+        required_actions = [_enum_text(item) for item in router_output.required_actions]
+
+        if (
+            intent == Intent.DELIVER_OBJECT.value
+            and RuntimeTool.GET_OBJECT_POLICY.value not in required_tools
+        ):
+            required_tools.append(RuntimeTool.GET_OBJECT_POLICY.value)
+        if (
+            RuntimeTool.GET_RECENT_CONTEXT.value not in required_tools
+            and self._has_context_reference(
+                state.get("normalized_text", state.get("utterance", ""))
+            )
+        ):
+            required_tools.append(RuntimeTool.GET_RECENT_CONTEXT.value)
+
+        update: dict[str, Any] = {
+            "problem_type": task_type,
+            "problem_definition": router_output.problem_definition,
+            "task_type": task_type,
+            "intent": intent,
+            "intent_confidence": router_output.intent_confidence,
+            "urgency": router_output.urgency,
+            "entities": normalized_entities,
+            "required_tools": required_tools,
+            "required_actions": required_actions,
+            "requires_spring_action": router_output.requires_spring_action,
+            "requires_confirmation": router_output.requires_confirmation,
+            "confirmation_question": router_output.confirmation_question,
+            "replace_active_robot_mission": router_output.replace_active_robot_mission,
+            "required_outcome": self._required_outcome_for_router(router_output),
+            "constraints": ["Agent is planner; Spring executes actionPlan."],
+            "detected_intent": intent,
+            "context_required": RuntimeTool.GET_RECENT_CONTEXT.value in required_tools,
+        }
+        if self._router_policy_block_required({**state, **update}):
+            return {
+                **update,
+                **self._policy_block_update({**state, **update}, "POLICY_BLOCKED"),
+            }
+        return update
+
+    @staticmethod
+    def _legacy_entities(intent: str, entities: dict[str, Any]) -> dict[str, Any]:
+        normalized = {
+            _camel_to_snake(key): value
+            for key, value in entities.items()
+            if value is not None and value != ""
+        }
+        if intent == Intent.SAVE_STAFF_MESSAGE.value:
+            message = normalized.get("staff_message") or normalized.get("message")
+            if message:
+                normalized["message"] = message
+        if intent == Intent.CALL_NURSE.value:
+            reason = normalized.get("call_reason")
+            if reason:
+                normalized["call_reason"] = reason
+        if intent == Intent.INFO_REQUEST.value and "query" not in normalized:
+            normalized["query"] = normalized.get("staff_message")
+        return normalized
+
+    @staticmethod
+    def _required_tools_for_router_result(
+        state: dict[str, Any],
+        data: dict[str, Any],
+    ) -> list[str]:
+        intent = data.get("intent")
+        task_type = data.get("task_type") or data.get("taskType")
+        tools: list[str] = []
+        if has_context_reference(state.get("normalized_text", state.get("utterance", ""))):
+            tools.append(RuntimeTool.GET_RECENT_CONTEXT.value)
+        if intent == Intent.DELIVER_OBJECT.value:
+            tools.append(RuntimeTool.GET_OBJECT_POLICY.value)
+        if task_type == TaskType.INFO_REQUEST.value or intent == Intent.INFO_REQUEST.value:
+            tools.append(RuntimeTool.WEB_SEARCH.value)
+        return tools
+
+    @staticmethod
+    def _required_actions_for_intent(intent: Any) -> list[str]:
+        if intent == Intent.DELIVER_OBJECT.value:
+            return [ActionType.SAVE_REQUEST_MISSION.value, ActionType.INVOKE_CONTROL_PC.value]
+        if intent == Intent.RETURN_HOME.value:
+            return [ActionType.INVOKE_CONTROL_PC.value]
+        if intent == Intent.EMERGENCY_STOP.value:
+            return [ActionType.INVOKE_CONTROL_PC.value]
+        if intent == Intent.SAVE_STAFF_MESSAGE.value:
+            return [ActionType.SAVE_STAFF_MESSAGE.value]
+        if intent == Intent.CALL_NURSE.value:
+            return [ActionType.TRIGGER_NURSE_CALL.value]
+        return []
+
+    @staticmethod
+    def _urgency_for_router_result(data: dict[str, Any]) -> str:
+        intent = data.get("intent")
+        if intent == Intent.EMERGENCY_STOP.value:
+            return "EMERGENCY"
+        if intent == Intent.CALL_NURSE.value:
+            return "HIGH"
+        entities = data.get("entities")
+        if isinstance(entities, dict):
+            urgency = entities.get("urgency")
+            if isinstance(urgency, str) and urgency:
+                return urgency
+        return "NORMAL"
+
+    @staticmethod
+    def _required_outcome_for_router(router_output: RouterOutput) -> str:
+        if router_output.required_actions:
+            actions = ", ".join(_enum_text(item) for item in router_output.required_actions)
+            return f"Build deterministic payload/actionPlan for Spring actions: {actions}."
+        if router_output.required_tools:
+            tools = ", ".join(_enum_text(item) for item in router_output.required_tools)
+            return f"Use runtime tools if needed, then produce a safe response: {tools}."
+        return "Produce a safe final response without Spring actionPlan."
+
+    @staticmethod
+    def _router_policy_block_required(update: dict[str, Any]) -> bool:
+        text = str(update.get("normalized_text") or "")
+        if update.get("intent") == Intent.DELIVER_OBJECT.value:
+            return False
+        if update.get("intent") in {Intent.SAVE_STAFF_MESSAGE.value, Intent.CALL_NURSE.value}:
+            return False
+        return is_direct_medical_request(text)
+
+    @staticmethod
+    def _has_context_reference(text: str) -> bool:
+        return has_context_reference(text) or any(
+            keyword in text for keyword in ("그거", "아까", "방금", "그 물건")
+        )
 
     def _light_path_problem_definition(
         self,
@@ -797,6 +1159,8 @@ class GraphNodes:
                     "전달할 물품을 확인할 수 없습니다.",
                     validation="ERROR",
                 ),
+                "task_type": TaskType.FALLBACK.value,
+                "intent": Intent.UNKNOWN.value,
             }
 
         payload = {
@@ -821,6 +1185,8 @@ class GraphNodes:
             return {
                 **update,
                 "object_policy_error": str(exc),
+                "task_type": TaskType.FALLBACK.value,
+                "intent": Intent.UNKNOWN.value,
                 **self._fallback_update(
                     state,
                     "OBJECT_POLICY_LOOKUP_FAILED",
@@ -878,6 +1244,8 @@ class GraphNodes:
                     validation.error_message or "물품 정책을 확인할 수 없습니다.",
                     validation=validation.validation,
                 ),
+                "task_type": TaskType.FALLBACK.value,
+                "intent": Intent.UNKNOWN.value,
             }
 
         matched_object = validation.matched_object or {}
@@ -943,7 +1311,12 @@ class GraphNodes:
 
     def internal_tool_execution(self, state: dict[str, Any]) -> dict[str, Any]:
         update = self._trace_update(state, "internal_tool_execution")
-        if state.get("next_action") != NextAction.WEB_SEARCH.value:
+        if (
+            state.get("next_action") != NextAction.WEB_SEARCH.value
+            and RuntimeTool.WEB_SEARCH.value not in state.get("required_tools", [])
+        ):
+            return update
+        if RuntimeTool.WEB_SEARCH.value in state.get("used_tools", []):
             return update
 
         payload = {
@@ -988,6 +1361,7 @@ class GraphNodes:
             return {
                 **update,
                 "search_results": result,
+                "search_summary": summarize_search_results(result),
                 "tool_results": self._tool_result_update(
                     state,
                     RuntimeTool.WEB_SEARCH.value,
@@ -1012,33 +1386,14 @@ class GraphNodes:
     def payload_build(self, state: dict[str, Any]) -> dict[str, Any]:
         node_start = time.perf_counter()
         update = self._trace_update(state, "payload_build")
-        guarded_update = self._force_object_policy_before_action(state)
-        if guarded_update:
-            guarded_state = {**state, **guarded_update}
-            if guarded_state.get("agent_state") == AgentStateStatus.POLICY_BLOCKED.value:
-                return self._with_latency(
-                    state,
-                    {**update, **guarded_update},
-                    "payloadBuildMs",
-                    node_start,
-                )
-            if guarded_state.get("agent_state") == AgentStateStatus.FALLBACK.value:
-                return self._with_latency(
-                    state,
-                    {
-                        **update,
-                        **self._fallback_final_update(guarded_state),
-                    },
-                    "payloadBuildMs",
-                    node_start,
-                )
-            state = guarded_state
 
         payloads = build_payloads(state)
         try:
             validate_payload_schema(payloads)
             action_plan = build_action_plan(state)
             validate_action_plan(action_plan, payloads)
+            payload_validation_summary = summarize_payload_validation({**state, **payloads})
+            action_plan_summary = summarize_action_plan({"action_plan": action_plan})
         except ValueError as exc:
             return self._with_latency(
                 state,
@@ -1055,33 +1410,14 @@ class GraphNodes:
                 node_start,
             )
 
-        llm_update: dict[str, Any] = {}
-        if not state.get("light_path_used"):
-            try:
-                self._call_async(
-                    self._reasoning_client().complete_json,
-                    self._llm_messages(
-                        PAYLOAD_BUILDER_PROMPT,
-                        state,
-                        {
-                            "deterministic_payload": payloads,
-                            "deterministic_action_plan": action_plan,
-                        },
-                    ),
-                    schema_name="payload_builder",
-                )
-                llm_update = self._llm_count_update(state)
-            except Exception as exc:
-                llm_update = self._llm_count_update(state)
-                self._ignore_llm_error(exc)
-
         return self._with_latency(
             state,
             {
                 **update,
-                **llm_update,
                 **payloads,
                 "action_plan": action_plan,
+                "payload_validation_summary": payload_validation_summary,
+                "action_plan_summary": action_plan_summary,
                 "response_text": build_response_text(
                     {**state, **payloads, "action_plan": action_plan}
                 ),
@@ -1092,6 +1428,74 @@ class GraphNodes:
         )
 
     def reflection(self, state: dict[str, Any]) -> dict[str, Any]:
+        node_start = time.perf_counter()
+        update = self._trace_update(state, "reflection")
+        max_loop_count = self.dependencies.settings.max_loop_count
+        loop_count = min(state.get("loop_count", 0) + 1, max_loop_count)
+        deterministic = self._deterministic_reflection(state, loop_count, max_loop_count)
+
+        try:
+            llm_start = time.perf_counter()
+            raw_reflection = self._call_async_with_timeout(
+                self._reasoning_client().complete_json,
+                self.dependencies.settings.llm_timeout_seconds,
+                build_json_messages(
+                    REFLECTION_PROMPT,
+                    build_reflection_input(
+                        {**state, **update, "loop_count": loop_count},
+                        max_loop_count=max_loop_count,
+                    ),
+                ),
+                schema_name="reflection",
+            )
+            reflection_output = self._normalize_reflection_output(raw_reflection, deterministic)
+            llm_update = self._llm_count_update(state)
+            llm_latency = self._elapsed_ms(llm_start)
+        except Exception:
+            reflection_output = deterministic
+            llm_update = self._llm_count_update(state)
+            llm_latency = self._elapsed_ms(llm_start)
+
+        if loop_count >= max_loop_count:
+            reflection_output.should_retry = False
+            if reflection_output.next_action != NextAction.FINAL:
+                reflection_output.next_action = NextAction.FALLBACK
+
+        solved = reflection_output.is_problem_solved
+        should_retry = reflection_output.should_retry
+        next_action = _enum_text(reflection_output.next_action)
+        if solved:
+            next_action = NextAction.FINAL.value
+            should_retry = False
+        elif not should_retry:
+            next_action = NextAction.FALLBACK.value
+
+        reflection = reflection_output.model_dump(
+            mode="json",
+            by_alias=True,
+            exclude_none=True,
+        )
+        reflection["isProblemSolved"] = solved
+        reflection["shouldRetry"] = should_retry
+        reflection["nextAction"] = next_action
+        reflections = [*state.get("reflections", []), reflection]
+
+        return self._with_latency(
+            state,
+            {
+                **update,
+                **llm_update,
+                "loop_count": loop_count,
+                "continue_loop": should_retry and next_action != NextAction.FINAL.value,
+                "next_action": next_action,
+                "reflections": reflections,
+                "latency": {"reflectionLlmMs": llm_latency},
+            },
+            "reflectionLlmMs",
+            node_start,
+        )
+
+    def _legacy_reflection(self, state: dict[str, Any]) -> dict[str, Any]:
         node_start = time.perf_counter()
         update = self._trace_update(state, "reflection")
         max_loop_count = self.dependencies.settings.max_loop_count
@@ -1199,6 +1603,77 @@ class GraphNodes:
             node_start,
         )
 
+    def _deterministic_reflection(
+        self,
+        state: dict[str, Any],
+        loop_count: int,
+        max_loop_count: int,
+    ) -> ReflectionOutput:
+        del loop_count
+        has_response = bool(state.get("response_text"))
+        terminal_state = state.get("agent_state") in {
+            AgentStateStatus.POLICY_BLOCKED.value,
+            AgentStateStatus.FALLBACK.value,
+            AgentStateStatus.ERROR.value,
+        }
+        if has_response or terminal_state:
+            return ReflectionOutput(
+                isProblemSolved=True,
+                policyRiskFound=state.get("agent_state") == AgentStateStatus.POLICY_BLOCKED.value,
+                contractValid=state.get("error_code") is None or terminal_state,
+                shouldRetry=False,
+                nextAction=NextAction.FINAL,
+                reason="Terminal response is ready.",
+            )
+
+        if state.get("intent") == Intent.INFO_REQUEST.value and state.get("search_results"):
+            return ReflectionOutput(
+                isProblemSolved=False,
+                contractValid=True,
+                shouldRetry=True,
+                nextAction=NextAction.GENERATE_ANSWER,
+                reason="Search result exists but final answer is missing.",
+            )
+
+        if state.get("required_actions") and not state.get("action_plan"):
+            return ReflectionOutput(
+                isProblemSolved=False,
+                contractValid=False,
+                missingInformation=["actionPlan"],
+                shouldRetry=max_loop_count > 1,
+                nextAction=NextAction.BUILD_PAYLOAD,
+                reason="Spring action payload/actionPlan is missing.",
+            )
+
+        return ReflectionOutput(
+            isProblemSolved=False,
+            contractValid=False,
+            missingInformation=["responseText"],
+            shouldRetry=False,
+            nextAction=NextAction.FALLBACK,
+            reason="No response or executable plan is ready.",
+        )
+
+    @staticmethod
+    def _normalize_reflection_output(
+        raw_result: dict[str, Any],
+        deterministic: ReflectionOutput,
+    ) -> ReflectionOutput:
+        if not raw_result:
+            return deterministic
+        data = dict(raw_result)
+        data.setdefault("isProblemSolved", deterministic.is_problem_solved)
+        data.setdefault("policyRiskFound", deterministic.policy_risk_found)
+        data.setdefault("contractValid", deterministic.contract_valid)
+        data.setdefault("missingInformation", deterministic.missing_information)
+        data.setdefault("shouldRetry", deterministic.should_retry)
+        data.setdefault("nextAction", _enum_text(deterministic.next_action))
+        data.setdefault("reason", deterministic.reason)
+        try:
+            return reflection_output_from_raw(data)
+        except Exception:
+            return deterministic
+
     def final_answer(self, state: dict[str, Any]) -> dict[str, Any]:
         node_start = time.perf_counter()
         update = self._trace_update(state, "final_answer")
@@ -1267,10 +1742,16 @@ class GraphNodes:
             response_text = self._call_async_with_timeout(
                 response_client.complete_text,
                 self.dependencies.settings.response_model_timeout_seconds,
-                self._llm_messages(
+                build_json_messages(
                     SMALL_TALK_RESPONSE_PROMPT,
-                    state,
-                    {"fallback_response_text": fallback_response_text},
+                    {
+                        **build_final_answer_input(state).model_dump(
+                            mode="json",
+                            by_alias=True,
+                            exclude_none=True,
+                        ),
+                        "fallbackResponseText": fallback_response_text,
+                    },
                 ),
             )
             llm_latency = self._elapsed_ms(llm_start)
@@ -1367,12 +1848,14 @@ class GraphNodes:
             polished_text = self._call_async_with_timeout(
                 info_client.complete_text,
                 self.dependencies.settings.info_model_timeout_seconds,
-                self._llm_messages(
+                build_json_messages(
                     INFO_ANSWER_POLISH_PROMPT,
-                    state,
                     {
-                        "deterministic_answer_draft": response_text,
-                        "fallback_response_text": response_text,
+                        **build_final_answer_input(
+                            {**state, "response_text": response_text}
+                        ).model_dump(mode="json", by_alias=True, exclude_none=True),
+                        "deterministicAnswerDraft": response_text,
+                        "fallbackResponseText": response_text,
                     },
                 ),
             )
@@ -1547,10 +2030,11 @@ class GraphNodes:
         state: dict[str, Any],
         extra: dict[str, Any] | None = None,
     ) -> list[dict[str, str]]:
+        """Deprecated compatibility wrapper; prefer node input builders."""
         payload = {
             "utterance": state.get("utterance"),
             "normalized_text": state.get("normalized_text"),
-            "recent_context": state.get("recent_context", []),
+            "context_summary": state.get("context_summary"),
             "problem_definition": state.get("problem_definition"),
             "task_type": state.get("task_type"),
             "intent": state.get("intent"),
@@ -1559,17 +2043,14 @@ class GraphNodes:
             "plan": state.get("plan", []),
             "next_action": state.get("next_action"),
             "agent_state": state.get("agent_state"),
-            "search_results": state.get("search_results"),
-            "action_plan": state.get("action_plan", []),
+            "search_summary": state.get("search_summary"),
+            "action_plan_summary": state.get("action_plan_summary"),
             "error_code": state.get("error_code"),
             "error_message": state.get("error_message"),
         }
         if extra:
             payload.update(extra)
-        return [
-            {"role": "system", "content": prompt},
-            {"role": "user", "content": json.dumps(payload, ensure_ascii=False, default=str)},
-        ]
+        return build_json_messages(prompt, payload)
 
     def _call_async(
         self,

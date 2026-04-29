@@ -5,6 +5,7 @@ import re
 from typing import Any
 
 from app.clients.context_client import MockContextClient
+from app.clients.llm_client import MockLLMClient
 from app.clients.object_policy_client import MockObjectPolicyClient
 from app.clients.web_search_client import MockWebSearchClient
 from app.config import AgentDependencies, Settings
@@ -53,8 +54,12 @@ class RecordingLLMClient:
         messages: list[dict[str, str]],
         schema_name: str | None = None,
     ) -> dict[str, Any]:
-        del messages
         self.complete_json_calls.append(schema_name)
+        if schema_name == "router":
+            return MockLLMClient._mock_router(messages)
+        if schema_name == "reflection":
+            return MockLLMClient._mock_reflection(messages)
+        del messages
         return {}
 
     async def complete_text(self, messages: list[dict[str, str]]) -> str:
@@ -170,7 +175,7 @@ def _invoke(
     )
     request = AgentPlanRequest.model_validate(base_request(utterance))
     state = graph.invoke(initial_agent_state(request))
-    return response_from_state(state).model_dump(by_alias=True)
+    return response_from_state(state).model_dump(by_alias=True)["data"]
 
 
 def _sentence_count(text: str) -> int:

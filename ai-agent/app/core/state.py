@@ -23,6 +23,7 @@ class AgentState(TypedDict, total=False):
     active_mission: dict[str, Any] | None
     active_nurse_call: dict[str, Any] | None
     tablet_runtime: dict[str, Any] | None
+    context_summary: str | None
     context_window_size: int
     channel: str
     metadata: dict[str, Any]
@@ -31,15 +32,23 @@ class AgentState(TypedDict, total=False):
     task_type: str
     intent: str
     intent_confidence: float
+    urgency: str
     required_outcome: str
     constraints: list[str]
     entities: dict[str, Any]
+    required_tools: list[str]
+    required_actions: list[str]
+    requires_spring_action: bool
+    requires_confirmation: bool
+    confirmation_question: str | None
+    replace_active_robot_mission: bool
     plan: list[str]
     next_action: str
     tool_plan: list[str]
     tool_results: dict[str, Any]
     search_payload: dict[str, Any] | None
     search_results: dict[str, Any] | None
+    search_summary: str | None
     observations: list[str]
     reflections: list[dict[str, Any]]
     loop_count: int
@@ -65,6 +74,8 @@ class AgentState(TypedDict, total=False):
     target_object_validation: str | None
     object_policy_loaded: bool
     object_policy_error: str | None
+    payload_validation_summary: dict[str, Any]
+    action_plan_summary: dict[str, Any]
     used_tools: list[str]
     latency: dict[str, Any]
     llm_call_count: int
@@ -100,6 +111,7 @@ def initial_agent_state(request: AgentPlanRequest) -> AgentState:
         active_mission=None,
         active_nurse_call=None,
         tablet_runtime=None,
+        context_summary=None,
         context_window_size=request.context_window_size,
         channel=request.channel or request.input_type,
         metadata=request.metadata,
@@ -108,15 +120,23 @@ def initial_agent_state(request: AgentPlanRequest) -> AgentState:
         task_type=TaskType.FALLBACK.value,
         intent=Intent.UNKNOWN.value,
         intent_confidence=0.0,
+        urgency="NORMAL",
         required_outcome="",
         constraints=[],
         entities={},
+        required_tools=[],
+        required_actions=[],
+        requires_spring_action=False,
+        requires_confirmation=False,
+        confirmation_question=None,
+        replace_active_robot_mission=False,
         plan=[],
         next_action="",
         tool_plan=[],
         tool_results={},
         search_payload=None,
         search_results=None,
+        search_summary=None,
         observations=[],
         reflections=[],
         loop_count=0,
@@ -142,6 +162,8 @@ def initial_agent_state(request: AgentPlanRequest) -> AgentState:
         target_object_validation=None,
         object_policy_loaded=False,
         object_policy_error=None,
+        payload_validation_summary={},
+        action_plan_summary={},
         used_tools=[],
         latency={},
         llm_call_count=0,

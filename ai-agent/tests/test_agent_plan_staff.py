@@ -12,8 +12,9 @@ client = TestClient(app)
 def test_staff_message_payload_and_action_plan() -> None:
     response = client.post(AGENT_PLAN_PATH, json=base_request("오른쪽 팔이 불편한데 기록해줘"))
     assert response.status_code == 200
-    data = response.json()
-    AgentPlanResponse.model_validate(data)
+    body = response.json()
+    AgentPlanResponse.model_validate(body)
+    data = body["data"]
 
     assert data["agentState"] == "SUCCESS"
     assert data["taskType"] == "STAFF_MESSAGE"

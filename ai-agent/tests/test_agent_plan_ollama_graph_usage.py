@@ -70,17 +70,18 @@ def test_agent_plan_route_uses_selected_ollama_client(
     response = client.post(AGENT_PLAN_PATH, json=base_request("안녕"))
 
     assert response.status_code == 200
-    data = response.json()
+    data = response.json()["data"]
     assert data["agentState"] == "SUCCESS"
     assert data["responseText"] == "네, 말씀해주세요."
+    assert (client_cls, "router") in calls
     assert (client_cls, "problem_definition") in calls
-    assert (client_cls, "planning") in calls
-    assert (client_cls, "action_selection") in calls
+    assert (client_cls, "planning") not in calls
+    assert (client_cls, "action_selection") not in calls
     assert (client_cls, "complete_text") in calls
-    assert (client_cls, "reflection") not in calls
+    assert (client_cls, "reflection") in calls
 
 
-def test_payload_build_uses_complete_json(
+def test_payload_build_does_not_use_payload_builder_llm(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls: list[str] = []
@@ -122,8 +123,9 @@ def test_payload_build_uses_complete_json(
     response = client.post(AGENT_PLAN_PATH, json=base_request("휴대폰 부탁"))
 
     assert response.status_code == 200
-    assert response.json()["agentState"] == "SUCCESS"
-    assert "payload_builder" in calls
+    assert response.json()["data"]["agentState"] == "SUCCESS"
+    assert "payload_builder" not in calls
+    assert "reflection" in calls
 
 
 def test_ollama_json_parse_failure_returns_fallback_response(
@@ -148,7 +150,7 @@ def test_ollama_json_parse_failure_returns_fallback_response(
     response = client.post(AGENT_PLAN_PATH, json=base_request("안녕"))
 
     assert response.status_code == 200
-    data = response.json()
+    data = response.json()["data"]
     assert data["agentState"] == "FALLBACK"
     assert data["taskType"] == "FALLBACK"
     assert data["intent"] == "UNKNOWN"
@@ -201,7 +203,7 @@ def test_final_answer_sanitizes_llm_completion_claims(
     response = client.post(AGENT_PLAN_PATH, json=base_request("안녕"))
 
     assert response.status_code == 200
-    response_text = response.json()["responseText"]
+    response_text = response.json()["data"]["responseText"]
     assert response_text
     assert all(claim not in response_text for claim in BANNED_COMPLETION_CLAIMS)
 
@@ -251,7 +253,7 @@ def test_final_answer_unwraps_nested_response_text_json(
     response = client.post(AGENT_PLAN_PATH, json=base_request("이야기하자"))
 
     assert response.status_code == 200
-    response_text = response.json()["responseText"]
+    response_text = response.json()["data"]["responseText"]
     assert response_text == "오늘 날씨는 맑음이라고 해요."
     assert "```json" not in response_text
     assert '"responseText"' not in response_text

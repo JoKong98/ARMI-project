@@ -157,6 +157,7 @@ def route_override_for_text(
 
 def is_object_delivery_text(text: str) -> bool:
     normalized = normalize_text(text)
+    # 다른 의도와 겹치는지 먼저 확인하여 오탐을 방지합니다.
     if (
         is_info_request_text(normalized)
         or is_staff_message_text(normalized)
@@ -164,10 +165,14 @@ def is_object_delivery_text(text: str) -> bool:
         or is_small_talk_text(normalized)
     ):
         return False
-    if any(keyword in normalized for keyword in DELIVERY_KEYWORDS):
-        return bool(extract_target_object(normalized))
-    return any(normalized.endswith(suffix) for suffix in GENERIC_DELIVERY_SUFFIXES) and bool(
-        extract_target_object(normalized)
+
+    # 물품 전달 요청은 반드시 추출된 물품명이 있어야 합니다.
+    if not extract_target_object(normalized):
+        return False
+
+    # 명시적인 전달 키워드가 있거나, 일반적인 요청 접미사로 끝나는 경우 True를 반환합니다.
+    return any(keyword in normalized for keyword in DELIVERY_KEYWORDS) or any(
+        normalized.endswith(suffix) for suffix in GENERIC_DELIVERY_SUFFIXES
     )
 
 
@@ -175,17 +180,14 @@ def needs_recent_context(text: str) -> bool:
     normalized = normalize_text(text)
     return any(keyword in normalized for keyword in CONTEXT_REFERENCE_KEYWORDS)
 
-
 def has_context_reference(text: str) -> bool:
     return needs_recent_context(text)
-
 
 def is_context_reference_delivery_text(text: str) -> bool:
     normalized = normalize_text(text)
     return needs_recent_context(normalized) and any(
         keyword in normalized for keyword in (*DELIVERY_KEYWORDS, *GENERIC_DELIVERY_SUFFIXES)
     )
-
 
 def extract_target_object(text: str) -> str:
     candidate = normalize_text(text)
@@ -197,35 +199,40 @@ def extract_target_object(text: str) -> str:
 
 
 def is_emergency_stop_text(text: str) -> bool:
-    normalized = normalize_text(text).lower().strip(" .,!?\t\r\n")
+    normalized = normalize_text(text)
     if normalized in STOP_KEYWORDS:
         return True
     tokens = normalized.split()
+    # "로봇 멈춰" 와 같은 2-3 단어 조합을 고려합니다.
     if 1 < len(tokens) <= 3 and tokens[-1] in STOP_KEYWORDS:
         return True
     return False
 
 
 def is_nurse_call_text(text: str) -> bool:
-    return any(keyword in text for keyword in NURSE_CALL_KEYWORDS)
+    normalized = normalize_text(text)
+    return any(keyword in normalized for keyword in NURSE_CALL_KEYWORDS)
 
 
 def is_staff_message_text(text: str) -> bool:
-    if is_info_request_text(text):
+    normalized = normalize_text(text)
+    if is_info_request_text(normalized):
         return False
-    if not any(keyword in text for keyword in STAFF_MESSAGE_KEYWORDS):
+    if not any(keyword in normalized for keyword in STAFF_MESSAGE_KEYWORDS):
         return False
-    return bool(extract_staff_message_content(text))
+    return bool(extract_staff_message_content(normalized))
 
 
 def is_info_request_text(text: str) -> bool:
-    return any(keyword in text for keyword in INFO_KEYWORDS) and any(
-        keyword in text for keyword in INFO_REQUEST_KEYWORDS
+    normalized = normalize_text(text)
+    return any(keyword in normalized for keyword in INFO_KEYWORDS) and any(
+        keyword in normalized for keyword in INFO_REQUEST_KEYWORDS
     )
 
 
 def is_small_talk_text(text: str) -> bool:
-    return any(keyword in text for keyword in SMALL_TALK_KEYWORDS)
+    normalized = normalize_text(text)
+    return any(keyword in normalized for keyword in SMALL_TALK_KEYWORDS)
 
 
 def extract_staff_message_content(text: str) -> str:
@@ -236,4 +243,6 @@ def extract_staff_message_content(text: str) -> str:
 
 
 def normalize_text(text: str) -> str:
-    return " ".join(text.strip().split())
+    # .lower()를 추가하여 대소문자를 통일하고, 양 끝의 불필요한 문자를 제거합니다.
+    normalized = text.lower().strip(" .,!?\t\r\n")
+    return " ".join(normalized.split())

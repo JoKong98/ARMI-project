@@ -23,7 +23,7 @@ class AgentPlanRequest(CamelModel):
     request_id: Identifier
     trace_id: str | None = None
     session_id: Identifier
-    tablet_id: str
+    tablet_id: str | None = None
     patient_id: Identifier
     input_type: Channel = Channel.VOICE
     utterance: str | None = None
@@ -34,6 +34,9 @@ class AgentPlanRequest(CamelModel):
 
     @model_validator(mode="after")
     def validate_input_source(self) -> AgentPlanRequest:
+        if not self.tablet_id:
+            device_id = self.metadata.get("deviceId") or self.metadata.get("tabletId")
+            self.tablet_id = str(device_id or "UNKNOWN_TABLET")
         if self.input_type in {Channel.VOICE, Channel.TEXT}:
             if not self.utterance or not self.utterance.strip():
                 raise ValueError("EMPTY_UTTERANCE")
@@ -50,6 +53,23 @@ class LoopMeta(CamelModel):
     used_tools: list[RuntimeTool]
     final_reason: FinalReason
     elapsed_ms: int
+    loop_trace: list[str] = Field(default_factory=list)
+    latency: dict[str, Any] = Field(default_factory=dict)
+    llm_call_count: int = 0
+    runtime_tool_call_count: int = 0
+    fast_path_used: bool = False
+    fast_path_reason: str | None = None
+    light_path_used: bool = False
+    light_path_reason: str | None = None
+    reference_resolution_mode: str | None = None
+    response_model_used: str | None = None
+    response_generation_mode: str | None = None
+    response_model_elapsed_ms: int = 0
+    response_timeout_fallback_used: bool = False
+    detected_intent: str | None = None
+    target_object_validation: str | None = None
+    policy_decision: str | None = None
+    reflections: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class ErrorDetail(CamelModel):
@@ -123,6 +143,25 @@ def response_from_state(state: dict[str, Any]) -> AgentPlanResponse:
                 "used_tools": state.get("used_tools", []),
                 "final_reason": _final_reason_from_state(state),
                 "elapsed_ms": state.get("elapsed_ms", 0),
+                "loop_trace": state.get("loop_trace", []),
+                "latency": state.get("latency", {}),
+                "llm_call_count": state.get("llm_call_count", 0),
+                "runtime_tool_call_count": state.get("runtime_tool_call_count", 0),
+                "fast_path_used": bool(state.get("fast_path_used", False)),
+                "fast_path_reason": state.get("fast_path_reason"),
+                "light_path_used": bool(state.get("light_path_used", False)),
+                "light_path_reason": state.get("light_path_reason"),
+                "reference_resolution_mode": state.get("reference_resolution_mode"),
+                "response_model_used": state.get("response_model_used"),
+                "response_generation_mode": state.get("response_generation_mode"),
+                "response_model_elapsed_ms": state.get("response_model_elapsed_ms", 0),
+                "response_timeout_fallback_used": state.get(
+                    "response_timeout_fallback_used", False
+                ),
+                "detected_intent": state.get("detected_intent"),
+                "target_object_validation": state.get("target_object_validation"),
+                "policy_decision": _policy_decision(state.get("target_object_validation")),
+                "reflections": state.get("reflections", []),
             },
             "error": error,
         }
@@ -138,6 +177,9 @@ def response_from_state(state: dict[str, Any]) -> AgentPlanResponse:
 
 
 def _urgency_from_state(state: dict[str, Any]) -> str:
+    urgency = state.get("urgency")
+    if isinstance(urgency, str) and urgency:
+        return urgency
     if state.get("intent") == Intent.EMERGENCY_STOP.value:
         return "EMERGENCY"
     if state.get("intent") in {Intent.CALL_NURSE.value, Intent.SAVE_STAFF_MESSAGE.value}:
@@ -147,6 +189,8 @@ def _urgency_from_state(state: dict[str, Any]) -> str:
 
 
 def _replace_active_robot_mission(state: dict[str, Any]) -> bool:
+    if "replace_active_robot_mission" in state:
+        return bool(state.get("replace_active_robot_mission"))
     if state.get("task_type") != TaskType.ROBOT_ACTION.value:
         return False
     active_mission = state.get("active_mission")

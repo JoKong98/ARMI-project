@@ -129,6 +129,9 @@ def _with_nurse_call_payload(state: dict[str, Any]) -> dict[str, Any | None]:
 
 
 def _urgency(state: dict[str, Any]) -> str:
+    state_urgency = state.get("urgency")
+    if isinstance(state_urgency, str) and state_urgency:
+        return state_urgency
     urgency = state.get("entities", {}).get("urgency")
     return urgency if isinstance(urgency, str) and urgency else "NORMAL"
 
