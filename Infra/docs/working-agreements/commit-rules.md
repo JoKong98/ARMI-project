@@ -12,8 +12,6 @@ Use this file as the source of truth for Infra commit message policy in this rep
 <gitmoji> <type>: <subject>
 
 <body>
-
-Ref. #<jira-ticket>
 ```
 
 ## Allowed Types
@@ -45,17 +43,9 @@ Ref. #<jira-ticket>
 Use Unicode emoji when an emoji is part of the type convention.
 
 ## Jira / Issue Linkage
-- `Ref. #` 접두어를 반드시 사용합니다.
-- Jira 이슈 번호를 정확히 기재합니다.
-- 본문과 한 줄 띄운 뒤 마지막 줄에 작성합니다.
-- 여러 이슈를 함께 적을 때는 쉼표로 구분합니다.
-
-Example:
-
-```text
-Ref. #S14P11A704-32
-Ref. #S14P11A704-32, #S14P11A704-321
-```
+- Jira 이슈 번호는 Git hook가 자동으로 추가합니다.
+- Commit message 본문에 Jira 라인을 수동으로 작성하지 않습니다.
+- Hook 동작이 비활성화된 예외 상황에서만 별도 팀 기준을 확인합니다.
 
 ## Language / Tone
 - Subject와 body는 한국어 기준으로 작성합니다.
@@ -108,6 +98,4 @@ refact: Spring AI 호환성 업데이트
 
 - Spring AI 1.0.0 GA 버전 대응 의존성 업데이트
 - 불필요한 로그 제거 및 메시지 포맷 개선
-
-Ref. #S14P11A704-32
 ```
