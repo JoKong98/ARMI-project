@@ -1,0 +1,133 @@
+package com.armi.project.domain.tablet.controller;
+
+import com.armi.project.domain.bedstation.entity.BedStation;
+import com.armi.project.domain.bedstation.repository.BedStationRepository;
+import com.armi.project.domain.tablet.entity.Tablet;
+import com.armi.project.domain.tablet.repository.TabletRepository;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+
+import java.util.Optional;
+
+import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest
+@ActiveProfiles("test")
+class TabletAuthControllerTest {
+
+	private MockMvc mockMvc;
+
+	@MockitoBean
+	private TabletRepository tabletRepository;
+
+	@MockitoBean
+	private BedStationRepository bedStationRepository;
+
+	@Autowired
+	void setUp(WebApplicationContext context) {
+		this.mockMvc = MockMvcBuilders
+			.webAppContextSetup(context)
+			.apply(springSecurity())
+			.build();
+	}
+
+	@Test
+	@DisplayName("정상 요청 시 200과 accessToken이 포함된 응답을 반환한다")
+	void setup_success() throws Exception {
+		Tablet tablet = Tablet.create("TAB-001", "HW-TAB-001");
+		BedStation bedStation = BedStation.create("303", "1");
+		bedStation.assignTablet("TAB-001");
+		bedStation.assignPatient(1L);
+		bedStation.assignRobot("ROB-001");
+
+		when(tabletRepository.findById("TAB-001")).thenReturn(Optional.of(tablet));
+		when(bedStationRepository.findByTabletId("TAB-001")).thenReturn(Optional.of(bedStation));
+
+		mockMvc.perform(post("/api/v1/tablets/auth/setup")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+					{"tabletId":"TAB-001","setupPassword":"hospital-setup-password"}
+					"""))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.success").value(true))
+			.andExpect(jsonPath("$.data.tabletId").value("TAB-001"))
+			.andExpect(jsonPath("$.data.patientId").value(1))
+			.andExpect(jsonPath("$.data.accessToken").isNotEmpty())
+			.andExpect(jsonPath("$.data.tokenType").value("Bearer"))
+			.andExpect(jsonPath("$.data.expiresIn").value(86400));
+	}
+
+	@Test
+	@DisplayName("잘못된 setupPassword이면 400 INVALID_TABLET_SETUP_PASSWORD를 반환한다")
+	void setup_invalidPassword() throws Exception {
+		mockMvc.perform(post("/api/v1/tablets/auth/setup")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+					{"tabletId":"TAB-001","setupPassword":"wrong-password"}
+					"""))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("AUTH_400_TABLET_SETUP_PW"));
+	}
+
+	@Test
+	@DisplayName("존재하지 않는 tabletId이면 404 TABLET_NOT_FOUND를 반환한다")
+	void setup_tabletNotFound() throws Exception {
+		when(tabletRepository.findById("TAB-999")).thenReturn(Optional.empty());
+
+		mockMvc.perform(post("/api/v1/tablets/auth/setup")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+					{"tabletId":"TAB-999","setupPassword":"hospital-setup-password"}
+					"""))
+			.andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.code").value("TABLET_404"));
+	}
+
+	@Test
+	@DisplayName("BROKEN 상태 태블릿이면 400 INACTIVE_TABLET을 반환한다")
+	void setup_inactiveTablet() throws Exception {
+		Tablet tablet = Tablet.create("TAB-001", "HW-TAB-001");
+		tablet.markBroken();
+
+		when(tabletRepository.findById("TAB-001")).thenReturn(Optional.of(tablet));
+
+		mockMvc.perform(post("/api/v1/tablets/auth/setup")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+					{"tabletId":"TAB-001","setupPassword":"hospital-setup-password"}
+					"""))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("TABLET_400_INACTIVE"));
+	}
+
+	@Test
+	@DisplayName("환자가 매핑되지 않은 병상 스테이션이면 404 PATIENT_MAPPING_NOT_FOUND를 반환한다")
+	void setup_patientNotMapped() throws Exception {
+		Tablet tablet = Tablet.create("TAB-001", "HW-TAB-001");
+		BedStation bedStation = BedStation.create("303", "1");
+		bedStation.assignTablet("TAB-001");
+
+		when(tabletRepository.findById("TAB-001")).thenReturn(Optional.of(tablet));
+		when(bedStationRepository.findByTabletId("TAB-001")).thenReturn(Optional.of(bedStation));
+
+		mockMvc.perform(post("/api/v1/tablets/auth/setup")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+					{"tabletId":"TAB-001","setupPassword":"hospital-setup-password"}
+					"""))
+			.andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.code").value("BED_STATION_404_PATIENT_MAPPING"));
+	}
+}
