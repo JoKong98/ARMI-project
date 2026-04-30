@@ -3,23 +3,37 @@ set -euo pipefail
 
 APP_DIR="$HOME/armi-dev/app"
 COMPOSE_DIR="$APP_DIR/Infra"
-TARGET_BRANCH="dev-infra"
+TARGET_BRANCH="${1:-dev}"
 ENV_FILE=".env.dev"
 BACKEND_SERVICE="backend"
 HEALTH_URL="https://k14a208.p.ssafy.io/actuator/health"
 
 echo "========================================"
 echo " ARMI dev deploy start"
+echo " Target branch: $TARGET_BRANCH"
 echo "========================================"
 
 echo "[1/7] Move to repository"
 cd "$APP_DIR"
 
-echo "[2/7] Check current branch"
-git branch --show-current
+echo "[2/7] Check working tree"
+if [ -n "$(git status --porcelain)" ]; then
+  echo "ERROR: working tree에 변경사항이 있습니다."
+  echo "배포 전에 commit/stash/restore 중 하나로 정리하세요."
+  git status --short
+  exit 1
+fi
 
-echo "[3/7] Pull latest code"
-git pull origin "$TARGET_BRANCH"
+echo "[3/7] Sync branch: $TARGET_BRANCH"
+git fetch origin "$TARGET_BRANCH"
+
+if git show-ref --verify --quiet "refs/heads/$TARGET_BRANCH"; then
+  git switch "$TARGET_BRANCH"
+else
+  git switch -c "$TARGET_BRANCH" --track "origin/$TARGET_BRANCH"
+fi
+
+git pull --ff-only origin "$TARGET_BRANCH"
 
 echo "[4/7] Move to compose directory"
 cd "$COMPOSE_DIR"
