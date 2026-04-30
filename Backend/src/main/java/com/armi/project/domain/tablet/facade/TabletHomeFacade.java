@@ -4,6 +4,8 @@ import java.util.Optional;
 
 import org.springframework.stereotype.Component;
 
+import com.armi.project.common.exception.BusinessException;
+import com.armi.project.common.security.jwt.JwtAuthenticationPrincipal;
 import com.armi.project.domain.bedstation.dto.response.BedStationHomeContext;
 import com.armi.project.domain.bedstation.service.BedStationService;
 import com.armi.project.domain.mission.service.MissionService;
@@ -17,6 +19,7 @@ import com.armi.project.domain.session.service.SessionService;
 import com.armi.project.domain.tablet.converter.TabletHomeConverter;
 import com.armi.project.domain.tablet.dto.response.TabletHomeResponse;
 import com.armi.project.domain.tablet.entity.VoiceState;
+import com.armi.project.domain.tablet.exception.TabletErrorCode;
 import com.armi.project.domain.tablet.service.TabletService;
 
 import lombok.RequiredArgsConstructor;
@@ -34,7 +37,9 @@ public class TabletHomeFacade {
 	private final NurseCallService nurseCallService;
 	private final TabletHomeConverter tabletHomeConverter;
 
-	public TabletHomeResponse getHomeSnapshot(String tabletId) {
+	public TabletHomeResponse getHomeSnapshot(String tabletId, JwtAuthenticationPrincipal principal) {
+		validateTabletAccess(tabletId, principal);
+
 		tabletService.getActiveTablet(tabletId);
 		BedStationHomeContext context = bedStationService.getHomeContextByTabletId(tabletId);
 
@@ -64,5 +69,11 @@ public class TabletHomeFacade {
 			hasActiveMission,
 			hasActiveNurseCall
 		);
+	}
+
+	private void validateTabletAccess(String tabletId, JwtAuthenticationPrincipal principal) {
+		if (principal == null || principal.tabletId() == null || !principal.tabletId().equals(tabletId)) {
+			throw new BusinessException(TabletErrorCode.TABLET_ACCESS_DENIED);
+		}
 	}
 }

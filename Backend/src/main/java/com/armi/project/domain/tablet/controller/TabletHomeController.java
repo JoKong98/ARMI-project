@@ -1,12 +1,14 @@
 package com.armi.project.domain.tablet.controller;
 
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.armi.project.common.response.ApiResponse;
+import com.armi.project.common.security.jwt.JwtAuthenticationPrincipal;
 import com.armi.project.domain.tablet.dto.response.TabletHomeResponse;
 import com.armi.project.domain.tablet.facade.TabletHomeFacade;
 
@@ -60,7 +62,10 @@ public class TabletHomeController {
 			description = "태블릿, 병상 스테이션 또는 환자 매핑을 찾을 수 없음"
 		)
 	})
-	public ResponseEntity<ApiResponse<TabletHomeResponse>> getHome(@PathVariable String tabletId) {
-		return ResponseEntity.ok(ApiResponse.success(tabletHomeFacade.getHomeSnapshot(tabletId)));
+	public ResponseEntity<ApiResponse<TabletHomeResponse>> getHome(
+		@PathVariable String tabletId,
+		@AuthenticationPrincipal JwtAuthenticationPrincipal principal
+	) {
+		return ResponseEntity.ok(ApiResponse.success(tabletHomeFacade.getHomeSnapshot(tabletId, principal)));
 	}
 }
