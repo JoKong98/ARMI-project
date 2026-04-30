@@ -16,6 +16,7 @@ spring:
 
 server:
   port: 8080
+  forward-headers-strategy: framework
 
 app:
   security:
@@ -24,7 +25,10 @@ app:
       - /actuator/health
       - /actuator/health/**
       - /swagger-ui/**
+      - /v3/api-docs
       - /v3/api-docs/**
+      - /ws
+      - /ws/**
       - /api/v1/tablets/auth/setup
   cors:
     allowed-origins: []

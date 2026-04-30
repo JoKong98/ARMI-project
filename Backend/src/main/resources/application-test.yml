@@ -14,7 +14,10 @@ app:
       - /error
       - /test/public
       - /swagger-ui/**
+      - /v3/api-docs
       - /v3/api-docs/**
+      - /ws
+      - /ws/**
       - /api/v1/tablets/auth/setup
   jwt:
     secret: test-secret-key-for-unit-testing-min-32bytes!!
