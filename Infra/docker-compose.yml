@@ -32,6 +32,7 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: 6379
       REDIS_PASSWORD: ${REDIS_PASSWORD}
+      AGENT_BASE_URL: http://agent:8000
     depends_on:
       postgres:
         condition: service_healthy
@@ -79,6 +80,23 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+
+  agent:
+    container_name: armi-agent
+    build:
+      context: ../ai-agent
+      dockerfile: Dockerfile
+    expose:
+      - "8000"
+    networks:
+      - armi-dev-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
 
   certbot:
     image: certbot/certbot:latest
