@@ -192,7 +192,12 @@ class GrpcControlTaskServer(Node):
             return ErrorCode.INVALID_REQUEST.value, "session_id is required."
         if not task_type:
             return ErrorCode.INVALID_REQUEST.value, "task_type is required."
-        if task_type not in {"PICK_AND_DELIVER", "RETURN_HOME", "EMERGENCY_STOP"}:
+        if task_type not in {
+            "PICK_AND_DELIVER",
+            "RETURN_HOME",
+            "EMERGENCY_STOP",
+            "RECOVER_FROM_ESTOP",
+        }:
             return ErrorCode.UNSUPPORTED_TASK.value, f"Unsupported task_type: {request.task_type}."
         if request.max_retries < 0:
             return ErrorCode.INVALID_REQUEST.value, "max_retries must be >= 0."

@@ -383,6 +383,18 @@ class ArduinoTrajectoryBridge(Node):
         )
         self.create_service(
             Trigger,
+            "arduino_estop",
+            self._handle_estop,
+            callback_group=self.callback_group,
+        )
+        self.create_service(
+            Trigger,
+            "arduino_clear_estop",
+            self._handle_clear_estop,
+            callback_group=self.callback_group,
+        )
+        self.create_service(
+            Trigger,
             "arduino_status",
             self._handle_status,
             callback_group=self.callback_group,
@@ -1144,6 +1156,32 @@ class ArduinoTrajectoryBridge(Node):
             )
             response.success = True
             response.message = text or "Sent recover command."
+        except SerialException as exc:
+            response.success = False
+            response.message = str(exc)
+        return response
+
+    def _handle_estop(self, request, response):
+        try:
+            text = self._collect_nonstate_response(
+                "estop", timeout_sec=self.response_collect_timeout_sec
+            )
+            response.success = True
+            response.message = text or "Sent estop command."
+        except SerialException as exc:
+            response.success = False
+            response.message = str(exc)
+        return response
+
+    def _handle_clear_estop(self, request, response):
+        try:
+            self._ready = False
+            self._state_packets_received = 0
+            text = self._collect_nonstate_response(
+                "clear_estop", timeout_sec=self.response_collect_timeout_sec
+            )
+            response.success = True
+            response.message = text or "Sent clear_estop command."
         except SerialException as exc:
             response.success = False
             response.message = str(exc)

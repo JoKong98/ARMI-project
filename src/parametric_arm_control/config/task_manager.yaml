@@ -7,6 +7,8 @@ control_task_manager:
     pick_place_service: /pick_place_to_pose
     named_pose_service: /go_to_named_pose
     stop_service: /stop_motion
+    estop_service: /arduino_estop
+    recover_service: /arduino_recover
     diagnostics_topic: /dynamixel_diagnostics
     safety_status_topics:
       - /link_z_guard_status

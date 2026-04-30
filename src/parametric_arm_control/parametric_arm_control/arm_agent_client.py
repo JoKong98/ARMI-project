@@ -276,7 +276,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     task.add_argument(
         "task_type",
-        choices=["PICK_AND_DELIVER", "RETURN_HOME", "EMERGENCY_STOP"],
+        choices=[
+            "PICK_AND_DELIVER",
+            "RETURN_HOME",
+            "EMERGENCY_STOP",
+            "RECOVER_FROM_ESTOP",
+        ],
     )
     task.add_argument("--request-id", default="")
     task.add_argument("--session-id", default="")

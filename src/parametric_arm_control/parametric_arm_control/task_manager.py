@@ -71,6 +71,12 @@ class TaskManager(Node):
             "named_pose_service", "/go_to_named_pose"
         ).value
         self.stop_service = self.declare_parameter("stop_service", "/stop_motion").value
+        self.estop_service = self.declare_parameter(
+            "estop_service", "/arduino_estop"
+        ).value
+        self.recover_service = self.declare_parameter(
+            "recover_service", "/arduino_recover"
+        ).value
         self.diagnostics_topic = self.declare_parameter(
             "diagnostics_topic", "/dynamixel_diagnostics"
         ).value
@@ -240,6 +246,12 @@ class TaskManager(Node):
         self.stop_client = self.create_client(
             Trigger, self.stop_service, callback_group=self.callback_group
         )
+        self.estop_client = self.create_client(
+            Trigger, self.estop_service, callback_group=self.callback_group
+        )
+        self.recover_client = self.create_client(
+            Trigger, self.recover_service, callback_group=self.callback_group
+        )
         self.safety_monitor = SafetyMonitor(
             self,
             diagnostics_topic=self.diagnostics_topic,
@@ -369,6 +381,8 @@ class TaskManager(Node):
 
         if context.task_type == TaskType.EMERGENCY_STOP:
             return self._run_emergency_stop(context)
+        if context.task_type == TaskType.RECOVER_FROM_ESTOP:
+            return self._run_recover_from_estop(context)
         if context.task_type == TaskType.RETURN_HOME:
             return self._run_return_home(context)
         return self._run_pick_and_deliver(context)
@@ -607,19 +621,97 @@ class TaskManager(Node):
             TaskState.CANCELED,
             TaskStep.EMERGENCY_STOP,
             50.0,
-            "Requesting motion stop.",
+            "Requesting motion stop and Arduino ESTOP hold.",
         )
+        stop_message = ""
         if not self.stop_client.wait_for_service(timeout_sec=1.0):
-            message = f"Service is not available: {self.stop_service}"
-            return context.make_result(False, message, ErrorCode.SERVICE_UNAVAILABLE, TaskState.FAILED)
-        stop_response = self._call_service(self.stop_client, Trigger.Request(), 2.0, None)
-        if stop_response is None or not stop_response.success:
-            message = stop_response.message if stop_response is not None else "Stop request timed out."
-            return context.make_result(False, message, ErrorCode.SAFETY_ABORT, TaskState.FAILED)
-        self._publish_event(
-            context, TaskState.CANCELED, TaskStep.EMERGENCY_STOP_SENT, 100.0, stop_response.message
+            stop_message = f"MoveIt stop service is not available: {self.stop_service}"
+        else:
+            stop_response = self._call_service(self.stop_client, Trigger.Request(), 2.0, None)
+            if stop_response is None or not stop_response.success:
+                stop_message = (
+                    stop_response.message
+                    if stop_response is not None
+                    else "Stop request timed out."
+                )
+            else:
+                stop_message = stop_response.message
+
+        if not self.estop_client.wait_for_service(timeout_sec=1.0):
+            message = f"Service is not available: {self.estop_service}; {stop_message}"
+            return context.make_result(
+                False, message, ErrorCode.SERVICE_UNAVAILABLE, TaskState.FAILED
+            )
+
+        estop_response = self._call_service(
+            self.estop_client, Trigger.Request(), 2.0, None
         )
-        return context.make_result(True, stop_response.message, ErrorCode.NONE, TaskState.CANCELED)
+        if estop_response is None or not estop_response.success:
+            message = (
+                estop_response.message
+                if estop_response is not None
+                else "Arduino ESTOP request timed out."
+            )
+            return context.make_result(
+                False, message, ErrorCode.SAFETY_ABORT, TaskState.FAILED
+            )
+
+        message = estop_response.message
+        if stop_message:
+            message = f"{message} | motion stop: {stop_message}"
+        self._publish_event(
+            context, TaskState.SAFETY_STOP, TaskStep.EMERGENCY_STOP_SENT, 100.0, message
+        )
+        return context.make_result(
+            True, message, ErrorCode.ESTOP_TRIGGERED, TaskState.SAFETY_STOP
+        )
+
+    def _run_recover_from_estop(self, context: TaskContext):
+        self._publish_event(
+            context,
+            TaskState.SAFETY_STOP,
+            TaskStep.RECOVER_FROM_ESTOP,
+            50.0,
+            "Requesting Arduino ESTOP recovery.",
+        )
+        if not self.recover_client.wait_for_service(timeout_sec=1.0):
+            message = f"Service is not available: {self.recover_service}"
+            return context.make_result(
+                False,
+                message,
+                ErrorCode.SERVICE_UNAVAILABLE,
+                TaskState.FAILED,
+            )
+
+        recover_response = self._call_service(
+            self.recover_client, Trigger.Request(), 2.0, None
+        )
+        if recover_response is None or not recover_response.success:
+            message = (
+                recover_response.message
+                if recover_response is not None
+                else "Recover request timed out."
+            )
+            return context.make_result(
+                False,
+                message,
+                ErrorCode.CONTROL_TIMEOUT,
+                TaskState.FAILED,
+            )
+
+        self._publish_event(
+            context,
+            TaskState.COMPLETED,
+            TaskStep.RECOVER_FROM_ESTOP_SENT,
+            100.0,
+            recover_response.message,
+        )
+        return context.make_result(
+            True,
+            recover_response.message or "Arduino ESTOP recovery requested.",
+            ErrorCode.NONE,
+            TaskState.COMPLETED,
+        )
 
     def _validate_context(self, context: TaskContext):
         if context.task_type == TaskType.PICK_AND_DELIVER:

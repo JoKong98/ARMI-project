@@ -4,6 +4,7 @@
 #define DEBUG_SERIAL Serial
 
 const uint8_t DXL_DIR_PIN = 2;
+const uint8_t ESTOP_BUTTON_PIN = 3;
 const float DXL_PROTOCOL_VERSION = 2.0;
 const uint32_t DXL_BAUD = 1000000;
 
@@ -30,6 +31,13 @@ const uint32_t HOME_ACC_TIME_MS  = 3000;
 
 const uint32_t RUN_MOVE_TIME_MS  = 5000;
 const uint32_t RUN_ACC_TIME_MS   = 3000;
+
+// ESTOP keeps torque on and overwrites the current goal with the measured
+// present position. Use a very short time-based profile only for this hold so
+// an already queued motion is interrupted as quickly as position mode allows.
+const uint32_t ESTOP_HOLD_MOVE_TIME_MS = 1;
+const uint32_t ESTOP_HOLD_ACC_TIME_MS  = 1;
+const uint8_t ESTOP_HOLD_REWRITE_COUNT = 3;
 
 // Real hardware bring-up should never move immediately after reset. Keep the
 // arm holding its current posture first, then send "home" manually after status
@@ -90,8 +98,11 @@ const bool MOTOR_USE_EXTENDED_POSITION[MOTOR_COUNT] = {
   false, false, false, false, false, false, false, false, false
 };
 
-// -------------------- ESTOP placeholder --------------------
+// -------------------- Local ESTOP / hold-stop --------------------
 bool estopLatched = false;
+volatile bool localEstopRequested = false;
+uint32_t lastLocalEstopMs = 0;
+const uint32_t ESTOP_DEBOUNCE_MS = 150;
 
 // -------------------- Serial command buffer --------------------
 String lineBuf;
@@ -99,6 +110,21 @@ String lineBuf;
 // ============================================================
 // Utility
 // ============================================================
+
+const char* modeName() {
+  switch (mode) {
+    case BOOT_HOLD: return "BOOT_HOLD";
+    case BOOT_HOMING: return "BOOT_HOMING";
+    case READY: return "READY";
+    case RECOVERING: return "RECOVERING";
+    case ESTOP: return "ESTOP";
+  }
+  return "UNKNOWN";
+}
+
+void onLocalEstopInterrupt() {
+  localEstopRequested = true;
+}
 
 int findMotorIndexById(uint8_t id) {
   for (size_t i = 0; i < MOTOR_COUNT; i++) {
@@ -218,6 +244,11 @@ void configureAllMotorsTimeBased(uint32_t moveTimeMs, uint32_t accTimeMs) {
   }
 }
 
+void setProfileOnly(uint8_t id, uint32_t moveTimeMs, uint32_t accTimeMs) {
+  dxl.writeControlTableItem(PROFILE_ACCELERATION, id, (int32_t)accTimeMs);
+  dxl.writeControlTableItem(PROFILE_VELOCITY, id, (int32_t)moveTimeMs);
+}
+
 // ============================================================
 // Goal send
 // ============================================================
@@ -230,6 +261,34 @@ void sendAllGoalsFromDegArray(const float degs[MOTOR_COUNT]) {
     uint8_t id = MOTOR_IDS[i];
     int32_t goal = degToTick(i, degs[i]);
     dxl.writeControlTableItem(GOAL_POSITION, id, goal);
+  }
+}
+
+void holdCurrentPosture(const char* reason, bool fastHold) {
+  latestTargetDirty = false;
+
+  DEBUG_SERIAL.print("hold,");
+  DEBUG_SERIAL.println(reason);
+
+  for (size_t i = 0; i < MOTOR_COUNT; i++) {
+    if (!motorOnline[i]) continue;
+
+    uint8_t id = MOTOR_IDS[i];
+    dxl.torqueOn(id);
+
+    if (fastHold) {
+      setProfileOnly(id, ESTOP_HOLD_MOVE_TIME_MS, ESTOP_HOLD_ACC_TIME_MS);
+    }
+
+    int32_t present = 0;
+    uint8_t rewriteCount = fastHold ? ESTOP_HOLD_REWRITE_COUNT : 1;
+    for (uint8_t pass = 0; pass < rewriteCount; pass++) {
+      present = dxl.readControlTableItem(PRESENT_POSITION, id);
+      dxl.writeControlTableItem(GOAL_POSITION, id, present);
+      if (fastHold) delay(2);
+    }
+
+    latestTargetDeg[i] = tickToDeg(i, present);
   }
 }
 
@@ -247,6 +306,12 @@ void issueHomeGoal() {
 
 void printStatus() {
   DEBUG_SERIAL.println("=== STATUS ===");
+  DEBUG_SERIAL.print("mode=");
+  DEBUG_SERIAL.print(modeName());
+  DEBUG_SERIAL.print(" | estopLatched=");
+  DEBUG_SERIAL.print(estopLatched ? 1 : 0);
+  DEBUG_SERIAL.print(" | estopPin=");
+  DEBUG_SERIAL.println(digitalRead(ESTOP_BUTTON_PIN) == LOW ? "PRESSED" : "released");
 
   for (size_t i = 0; i < MOTOR_COUNT; i++) {
     uint8_t id = MOTOR_IDS[i];
@@ -361,18 +426,17 @@ void enterReadyMode() {
 }
 
 void enterEstop() {
-  DEBUG_SERIAL.println("Entering ESTOP");
+  DEBUG_SERIAL.println("Entering ESTOP hold");
   estopLatched = true;
-  for (size_t i = 0; i < MOTOR_COUNT; i++) {
-    dxl.torqueOff(MOTOR_IDS[i]);
-  }
+  holdCurrentPosture("estop", true);
   mode = ESTOP;
 }
 
 void clearEstopAndRecover() {
-  DEBUG_SERIAL.println("Clearing ESTOP -> RECOVERING");
+  DEBUG_SERIAL.println("Clearing ESTOP -> READY");
   estopLatched = false;
-  startRecovering();
+  holdCurrentPosture("recover", false);
+  enterReadyMode();
 }
 
 // ============================================================
@@ -470,12 +534,20 @@ void printUsage() {
 
 void handleCommand(const String& cmdLine) {
   if (cmdLine.equalsIgnoreCase("home")) {
+    if (estopLatched) {
+      DEBUG_SERIAL.println("error,estop_latched");
+      return;
+    }
     startBootHoming();
     return;
   }
 
   if (cmdLine.equalsIgnoreCase("recover")) {
-    startRecovering();
+    if (estopLatched) {
+      clearEstopAndRecover();
+    } else {
+      startRecovering();
+    }
     return;
   }
 
@@ -507,6 +579,10 @@ void handleCommand(const String& cmdLine) {
   }
 
   if (cmdLine.startsWith("angles,")) {
+    if (estopLatched) {
+      DEBUG_SERIAL.println("error,estop_latched");
+      return;
+    }
     applyAnglesCommand(cmdLine.substring(7));
     return;
   }
@@ -536,6 +612,22 @@ void handleSerialInput() {
 // Loop services
 // ============================================================
 
+void serviceLocalEstopButton() {
+  if (!localEstopRequested) return;
+
+  noInterrupts();
+  localEstopRequested = false;
+  interrupts();
+
+  uint32_t now = millis();
+  if (now - lastLocalEstopMs < ESTOP_DEBOUNCE_MS) return;
+  lastLocalEstopMs = now;
+
+  if (digitalRead(ESTOP_BUTTON_PIN) == LOW) {
+    enterEstop();
+  }
+}
+
 void serviceLatestTarget() {
   if (mode != READY) return;
   if (estopLatched) return;
@@ -563,6 +655,9 @@ void setup() {
   DEBUG_SERIAL.begin(115200);
   while (!DEBUG_SERIAL) {}
 
+  pinMode(ESTOP_BUTTON_PIN, INPUT_PULLUP);
+  attachInterrupt(digitalPinToInterrupt(ESTOP_BUTTON_PIN), onLocalEstopInterrupt, FALLING);
+
   dxl.begin(DXL_BAUD);
   dxl.setPortProtocolVersion(DXL_PROTOCOL_VERSION);
 
@@ -575,9 +670,14 @@ void setup() {
     DEBUG_SERIAL.println("AUTO_HOME_ON_BOOT disabled. Holding current posture.");
     enterReadyMode();
   }
+
+  if (digitalRead(ESTOP_BUTTON_PIN) == LOW) {
+    enterEstop();
+  }
 }
 
 void loop() {
+  serviceLocalEstopButton();
   handleSerialInput();
 
   switch (mode) {

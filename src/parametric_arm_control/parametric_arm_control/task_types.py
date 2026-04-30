@@ -13,6 +13,7 @@ class TaskType(str, Enum):
     PICK_AND_DELIVER = "PICK_AND_DELIVER"
     RETURN_HOME = "RETURN_HOME"
     EMERGENCY_STOP = "EMERGENCY_STOP"
+    RECOVER_FROM_ESTOP = "RECOVER_FROM_ESTOP"
 
 
 class TaskState(str, Enum):
@@ -58,6 +59,8 @@ class TaskStep(str, Enum):
     RETURN_HOME_FAILED = "return_home_failed"
     EMERGENCY_STOP = "emergency_stop"
     EMERGENCY_STOP_SENT = "emergency_stop_sent"
+    RECOVER_FROM_ESTOP = "recover_from_estop"
+    RECOVER_FROM_ESTOP_SENT = "recover_from_estop_sent"
     HARDWARE_ERROR = "hardware_error"
     TIMEOUT = "timeout"
     SERVICE_CALL = "service_call"
