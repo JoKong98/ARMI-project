@@ -3,6 +3,7 @@ package com.armi.project;
 import com.armi.project.domain.bedstation.repository.BedStationRepository;
 import com.armi.project.domain.mission.repository.MissionRepository;
 import com.armi.project.domain.nursecall.repository.NurseCallRepository;
+import com.armi.project.domain.patient.repository.PatientRepository;
 import com.armi.project.domain.robot.repository.RobotRepository;
 import com.armi.project.domain.session.repository.SessionRepository;
 import com.armi.project.domain.tablet.repository.TabletRepository;
@@ -26,6 +27,9 @@ class ProjectApplicationTest {
 
 	@MockitoBean
 	NurseCallRepository nurseCallRepository;
+
+	@MockitoBean
+	PatientRepository patientRepository;
 
 	@MockitoBean
 	RobotRepository robotRepository;
