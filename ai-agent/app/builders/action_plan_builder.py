@@ -10,6 +10,7 @@ from app.schemas.enums import (
     Intent,
     PayloadRef,
 )
+from app.validators.task_intent_validator import guard_task_intent_pair
 
 
 def build_action_plan(state: dict[str, Any]) -> list[dict[str, Any]]:
@@ -19,6 +20,12 @@ def build_action_plan(state: dict[str, Any]) -> list[dict[str, Any]]:
         AgentStateStatus.ERROR.value,
     }:
         return []
+
+    pair_guard = guard_task_intent_pair(state.get("task_type"), state.get("intent"))
+    if pair_guard.fallback_required:
+        return []
+    if pair_guard.repaired:
+        state = {**state, "task_type": pair_guard.task_type, "intent": pair_guard.intent}
 
     intent = state.get("intent")
     if intent == Intent.DELIVER_OBJECT.value:

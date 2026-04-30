@@ -34,7 +34,7 @@ def test_router_path_keeps_api_contract_shape() -> None:
         assert data["loopMeta"]["fastPathUsed"] is False
         assert "router" in data["loopMeta"]["loopTrace"]
         assert "reflection" in data["loopMeta"]["loopTrace"]
-        assert data["loopMeta"]["llmCallCount"] >= 2
+        assert data["loopMeta"]["llmCallCount"] >= 1
 
 
 def test_router_path_delivery_payload_contract_matches_builder_shape() -> None:

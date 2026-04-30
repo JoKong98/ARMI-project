@@ -74,6 +74,10 @@ class AgentState(TypedDict, total=False):
     target_object_validation: str | None
     object_policy_loaded: bool
     object_policy_error: str | None
+    pre_policy_guard_applied: bool
+    pre_policy_guard_reason: str | None
+    task_intent_pair_repaired: bool
+    task_intent_pair_error: str | None
     payload_validation_summary: dict[str, Any]
     action_plan_summary: dict[str, Any]
     used_tools: list[str]
@@ -162,6 +166,10 @@ def initial_agent_state(request: AgentPlanRequest) -> AgentState:
         target_object_validation=None,
         object_policy_loaded=False,
         object_policy_error=None,
+        pre_policy_guard_applied=False,
+        pre_policy_guard_reason=None,
+        task_intent_pair_repaired=False,
+        task_intent_pair_error=None,
         payload_validation_summary={},
         action_plan_summary={},
         used_tools=[],

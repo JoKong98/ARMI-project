@@ -47,7 +47,10 @@ def build_policy_blocked_response(
     target_object: str | None = None,
     code: str = "POLICY_BLOCKED",
 ) -> dict[str, Any]:
-    entities = {**state.get("entities", {}), **({"target_object": target_object} if target_object else {})}
+    entities = {
+        **state.get("entities", {}),
+        **({"target_object": target_object} if target_object else {}),
+    }
     return _build_error_response(
         state,
         agent_status=AgentStateStatus.POLICY_BLOCKED,

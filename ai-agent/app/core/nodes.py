@@ -73,6 +73,7 @@ from app.validators.route_guard import (
     route_override_for_text,
 )
 from app.validators.schema_validator import validate_payload_schema
+from app.validators.task_intent_validator import guard_task_intent_pair
 
 T = TypeVar("T")
 LATENCY_KEYS = (
@@ -130,6 +131,7 @@ class GraphNodes:
     def state_init(self, state: dict[str, Any]) -> dict[str, Any]:
         node_start = time.perf_counter()
         normalized_text = " ".join(state["utterance"].strip().split())
+        blocked_object = extract_direct_dangerous_object(normalized_text)
         update = {
             **self._trace_update(state, "state_init"),
             "normalized_text": normalized_text,
@@ -140,11 +142,47 @@ class GraphNodes:
             "light_path_reason": None,
             "latency": {"fastPathMs": 0},
         }
+        if blocked_object:
+            update.update(
+                {
+                    "pre_policy_guard_applied": True,
+                    "pre_policy_guard_reason": "direct_dangerous_object_delivery",
+                    "problem_type": TaskType.ROBOT_ACTION.value,
+                    "problem_definition": (
+                        "명백한 위험 물품 전달 후보가 LLM 호출 전에 감지되었다."
+                    ),
+                    "task_type": TaskType.ROBOT_ACTION.value,
+                    "intent": Intent.DELIVER_OBJECT.value,
+                    "intent_confidence": 0.95,
+                    "urgency": "NORMAL",
+                    "entities": {**state.get("entities", {}), "target_object": blocked_object},
+                    "required_tools": [RuntimeTool.GET_OBJECT_POLICY.value],
+                    "required_actions": [
+                        ActionType.SAVE_REQUEST_MISSION.value,
+                        ActionType.INVOKE_CONTROL_PC.value,
+                    ],
+                    "requires_spring_action": True,
+                    "required_outcome": "물품 정책 확인 후 차단 또는 전달 payload/actionPlan 생성",
+                    "constraints": ["Agent is planner; Spring executes actionPlan."],
+                    "detected_intent": Intent.DELIVER_OBJECT.value,
+                    "target_object_validation": "PENDING_POLICY_CHECK",
+                }
+            )
         return self._with_latency(state, update, "stateInitMs", node_start)
 
     def router(self, state: dict[str, Any]) -> dict[str, Any]:
         node_start = time.perf_counter()
         update = self._trace_update(state, "router")
+        if state.get("pre_policy_guard_applied"):
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    "latency": {"problemDefinitionLlmMs": 0},
+                },
+                "problemDefinitionLlmMs",
+                node_start,
+            )
         router_input = build_router_input(state)
         llm_start = time.perf_counter()
         try:
@@ -733,6 +771,56 @@ class GraphNodes:
         normalized_entities = self._legacy_entities(intent, entities)
         required_tools = [_enum_text(item) for item in router_output.required_tools]
         required_actions = [_enum_text(item) for item in router_output.required_actions]
+        problem_definition = router_output.problem_definition
+        required_outcome = self._required_outcome_for_router(router_output)
+        urgency = router_output.urgency
+        route_override_applied = False
+        route_override_reason = None
+
+        text = state.get("normalized_text", state.get("utterance", ""))
+        if not has_context_reference(text):
+            route_decision = route_override_for_text(text, normalized_entities)
+            if route_decision is not None:
+                task_type = route_decision.task_type
+                intent = route_decision.intent
+                normalized_entities = self._legacy_entities(intent, route_decision.entities)
+                problem_definition = route_decision.problem_definition
+                required_outcome = route_decision.required_outcome
+                urgency = self._urgency_for_router_result(
+                    {"intent": intent, "entities": normalized_entities}
+                )
+                required_tools = self._required_tools_for_router_result(
+                    state,
+                    {"intent": intent, "taskType": task_type},
+                )
+                required_actions = self._required_actions_for_intent(intent)
+                route_override_applied = True
+                route_override_reason = route_decision.reason
+
+        pair_guard = guard_task_intent_pair(task_type, intent)
+        pair_fallback_update: dict[str, Any] = {}
+        if pair_guard.fallback_required:
+            task_type = pair_guard.task_type
+            intent = pair_guard.intent
+            normalized_entities = {}
+            required_tools = []
+            required_actions = []
+            required_outcome = "추가 확인 요청"
+            urgency = "NORMAL"
+            pair_fallback_update = self._fallback_update(
+                state,
+                "INVALID_TASK_INTENT_PAIR",
+                "taskType-intent 조합이 허용되지 않습니다.",
+                validation="ERROR",
+            )
+        elif pair_guard.repaired:
+            task_type = pair_guard.task_type
+            intent = pair_guard.intent
+            required_tools = self._required_tools_for_router_result(
+                state,
+                {"intent": intent, "taskType": task_type},
+            )
+            required_actions = self._required_actions_for_intent(intent)
 
         if (
             intent == Intent.DELIVER_OBJECT.value
@@ -749,23 +837,29 @@ class GraphNodes:
 
         update: dict[str, Any] = {
             "problem_type": task_type,
-            "problem_definition": router_output.problem_definition,
+            "problem_definition": problem_definition,
             "task_type": task_type,
             "intent": intent,
             "intent_confidence": router_output.intent_confidence,
-            "urgency": router_output.urgency,
+            "urgency": urgency,
             "entities": normalized_entities,
             "required_tools": required_tools,
             "required_actions": required_actions,
-            "requires_spring_action": router_output.requires_spring_action,
+            "requires_spring_action": bool(required_actions),
             "requires_confirmation": router_output.requires_confirmation,
             "confirmation_question": router_output.confirmation_question,
             "replace_active_robot_mission": router_output.replace_active_robot_mission,
-            "required_outcome": self._required_outcome_for_router(router_output),
+            "required_outcome": required_outcome,
             "constraints": ["Agent is planner; Spring executes actionPlan."],
             "detected_intent": intent,
             "context_required": RuntimeTool.GET_RECENT_CONTEXT.value in required_tools,
+            "route_override_applied": route_override_applied,
+            "route_override_reason": route_override_reason,
+            "task_intent_pair_repaired": pair_guard.repaired,
+            "task_intent_pair_error": pair_guard.reason if pair_guard.fallback_required else None,
         }
+        if pair_fallback_update:
+            return {**update, **pair_fallback_update}
         if self._router_policy_block_required({**state, **update}):
             return {
                 **update,
@@ -1386,6 +1480,32 @@ class GraphNodes:
     def payload_build(self, state: dict[str, Any]) -> dict[str, Any]:
         node_start = time.perf_counter()
         update = self._trace_update(state, "payload_build")
+        pair_guard = guard_task_intent_pair(state.get("task_type"), state.get("intent"))
+        if pair_guard.fallback_required:
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    **self._fallback_update(
+                        state,
+                        "INVALID_TASK_INTENT_PAIR",
+                        "taskType-intent 조합이 허용되지 않습니다.",
+                        validation="ERROR",
+                    ),
+                    "task_type": TaskType.FALLBACK.value,
+                    "intent": Intent.UNKNOWN.value,
+                    "task_intent_pair_error": pair_guard.reason,
+                },
+                "payloadBuildMs",
+                node_start,
+            )
+        if pair_guard.repaired:
+            state = {
+                **state,
+                "task_type": pair_guard.task_type,
+                "intent": pair_guard.intent,
+                "task_intent_pair_repaired": True,
+            }
 
         payloads = build_payloads(state)
         try:
@@ -2061,7 +2181,11 @@ class GraphNodes:
         try:
             asyncio.get_running_loop()
         except RuntimeError:
-            loop = self._get_or_create_event_loop()
+            try:
+                loop = self._get_or_create_event_loop()
+            except (OSError, AttributeError):
+                coroutine = method(*args, **kwargs)
+                return self._run_coroutine_without_loop(coroutine)
             return loop.run_until_complete(method(*args, **kwargs))
         raise RuntimeError(
             "Synchronous graph.invoke cannot call async clients inside an event loop."
@@ -2080,7 +2204,10 @@ class GraphNodes:
         try:
             asyncio.get_running_loop()
         except RuntimeError:
-            loop = self._get_or_create_event_loop()
+            try:
+                loop = self._get_or_create_event_loop()
+            except (OSError, AttributeError):
+                return self._run_coroutine_without_loop(method(*args, **kwargs))
             return loop.run_until_complete(_runner())
         raise RuntimeError(
             "Synchronous graph.invoke cannot call async clients inside an event loop."
@@ -2092,6 +2219,24 @@ class GraphNodes:
             loop = asyncio.new_event_loop()
             self._thread_local.event_loop = loop
         return loop
+
+    @staticmethod
+    def _run_coroutine_without_loop(coroutine: Awaitable[T]) -> T:
+        sender = getattr(coroutine, "send", None)
+        closer = getattr(coroutine, "close", None)
+        if sender is None:
+            raise RuntimeError("Async call requires an event loop.")
+
+        completed = False
+        try:
+            sender(None)
+        except StopIteration as exc:
+            completed = True
+            return exc.value
+        finally:
+            if not completed and closer is not None:
+                closer()
+        raise RuntimeError("Async call requires an event loop.")
 
     @staticmethod
     def _coerce_string_list(value: Any, default: list[str]) -> list[str]:

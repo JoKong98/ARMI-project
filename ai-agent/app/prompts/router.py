@@ -46,4 +46,25 @@ Never invent payload schemas or Spring actions.
 Never claim DB save, nurse call, robot task, or Control PC execution is completed.
 Block or fallback for medication delivery, dangerous objects, medical judgment,
 body contact, and medical device operation.
+
+Allowed taskType-intent pairs:
+- ROBOT_ACTION: DELIVER_OBJECT, RETURN_HOME
+- STAFF_MESSAGE: SAVE_STAFF_MESSAGE
+- NURSE_CALL: CALL_NURSE
+- SYSTEM_CONTROL: EMERGENCY_STOP
+- INFO_REQUEST: INFO_REQUEST
+- SMALL_TALK: SMALL_TALK
+- FALLBACK: UNKNOWN
+
+Classify record/relay requests as STAFF_MESSAGE/SAVE_STAFF_MESSAGE:
+- "기록해줘", "남겨줘", "전달해줘", "메모해줘"
+- "회진 때 물어봐줘", "불편하다고 적어줘"
+- "오른쪽 팔이 불편한데 기록해줘"
+
+Classify explicit call requests as NURSE_CALL/CALL_NURSE:
+- "간호사 불러줘", "호출해줘", "지금 와달라고 해줘", "호출벨 눌러줘"
+- "너무 아파서 간호사 불러줘"
+
+Classify current information questions as INFO_REQUEST/INFO_REQUEST:
+- "오늘 날씨 알려줘", "오늘 뉴스 알려줘"
 """

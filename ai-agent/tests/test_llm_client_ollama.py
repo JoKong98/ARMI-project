@@ -44,6 +44,16 @@ def test_ollama_model_env_is_used(monkeypatch: pytest.MonkeyPatch) -> None:
     assert client.model == "qwen3:30b-a3b-instruct-2507-q4_K_M"
 
 
+def test_provider_env_takes_precedence_over_model_name_family() -> None:
+    settings = Settings(llm_provider="ollama_qwen", ollama_model="gemma4:31b-it-q4_K_M")
+
+    client = get_llm_client(settings)
+
+    assert isinstance(client, QwenOllamaLLMClient)
+    assert client.provider == "ollama_qwen"
+    assert client.model == "gemma4:31b-it-q4_K_M"
+
+
 def test_provider_gemma_selects_gemma_client() -> None:
     settings = Settings(llm_provider="ollama_gemma", ollama_model="custom-gemma")
 

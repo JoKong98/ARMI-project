@@ -667,7 +667,7 @@ def get_llm_client(settings: Any, *, model_override: str | None = None) -> BaseL
         return MockLLMClient()
     if provider == "ollama_qwen":
         model = _ollama_model(settings, model_override=model_override)
-        client_cls = _ollama_client_cls(provider, model)
+        client_cls = _ollama_client_cls(provider)
         return client_cls(
             base_url=settings.ollama_base_url,
             model=model,
@@ -681,7 +681,7 @@ def get_llm_client(settings: Any, *, model_override: str | None = None) -> BaseL
         )
     if provider == "ollama_gemma":
         model = _ollama_model(settings, model_override=model_override)
-        client_cls = _ollama_client_cls(provider, model)
+        client_cls = _ollama_client_cls(provider)
         return client_cls(
             base_url=settings.ollama_base_url,
             model=model,
@@ -705,15 +705,7 @@ def _ollama_model(settings: Any, *, model_override: str | None = None) -> str:
     return model.strip()
 
 
-def _ollama_client_cls(
-    provider: str,
-    model: str,
-) -> type[QwenOllamaLLMClient] | type[GemmaOllamaLLMClient]:
-    model_key = model.lower()
-    if model_key.startswith("gemma"):
-        return GemmaOllamaLLMClient
-    if model_key.startswith("qwen"):
-        return QwenOllamaLLMClient
+def _ollama_client_cls(provider: str) -> type[QwenOllamaLLMClient] | type[GemmaOllamaLLMClient]:
     if provider == "ollama_gemma":
         return GemmaOllamaLLMClient
     return QwenOllamaLLMClient

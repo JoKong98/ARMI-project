@@ -53,6 +53,7 @@ async def main() -> None:
                 {
                     "provider": client.provider,
                     "model": client.model,
+                    "mode": "router_only_client_analyze",
                     "utterance": utterance,
                     "taskType": parsed.get("task_type"),
                     "intent": parsed.get("intent"),
