@@ -2,6 +2,11 @@ package com.armi.project.domain.tablet.controller;
 
 import com.armi.project.domain.bedstation.entity.BedStation;
 import com.armi.project.domain.bedstation.repository.BedStationRepository;
+import com.armi.project.domain.mission.repository.MissionRepository;
+import com.armi.project.domain.nursecall.repository.NurseCallRepository;
+import com.armi.project.domain.quickaction.repository.QuickActionRepository;
+import com.armi.project.domain.robot.repository.RobotRepository;
+import com.armi.project.domain.session.repository.SessionRepository;
 import com.armi.project.domain.tablet.entity.Tablet;
 import com.armi.project.domain.tablet.repository.TabletRepository;
 import org.junit.jupiter.api.DisplayName;
@@ -35,6 +40,21 @@ class TabletAuthControllerTest {
 
 	@MockitoBean
 	private BedStationRepository bedStationRepository;
+
+	@MockitoBean
+	private MissionRepository missionRepository;
+
+	@MockitoBean
+	private NurseCallRepository nurseCallRepository;
+
+	@MockitoBean
+	private QuickActionRepository quickActionRepository;
+
+	@MockitoBean
+	private RobotRepository robotRepository;
+
+	@MockitoBean
+	private SessionRepository sessionRepository;
 
 	@Autowired
 	void setUp(WebApplicationContext context) {
