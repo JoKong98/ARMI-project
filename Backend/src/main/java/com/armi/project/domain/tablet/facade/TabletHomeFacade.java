@@ -4,10 +4,13 @@ import java.util.Optional;
 
 import org.springframework.stereotype.Component;
 
-import com.armi.project.domain.bedstation.dto.response.BedStationSetupContext;
+import com.armi.project.domain.bedstation.dto.response.BedStationHomeContext;
 import com.armi.project.domain.bedstation.service.BedStationService;
 import com.armi.project.domain.mission.service.MissionService;
 import com.armi.project.domain.nursecall.service.NurseCallService;
+import com.armi.project.domain.patient.dto.response.PatientHomeContext;
+import com.armi.project.domain.patient.service.PatientService;
+import com.armi.project.domain.robot.dto.response.RobotHomeContext;
 import com.armi.project.domain.robot.service.RobotService;
 import com.armi.project.domain.session.entity.Session;
 import com.armi.project.domain.session.service.SessionService;
@@ -24,6 +27,7 @@ public class TabletHomeFacade {
 
 	private final TabletService tabletService;
 	private final BedStationService bedStationService;
+	private final PatientService patientService;
 	private final RobotService robotService;
 	private final SessionService sessionService;
 	private final MissionService missionService;
@@ -32,9 +36,10 @@ public class TabletHomeFacade {
 
 	public TabletHomeResponse getHomeSnapshot(String tabletId) {
 		tabletService.getActiveTablet(tabletId);
-		BedStationSetupContext context = bedStationService.getBedStationContextByTabletId(tabletId);
+		BedStationHomeContext context = bedStationService.getHomeContextByTabletId(tabletId);
 
-		boolean robotAvailable = robotService.isRobotAvailable(context.robotId());
+		PatientHomeContext patientContext = patientService.getHomeContext(context.patientId());
+		RobotHomeContext robotContext = robotService.getHomeContext(context.robotId());
 
 		Optional<Session> activeSession = sessionService.findActiveSession(tabletId);
 		boolean hasActiveSession = activeSession.isPresent();
@@ -45,15 +50,15 @@ public class TabletHomeFacade {
 
 		return tabletHomeConverter.toResponse(
 			context.patientId(),
-			null,
+			patientContext.patientName(),
 			context.bedStationId(),
 			tabletId,
-			null,
-			null,
-			context.robotId(),
-			null,
-			robotAvailable,
-			false,
+			context.roomCode(),
+			context.bedNumber(),
+			robotContext.robotId(),
+			robotContext.robotStatus(),
+			robotContext.robotAvailable(),
+			patientContext.voiceRegistered(),
 			VoiceState.IDLE,
 			hasActiveSession,
 			hasActiveMission,
