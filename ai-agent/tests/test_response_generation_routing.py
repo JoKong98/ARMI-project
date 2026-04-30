@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 from typing import Any
 
@@ -136,16 +137,25 @@ def test_info_request_uses_search_result_in_response_text() -> None:
     assert data["loopMeta"]["responseTimeoutFallbackUsed"] is True
 
 
-def test_execution_request_does_not_call_response_client() -> None:
-    response_client = RecordingLLMClient(model="qwen3:8b")
+def test_execution_request_uses_response_client_after_payload_build() -> None:
+    response_client = RecordingLLMClient(
+        model="qwen3:8b",
+        text_response="요청을 준비할게요.",
+    )
 
     data = _invoke("휴대폰 좀 줘", response_client=response_client)
 
     assert data["taskType"] == "ROBOT_ACTION"
     assert data["intent"] == "DELIVER_OBJECT"
-    assert data["loopMeta"]["responseGenerationMode"] == "DETERMINISTIC"
-    assert data["loopMeta"]["responseModelUsed"] is None
-    assert response_client.complete_text_calls == []
+    assert data["loopMeta"]["responseGenerationMode"] == "RESPONSE_MODEL"
+    assert data["loopMeta"]["responseModelUsed"] == "qwen3:8b"
+    assert len(response_client.complete_text_calls) == 1
+    assert "final_answer" in data["loopMeta"]["loopTrace"]
+
+    prompt_payload = json.loads(response_client.complete_text_calls[0][-1]["content"])
+    assert prompt_payload["intent"] == "DELIVER_OBJECT"
+    assert prompt_payload["actionSummary"]
+    assert prompt_payload["fallbackResponseText"]
 
 
 def _invoke(

@@ -78,7 +78,7 @@ def compile_graph(
         },
     )
     graph.add_edge("internal_tool_execution", "final_answer")
-    graph.add_edge("payload_build", "reflection")
+    graph.add_edge("payload_build", "final_answer")
     graph.add_edge("final_answer", "reflection")
     graph.add_conditional_edges(
         "reflection",

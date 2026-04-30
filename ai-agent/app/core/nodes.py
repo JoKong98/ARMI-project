@@ -36,6 +36,7 @@ from app.prompting.input_builders import (
 )
 from app.prompting.message_builder import build_json_messages
 from app.prompts.action_selection import ACTION_SELECTION_PROMPT
+from app.prompts.final_answer import FINAL_ANSWER_PROMPT
 from app.prompts.planning import PLANNING_PROMPT
 from app.prompts.reference_resolution import REFERENCE_RESOLUTION_PROMPT
 from app.prompts.reflection import REFLECTION_PROMPT
@@ -1843,21 +1844,76 @@ class GraphNodes:
                 agent_state,
             )
 
-        response_text = self._safe_response_text(fallback_response_text, fallback_response_text)
+        return self._action_response_final_answer(
+            state,
+            update,
+            node_start,
+            fallback_response_text,
+            agent_state,
+        )
+
+    def _action_response_final_answer(
+        self,
+        state: dict[str, Any],
+        update: dict[str, Any],
+        node_start: float,
+        fallback_response_text: str,
+        agent_state: str,
+    ) -> dict[str, Any]:
+        response_text = fallback_response_text
+        response_client = self._response_client()
+        response_model_used = self._client_model_name(response_client)
+        response_mode = RESPONSE_MODE_RESPONSE_MODEL
+        timeout_fallback_used = False
+        llm_latency = 0
+        llm_update: dict[str, int] = {}
+
+        try:
+            llm_start = time.perf_counter()
+            response_text = self._call_async_with_timeout(
+                response_client.complete_text,
+                self.dependencies.settings.response_model_timeout_seconds,
+                build_json_messages(
+                    FINAL_ANSWER_PROMPT,
+                    {
+                        **build_final_answer_input(state).model_dump(
+                            mode="json",
+                            by_alias=True,
+                            exclude_none=True,
+                        ),
+                        "fallbackResponseText": fallback_response_text,
+                    },
+                ),
+            )
+            llm_latency = self._elapsed_ms(llm_start)
+            llm_update = self._llm_count_update(state)
+        except Exception:
+            llm_latency = self._elapsed_ms(llm_start)
+            llm_update = self._llm_count_update(state)
+            response_text = fallback_response_text
+            response_mode = RESPONSE_MODE_FALLBACK_TEMPLATE
+            timeout_fallback_used = True
+
+        response_text = self._limit_sentences(
+            self._safe_response_text(response_text, fallback_response_text),
+            max_sentences=2,
+        )
+        latency_update = {
+            "finalAnswerLlmMs": llm_latency,
+            "responseModelElapsedMs": llm_latency,
+        }
         return self._with_latency(
             state,
             {
                 **update,
+                **llm_update,
                 "response_text": response_text,
                 "agent_state": agent_state,
-                "response_model_used": None,
-                "response_generation_mode": RESPONSE_MODE_DETERMINISTIC,
-                "response_model_elapsed_ms": 0,
-                "response_timeout_fallback_used": False,
-                "latency": {
-                    "finalAnswerLlmMs": 0,
-                    "responseModelElapsedMs": 0,
-                },
+                "response_model_used": response_model_used,
+                "response_generation_mode": response_mode,
+                "response_model_elapsed_ms": llm_latency,
+                "response_timeout_fallback_used": timeout_fallback_used,
+                "latency": latency_update,
             },
             "finalAnswerLlmMs",
             node_start,
