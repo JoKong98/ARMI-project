@@ -14,6 +14,15 @@ public interface PatientService {
 	PatientHomeContext getHomeContext(Long patientId);
 
 	/**
+	 * 환자의 입원 상태를 검증합니다.
+	 *
+	 * @param patientId 검증할 환자 ID
+	 * @throws com.armi.project.common.exception.BusinessException 환자가 존재하지 않는 경우
+	 * @throws com.armi.project.common.exception.BusinessException 환자 상태가 ADMITTED가 아닌 경우
+	 */
+	void validateAdmittedStatus(Long patientId);
+
+	/**
 	 * Completes voice registration for a patient.
 	 *
 	 * @param patientId patient ID to complete voice registration for

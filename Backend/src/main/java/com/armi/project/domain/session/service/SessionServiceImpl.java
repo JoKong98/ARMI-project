@@ -27,4 +27,14 @@ public class SessionServiceImpl implements SessionService {
 	public Optional<Session> findActiveSession(String tabletId) {
 		return sessionRepository.findTopByTabletIdAndEndedAtIsNullOrderByStartedAtDesc(tabletId);
 	}
+
+	@Override
+	@Transactional
+	public Session getOrCreateSession(Long patientId, String tabletId, Long bedStationId) {
+		return sessionRepository
+			.findTopByTabletIdAndEndedAtIsNullOrderByStartedAtDesc(tabletId)
+			.orElseGet(() -> sessionRepository.save(
+				Session.create(patientId, tabletId, bedStationId)
+			));
+	}
 }

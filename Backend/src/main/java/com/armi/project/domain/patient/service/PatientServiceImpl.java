@@ -7,6 +7,7 @@ import com.armi.project.common.exception.BusinessException;
 import com.armi.project.domain.bedstation.exception.BedStationErrorCode;
 import com.armi.project.domain.patient.dto.response.PatientHomeContext;
 import com.armi.project.domain.patient.entity.Patient;
+import com.armi.project.domain.patient.entity.PatientStatus;
 import com.armi.project.domain.patient.exception.PatientErrorCode;
 import com.armi.project.domain.patient.repository.PatientRepository;
 
@@ -29,6 +30,17 @@ public class PatientServiceImpl implements PatientService {
 			patient.getName(),
 			patient.getVoiceRegistered()
 		);
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public void validateAdmittedStatus(Long patientId) {
+		Patient patient = patientRepository.findById(patientId)
+			.orElseThrow(() -> new BusinessException(BedStationErrorCode.PATIENT_MAPPING_NOT_FOUND));
+
+		if (patient.getPatientStatus() != PatientStatus.ADMITTED) {
+			throw new BusinessException(PatientErrorCode.PATIENT_NOT_ADMITTED);
+		}
 	}
 
 	@Override
