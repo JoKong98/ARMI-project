@@ -24,7 +24,7 @@ import java.util.List;
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
 	private static final String AUTHORIZATION_HEADER = "Authorization";
-	private static final String BEARER_PREFIX = "Bearer ";
+	private static final String BEARER_PREFIX = JwtConstants.BEARER_PREFIX;
 	private static final String ROLE_PREFIX = "ROLE_";
 
 	private final JwtProvider jwtProvider;

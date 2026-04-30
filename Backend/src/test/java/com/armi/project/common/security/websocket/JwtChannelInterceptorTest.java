@@ -93,13 +93,13 @@ class JwtChannelInterceptorTest {
 	}
 
 	@Test
-	@DisplayName("유효하지 않은 JWT로 CONNECT 시 BusinessException이 발생한다")
-	void connect_withInvalidToken_throwsBusinessException() {
+	@DisplayName("유효하지 않은 JWT로 CONNECT 시 MessageDeliveryException이 발생한다")
+	void connect_withInvalidToken_throwsMessageDeliveryException() {
 		Message<byte[]> message = buildConnectMessage("Bearer invalid-token");
 		given(jwtProvider.validateToken("invalid-token")).willThrow(BusinessException.class);
 
 		assertThatThrownBy(() -> interceptor.preSend(message, channel))
-			.isInstanceOf(BusinessException.class);
+			.isInstanceOf(MessageDeliveryException.class);
 	}
 
 	@Test
