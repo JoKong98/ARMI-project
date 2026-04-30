@@ -485,6 +485,26 @@ class GraphNodes:
         if isinstance(entities, dict) and entities.get("target_object"):
             return self._with_latency(state, update, "resolveReferenceLlmMs", node_start)
 
+        explicit_target = self._explicit_target_from_reference_text(
+            state.get("normalized_text", state.get("utterance", ""))
+        )
+        if explicit_target:
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    "entities": {
+                        **state.get("entities", {}),
+                        "target_object": explicit_target,
+                    },
+                    "replace_active_robot_mission": self._has_active_robot_mission(state),
+                    "reference_resolution_mode": "DETERMINISTIC",
+                    "latency": {"resolveReferenceLlmMs": 0},
+                },
+                "resolveReferenceLlmMs",
+                node_start,
+            )
+
         deterministic_target = self._deterministic_reference_target({**state, **update})
         if deterministic_target:
             return self._with_latency(
@@ -495,6 +515,7 @@ class GraphNodes:
                         **state.get("entities", {}),
                         "target_object": deterministic_target,
                     },
+                    "replace_active_robot_mission": self._has_active_robot_mission(state),
                     "reference_resolution_mode": "DETERMINISTIC",
                     "latency": {"resolveReferenceLlmMs": 0},
                 },
@@ -565,6 +586,7 @@ class GraphNodes:
             {
                 **update,
                 "entities": {**state.get("entities", {}), "target_object": target_object},
+                "replace_active_robot_mission": self._has_active_robot_mission(state),
                 "intent_confidence": max(
                     float(state.get("intent_confidence", 0.0) or 0.0),
                     confidence,
@@ -2342,6 +2364,19 @@ class GraphNodes:
                 if alias and alias in text:
                     return alias_map[alias]
         return None
+
+    @staticmethod
+    def _explicit_target_from_reference_text(text: str) -> str | None:
+        if "말고" not in text:
+            return None
+        target_text = text.split("말고", 1)[1]
+        target_object = extract_target_object(target_text)
+        return target_object or None
+
+    @staticmethod
+    def _has_active_robot_mission(state: dict[str, Any]) -> bool:
+        active_mission = state.get("active_mission")
+        return bool(isinstance(active_mission, dict) and active_mission.get("hasActiveMission"))
 
     @staticmethod
     def _allowed_object_alias_map(state: dict[str, Any]) -> dict[str, str]:

@@ -44,7 +44,7 @@ STAFF_MESSAGE_KEYWORDS = (
     "알려 줘야 해",
 )
 INFO_KEYWORDS = ("날씨", "뉴스", "오늘 날짜", "날짜", "시간", "정보")
-INFO_REQUEST_KEYWORDS = ("알려", "말해", "검색", "몇 시", "몇시", "며칠")
+INFO_REQUEST_KEYWORDS = ("알려", "말해", "검색", "뭐야", "뭔지", "몇 시", "몇시", "며칠")
 SMALL_TALK_KEYWORDS = ("심심해", "답답해", "이야기하자", "얘기하자", "대화하자", "말동무")
 CONTEXT_REFERENCE_KEYWORDS = (
     "그거",

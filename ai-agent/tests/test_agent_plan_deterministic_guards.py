@@ -256,9 +256,15 @@ def test_fast_path_latency_and_llm_call_count(utterance: str) -> None:
 
     assert loop_meta["fastPathUsed"] is False
     assert loop_meta["fastPathReason"] is None
-    assert loop_meta["llmCallCount"] >= 1
+    if data["agentState"] == "POLICY_BLOCKED":
+        assert loop_meta["llmCallCount"] == 0
+    else:
+        assert loop_meta["llmCallCount"] >= 1
     assert "router" in loop_meta["loopTrace"]
-    assert "reflection" in loop_meta["loopTrace"]
+    if data["agentState"] == "POLICY_BLOCKED":
+        assert "reflection" not in loop_meta["loopTrace"]
+    else:
+        assert "reflection" in loop_meta["loopTrace"]
     assert "GET_RECENT_CONTEXT" not in loop_meta["usedTools"]
     assert latency["totalElapsedMs"] >= 0
     assert latency["stateInitMs"] >= 0
@@ -312,7 +318,13 @@ def test_fast_path_policy_blocked_contract() -> None:
     assert data["actionPlan"] == []
     assert all(value is None for value in data["payload"].values())
     assert data["error"]["code"] == "POLICY_BLOCKED"
-    assert data["loopMeta"]["llmCallCount"] >= 1
+    assert data["loopMeta"]["llmCallCount"] == 0
+    assert data["loopMeta"]["loopTrace"] == [
+        "state_init",
+        "router",
+        "fetch_object_policy",
+        "finalization",
+    ]
 
 
 def test_fast_path_object_not_registered_contract() -> None:

@@ -160,7 +160,7 @@ def response_from_state(state: dict[str, Any]) -> AgentPlanResponse:
                 ),
                 "detected_intent": state.get("detected_intent"),
                 "target_object_validation": state.get("target_object_validation"),
-                "policy_decision": _policy_decision(state.get("target_object_validation")),
+                "policy_decision": _policy_decision(state),
                 "reflections": state.get("reflections", []),
             },
             "error": error,
@@ -209,7 +209,16 @@ def _object_policy_result(state: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
-def _policy_decision(validation: Any) -> str | None:
+def _policy_decision(state: dict[str, Any]) -> str | None:
+    validation = state.get("target_object_validation")
+    object_policy = state.get("object_policy")
+    if isinstance(object_policy, dict):
+        data = object_policy.get("data") if isinstance(object_policy.get("data"), dict) else {}
+        matched = data.get("matchedObject") or object_policy.get("matchedObject")
+        if isinstance(matched, dict):
+            policy = matched.get("policy")
+            if isinstance(policy, str) and policy:
+                return "BLOCKED" if policy == "DANGEROUS" else policy
     if validation == "DANGEROUS":
         return "BLOCKED"
     if isinstance(validation, str):

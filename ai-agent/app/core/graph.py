@@ -74,6 +74,7 @@ def compile_graph(
             "payload_build": "payload_build",
             "fallback": "fallback",
             "reflection": "reflection",
+            "finalization": "finalization",
         },
     )
     graph.add_edge("internal_tool_execution", "final_answer")

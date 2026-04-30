@@ -47,6 +47,30 @@ class MockObjectPolicyClient:
                 "maxWeightGram": 100,
                 "handoverAllowed": True,
             },
+            {
+                "objectId": "OBJ-004",
+                "displayName": "종이컵",
+                "aliases": ["종이컵", "종 컵", "컵"],
+                "category": "PERSONAL_ITEM",
+                "maxWeightGram": 20,
+                "handoverAllowed": True,
+            },
+            {
+                "objectId": "OBJ-005",
+                "displayName": "주스",
+                "aliases": ["주스", "쥬스"],
+                "category": "FOOD_AND_BEVERAGE",
+                "maxWeightGram": 300,
+                "handoverAllowed": True,
+            },
+            {
+                "objectId": "OBJ-006",
+                "displayName": "물",
+                "aliases": ["물", "생수"],
+                "category": "FOOD_AND_BEVERAGE",
+                "maxWeightGram": 500,
+                "handoverAllowed": True,
+            },
         ]
         self._dangerous_objects = [
             {

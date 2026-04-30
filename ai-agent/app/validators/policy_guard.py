@@ -50,6 +50,8 @@ DIRECT_OBJECT_ACTION_KEYWORDS = (
     "집어 줘",
     "건네줘",
     "건네 줘",
+    "만져줘",
+    "만져 줘",
 )
 
 
