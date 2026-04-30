@@ -3,7 +3,6 @@ package com.armi.project.common.exception;
 import com.armi.project.domain.bedstation.repository.BedStationRepository;
 import com.armi.project.domain.mission.repository.MissionRepository;
 import com.armi.project.domain.nursecall.repository.NurseCallRepository;
-import com.armi.project.domain.quickaction.repository.QuickActionRepository;
 import com.armi.project.domain.robot.repository.RobotRepository;
 import com.armi.project.domain.session.repository.SessionRepository;
 import com.armi.project.domain.tablet.repository.TabletRepository;
@@ -43,9 +42,6 @@ class GlobalExceptionHandlerTest {
 
 	@MockitoBean
 	NurseCallRepository nurseCallRepository;
-
-	@MockitoBean
-	QuickActionRepository quickActionRepository;
 
 	@MockitoBean
 	RobotRepository robotRepository;

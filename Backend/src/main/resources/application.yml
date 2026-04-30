@@ -19,6 +19,9 @@ server:
   forward-headers-strategy: framework
 
 app:
+  swagger:
+    local-url: http://localhost:8080
+    prod-url: ${SWAGGER_PROD_URL:}
   security:
     public-paths:
       - /error

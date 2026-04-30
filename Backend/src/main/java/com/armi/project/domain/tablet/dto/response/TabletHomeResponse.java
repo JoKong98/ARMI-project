@@ -1,7 +1,5 @@
 package com.armi.project.domain.tablet.dto.response;
 
-import java.util.List;
-
 import io.swagger.v3.oas.annotations.media.Schema;
 
 public record TabletHomeResponse(
@@ -22,8 +20,6 @@ public record TabletHomeResponse(
 	@Schema(description = "현재 진행 중인 간호사 호출 존재 여부")
 	boolean hasActiveNurseCall,
 	@Schema(description = "현재 음성 상태", example = "IDLE")
-	String voiceState,
-	@Schema(description = "빠른 요청 버튼 목록")
-	List<QuickActionItem> quickActions
+	String voiceState
 ) {
 }
