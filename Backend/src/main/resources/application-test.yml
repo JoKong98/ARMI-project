@@ -1,4 +1,7 @@
 spring:
+  mvc:
+    pathmatch:
+      matching-strategy: ant_path_matcher
   autoconfigure:
     exclude:
       - org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration
@@ -10,6 +13,18 @@ app:
     public-paths:
       - /error
       - /test/public
+      - /swagger-ui/**
+      - /v3/api-docs
+      - /v3/api-docs/**
+      - /ws
+      - /ws/**
+      - /api/v1/tablets/auth/setup
+  jwt:
+    secret: test-secret-key-for-unit-testing-min-32bytes!!
+    tablet-expiration-seconds: 86400
+    staff-expiration-seconds: 86400
+  tablet-setup:
+    setup-password: hospital-setup-password
   cors:
     allowed-origins:
       - http://localhost:3000

@@ -1,0 +1,118 @@
+package com.armi.project.common.config;
+
+import com.armi.project.common.security.jwt.JwtProvider;
+import com.armi.project.domain.bedstation.repository.BedStationRepository;
+import com.armi.project.domain.tablet.repository.TabletRepository;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest
+@ActiveProfiles("test")
+class SecurityConfigTest {
+
+	private MockMvc mockMvc;
+
+	@MockitoBean
+	TabletRepository tabletRepository;
+
+	@MockitoBean
+	BedStationRepository bedStationRepository;
+
+	@Autowired
+	JwtProvider jwtProvider;
+
+	@Autowired
+	void setUp(WebApplicationContext context) {
+		this.mockMvc = MockMvcBuilders
+			.webAppContextSetup(context)
+			.apply(springSecurity())
+			.build();
+	}
+
+	@Test
+	@DisplayName("공개 경로는 인증 없이 200 을 반환한다")
+	void publicPathIsAccessibleWithoutAuth() throws Exception {
+		mockMvc.perform(get("/test/public"))
+			.andExpect(status().isOk())
+			.andExpect(content().string("public"));
+	}
+
+	@Test
+	@DisplayName("보호 경로는 인증 없이 호출 시 401 ApiResponse JSON 을 반환한다")
+	void protectedPathReturnsUnauthorizedJson() throws Exception {
+		mockMvc.perform(get("/test/protected"))
+			.andExpect(status().isUnauthorized())
+			.andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+			.andExpect(jsonPath("$.status").value(401))
+			.andExpect(jsonPath("$.code").value("AUTH_001"))
+			.andExpect(jsonPath("$.message").value("인증이 필요합니다."))
+			.andExpect(jsonPath("$.path").value("/test/protected"));
+	}
+
+	@Test
+	@DisplayName("정의되지 않은 경로도 인증 미수행 시 401 을 반환한다")
+	void unknownPathRequiresAuthentication() throws Exception {
+		mockMvc.perform(get("/some/random/api"))
+			.andExpect(status().isUnauthorized())
+			.andExpect(jsonPath("$.status").value(401))
+			.andExpect(jsonPath("$.code").value("AUTH_001"));
+	}
+
+	@Test
+	@DisplayName("TABLET 토큰은 태블릿 권한 경로에 접근할 수 있다")
+	void tabletTokenCanAccessTabletPath() throws Exception {
+		String token = jwtProvider.issueTabletToken("TAB-001", 1L, 1L);
+
+		mockMvc.perform(get("/api/v1/tablets/test")
+				.header("Authorization", "Bearer " + token))
+			.andExpect(status().isOk())
+			.andExpect(content().string("tablet"));
+	}
+
+	@Test
+	@DisplayName("TABLET 토큰은 스태프 권한 경로에 접근할 수 없다")
+	void tabletTokenCannotAccessStaffPath() throws Exception {
+		String token = jwtProvider.issueTabletToken("TAB-001", 1L, 1L);
+
+		mockMvc.perform(get("/api/v1/staff/test")
+				.header("Authorization", "Bearer " + token))
+			.andExpect(status().isForbidden())
+			.andExpect(jsonPath("$.status").value(403))
+			.andExpect(jsonPath("$.code").value("AUTH_002"));
+	}
+
+	@Test
+	@DisplayName("STAFF 토큰은 스태프 권한 경로에 접근할 수 있다")
+	void staffTokenCanAccessStaffPath() throws Exception {
+		String token = jwtProvider.issueStaffToken(1L, "staff01", "NURSE");
+
+		mockMvc.perform(get("/api/v1/staff/test")
+				.header("Authorization", "Bearer " + token))
+			.andExpect(status().isOk())
+			.andExpect(content().string("staff"));
+	}
+
+	@Test
+	@DisplayName("유효하지 않은 토큰은 401 JSON 응답을 반환한다")
+	void invalidTokenReturnsUnauthorizedJson() throws Exception {
+		mockMvc.perform(get("/api/v1/tablets/test")
+				.header("Authorization", "Bearer invalid-token"))
+			.andExpect(status().isUnauthorized())
+			.andExpect(jsonPath("$.status").value(401))
+			.andExpect(jsonPath("$.code").value("AUTH_001"));
+	}
+}

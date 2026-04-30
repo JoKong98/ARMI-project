@@ -10,9 +10,13 @@ spring:
       hibernate:
         format_sql: true
         default_batch_fetch_size: 100
+  mvc:
+    pathmatch:
+      matching-strategy: ant_path_matcher
 
 server:
   port: 8080
+  forward-headers-strategy: framework
 
 app:
   security:
@@ -20,6 +24,12 @@ app:
       - /error
       - /actuator/health
       - /actuator/health/**
+      - /swagger-ui/**
+      - /v3/api-docs
+      - /v3/api-docs/**
+      - /ws
+      - /ws/**
+      - /api/v1/tablets/auth/setup
   cors:
     allowed-origins: []
     allowed-methods:
