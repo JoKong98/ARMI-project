@@ -50,9 +50,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 			authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
 			SecurityContextHolder.getContext().setAuthentication(authentication);
 			filterChain.doFilter(request, response);
-		} catch (BusinessException e) {
+		} catch (BusinessException ex) {
 			SecurityContextHolder.clearContext();
-			authenticationEntryPoint.commence(request, response, new BadCredentialsException(e.getMessage(), e));
+			authenticationEntryPoint.commence(request, response, new BadCredentialsException(ex.getMessage(), ex));
 		}
 	}
 

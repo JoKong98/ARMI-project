@@ -44,8 +44,8 @@ public class JwtChannelInterceptor implements ChannelInterceptor {
 		JwtClaims claims;
 		try {
 			claims = jwtProvider.validateToken(bearerToken.substring(JwtConstants.BEARER_PREFIX.length()));
-		} catch (BusinessException e) {
-			throw new MessageDeliveryException(e.getMessage());
+		} catch (BusinessException ex) {
+			throw new MessageDeliveryException(ex.getMessage());
 		}
 
 		JwtAuthenticationPrincipal principal = JwtAuthenticationPrincipal.from(claims);
