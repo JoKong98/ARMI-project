@@ -24,7 +24,7 @@ import java.util.List;
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
 	private static final String AUTHORIZATION_HEADER = "Authorization";
-	private static final String BEARER_PREFIX = "Bearer ";
+	private static final String BEARER_PREFIX = JwtConstants.BEARER_PREFIX;
 	private static final String ROLE_PREFIX = "ROLE_";
 
 	private final JwtProvider jwtProvider;
@@ -50,9 +50,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 			authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
 			SecurityContextHolder.getContext().setAuthentication(authentication);
 			filterChain.doFilter(request, response);
-		} catch (BusinessException e) {
+		} catch (BusinessException ex) {
 			SecurityContextHolder.clearContext();
-			authenticationEntryPoint.commence(request, response, new BadCredentialsException(e.getMessage(), e));
+			authenticationEntryPoint.commence(request, response, new BadCredentialsException(ex.getMessage(), ex));
 		}
 	}
 

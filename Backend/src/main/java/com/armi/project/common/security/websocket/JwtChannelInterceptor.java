@@ -1,7 +1,9 @@
 package com.armi.project.common.security.websocket;
 
+import com.armi.project.common.exception.BusinessException;
 import com.armi.project.common.security.jwt.JwtAuthenticationPrincipal;
 import com.armi.project.common.security.jwt.JwtClaims;
+import com.armi.project.common.security.jwt.JwtConstants;
 import com.armi.project.common.security.jwt.JwtProvider;
 import com.armi.project.common.security.jwt.TokenType;
 import lombok.RequiredArgsConstructor;
@@ -22,8 +24,6 @@ import java.util.List;
 @RequiredArgsConstructor
 public class JwtChannelInterceptor implements ChannelInterceptor {
 
-	private static final String BEARER_PREFIX = "Bearer ";
-
 	private final JwtProvider jwtProvider;
 
 	@Override
@@ -31,18 +31,24 @@ public class JwtChannelInterceptor implements ChannelInterceptor {
 		StompHeaderAccessor accessor =
 			MessageHeaderAccessor.getAccessor(message, StompHeaderAccessor.class);
 
-		if (accessor == null || !StompCommand.CONNECT.equals(accessor.getCommand())) {
+		StompCommand command = accessor != null ? accessor.getCommand() : null;
+		if (command == null || !StompCommand.CONNECT.equals(command)) {
 			return message;
 		}
 
 		String bearerToken = accessor.getFirstNativeHeader("Authorization");
-		if (bearerToken == null || !bearerToken.startsWith(BEARER_PREFIX)) {
+		if (bearerToken == null || !bearerToken.startsWith(JwtConstants.BEARER_PREFIX)) {
 			throw new MessageDeliveryException("인증이 필요합니다.");
 		}
 
-		JwtClaims claims = jwtProvider.validateToken(bearerToken.substring(BEARER_PREFIX.length()));
-		JwtAuthenticationPrincipal principal = JwtAuthenticationPrincipal.from(claims);
+		JwtClaims claims;
+		try {
+			claims = jwtProvider.validateToken(bearerToken.substring(JwtConstants.BEARER_PREFIX.length()));
+		} catch (BusinessException ex) {
+			throw new MessageDeliveryException(ex.getMessage());
+		}
 
+		JwtAuthenticationPrincipal principal = JwtAuthenticationPrincipal.from(claims);
 		if (principal.tokenType() != TokenType.TABLET) {
 			throw new MessageDeliveryException("태블릿 인증이 필요합니다.");
 		}
