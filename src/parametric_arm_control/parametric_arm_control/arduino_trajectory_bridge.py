@@ -47,25 +47,27 @@ JOINT_NAMES_BY_ID = MOVEIT_JOINT_NAMES
 DEFAULT_OUTPUT_NAMES = JOINT_NAMES_BY_ID
 DEFAULT_INITIAL_POSITIONS = [0.0] * len(JOINT_NAMES_BY_ID)
 DEG_TO_RAD = math.pi / 180.0
+DEFAULT_MIN_DEGREES = [-180.0, 0.0, -180.0, 0.0, -180.0, -120.0, -90.0, -180.0, 0.0]
+DEFAULT_MAX_DEGREES = [180.0, 180.0, 180.0, 180.0, 180.0, 120.0, 90.0, 180.0, 40.0]
 DEFAULT_JOINT_STATE_MIN_POSITIONS = [
     -math.pi,
-    -2.35619,
+    0.0,
     -math.pi,
-    -2.61799,
+    0.0,
     -math.pi,
-    -2.61799,
-    -math.pi,
+    -2.09439,
+    -1.57079,
     -math.pi,
     0.0,
 ]
 DEFAULT_JOINT_STATE_MAX_POSITIONS = [
     math.pi,
-    2.35619,
     math.pi,
-    2.61799,
     math.pi,
-    2.61799,
     math.pi,
+    math.pi,
+    2.09439,
+    1.57079,
     math.pi,
     0.70,
 ]
@@ -121,6 +123,10 @@ class ArduinoTrajectoryBridge(Node):
         self.declare_parameter("auto_stream_on", True)
         self.declare_parameter("ready_state_packets_required", 3)
         self.declare_parameter("state_feedback_required", True)
+        self.declare_parameter("topic_state_feedback_required", False)
+        self.declare_parameter("topic_latest_only", True)
+        self.declare_parameter("topic_trajectory_mode", "final_point")
+        self.declare_parameter("topic_respect_trajectory_timing", False)
         self.declare_parameter("response_collect_timeout_sec", 1.50)
 
         self.declare_parameter(
@@ -145,12 +151,12 @@ class ArduinoTrajectoryBridge(Node):
         self.declare_parameter("default_output_degrees", [0.0] * 9)
         self.declare_parameter(
             "joint_position_scales_to_degrees",
-            [180.0 / math.pi] * 7 + [0.0, 1.0],
+            [180.0 / math.pi] * 9,
         )
         self.declare_parameter("joint_offsets_degrees", [0.0] * 9)
         self.declare_parameter("joint_directions", [1.0] * 9)
-        self.declare_parameter("min_degrees", [-180.0] * 9)
-        self.declare_parameter("max_degrees", [180.0] * 9)
+        self.declare_parameter("min_degrees", DEFAULT_MIN_DEGREES)
+        self.declare_parameter("max_degrees", DEFAULT_MAX_DEGREES)
         self.declare_parameter(
             "joint_state_min_positions",
             DEFAULT_JOINT_STATE_MIN_POSITIONS,
@@ -181,6 +187,18 @@ class ArduinoTrajectoryBridge(Node):
         )
         self.state_feedback_required = bool(
             self.get_parameter("state_feedback_required").value
+        )
+        self.topic_state_feedback_required = bool(
+            self.get_parameter("topic_state_feedback_required").value
+        )
+        self.topic_latest_only = bool(
+            self.get_parameter("topic_latest_only").value
+        )
+        self.topic_trajectory_mode = str(
+            self.get_parameter("topic_trajectory_mode").value
+        )
+        self.topic_respect_trajectory_timing = bool(
+            self.get_parameter("topic_respect_trajectory_timing").value
         )
         self.response_collect_timeout_sec = float(
             self.get_parameter("response_collect_timeout_sec").value
@@ -313,6 +331,8 @@ class ArduinoTrajectoryBridge(Node):
         self._reader_thread: Optional[threading.Thread] = None
         self._trajectory_lock = threading.Lock()
         self._active_topic_worker: Optional[threading.Thread] = None
+        self._topic_worker_lock = threading.Lock()
+        self._pending_topic_trajectory: Optional[JointTrajectory] = None
 
         self._state_packets_received = 0
         self._ready = False
@@ -737,31 +757,56 @@ class ArduinoTrajectoryBridge(Node):
             "Received topic trajectory: joints=%s points=%d"
             % (list(msg.joint_names), len(msg.points))
         )
-        if self._active_topic_worker and self._active_topic_worker.is_alive():
-            self.get_logger().warn(
-                "Ignoring topic trajectory because a previous one is active."
-            )
-            return
+        with self._topic_worker_lock:
+            if self._active_topic_worker and self._active_topic_worker.is_alive():
+                if self.topic_latest_only:
+                    self._pending_topic_trajectory = msg
+                    self.get_logger().debug(
+                        "Queued latest topic trajectory while previous one is active."
+                    )
+                else:
+                    self.get_logger().warn(
+                        "Ignoring topic trajectory because a previous one is active."
+                    )
+                return
 
-        self._active_topic_worker = threading.Thread(
-            target=self._execute_topic_trajectory,
-            args=(msg,),
-            daemon=True,
-        )
-        self._active_topic_worker.start()
+            self._pending_topic_trajectory = None
+            self._active_topic_worker = threading.Thread(
+                target=self._execute_topic_trajectory,
+                args=(msg,),
+                daemon=True,
+            )
+            self._active_topic_worker.start()
 
     def _execute_topic_trajectory(self, trajectory: JointTrajectory):
-        ok, message = self._execute_trajectory(trajectory, source="topic")
-        if ok:
-            self.get_logger().info(f"Topic trajectory completed: {message}")
-        else:
-            self.get_logger().error(f"Topic trajectory failed: {message}")
+        current = trajectory
+        while current is not None:
+            ok, message = self._execute_trajectory(
+                current,
+                source="topic",
+                wait_for_feedback=self.topic_state_feedback_required,
+                trajectory_mode=self.topic_trajectory_mode,
+                respect_trajectory_timing=self.topic_respect_trajectory_timing,
+            )
+            if ok:
+                self.get_logger().info(f"Topic trajectory completed: {message}")
+            else:
+                self.get_logger().error(f"Topic trajectory failed: {message}")
+
+            with self._topic_worker_lock:
+                current = self._pending_topic_trajectory
+                self._pending_topic_trajectory = None
+                if current is not None:
+                    self.get_logger().debug("Executing queued latest topic trajectory.")
 
     def _execute_trajectory(
         self,
         trajectory: JointTrajectory,
         source: str,
         goal_handle=None,
+        wait_for_feedback: Optional[bool] = None,
+        trajectory_mode: Optional[str] = None,
+        respect_trajectory_timing: Optional[bool] = None,
     ) -> Tuple[bool, str]:
         if not trajectory.points:
             return False, "Trajectory has no points."
@@ -771,7 +816,7 @@ class ArduinoTrajectoryBridge(Node):
         if unknown:
             return False, f"Trajectory contains unknown joints: {unknown}"
 
-        samples = self._build_samples(trajectory)
+        samples = self._build_samples(trajectory, trajectory_mode=trajectory_mode)
         if not samples:
             return False, "No trajectory samples selected for execution."
 
@@ -779,12 +824,16 @@ class ArduinoTrajectoryBridge(Node):
             return False, "Another trajectory is already executing."
 
         try:
+            if wait_for_feedback is None:
+                wait_for_feedback = self.state_feedback_required
+            if respect_trajectory_timing is None:
+                respect_trajectory_timing = self.respect_trajectory_timing
             start_time = time.monotonic()
             for sample_index, (sample_time, point) in enumerate(samples, start=1):
                 if goal_handle and goal_handle.is_cancel_requested:
                     return False, "Trajectory canceled."
 
-                if self.respect_trajectory_timing:
+                if respect_trajectory_timing:
                     self._sleep_until(start_time + sample_time, goal_handle)
                 elif sample_index > 1:
                     self._sleep_until(
@@ -815,7 +864,7 @@ class ArduinoTrajectoryBridge(Node):
                 )
                 sample_dt = max(0.0, sample_time - previous_sample_time)
                 if (
-                    not self.state_feedback_required
+                    not wait_for_feedback
                     and self.open_loop_joint_state_tracking
                 ):
                     self._apply_open_loop_joint_state(
@@ -839,7 +888,7 @@ class ArduinoTrajectoryBridge(Node):
                     feedback.error = self._make_error_point(joint_names, point.positions)
                     goal_handle.publish_feedback(feedback)
 
-            if self.state_feedback_required:
+            if wait_for_feedback:
                 final_positions = samples[-1][1].positions
                 if not self._wait_for_goal_positions(joint_names, final_positions):
                     return False, "Timed out waiting for Arduino state feedback to reach the final sample."
@@ -851,17 +900,18 @@ class ArduinoTrajectoryBridge(Node):
             self._trajectory_lock.release()
 
     def _build_samples(
-        self, trajectory: JointTrajectory
+        self, trajectory: JointTrajectory, trajectory_mode: Optional[str] = None
     ) -> List[Tuple[float, JointTrajectoryPoint]]:
         points = self._build_interpolation_points(
             trajectory.joint_names, trajectory.points
         )
+        mode = trajectory_mode or self.trajectory_mode
 
-        if self.trajectory_mode == "final_point":
+        if mode == "final_point":
             final_time = duration_to_seconds(points[-1].time_from_start)
             return [(final_time, points[-1])]
 
-        if self.trajectory_mode == "timed_points":
+        if mode == "timed_points":
             result: List[Tuple[float, JointTrajectoryPoint]] = []
             last_time = None
             for point in points:

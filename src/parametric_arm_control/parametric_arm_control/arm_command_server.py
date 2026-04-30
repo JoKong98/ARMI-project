@@ -65,6 +65,7 @@ class ArmCommandServer(Node):
                 "wrist_pitch_joint",
                 "wrist_yaw_joint",
                 "tool_roll_joint",
+                "gripper_finger_joint",
             ],
         )
 

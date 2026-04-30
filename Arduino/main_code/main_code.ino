@@ -18,16 +18,23 @@ const size_t MOTOR_COUNT = sizeof(MOTOR_IDS) / sizeof(MOTOR_IDS[0]);
 const int32_t CENTER_TICK = 2048;
 const float TICK_PER_DEG = 4096.0f / 360.0f;
 const float VEL_RAW_TO_DEG_PER_SEC = 0.229f * 6.0f;  // 1.374 deg/s per raw unit
+const int32_t ZERO_REPORT_SNAP_TICKS = 20;  // about 1.76 deg
 
 // joint zero offsets in tick
 int32_t zeroOffsetTick[MOTOR_COUNT] = {0,0,0,0,0,0,0,0,0};
+bool motorOnline[MOTOR_COUNT] = {false,false,false,false,false,false,false,false,false};
 
 // -------------------- Time-based profile settings --------------------
-const uint32_t HOME_MOVE_TIME_MS = 8000;
+const uint32_t HOME_MOVE_TIME_MS = 10000;
 const uint32_t HOME_ACC_TIME_MS  = 3000;
 
-const uint32_t RUN_MOVE_TIME_MS  = 3000;
-const uint32_t RUN_ACC_TIME_MS   = 300;
+const uint32_t RUN_MOVE_TIME_MS  = 5000;
+const uint32_t RUN_ACC_TIME_MS   = 3000;
+
+// Real hardware bring-up should never move immediately after reset. Keep the
+// arm holding its current posture first, then send "home" manually after status
+// looks sane.
+const bool AUTO_HOME_ON_BOOT = false;
 
 // -------------------- State streaming --------------------
 const uint32_t STREAM_INTERVAL_MS = 100;   // 10 Hz
@@ -36,13 +43,14 @@ uint32_t lastStreamMs = 0;
 
 // -------------------- State machine --------------------
 enum ControllerMode {
+  BOOT_HOLD,
   BOOT_HOMING,
   READY,
   RECOVERING,
   ESTOP
 };
 
-ControllerMode mode = BOOT_HOMING;
+ControllerMode mode = BOOT_HOLD;
 
 uint32_t homeStartMs = 0;
 bool homeCommandIssued = false;
@@ -53,6 +61,34 @@ bool recoverCommandIssued = false;
 // -------------------- Target handling --------------------
 float latestTargetDeg[MOTOR_COUNT] = {0,0,0,0,0,0,0,0,0};
 bool latestTargetDirty = false;
+
+// Per-motor command limits in Arduino degree units.
+// Motor 2 (shoulder pitch) and motor 4 (elbow pitch)
+// are one-sided in the current hardware layout, so negative commands are
+// clamped before converting to Dynamixel ticks. Keep this table aligned with
+// parametric_arm_control/config/arduino_bridge.yaml.
+const float MOTOR_MIN_DEG[MOTOR_COUNT] = {
+  -180.0f,   0.0f, -180.0f,   0.0f, -180.0f, -120.0f,  -90.0f, -180.0f,   0.0f
+};
+const float MOTOR_MAX_DEG[MOTOR_COUNT] = {
+   180.0f, 180.0f,  180.0f, 180.0f,  180.0f,  120.0f,   90.0f,  180.0f,  40.0f
+};
+
+// Per-motor software zero in Dynamixel single-turn ticks.
+// ID2 keeps 0 tick as zero because the current hardware already works there.
+// ID4 uses 1024 tick as software zero to avoid the 0/4096 wrap boundary that
+// caused a full-turn motion after power cycling.
+const int32_t MOTOR_ZERO_TICK[MOTOR_COUNT] = {
+  2048, 0, 2048, 1024, 2048, 2048, 2048, 2048, 2048
+};
+
+// Hardware joints must not use extended-position multi-turn semantics during
+// normal operation. After power cycling, extended position can reinterpret the
+// turn count and choose a full rotation path. Use OP_POSITION and keep joint
+// zero away from the 0/4096 boundary instead.
+const bool MOTOR_USE_EXTENDED_POSITION[MOTOR_COUNT] = {
+  false, false, false, false, false, false, false, false, false
+};
 
 // -------------------- ESTOP placeholder --------------------
 bool estopLatched = false;
@@ -72,14 +108,38 @@ int findMotorIndexById(uint8_t id) {
 }
 
 int32_t degToTick(size_t idx, float deg) {
-  float raw = CENTER_TICK + zeroOffsetTick[idx] + deg * TICK_PER_DEG;
-  if (raw < 0.0f) raw = 0.0f;
-  if (raw > 4095.0f) raw = 4095.0f;
+  if (deg < MOTOR_MIN_DEG[idx]) deg = MOTOR_MIN_DEG[idx];
+  if (deg > MOTOR_MAX_DEG[idx]) deg = MOTOR_MAX_DEG[idx];
+
+  float zeroTick = (float)MOTOR_ZERO_TICK[idx];
+  float raw = zeroTick + zeroOffsetTick[idx] + deg * TICK_PER_DEG;
+  if (!MOTOR_USE_EXTENDED_POSITION[idx]) {
+    if (raw < 0.0f) raw = 0.0f;
+    if (raw > 4095.0f) raw = 4095.0f;
+  }
   return (int32_t)(raw + 0.5f);
 }
 
-float tickToDeg(int32_t posTick) {
-  return (posTick - CENTER_TICK) * 360.0f / 4096.0f;
+float clampMotorDeg(size_t idx, float deg) {
+  if (deg < MOTOR_MIN_DEG[idx]) return MOTOR_MIN_DEG[idx];
+  if (deg > MOTOR_MAX_DEG[idx]) return MOTOR_MAX_DEG[idx];
+  return deg;
+}
+
+int32_t wrapDeltaTicks(int32_t delta) {
+  while (delta > 2048) delta -= 4096;
+  while (delta < -2048) delta += 4096;
+  return delta;
+}
+
+float tickToDeg(size_t idx, int32_t posTick) {
+  float zeroTick = (float)MOTOR_ZERO_TICK[idx];
+  int32_t delta = (int32_t)(posTick - zeroTick - zeroOffsetTick[idx]);
+  delta = wrapDeltaTicks(delta);
+  if (abs(delta) <= ZERO_REPORT_SNAP_TICKS) {
+    delta = 0;
+  }
+  return delta * 360.0f / 4096.0f;
 }
 
 float velRawToDegPerSec(int32_t velRaw) {
@@ -112,12 +172,15 @@ bool parseAnglesPayload(const String& payload, float outDeg[MOTOR_COUNT]) {
 // ============================================================
 
 void setTimeBasedProfile(uint8_t id, uint32_t moveTimeMs, uint32_t accTimeMs) {
+  int index = findMotorIndexById(id);
   dxl.torqueOff(id);
   delay(20);
 
-  // Single-turn position mode.
-  // If later you want wrap-safe continuous motion, change to OP_EXTENDED_POSITION.
-  dxl.setOperatingMode(id, OP_POSITION);
+  if (index >= 0 && MOTOR_USE_EXTENDED_POSITION[index]) {
+    dxl.setOperatingMode(id, OP_EXTENDED_POSITION);
+  } else {
+    dxl.setOperatingMode(id, OP_POSITION);
+  }
 
   // Drive Mode bit2 = 1 -> Time-based Profile
   uint8_t driveMode = dxl.readControlTableItem(DRIVE_MODE, id);
@@ -127,6 +190,12 @@ void setTimeBasedProfile(uint8_t id, uint32_t moveTimeMs, uint32_t accTimeMs) {
   dxl.writeControlTableItem(PROFILE_ACCELERATION, id, (int32_t)accTimeMs);
   dxl.writeControlTableItem(PROFILE_VELOCITY, id, (int32_t)moveTimeMs);
 
+  // Prevent a jump on torque enable by making the servo hold its current
+  // reported position before torque is turned on.
+  int32_t present = dxl.readControlTableItem(PRESENT_POSITION, id);
+  dxl.writeControlTableItem(GOAL_POSITION, id, present);
+  delay(10);
+
   dxl.torqueOn(id);
   delay(20);
 }
@@ -135,11 +204,13 @@ void configureAllMotorsTimeBased(uint32_t moveTimeMs, uint32_t accTimeMs) {
   for (size_t i = 0; i < MOTOR_COUNT; i++) {
     uint8_t id = MOTOR_IDS[i];
     if (dxl.ping(id)) {
+      motorOnline[i] = true;
       setTimeBasedProfile(id, moveTimeMs, accTimeMs);
       DEBUG_SERIAL.print("ID ");
       DEBUG_SERIAL.print(id);
       DEBUG_SERIAL.println(" configured");
     } else {
+      motorOnline[i] = false;
       DEBUG_SERIAL.print("ID ");
       DEBUG_SERIAL.print(id);
       DEBUG_SERIAL.println(" not found");
@@ -155,6 +226,7 @@ void sendAllGoalsFromDegArray(const float degs[MOTOR_COUNT]) {
   if (mode == ESTOP) return;
 
   for (size_t i = 0; i < MOTOR_COUNT; i++) {
+    if (!motorOnline[i]) continue;
     uint8_t id = MOTOR_IDS[i];
     int32_t goal = degToTick(i, degs[i]);
     dxl.writeControlTableItem(GOAL_POSITION, id, goal);
@@ -190,6 +262,7 @@ void printStatus() {
     int32_t hwErr  = dxl.readControlTableItem(HARDWARE_ERROR_STATUS, id);
     int32_t posTick = dxl.readControlTableItem(PRESENT_POSITION, id);
     int32_t velRaw  = dxl.readControlTableItem(PRESENT_VELOCITY, id);
+    int32_t homeOff = dxl.readControlTableItem(HOMING_OFFSET, id);
     int32_t drv     = dxl.readControlTableItem(DRIVE_MODE, id);
     int32_t opm     = dxl.readControlTableItem(OPERATING_MODE, id);
     int32_t acc     = dxl.readControlTableItem(PROFILE_ACCELERATION, id);
@@ -202,7 +275,11 @@ void printStatus() {
     DEBUG_SERIAL.print(" | hwErr=");
     DEBUG_SERIAL.print(hwErr);
     DEBUG_SERIAL.print(" | posDeg=");
-    DEBUG_SERIAL.print(tickToDeg(posTick), 3);
+    DEBUG_SERIAL.print(tickToDeg(i, posTick), 3);
+    DEBUG_SERIAL.print(" | posTick=");
+    DEBUG_SERIAL.print(posTick);
+    DEBUG_SERIAL.print(" | homingOffset=");
+    DEBUG_SERIAL.print(homeOff);
     DEBUG_SERIAL.print(" | velDegPerSec=");
     DEBUG_SERIAL.print(velRawToDegPerSec(velRaw), 3);
     DEBUG_SERIAL.print(" | driveMode=");
@@ -227,12 +304,22 @@ void streamState() {
     float velDegPerSec = 0.0f;
     int32_t err = -1;
 
+    if (!motorOnline[i]) {
+      DEBUG_SERIAL.print(",");
+      DEBUG_SERIAL.print(posDeg, 3);
+      DEBUG_SERIAL.print(",");
+      DEBUG_SERIAL.print(velDegPerSec, 3);
+      DEBUG_SERIAL.print(",");
+      DEBUG_SERIAL.print(err);
+      continue;
+    }
+
     // To keep loop lighter, skip ping here and directly try reading.
     int32_t posTick = dxl.readControlTableItem(PRESENT_POSITION, id);
     int32_t velRaw  = dxl.readControlTableItem(PRESENT_VELOCITY, id);
     int32_t hwErr   = dxl.readControlTableItem(HARDWARE_ERROR_STATUS, id);
 
-    posDeg = tickToDeg(posTick);
+    posDeg = tickToDeg(i, posTick);
     velDegPerSec = velRawToDegPerSec(velRaw);
     err = hwErr;
 
@@ -335,6 +422,7 @@ void handleRecovering() {
 
 void applyAnglesCommand(const String& payload) {
   float targetDeg[MOTOR_COUNT];
+  bool clamped = false;
 
   if (!parseAnglesPayload(payload, targetDeg)) {
     DEBUG_SERIAL.println("Parse error. Need 9 comma-separated angles.");
@@ -343,12 +431,24 @@ void applyAnglesCommand(const String& payload) {
 
   // Latest target overwrite. No reconfiguration here.
   for (size_t i = 0; i < MOTOR_COUNT; i++) {
-    latestTargetDeg[i] = targetDeg[i];
+    float safeDeg = clampMotorDeg(i, targetDeg[i]);
+    if (safeDeg != targetDeg[i]) {
+      clamped = true;
+    }
+    latestTargetDeg[i] = safeDeg;
   }
   latestTargetDirty = true;
 
   DEBUG_SERIAL.print("Queued angles: ");
   DEBUG_SERIAL.println(payload);
+  if (clamped) {
+    DEBUG_SERIAL.print("Constrained angles: ");
+    for (size_t i = 0; i < MOTOR_COUNT; i++) {
+      if (i > 0) DEBUG_SERIAL.print(",");
+      DEBUG_SERIAL.print(latestTargetDeg[i], 3);
+    }
+    DEBUG_SERIAL.println();
+  }
 }
 
 void printUsage() {
@@ -469,13 +569,20 @@ void setup() {
   DEBUG_SERIAL.println("=== DYNAMIXEL 9-axis time-based control + non-blocking FSM ===");
   printUsage();
 
-  startBootHoming();
+  if (AUTO_HOME_ON_BOOT) {
+    startBootHoming();
+  } else {
+    DEBUG_SERIAL.println("AUTO_HOME_ON_BOOT disabled. Holding current posture.");
+    enterReadyMode();
+  }
 }
 
 void loop() {
   handleSerialInput();
 
   switch (mode) {
+    case BOOT_HOLD:
+      break;
     case BOOT_HOMING:
       handleBootHoming();
       break;

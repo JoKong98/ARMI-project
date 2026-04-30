@@ -30,6 +30,19 @@ Headless launch for command/API testing:
 ros2 launch parametric_arm_moveit_config demo.launch.py use_rviz:=false
 ```
 
+Run the hardware CAD bring-up smoke test after editing URDF/SRDF, collision
+boxes, or named poses:
+
+```bash
+scripts/hardware-bringup-smoke.sh
+```
+
+To also launch headless MoveIt and execute representative named poses:
+
+```bash
+scripts/hardware-bringup-smoke.sh --named-poses
+```
+
 The demo launch keeps the tabletop collision object disabled by default while
 the Fusion CAD model and real base/table height are still being calibrated. The
 floor guard is kept lower than the old prototype value so it does not intersect

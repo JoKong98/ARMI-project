@@ -30,6 +30,40 @@ ros2 run parametric_arm_control arm_agent_client stop
 
 The CLI exits with code `0` when the service response has `success: True`, and `2` when the service returns `success: False`.
 
+For manual presentation or hardware bring-up, use the keyboard teleop node after
+the MoveIt stack and `arm_command_server` are running:
+
+```bash
+ros2 run parametric_arm_control keyboard_teleop --step-deg 5 --duration 1.0
+```
+
+Keys are paired per joint: `q/a`, `w/s`, `e/d`, `r/f`, `t/g`, `y/h`, `u/j`,
+`i/k`, and `o/l` for the gripper. Use `0` to send all joints to zero, `x` for
+`stop_motion`, `p` to print the local target, `z` to refresh from
+`/get_joint_angles`, `?` for help, and `Q` to quit. This is a demo/bring-up tool;
+small steps are recommended on real hardware.
+
+For endpoint-based teleoperation, start MoveIt Servo while the main MoveIt stack
+and Arduino bridge are already running:
+
+```bash
+ros2 run parametric_arm_control arm_agent_client named ready --duration 5.0
+ros2 launch parametric_arm_moveit_config servo.launch.py
+ros2 run parametric_arm_control servo_twist_keyboard \
+  --linear-speed 0.025 \
+  --angular-speed 0.20 \
+  --pulse-sec 0.20
+```
+
+This publishes `geometry_msgs/msg/TwistStamped` to
+`/servo_node/delta_twist_cmds`. Servo converts the endpoint jog into
+`/arm_controller/joint_trajectory`, so the same Arduino bridge can execute it.
+Use `w/s`, `a/d`, `r/f` for XYZ translation, `u/j`, `i/k`, `o/l` for endpoint
+rotation, `c` to toggle the command frame between `base_link` and
+`gripper_tcp_link`, space for zero twist, and `Q` to quit.
+Avoid starting Servo from the all-zero `home` pose; it is close to a straight-arm
+singularity and Servo will decelerate heavily or refuse motion.
+
 For manual demos before the perception agent exists, start the MTC service mode
 and open the small GUI:
 

@@ -106,7 +106,7 @@
     camera_mount_z:=0.060
     camera_mount_roll:=0.0
     camera_mount_pitch:=0.0
-    camera_mount_yaw:=0.0
+    camera_mount_yaw:=1.5707
     realsense_base_link:=camera_link
     base_height:=0.080
     upper_arm_radius:=0.025
@@ -312,7 +312,10 @@
 
     <link name="gripper_mount_link">
       <xacro:mesh_visual_collision mesh="7dof_gripper_dummy_v1_1.stl" origin_xyz="-0.0003 -0.032 -0.1117" />
-      <xacro:box_collision xyz="-0.009 0.037 0" size="0.076 0.125 0.036" />
+      <!-- The gripper-side CAD is still a placeholder. Keep its visual full-size,
+           but use a compact collision envelope so the dummy tool adapter does
+           not dominate arm self-collision checks before the real gripper exists. -->
+      <xacro:box_collision xyz="-0.009 0.025 0" size="0.060 0.075 0.032" />
       <xacro:arm_inertial mass="0.536" ixx="0.000447" iyy="0.000459" izz="0.000816" xyz="-0.014647 0.00701 0" />
     </link>
 
@@ -327,7 +330,7 @@
 
       <link name="gripper_palm_link">
         <xacro:mesh_visual_collision mesh="8dof_gripper_v1_1.stl" origin_xyz="-0.0243 -0.014 -0.1317" />
-        <xacro:box_collision xyz="0.010 0.056 -0.018" size="0.040 0.120 0.040" />
+        <xacro:box_collision xyz="0.012 0.044 -0.018" size="0.032 0.080 0.032" />
         <xacro:arm_inertial mass="0.120" ixx="0.000181" iyy="0.000059" izz="0.000142" xyz="0.015574 0.036882 -0.018" />
       </link>
 
@@ -371,7 +374,7 @@
         <child link="d435if_mount_link" />
         <origin
           xyz="${camera_mount_x} ${camera_mount_y} ${camera_mount_z}"
-          rpy="${camera_mount_roll} ${camera_mount_pitch} ${camera_mount_yaw}" />
+          rpy="${camera_mount_roll} ${camera_mount_pitch} 1.5707" />
       </joint>
 
       <link name="d435if_mount_link">

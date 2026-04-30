@@ -1,6 +1,10 @@
 trajectory_execution:
-  allowed_execution_duration_scaling: 1.2
-  allowed_goal_duration_margin: 0.5
+  # Real Dynamixel execution is intentionally slower than MoveIt's default
+  # time parameterization while the Arduino owns the low-level time-based
+  # profile. Keep this generous enough for 3 s profile moves after the final
+  # sampled command.
+  allowed_execution_duration_scaling: 3.0
+  allowed_goal_duration_margin: 5.0
   allowed_start_tolerance: 0.01
   execution_duration_monitoring: true
 

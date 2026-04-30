@@ -11,9 +11,11 @@ max_expected_latency: 0.1
 
 command_in_type: "speed_units"
 scale:
-  linear: 0.05
-  rotational: 0.3
+  linear: 0.03
+  rotational: 0.18
   joint: 0.25
+
+incoming_command_timeout: 0.5
 
 command_out_type: trajectory_msgs/JointTrajectory
 publish_joint_positions: true
@@ -28,10 +30,14 @@ check_octomap_collisions: false
 
 move_group_name: arm
 
-lower_singularity_threshold: 10.0
-hard_stop_singularity_threshold: 30.0
-leaving_singularity_threshold_multiplier: 2.0
-joint_limit_margins: [0.12]
+# Hardware bring-up / presentation mode:
+# the current 8DOF CAD-derived chain often reports a very high Jacobian
+# condition number even in usable postures. Keep keyboard speeds low and relax
+# the singularity thresholds so Servo can be used as a short-range jog tool.
+lower_singularity_threshold: 1000.0
+hard_stop_singularity_threshold: 2000.0
+leaving_singularity_threshold_multiplier: 1.0
+joint_limit_margins: [0.04]
 
 cartesian_command_in_topic: ~/delta_twist_cmds
 joint_command_in_topic: ~/delta_joint_cmds

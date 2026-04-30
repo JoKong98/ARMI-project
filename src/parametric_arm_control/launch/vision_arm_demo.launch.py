@@ -114,15 +114,26 @@ def generate_launch_description():
     )
     arduino_command_interval_sec_arg = DeclareLaunchArgument(
         "arduino_command_interval_sec",
-        default_value="1.0",
-        description="Minimum interval between Arduino angles commands.",
+        default_value="0.2",
+        description=(
+            "Minimum interval between Arduino angles commands. Lower values make "
+            "MoveIt trajectories smoother by reducing stop-and-go waypoint motion."
+        ),
+    )
+    arduino_goal_completion_timeout_sec_arg = DeclareLaunchArgument(
+        "arduino_goal_completion_timeout_sec",
+        default_value="6.0",
+        description=(
+            "Seconds to wait for Arduino state feedback after the final sampled "
+            "command. Keep this longer than the Arduino time-based move profile."
+        ),
     )
     arduino_state_feedback_required_arg = DeclareLaunchArgument(
         "arduino_state_feedback_required",
-        default_value="true",
+        default_value="false",
         description=(
-            "Require Arduino state stream packets before accepting trajectory goals. "
-            "Set false for pre-assembly open-loop motor smoke tests."
+            "Require Arduino state stream packets and final-position feedback before "
+            "accepting trajectory goals. Default false for hardware bring-up demos."
         ),
     )
     arduino_ready_state_packets_required_arg = DeclareLaunchArgument(
@@ -466,6 +477,9 @@ def generate_launch_description():
             "arduino_dry_run": LaunchConfiguration("arduino_dry_run"),
             "arduino_trajectory_mode": LaunchConfiguration("arduino_trajectory_mode"),
             "arduino_command_interval_sec": LaunchConfiguration("arduino_command_interval_sec"),
+            "arduino_goal_completion_timeout_sec": LaunchConfiguration(
+                "arduino_goal_completion_timeout_sec"
+            ),
             "arduino_state_feedback_required": LaunchConfiguration("arduino_state_feedback_required"),
             "arduino_ready_state_packets_required": LaunchConfiguration("arduino_ready_state_packets_required"),
             "arduino_use_joint_offsets": LaunchConfiguration("arduino_use_joint_offsets"),
@@ -658,6 +672,7 @@ def generate_launch_description():
             arduino_dry_run_arg,
             arduino_trajectory_mode_arg,
             arduino_command_interval_sec_arg,
+            arduino_goal_completion_timeout_sec_arg,
             arduino_state_feedback_required_arg,
             arduino_ready_state_packets_required_arg,
             arduino_use_joint_offsets_arg,

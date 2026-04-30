@@ -27,7 +27,7 @@
   <xacro:arg name="camera_mount_z" default="0.060" />
   <xacro:arg name="camera_mount_roll" default="0.0" />
   <xacro:arg name="camera_mount_pitch" default="0.0" />
-  <xacro:arg name="camera_mount_yaw" default="0.0" />
+  <xacro:arg name="camera_mount_yaw" default="1.5707" />
   <xacro:arg name="realsense_base_link" default="camera_link" />
 
   <xacro:include filename="$(find parametric_arm_description)/urdf/parametric_arm_macro.xacro" />
