@@ -1,6 +1,11 @@
 package com.armi.project.common.exception;
 
 import com.armi.project.domain.bedstation.repository.BedStationRepository;
+import com.armi.project.domain.mission.repository.MissionRepository;
+import com.armi.project.domain.nursecall.repository.NurseCallRepository;
+import com.armi.project.domain.patient.repository.PatientRepository;
+import com.armi.project.domain.robot.repository.RobotRepository;
+import com.armi.project.domain.session.repository.SessionRepository;
 import com.armi.project.domain.tablet.repository.TabletRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -32,6 +37,21 @@ class GlobalExceptionHandlerTest {
 
 	@MockitoBean
 	BedStationRepository bedStationRepository;
+
+	@MockitoBean
+	MissionRepository missionRepository;
+
+	@MockitoBean
+	NurseCallRepository nurseCallRepository;
+
+	@MockitoBean
+	PatientRepository patientRepository;
+
+	@MockitoBean
+	RobotRepository robotRepository;
+
+	@MockitoBean
+	SessionRepository sessionRepository;
 
 	@Autowired
 	void setUp(WebApplicationContext context) {
