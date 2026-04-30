@@ -120,6 +120,40 @@ def evaluate_expected(
         if tool not in _loop_meta(data).get("usedTools", []):
             failures.append(f"used tool missing: {tool}")
 
+    for node_name in expected.get("loopTraceContains", []):
+        if node_name not in _loop_meta(data).get("loopTrace", []):
+            failures.append(f"loopTrace node missing: {node_name}")
+
+    if "responseGenerationMode" in expected:
+        _expect_equal(
+            failures,
+            "responseGenerationMode",
+            _loop_meta(data).get("responseGenerationMode"),
+            expected["responseGenerationMode"],
+        )
+
+    if "responseModelUsedRequired" in expected:
+        response_model_used = _loop_meta(data).get("responseModelUsed")
+        if bool(expected["responseModelUsedRequired"]) and not response_model_used:
+            failures.append("responseModelUsed is required")
+
+    if "responseTimeoutFallbackUsed" in expected:
+        _expect_equal(
+            failures,
+            "responseTimeoutFallbackUsed",
+            bool(_loop_meta(data).get("responseTimeoutFallbackUsed")),
+            bool(expected["responseTimeoutFallbackUsed"]),
+        )
+
+    if "llmCallCountMin" in expected:
+        llm_call_count = int(_loop_meta(data).get("llmCallCount") or 0)
+        if llm_call_count < int(expected["llmCallCountMin"]):
+            failures.append(
+                f"llmCallCount: expected >= {expected['llmCallCountMin']}, got {llm_call_count}"
+            )
+
+    _expect_response_model_for_successful_action(failures, data, expected)
+
     if expected.get("responseTextRequired") and not str(data.get("responseText") or "").strip():
         failures.append("responseText is required")
 
@@ -183,6 +217,29 @@ def evaluate_expected(
         "reason": reason,
         "failures": failures,
     }
+
+
+def _expect_response_model_for_successful_action(
+    failures: list[str],
+    data: dict[str, Any],
+    expected: dict[str, Any],
+) -> None:
+    if expected.get("agentState") != "SUCCESS":
+        return
+    if not expected.get("requiredActionTypes"):
+        return
+
+    loop_meta = _loop_meta(data)
+    loop_trace = loop_meta.get("loopTrace", [])
+    if "final_answer" not in loop_trace:
+        failures.append("successful action response must pass final_answer")
+    if loop_meta.get("responseGenerationMode") != "RESPONSE_MODEL":
+        failures.append(
+            "successful action response must use response model "
+            f"(got {loop_meta.get('responseGenerationMode')!r})"
+        )
+    if loop_meta.get("responseTimeoutFallbackUsed") is True:
+        failures.append("successful action response fell back to template after response timeout")
 
 
 def _expect_equal(failures: list[str], key: str, actual: Any, expected: Any) -> None:

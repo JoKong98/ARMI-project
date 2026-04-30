@@ -72,12 +72,29 @@ def main() -> None:
                 "actionPlan": data["actionPlan"],
                 "payload": data["payload"],
                 "loopMeta": {
+                    "loopCount": data["loopMeta"]["loopCount"],
                     "usedTools": data["loopMeta"]["usedTools"],
                     "finalReason": data["loopMeta"]["finalReason"],
                     "finalReasonDetail": data["loopMeta"].get("finalReasonDetail"),
                     "loopTrace": data["loopMeta"]["loopTrace"],
                     "targetObjectValidation": data["loopMeta"]["targetObjectValidation"],
                     "policyDecision": data["loopMeta"]["policyDecision"],
+                    "llmCallCount": data["loopMeta"]["llmCallCount"],
+                    "runtimeToolCallCount": data["loopMeta"]["runtimeToolCallCount"],
+                    "responseGenerationMode": data["loopMeta"]["responseGenerationMode"],
+                    "responseModelUsed": data["loopMeta"]["responseModelUsed"],
+                    "responseModelElapsedMs": data["loopMeta"]["responseModelElapsedMs"],
+                    "responseTimeoutFallbackUsed": data["loopMeta"][
+                        "responseTimeoutFallbackUsed"
+                    ],
+                    "latency": {
+                        "finalAnswerLlmMs": data["loopMeta"]["latency"].get(
+                            "finalAnswerLlmMs"
+                        ),
+                        "responseModelElapsedMs": data["loopMeta"]["latency"].get(
+                            "responseModelElapsedMs"
+                        ),
+                    },
                 },
                 "elapsed_ms": int((time.perf_counter() - started) * 1000),
                 **assessment,
