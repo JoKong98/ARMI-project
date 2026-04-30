@@ -44,15 +44,20 @@ public class TabletHomeFacade {
 		boolean hasActiveNurseCall = nurseCallService.hasActiveNurseCall(context.patientId());
 
 		return tabletHomeConverter.toResponse(
-			tabletId,
 			context.patientId(),
+			null,
 			context.bedStationId(),
+			tabletId,
+			null,
+			null,
 			context.robotId(),
+			null,
 			robotAvailable,
+			false,
+			VoiceState.IDLE,
 			hasActiveSession,
 			hasActiveMission,
-			hasActiveNurseCall,
-			VoiceState.IDLE
+			hasActiveNurseCall
 		);
 	}
 }

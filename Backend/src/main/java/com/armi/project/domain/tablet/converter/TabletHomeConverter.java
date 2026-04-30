@@ -9,26 +9,36 @@ import com.armi.project.domain.tablet.entity.VoiceState;
 public class TabletHomeConverter {
 
 	public TabletHomeResponse toResponse(
-		String tabletId,
 		Long patientId,
+		String patientName,
 		Long bedStationId,
+		String tabletId,
+		String roomCode,
+		String bedNumber,
 		String robotId,
+		String robotStatus,
 		boolean robotAvailable,
+		boolean voiceRegistered,
+		VoiceState voiceState,
 		boolean hasActiveSession,
 		boolean hasActiveMission,
-		boolean hasActiveNurseCall,
-		VoiceState voiceState
+		boolean hasActiveNurseCall
 	) {
 		return new TabletHomeResponse(
 			patientId,
+			patientName,
 			bedStationId,
 			tabletId,
+			roomCode,
+			bedNumber,
 			robotId,
+			robotStatus,
 			robotAvailable,
+			voiceRegistered,
+			voiceState.name(),
 			hasActiveSession,
 			hasActiveMission,
-			hasActiveNurseCall,
-			voiceState.name()
+			hasActiveNurseCall
 		);
 	}
 }
