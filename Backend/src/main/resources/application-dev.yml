@@ -5,11 +5,23 @@ spring:
     password: ${DB_PASSWORD:change-me}
     driver-class-name: org.postgresql.Driver
 
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
   data:
     redis:
       host: ${REDIS_HOST:redis}
       port: ${REDIS_PORT:6379}
       password: ${REDIS_PASSWORD:change-me}
+
+app:
+  jwt:
+    secret: ${JWT_SECRET:change-me}
+    tablet-expiration-seconds: ${JWT_TABLET_EXPIRATION_SECONDS:86400}
+    staff-expiration-seconds: ${JWT_STAFF_EXPIRATION_SECONDS:86400}
+  tablet-setup:
+    setup-password: ${TABLET_SETUP_PASSWORD:change-me}
 
 management:
   endpoints:
