@@ -1,11 +1,14 @@
 package com.armi.project.common.config;
 
+import com.armi.project.domain.bedstation.repository.BedStationRepository;
+import com.armi.project.domain.tablet.repository.TabletRepository;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
@@ -21,6 +24,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class CorsConfigTest {
 
 	private MockMvc mockMvc;
+
+	@MockitoBean
+	TabletRepository tabletRepository;
+
+	@MockitoBean
+	BedStationRepository bedStationRepository;
 
 	@Autowired
 	void setUp(WebApplicationContext context) {
