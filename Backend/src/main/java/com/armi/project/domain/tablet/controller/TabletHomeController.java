@@ -39,15 +39,20 @@ public class TabletHomeController {
 					{
 					  "success": true,
 					  "data": {
-					    "patientId": 1,
-					    "bedStationId": 1,
-					    "tabletId": "TAB-01",
-					    "robotId": "RB-01",
+					    "patientId": 101,
+					    "patientName": "김범석",
+					    "bedStationId": 12,
+					    "tabletId": "TAB-05",
+					    "roomCode": "301",
+					    "bedNumber": "1",
+					    "robotId": "RB-02",
+					    "robotStatus": "ACTIVE",
 					    "robotAvailable": true,
+					    "voiceRegistered": false,
+					    "voiceState": "IDLE",
 					    "hasActiveSession": false,
 					    "hasActiveMission": false,
-					    "hasActiveNurseCall": false,
-					    "voiceState": "IDLE"
+					    "hasActiveNurseCall": false
 					  }
 					}
 					""")
@@ -55,7 +60,11 @@ public class TabletHomeController {
 		),
 		@io.swagger.v3.oas.annotations.responses.ApiResponse(
 			responseCode = "401",
-			description = "인증이 필요하거나 유효하지 않은 토큰"
+			description = "인증 정보가 없거나 유효하지 않은 토큰"
+		),
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(
+			responseCode = "403",
+			description = "요청 태블릿과 인증 토큰의 태블릿 정보가 일치하지 않음"
 		),
 		@io.swagger.v3.oas.annotations.responses.ApiResponse(
 			responseCode = "404",
