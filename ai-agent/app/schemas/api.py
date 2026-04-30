@@ -66,6 +66,7 @@ class LoopMeta(CamelModel):
     response_generation_mode: str | None = None
     response_model_elapsed_ms: int = 0
     response_timeout_fallback_used: bool = False
+    response_fallback_reason: str | None = None
     detected_intent: str | None = None
     target_object_validation: str | None = None
     policy_decision: str | None = None
@@ -158,6 +159,7 @@ def response_from_state(state: dict[str, Any]) -> AgentPlanResponse:
                 "response_timeout_fallback_used": state.get(
                     "response_timeout_fallback_used", False
                 ),
+                "response_fallback_reason": state.get("response_fallback_reason"),
                 "detected_intent": state.get("detected_intent"),
                 "target_object_validation": state.get("target_object_validation"),
                 "policy_decision": _policy_decision(state),

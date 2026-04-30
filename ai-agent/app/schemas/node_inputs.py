@@ -45,10 +45,22 @@ class ReflectionInput(CamelModel):
 
 
 class FinalAnswerInput(CamelModel):
+    utterance: str
+    task_type: str
     intent: str
+    agent_state: str
     problem_definition: str
-    response_draft: str | None = None
+    target_object: str | None = None
+    staff_message: str | None = None
+    call_reason: str | None = None
+    system_command: str | None = None
     search_summary: str | None = None
     action_summary: str | None = None
+    action_plan_summary: dict[str, Any] = Field(default_factory=dict)
+    payload_summary: dict[str, Any] = Field(default_factory=dict)
+    draft_response_text: str | None = None
+    response_goal: str
+    execution_boundary: str
+    safety_constraints: list[str] = Field(default_factory=list)
     error_code: str | None = None
     urgency: str = "NORMAL"

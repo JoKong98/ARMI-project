@@ -18,9 +18,11 @@ from app.builders.fast_path_builder import (
 )
 from app.builders.payload_builder import build_payloads
 from app.builders.response_builder import (
+    BANNED_COMPLETION_CLAIMS,
     build_info_answer_draft,
     build_response_text,
     safe_response_text,
+    unwrap_response_text,
 )
 from app.clients.llm_client import LLMJsonParseError
 from app.config import AgentDependencies
@@ -101,6 +103,9 @@ LIGHT_PATH_CONTEXT_REFERENCE_DELIVERY = "CONTEXT_REFERENCE_DELIVERY"
 RESPONSE_MODE_DETERMINISTIC = "DETERMINISTIC"
 RESPONSE_MODE_RESPONSE_MODEL = "RESPONSE_MODEL"
 RESPONSE_MODE_FALLBACK_TEMPLATE = "FALLBACK_TEMPLATE"
+RESPONSE_FALLBACK_EMPTY = "EMPTY_RESPONSE"
+RESPONSE_FALLBACK_BANNED_PHRASE = "BANNED_PHRASE_IN_RESPONSE"
+RESPONSE_FALLBACK_MODEL_ERROR = "RESPONSE_MODEL_ERROR_OR_TIMEOUT"
 
 
 def _camel_to_snake(value: str) -> str:
@@ -1867,37 +1872,44 @@ class GraphNodes:
         timeout_fallback_used = False
         llm_latency = 0
         llm_update: dict[str, int] = {}
+        fallback_reason: str | None = None
+        raw_response_text: str | None = None
+        final_answer_input = build_final_answer_input(state)
+        prompt_payload = {
+            **final_answer_input.model_dump(
+                mode="json",
+                by_alias=True,
+                exclude_none=True,
+            ),
+            "fallbackResponseText": fallback_response_text,
+        }
+        prompt_messages = build_json_messages(FINAL_ANSWER_PROMPT, prompt_payload)
 
         try:
             llm_start = time.perf_counter()
             response_text = self._call_async_with_timeout(
                 response_client.complete_text,
                 self.dependencies.settings.response_model_timeout_seconds,
-                build_json_messages(
-                    FINAL_ANSWER_PROMPT,
-                    {
-                        **build_final_answer_input(state).model_dump(
-                            mode="json",
-                            by_alias=True,
-                            exclude_none=True,
-                        ),
-                        "fallbackResponseText": fallback_response_text,
-                    },
-                ),
+                prompt_messages,
             )
+            raw_response_text = response_text
             llm_latency = self._elapsed_ms(llm_start)
             llm_update = self._llm_count_update(state)
+            response_text, fallback_reason = self._post_process_response_model_output(
+                response_text,
+                fallback_response_text,
+                max_sentences=2,
+            )
+            if fallback_reason:
+                response_mode = RESPONSE_MODE_FALLBACK_TEMPLATE
         except Exception:
             llm_latency = self._elapsed_ms(llm_start)
             llm_update = self._llm_count_update(state)
             response_text = fallback_response_text
             response_mode = RESPONSE_MODE_FALLBACK_TEMPLATE
             timeout_fallback_used = True
+            fallback_reason = RESPONSE_FALLBACK_MODEL_ERROR
 
-        response_text = self._limit_sentences(
-            self._safe_response_text(response_text, fallback_response_text),
-            max_sentences=2,
-        )
         latency_update = {
             "finalAnswerLlmMs": llm_latency,
             "responseModelElapsedMs": llm_latency,
@@ -1913,6 +1925,11 @@ class GraphNodes:
                 "response_generation_mode": response_mode,
                 "response_model_elapsed_ms": llm_latency,
                 "response_timeout_fallback_used": timeout_fallback_used,
+                "response_fallback_reason": fallback_reason,
+                "final_answer_input": prompt_payload,
+                "final_answer_prompt": self._prompt_debug_text(prompt_messages),
+                "final_answer_raw_output": raw_response_text,
+                "post_processed_response_text": response_text,
                 "latency": latency_update,
             },
             "finalAnswerLlmMs",
@@ -2168,6 +2185,7 @@ class GraphNodes:
             "response_generation_mode": final_state.get("response_generation_mode"),
             "response_model_elapsed_ms": final_state.get("response_model_elapsed_ms"),
             "response_timeout_fallback_used": final_state.get("response_timeout_fallback_used"),
+            "response_fallback_reason": final_state.get("response_fallback_reason"),
             "continue_loop": False,
             "loop_count": min(
                 state.get("loop_count", 0),
@@ -2360,6 +2378,32 @@ class GraphNodes:
     @staticmethod
     def _safe_response_text(response_text: Any, fallback_response_text: str) -> str:
         return safe_response_text(response_text, fallback_response_text)
+
+    def _post_process_response_model_output(
+        self,
+        response_text: Any,
+        fallback_response_text: str,
+        *,
+        max_sentences: int,
+    ) -> tuple[str, str | None]:
+        if not isinstance(response_text, str):
+            return fallback_response_text, RESPONSE_FALLBACK_EMPTY
+
+        cleaned = unwrap_response_text(response_text).strip()
+        if not cleaned:
+            return fallback_response_text, RESPONSE_FALLBACK_EMPTY
+
+        if any(claim in cleaned for claim in BANNED_COMPLETION_CLAIMS):
+            return fallback_response_text, RESPONSE_FALLBACK_BANNED_PHRASE
+
+        return self._limit_sentences(cleaned, max_sentences=max_sentences), None
+
+    @staticmethod
+    def _prompt_debug_text(messages: list[dict[str, str]]) -> str:
+        return "\n\n".join(
+            f"{message.get('role', 'unknown')}:\n{message.get('content', '')}"
+            for message in messages
+        )
 
     @staticmethod
     def _client_model_name(client: Any) -> str | None:

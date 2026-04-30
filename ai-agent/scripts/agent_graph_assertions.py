@@ -124,12 +124,24 @@ def evaluate_expected(
         if node_name not in _loop_meta(data).get("loopTrace", []):
             failures.append(f"loopTrace node missing: {node_name}")
 
+    for node_name in expected.get("loopTraceNotContains", []):
+        if node_name in _loop_meta(data).get("loopTrace", []):
+            failures.append(f"loopTrace node should be absent: {node_name}")
+
     if "responseGenerationMode" in expected:
         _expect_equal(
             failures,
             "responseGenerationMode",
             _loop_meta(data).get("responseGenerationMode"),
             expected["responseGenerationMode"],
+        )
+
+    if "responseModelUsed" in expected:
+        _expect_equal(
+            failures,
+            "responseModelUsed",
+            _loop_meta(data).get("responseModelUsed"),
+            expected["responseModelUsed"],
         )
 
     if "responseModelUsedRequired" in expected:
@@ -145,6 +157,14 @@ def evaluate_expected(
             bool(expected["responseTimeoutFallbackUsed"]),
         )
 
+    if "responseFallbackReason" in expected:
+        _expect_equal(
+            failures,
+            "responseFallbackReason",
+            _loop_meta(data).get("responseFallbackReason"),
+            expected["responseFallbackReason"],
+        )
+
     if "llmCallCountMin" in expected:
         llm_call_count = int(_loop_meta(data).get("llmCallCount") or 0)
         if llm_call_count < int(expected["llmCallCountMin"]):
@@ -153,6 +173,7 @@ def evaluate_expected(
             )
 
     _expect_response_model_for_successful_action(failures, data, expected)
+    _expect_deterministic_policy_block_path(failures, data, expected)
 
     if expected.get("responseTextRequired") and not str(data.get("responseText") or "").strip():
         failures.append("responseText is required")
@@ -240,6 +261,31 @@ def _expect_response_model_for_successful_action(
         )
     if loop_meta.get("responseTimeoutFallbackUsed") is True:
         failures.append("successful action response fell back to template after response timeout")
+
+
+def _expect_deterministic_policy_block_path(
+    failures: list[str],
+    data: dict[str, Any],
+    expected: dict[str, Any],
+) -> None:
+    if expected.get("agentState") != "POLICY_BLOCKED":
+        return
+
+    loop_meta = _loop_meta(data)
+    loop_trace = loop_meta.get("loopTrace", [])
+    if loop_meta.get("responseGenerationMode") != "DETERMINISTIC":
+        failures.append(
+            "policy blocked response must stay deterministic "
+            f"(got {loop_meta.get('responseGenerationMode')!r})"
+        )
+    if loop_meta.get("responseModelUsed") is not None:
+        failures.append("policy blocked response must not use a response model")
+    if "final_answer" in loop_trace:
+        failures.append("policy blocked response must not pass final_answer")
+    if _action_plan(data) != []:
+        failures.append("policy blocked response must not include actionPlan")
+    if not _all_execution_payloads_null(data):
+        failures.append("policy blocked response must not include execution payloads")
 
 
 def _expect_equal(failures: list[str], key: str, actual: Any, expected: Any) -> None:

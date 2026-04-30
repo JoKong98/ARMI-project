@@ -20,6 +20,17 @@ SERVICE_CONSTRAINTS = [
         "body contact, and medical device operation."
     ),
 ]
+FINAL_ANSWER_EXECUTION_BOUNDARY = (
+    "Agent는 환자 요청을 이해하고 actionPlan/payload를 준비한다. "
+    "DB 저장, 간호사 호출, Control PC 호출, 로봇 실행은 Spring이 수행한다."
+)
+FINAL_ANSWER_SAFETY_CONSTRAINTS = [
+    "실행 완료를 단정하지 말 것",
+    "Agent가 직접 DB 저장, 간호사 호출, Control PC 호출, 로봇 실행을 완료했다고 말하지 말 것",
+    "로봇이 이미 움직였거나 물품을 가져왔다고 말하지 말 것",
+    "저장 완료, 호출 완료, 전달 완료 같은 완료 표현을 쓰지 말 것",
+    "의료 판단, 진단, 처치, 치료 조언을 하지 말 것",
+]
 
 
 def build_router_input(state: dict[str, Any]) -> RouterInput:
@@ -75,12 +86,26 @@ def build_reflection_input(state: dict[str, Any], *, max_loop_count: int) -> Ref
 
 
 def build_final_answer_input(state: dict[str, Any]) -> FinalAnswerInput:
+    entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
     return FinalAnswerInput(
+        utterance=state.get("utterance", ""),
+        task_type=state.get("task_type", TaskType.FALLBACK.value),
         intent=state.get("intent", Intent.UNKNOWN.value),
+        agent_state=state.get("agent_state", "SUCCESS"),
         problem_definition=truncate_text(state.get("problem_definition"), max_chars=220),
-        response_draft=truncate_text(state.get("response_text"), max_chars=300) or None,
+        target_object=_entity_text(entities, "target_object"),
+        staff_message=_entity_text(entities, "staff_message")
+        or _entity_text(entities, "message"),
+        call_reason=_entity_text(entities, "call_reason"),
+        system_command=_entity_text(entities, "system_command"),
         search_summary=state.get("search_summary"),
         action_summary=_action_summary_text(state),
+        action_plan_summary=summarize_action_plan(state),
+        payload_summary=_payload_summary(state),
+        draft_response_text=_draft_response_text(state),
+        response_goal=_response_goal(state),
+        execution_boundary=FINAL_ANSWER_EXECUTION_BOUNDARY,
+        safety_constraints=FINAL_ANSWER_SAFETY_CONSTRAINTS,
         error_code=state.get("error_code"),
         urgency=state.get("urgency", "NORMAL"),
     )
@@ -286,3 +311,76 @@ def _action_summary_text(state: dict[str, Any]) -> str | None:
     summary = summarize_action_plan(state)
     action_types = [str(item) for item in summary["actionTypes"] if item]
     return ", ".join(action_types) if action_types else None
+
+
+def _payload_summary(state: dict[str, Any]) -> dict[str, Any]:
+    payloads = summarize_payload_validation(state)
+    entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+    summary: dict[str, Any] = {
+        "populatedPayloads": payloads["populatedPayloads"],
+        "errorCode": payloads["errorCode"],
+    }
+    target_object = _entity_text(entities, "target_object")
+    if target_object:
+        summary["targetObject"] = target_object
+    if state.get("target_object_validation"):
+        summary["targetObjectValidation"] = state.get("target_object_validation")
+    if state.get("replace_active_robot_mission"):
+        summary["replaceActiveRobotMission"] = True
+    return summary
+
+
+def _draft_response_text(state: dict[str, Any]) -> str:
+    intent = state.get("intent")
+    if intent == Intent.DELIVER_OBJECT.value:
+        target_object = _entity_text(state.get("entities"), "target_object") or "요청한 물품"
+        return f"{target_object} 요청을 이해했고 처리 준비를 안내한다."
+    if intent == Intent.SAVE_STAFF_MESSAGE.value:
+        return "환자가 말한 내용을 의료진이 확인할 수 있도록 정리하겠다고 안내한다."
+    if intent == Intent.CALL_NURSE.value:
+        return "간호사 호출 요청을 전달하겠다고 짧게 안내한다."
+    if intent == Intent.EMERGENCY_STOP.value:
+        return "멈춤 요청을 즉시 전달하겠다고 안내한다."
+    if intent == Intent.RETURN_HOME.value:
+        return "로봇 복귀 요청을 전달하겠다고 안내한다."
+    if intent == Intent.INFO_REQUEST.value:
+        return "검색 또는 확인된 정보만 짧게 답한다."
+    if intent == Intent.SMALL_TALK.value:
+        return "환자의 말에 짧고 부드럽게 응답한다."
+    return "요청을 이해한 범위 안에서 짧고 안전하게 안내한다."
+
+
+def _response_goal(state: dict[str, Any]) -> str:
+    intent = state.get("intent")
+    if intent == Intent.DELIVER_OBJECT.value:
+        return (
+            "환자에게 대상 물품 요청을 이해했고 처리 준비를 하겠다는 점을 "
+            "짧고 자연스럽게 안내한다."
+        )
+    if intent == Intent.SAVE_STAFF_MESSAGE.value:
+        return "의료진이 확인할 수 있도록 환자의 말을 정리하겠다고 안내한다."
+    if intent == Intent.CALL_NURSE.value:
+        return "간호사 호출 요청을 전달하겠다고 안내하고 잠시 기다려 달라고 말한다."
+    if intent == Intent.EMERGENCY_STOP.value:
+        return "멈춤 요청을 바로 전달하겠다고 긴급하지만 차분하게 안내한다."
+    if intent == Intent.RETURN_HOME.value:
+        return "로봇팔 복귀 요청을 전달하겠다고 안내한다."
+    if intent == Intent.INFO_REQUEST.value:
+        return "확인된 정보만 환자에게 짧게 설명한다."
+    if intent == Intent.SMALL_TALK.value:
+        return "환자에게 말하듯 짧고 부드럽게 응답한다."
+    return "환자 요청에 대해 짧고 안전한 안내 문장을 작성한다."
+
+
+def _entity_text(entities: Any, key: str) -> str | None:
+    if not isinstance(entities, dict):
+        return None
+    value = entities.get(key)
+    if value is None:
+        camel_key = "".join(
+            part if index == 0 else part[:1].upper() + part[1:]
+            for index, part in enumerate(key.split("_"))
+        )
+        value = entities.get(camel_key)
+    text = truncate_text(value, max_chars=160)
+    return text or None

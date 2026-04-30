@@ -159,6 +159,11 @@ class MockLLMClient:
         system_prompt = messages[0].get("content", "") if messages else ""
         if "hospital care robot conversation" in system_prompt:
             return "네, 잠깐 이야기 나눠요. 어떤 이야기를 해볼까요?"
+        if "structured facts" in system_prompt:
+            payload = self._message_payload(messages)
+            generated = self._mock_final_answer_text(payload)
+            if generated:
+                return generated
         fallback = self._extract_fallback_response_text(messages)
         if fallback:
             return fallback
@@ -543,6 +548,22 @@ class MockLLMClient:
             return None
         fallback = payload.get("fallback_response_text") or payload.get("fallbackResponseText")
         return fallback if isinstance(fallback, str) and fallback.strip() else None
+
+    @staticmethod
+    def _mock_final_answer_text(payload: dict[str, Any]) -> str | None:
+        intent = payload.get("intent")
+        if intent == Intent.DELIVER_OBJECT.value:
+            target_object = str(payload.get("targetObject") or "요청하신 물품").strip()
+            return f"{target_object} 요청 확인했어요. 가져올 수 있도록 준비할게요."
+        if intent == Intent.SAVE_STAFF_MESSAGE.value:
+            return "말씀하신 내용을 의료진이 확인할 수 있게 정리할게요."
+        if intent == Intent.CALL_NURSE.value:
+            return "간호사 호출 요청을 전달할게요. 잠시만 기다려주세요."
+        if intent == Intent.EMERGENCY_STOP.value:
+            return "멈춤 요청을 바로 전달할게요."
+        if intent == Intent.RETURN_HOME.value:
+            return "로봇팔 복귀 요청을 전달할게요."
+        return None
 
 
 class BaseOllamaLLMClient:
