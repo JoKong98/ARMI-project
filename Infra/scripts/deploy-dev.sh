@@ -20,8 +20,8 @@ cd "$APP_DIR"
 
 echo "[2/7] Check working tree"
 if [ -n "$(git status --porcelain)" ]; then
-  echo "ERROR: working tree에 변경사항이 있습니다."
-  echo "배포 전에 commit/stash/restore 중 하나로 정리하세요."
+  echo "ERROR: working tree has uncommitted changes."
+  echo "Please commit, stash, or restore changes before deployment."
   git status --short
   exit 1
 fi
@@ -53,7 +53,8 @@ HEALTH_OK=false
 for attempt in $(seq 1 "$HEALTH_CHECK_RETRIES"); do
   echo "Health check attempt ${attempt}/${HEALTH_CHECK_RETRIES}"
 
-if curl -fsS --max-time 5 "$HEALTH_URL" | grep -qE '"status"[[:space:]]*:[[:space:]]*"UP"'; then    HEALTH_OK=true
+  if curl -fsS --max-time 5 "$HEALTH_URL" | grep -qE '"status"[[:space:]]*:[[:space:]]*"UP"'; then
+    HEALTH_OK=true
     break
   fi
 
