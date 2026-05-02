@@ -7,6 +7,8 @@ TARGET_BRANCH="${1:-dev}"
 ENV_FILE=".env.dev"
 BACKEND_SERVICE="backend"
 HEALTH_URL="https://k14a208.p.ssafy.io/actuator/health"
+HEALTH_CHECK_RETRIES="${HEALTH_CHECK_RETRIES:-20}"
+HEALTH_CHECK_INTERVAL_SECONDS="${HEALTH_CHECK_INTERVAL_SECONDS:-5}"
 
 echo "========================================"
 echo " ARMI dev deploy start"
@@ -44,19 +46,33 @@ docker compose --env-file "$ENV_FILE" build
 echo "[6/7] Restart containers"
 docker compose --env-file "$ENV_FILE" up -d
 
-echo "[7/7] Check container status"
-docker compose --env-file "$ENV_FILE" ps
+echo "[7/7] Check backend health"
 
-echo "========================================"
-echo " Backend logs"
-echo "========================================"
-docker compose --env-file "$ENV_FILE" logs --tail=100 "$BACKEND_SERVICE"
+HEALTH_OK=false
 
-echo "========================================"
-echo " Health check"
-echo "========================================"
-curl -fsS "$HEALTH_URL"
-echo
+for attempt in $(seq 1 "$HEALTH_CHECK_RETRIES"); do
+  echo "Health check attempt ${attempt}/${HEALTH_CHECK_RETRIES}"
+
+if curl -fsS --max-time 5 "$HEALTH_URL" | grep -qE '"status"[[:space:]]*:[[:space:]]*"UP"'; then    HEALTH_OK=true
+    break
+  fi
+
+  sleep "$HEALTH_CHECK_INTERVAL_SECONDS"
+done
+
+if [ "$HEALTH_OK" != "true" ]; then
+  echo "ERROR: Backend health check failed."
+  echo "Health URL: $HEALTH_URL"
+  echo
+  echo "===== docker compose ps ====="
+  docker compose --env-file "$ENV_FILE" ps
+  echo
+  echo "===== backend logs tail ====="
+  docker compose --env-file "$ENV_FILE" logs --tail=200 "$BACKEND_SERVICE"
+  exit 1
+fi
+
+echo "Backend health check passed."
 
 echo "========================================"
 echo " ARMI dev deploy completed"
