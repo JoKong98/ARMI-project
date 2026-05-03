@@ -1,0 +1,167 @@
+package com.armi.project.agent.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import com.armi.project.agent.dto.response.AgentPlanResponse.ActionCategory;
+import com.armi.project.agent.dto.response.AgentPlanResponse.ActionType;
+import com.armi.project.agent.dto.response.AgentPlanResponse.AgentPlanAction;
+import com.armi.project.agent.dto.response.AgentPlanResponse.AgentPlanData;
+import com.armi.project.agent.dto.response.AgentPlanResponse.AgentPlanLoopMeta;
+import com.armi.project.agent.dto.response.AgentPlanResponse.AgentPlanPayload;
+import com.armi.project.agent.dto.response.AgentPlanResponse.AgentState;
+import com.armi.project.agent.dto.response.AgentPlanResponse.ExecutionMode;
+import com.armi.project.agent.dto.response.AgentPlanResponse.NurseCallPayload;
+import com.armi.project.agent.dto.response.AgentPlanResponse.PayloadRef;
+import com.armi.project.agent.dto.response.AgentPlanResponse.RetryPolicy;
+import com.armi.project.agent.dto.response.AgentPlanResponse.RobotTaskPayload;
+import com.armi.project.agent.dto.response.AgentPlanResponse.StaffPayload;
+import com.armi.project.agent.dto.response.AgentPlanResponse.SystemControlPayload;
+import com.armi.project.agent.dto.response.AgentPlanResponse.Urgency;
+import com.armi.project.domain.mission.entity.Intent;
+import com.armi.project.domain.mission.entity.TaskType;
+
+class AgentPlanActionLinkedExecutorTest {
+
+	@Test
+	@DisplayName("Router는 로봇 제어, 간호사 호출, 의료진 문의 Executor와 연계할 수 있다")
+	void router_routesLinkedActionExecutors() {
+		AgentPlanActionRouter router = new AgentPlanActionRouter(List.of(
+			new RobotControlActionExecutor(),
+			new StaffMessageActionExecutor(),
+			new NurseCallActionExecutor()
+		));
+
+		assertThat(router.route(
+			createData(createPayload()),
+			createAction(ActionType.INVOKE_CONTROL_PC, ActionCategory.COMMAND, PayloadRef.robotTaskPayload),
+			null
+		).errorCode()).isEqualTo("CONTROL_PC_EXECUTOR_NOT_CONNECTED");
+		assertThat(router.route(
+			createData(createPayload()),
+			createAction(ActionType.SAVE_STAFF_MESSAGE, ActionCategory.SAVE, PayloadRef.staffPayload),
+			null
+		).errorCode()).isEqualTo("STAFF_MESSAGE_EXECUTOR_NOT_CONNECTED");
+		assertThat(router.route(
+			createData(createPayload()),
+			createAction(ActionType.TRIGGER_NURSE_CALL, ActionCategory.EVENT, PayloadRef.nurseCallPayload),
+			null
+		).errorCode()).isEqualTo("NURSE_CALL_EXECUTOR_NOT_CONNECTED");
+	}
+
+	@Test
+	@DisplayName("로봇 제어 Executor는 systemControlPayload도 수용한다")
+	void robotControlExecutor_acceptsSystemControlPayload() {
+		AgentPlanActionRouter router = new AgentPlanActionRouter(List.of(new RobotControlActionExecutor()));
+
+		AgentPlanActionExecutionResult result = router.route(
+			createData(createPayload()),
+			createAction(ActionType.INVOKE_CONTROL_PC, ActionCategory.COMMAND, PayloadRef.systemControlPayload),
+			null
+		);
+
+		assertThat(result.success()).isFalse();
+		assertThat(result.errorCode()).isEqualTo("CONTROL_PC_EXECUTOR_NOT_CONNECTED");
+	}
+
+	private AgentPlanData createData(AgentPlanPayload payload) {
+		return new AgentPlanData(
+			7001L,
+			"request-7001",
+			3001L,
+			101L,
+			AgentState.SUCCESS,
+			TaskType.ROBOT_ACTION,
+			Intent.DELIVER_OBJECT,
+			0.94,
+			Urgency.NORMAL,
+			"테스트",
+			false,
+			false,
+			null,
+			"테스트 응답",
+			List.of(),
+			payload,
+			new AgentPlanLoopMeta(1, List.of(), "테스트", 10L),
+			null
+		);
+	}
+
+	private AgentPlanPayload createPayload() {
+		return new AgentPlanPayload(
+			new RobotTaskPayload(
+				TaskType.ROBOT_ACTION,
+				Intent.DELIVER_OBJECT,
+				"물",
+				null,
+				null,
+				Urgency.NORMAL,
+				101L,
+				3001L,
+				7001L,
+				Map.of()
+			),
+			null,
+			new StaffPayload(
+				TaskType.STAFF_MESSAGE,
+				Intent.SAVE_STAFF_MESSAGE,
+				"PATIENT_QUESTION",
+				"PATIENT_QUESTION",
+				"문의가 있어요",
+				"문의가 있어요",
+				null,
+				Urgency.NORMAL,
+				"문의가 있어요",
+				"NURSE",
+				101L,
+				3001L,
+				7001L,
+				Map.of()
+			),
+			new NurseCallPayload(
+				TaskType.NURSE_CALL,
+				Intent.CALL_NURSE,
+				"NURSE_CALL",
+				"도움 요청",
+				Urgency.NORMAL,
+				"간호사 불러줘",
+				101L,
+				3001L,
+				7001L,
+				Map.of()
+			),
+			new SystemControlPayload(
+				TaskType.SYSTEM_CONTROL,
+				Intent.EMERGENCY_STOP,
+				"EMERGENCY_STOP",
+				"긴급 정지",
+				Urgency.EMERGENCY,
+				"멈춰",
+				101L,
+				3001L,
+				7001L,
+				Map.of()
+			)
+		);
+	}
+
+	private AgentPlanAction createAction(ActionType actionType, ActionCategory actionCategory, PayloadRef payloadRef) {
+		return new AgentPlanAction(
+			"ACT-001",
+			actionType,
+			actionCategory,
+			ExecutionMode.SYNC,
+			payloadRef,
+			true,
+			3000,
+			new RetryPolicy(true, 1),
+			"7001:" + actionType.name(),
+			true
+		);
+	}
+}
