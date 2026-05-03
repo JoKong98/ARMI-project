@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui';
 
 import 'package:flutter/material.dart';
 
@@ -7,15 +8,21 @@ import '../theme/armi_colors.dart';
 import '../widgets/armi_avatar_webview.dart';
 import '../widgets/armi_emergency_button.dart';
 import '../widgets/armi_hud_background.dart';
-import '../widgets/voice_wave_bar.dart';
 
 enum _PanelMode { actions, voice, quickConfirm, directInput, emergency }
 
 class _QuickAction {
-  const _QuickAction(this.label, this.icon);
+  const _QuickAction({
+    required this.label,
+    required this.icon,
+    required this.confirmText,
+    required this.hintText,
+  });
 
   final String label;
   final IconData icon;
+  final String confirmText;
+  final String hintText;
 }
 
 class PatientTesseractHomeScreen extends StatefulWidget {
@@ -35,19 +42,44 @@ class _PatientTesseractHomeScreenState extends State<PatientTesseractHomeScreen>
 
   late final AnimationController _hudController;
 
-  final List<_QuickAction> _quickActions = const [
-    _QuickAction('물', Icons.water_drop_rounded),
-    _QuickAction('휴대폰', Icons.smartphone_rounded),
-    _QuickAction('티슈', Icons.inventory_2_rounded),
-    _QuickAction('수건', Icons.layers_rounded),
-    _QuickAction('직접입력', Icons.edit_outlined),
+  final List<_QuickAction> _actions = const [
+    _QuickAction(
+      label: '물',
+      icon: Icons.water_drop_rounded,
+      confirmText: '물을 가져다드릴까요?',
+      hintText: '물을 준비하고 전달해드릴게요.',
+    ),
+    _QuickAction(
+      label: '휴대폰',
+      icon: Icons.smartphone_rounded,
+      confirmText: '휴대폰을 가져다드릴까요?',
+      hintText: '휴대폰 위치를 확인하고 있어요.',
+    ),
+    _QuickAction(
+      label: '티슈',
+      icon: Icons.inventory_2_rounded,
+      confirmText: '티슈를 가져다드릴까요?',
+      hintText: '티슈를 준비하고 있어요.',
+    ),
+    _QuickAction(
+      label: '수건',
+      icon: Icons.layers_rounded,
+      confirmText: '수건을 준비해드릴까요?',
+      hintText: '수건을 전달할 준비를 하고 있어요.',
+    ),
+    _QuickAction(
+      label: '직접입력',
+      icon: Icons.edit_outlined,
+      confirmText: '필요한 내용을 입력해 주세요.',
+      hintText: '상세한 요청을 직접 입력할 수 있어요.',
+    ),
   ];
 
   _PanelMode _panelMode = _PanelMode.actions;
   _QuickAction? _selectedAction;
   String _avatarState = ArmiAvatarState.idle;
-  String _panelTitle = '무엇을 도와드릴까요?';
-  String _panelSubtitle = '필요한 항목을 선택하거나 말씀해 주세요.';
+  String _statusTitle = '무엇을 도와드릴까요?';
+  String _statusSubtitle = '필요한 항목을 선택하거나 말씀해 주세요.';
   Timer? _flowTimer;
 
   @override
@@ -71,26 +103,26 @@ class _PatientTesseractHomeScreenState extends State<PatientTesseractHomeScreen>
   Color _accentForState(String state) {
     switch (state) {
       case ArmiAvatarState.listening:
-        return const Color(0xFFC59A69);
+        return const Color(0xFFC09166);
       case ArmiAvatarState.thinking:
-        return const Color(0xFF786BD6);
+        return const Color(0xFF7B71E8);
       case ArmiAvatarState.speaking:
-        return const Color(0xFF4180FF);
+        return const Color(0xFF3F82FF);
       case ArmiAvatarState.searching:
-        return const Color(0xFF2B68EA);
+        return const Color(0xFF215FE0);
       case ArmiAvatarState.moving:
-        return const Color(0xFFD08C4E);
+        return const Color(0xFFD38E51);
       case ArmiAvatarState.grabbing:
-        return const Color(0xFF3DAE91);
+        return const Color(0xFF37AE89);
       case ArmiAvatarState.alert:
-        return const Color(0xFFD95B5B);
+        return const Color(0xFFD65C5C);
       case ArmiAvatarState.confirm:
-        return const Color(0xFF4EB699);
+        return const Color(0xFF44B08F);
       case ArmiAvatarState.confused:
-        return const Color(0xFFB88954);
+        return const Color(0xFFB68D57);
       case ArmiAvatarState.idle:
       default:
-        return const Color(0xFF7CB4F4);
+        return const Color(0xFF78B6FF);
     }
   }
 
@@ -112,8 +144,8 @@ class _PatientTesseractHomeScreenState extends State<PatientTesseractHomeScreen>
       return;
     }
     setState(() {
-      _panelTitle = title;
-      _panelSubtitle = subtitle;
+      _statusTitle = title;
+      _statusSubtitle = subtitle;
       if (panelMode != null) {
         _panelMode = panelMode;
       }
@@ -142,31 +174,34 @@ class _PatientTesseractHomeScreenState extends State<PatientTesseractHomeScreen>
       subtitle: '천천히 말씀해 주세요.',
       panelMode: _PanelMode.voice,
     );
-    await Future.delayed(const Duration(milliseconds: 1200));
+    await Future.delayed(const Duration(milliseconds: 1100));
     if (!mounted || _panelMode != _PanelMode.voice) return;
+
     await _switchState(
       avatarState: ArmiAvatarState.thinking,
       title: '요청을 분석하고 있어요',
       subtitle: '필요한 동작을 준비하고 있어요.',
     );
-    await Future.delayed(const Duration(milliseconds: 1200));
+    await Future.delayed(const Duration(milliseconds: 1100));
     if (!mounted || _panelMode != _PanelMode.voice) return;
+
     await _switchState(
       avatarState: ArmiAvatarState.speaking,
       title: '답변드릴게요',
       subtitle: '요청 내용을 확인했어요.',
     );
-    await Future.delayed(const Duration(milliseconds: 1200));
+    await Future.delayed(const Duration(milliseconds: 1100));
     if (!mounted || _panelMode != _PanelMode.voice) return;
+
     await _switchState(
       avatarState: ArmiAvatarState.confirm,
       title: '요청이 완료되었어요',
-      subtitle: '다시 기본 화면으로 돌아갈게요.',
+      subtitle: '기본 화면으로 돌아갈게요.',
     );
     _flowTimer = Timer(const Duration(milliseconds: 1200), _resetHome);
   }
 
-  Future<void> _openQuickAction(_QuickAction action) async {
+  Future<void> _openAction(_QuickAction action) async {
     _flowTimer?.cancel();
     if (action.label == '직접입력') {
       await _openDirectInput();
@@ -176,7 +211,7 @@ class _PatientTesseractHomeScreenState extends State<PatientTesseractHomeScreen>
     await _switchState(
       avatarState: ArmiAvatarState.confirm,
       title: '${action.label} 요청',
-      subtitle: '${action.label}을 준비할까요?',
+      subtitle: action.confirmText,
       panelMode: _PanelMode.quickConfirm,
     );
   }
@@ -184,27 +219,31 @@ class _PatientTesseractHomeScreenState extends State<PatientTesseractHomeScreen>
   Future<void> _runQuickActionFlow() async {
     final action = _selectedAction;
     if (action == null) return;
+
     await _switchState(
       avatarState: ArmiAvatarState.thinking,
-      title: '${action.label} 요청을 준비하고 있어요',
-      subtitle: '작업 순서를 확인하고 있어요.',
+      title: '${action.label} 요청을 확인하고 있어요',
+      subtitle: '작업 순서를 정리하고 있어요.',
     );
     await Future.delayed(const Duration(milliseconds: 900));
     if (!mounted || _panelMode != _PanelMode.quickConfirm) return;
+
     await _switchState(
       avatarState: ArmiAvatarState.moving,
       title: '로봇팔이 이동하고 있어요',
-      subtitle: '${action.label} 위치로 이동 중이에요.',
+      subtitle: action.hintText,
     );
     await Future.delayed(const Duration(milliseconds: 1400));
     if (!mounted || _panelMode != _PanelMode.quickConfirm) return;
+
     await _switchState(
       avatarState: ArmiAvatarState.grabbing,
       title: '물건을 집고 있어요',
-      subtitle: '${action.label}을 안전하게 준비하고 있어요.',
+      subtitle: '안전하게 준비하고 있어요.',
     );
     await Future.delayed(const Duration(milliseconds: 1400));
     if (!mounted || _panelMode != _PanelMode.quickConfirm) return;
+
     await _switchState(
       avatarState: ArmiAvatarState.confirm,
       title: '요청이 완료되었어요',
@@ -234,31 +273,33 @@ class _PatientTesseractHomeScreenState extends State<PatientTesseractHomeScreen>
     if (text.isEmpty) {
       await _switchState(
         avatarState: ArmiAvatarState.confused,
-        title: '다시 입력해 주세요',
-        subtitle: '입력된 요청을 확인하지 못했어요.',
+        title: '입력이 필요해요',
+        subtitle: '요청 내용을 다시 입력해 주세요.',
       );
       return;
     }
+
     final isSearch = text.contains('날씨') || text.contains('뉴스') || text.contains('정보');
     await _switchState(
-      avatarState:
-          isSearch ? ArmiAvatarState.searching : ArmiAvatarState.thinking,
+      avatarState: isSearch ? ArmiAvatarState.searching : ArmiAvatarState.thinking,
       title: isSearch ? '정보를 조회하고 있어요' : '요청을 분석하고 있어요',
-      subtitle: isSearch ? '필요한 내용을 찾는 중이에요.' : '입력된 요청을 정리하고 있어요.',
+      subtitle: isSearch ? '필요한 정보를 찾는 중이에요.' : '입력한 요청을 정리하고 있어요.',
     );
-    await Future.delayed(const Duration(milliseconds: 1300));
+    await Future.delayed(const Duration(milliseconds: 1200));
     if (!mounted || _panelMode != _PanelMode.directInput) return;
+
     await _switchState(
       avatarState: ArmiAvatarState.speaking,
       title: '답변드릴게요',
       subtitle: '입력하신 내용을 확인했어요.',
     );
-    await Future.delayed(const Duration(milliseconds: 1200));
+    await Future.delayed(const Duration(milliseconds: 1100));
     if (!mounted || _panelMode != _PanelMode.directInput) return;
+
     await _switchState(
       avatarState: ArmiAvatarState.confirm,
       title: '요청이 완료되었어요',
-      subtitle: '곧 처리 결과를 전달할게요.',
+      subtitle: '처리 결과를 전달해드릴게요.',
     );
     _flowTimer = Timer(const Duration(milliseconds: 1200), _resetHome);
   }
@@ -267,129 +308,214 @@ class _PatientTesseractHomeScreenState extends State<PatientTesseractHomeScreen>
     _flowTimer?.cancel();
     await _switchState(
       avatarState: ArmiAvatarState.alert,
-      title: '긴급 호출 중이에요',
-      subtitle: '간호사에게 바로 연결하고 있어요.',
+      title: '간호사를 호출하고 있어요',
+      subtitle: '잠시만 기다려 주세요.',
       panelMode: _PanelMode.emergency,
     );
   }
 
-  Widget _buildQuickActionButton(_QuickAction action) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(30),
-      onTap: () => _openQuickAction(action),
-      child: Container(
-        height: 104,
-        padding: const EdgeInsets.symmetric(horizontal: 22),
-        decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.86),
-          borderRadius: BorderRadius.circular(30),
-          border: Border.all(color: ArmiColors.clinicalBlueSoft, width: 1.1),
-          boxShadow: [
-            BoxShadow(
-              color: _accentForState(_avatarState).withValues(alpha: 0.08),
-              blurRadius: 20,
-              offset: const Offset(0, 12),
-            ),
-          ],
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 62,
-              height: 62,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: ArmiColors.clinicalBlueSoft.withValues(alpha: 0.75),
-              ),
-              child: Icon(action.icon, size: 30, color: ArmiColors.clinicalBlue),
-            ),
-            const SizedBox(width: 18),
-            Expanded(
-              child: Text(
-                action.label,
-                style: const TextStyle(
-                  fontSize: 26,
-                  fontWeight: FontWeight.w900,
-                  color: ArmiColors.textPrimary,
-                ),
-              ),
-            ),
-            Icon(
-              Icons.chevron_right_rounded,
-              size: 34,
-              color: ArmiColors.clinicalBlue.withValues(alpha: 0.70),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildActionsPanel() {
-    return Column(
-      children: _quickActions
-          .map(
-            (action) => Padding(
-              padding: const EdgeInsets.only(bottom: 16),
-              child: _buildQuickActionButton(action),
-            ),
-          )
-          .toList(),
-    );
-  }
-
-  Widget _buildPanelShell({
-    required String title,
-    required IconData icon,
-    required Widget body,
+  Widget _glassSurface({
+    required Widget child,
+    double radius = 34,
+    EdgeInsets padding = const EdgeInsets.all(24),
   }) {
+    final accent = _accentForState(_avatarState);
+    final borderRadius = BorderRadius.circular(radius);
+
     return Container(
-      padding: const EdgeInsets.fromLTRB(24, 24, 24, 24),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.84),
-        borderRadius: BorderRadius.circular(34),
-        border: Border.all(color: ArmiColors.clinicalBlueSoft, width: 1.2),
+        borderRadius: borderRadius,
         boxShadow: [
+          // Thin glass panels need light around them, not a heavy solid fill.
           BoxShadow(
-            color: _accentForState(_avatarState).withValues(alpha: 0.07),
-            blurRadius: 26,
+            color: Colors.white.withValues(alpha: 0.72),
+            blurRadius: 18,
+            spreadRadius: -8,
+            offset: const Offset(-2, -2),
+          ),
+          BoxShadow(
+            color: const Color(0xFFBFDFFF).withValues(alpha: 0.18),
+            blurRadius: 28,
+            spreadRadius: -10,
             offset: const Offset(0, 14),
+          ),
+          BoxShadow(
+            color: accent.withValues(alpha: 0.055),
+            blurRadius: 34,
+            spreadRadius: -14,
+            offset: const Offset(0, 18),
           ),
         ],
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+      child: ClipRRect(
+        borderRadius: borderRadius,
+        child: BackdropFilter(
+          filter: ImageFilter.blur(
+            sigmaX: 34,
+            sigmaY: 34,
+          ),
+          child: Container(
+            padding: padding,
+            decoration: BoxDecoration(
+              borderRadius: borderRadius,
+
+              // Keep the actual fill almost transparent.
+              // The glass effect comes from border + highlight + glow, not from a white card fill.
+              color: Colors.white.withValues(alpha: 0.025),
+
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.86),
+                width: 1.2,
+              ),
+
+              // Very weak blue glass tint so the button is visible even over white.
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Colors.white.withValues(alpha: 0.18),
+                  const Color(0xFFBFDFFF).withValues(alpha: 0.105),
+                  accent.withValues(alpha: 0.035),
+                  Colors.white.withValues(alpha: 0.018),
+                ],
+                stops: const [0.0, 0.38, 0.72, 1.0],
+              ),
+            ),
+            foregroundDecoration: BoxDecoration(
+              borderRadius: borderRadius,
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Colors.white.withValues(alpha: 0.34),
+                  Colors.white.withValues(alpha: 0.08),
+                  Colors.white.withValues(alpha: 0.00),
+                ],
+                stops: const [0.0, 0.20, 0.62],
+              ),
+            ),
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _panelHeader({
+    required IconData icon,
+    required String title,
+  }) {
+    return Row(
+      children: [
+        Container(
+          width: 60,
+          height: 60,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Colors.white.withValues(alpha: 0.94),
+                ArmiColors.clinicalBlueSoft.withValues(alpha: 0.92),
+              ],
+            ),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 0.9),
+            ),
+          ),
+          child: Icon(icon, size: 28, color: ArmiColors.clinicalBlue),
+        ),
+        const SizedBox(width: 18),
+        Text(
+          title,
+          style: const TextStyle(
+            fontSize: 30,
+            fontWeight: FontWeight.w800,
+            color: ArmiColors.textPrimary,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _actionTile(_QuickAction action) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(30),
+      onTap: () => _openAction(action),
+      child: _glassSurface(
+        radius: 30,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        child: SizedBox(
+          height: 76,
+          child: Row(
             children: [
               Container(
-                width: 58,
-                height: 58,
+                width: 50,
+                height: 50,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: ArmiColors.clinicalBlueSoft.withValues(alpha: 0.75),
+                  color: Colors.white.withValues(alpha: 0.035),
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      Colors.white.withValues(alpha: 0.20),
+                      const Color(0xFFBFDFFF).withValues(alpha: 0.12),
+                      _accentForState(_avatarState).withValues(alpha: 0.045),
+                    ],
+                    stops: const [0.0, 0.52, 1.0],
+                  ),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.82),
+                    width: 0.8,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.white.withValues(alpha: 0.62),
+                      blurRadius: 10,
+                      spreadRadius: -6,
+                      offset: const Offset(-2, -2),
+                    ),
+                    BoxShadow(
+                      color: const Color(0xFFBFDFFF).withValues(alpha: 0.12),
+                      blurRadius: 16,
+                      spreadRadius: -8,
+                      offset: const Offset(0, 8),
+                    ),
+                  ],
                 ),
-                child: Icon(icon, size: 30, color: ArmiColors.clinicalBlue),
+                child: Icon(
+                  action.icon,
+                  size: 25,
+                  color: ArmiColors.clinicalBlue,
+                ),
               ),
-              const SizedBox(width: 16),
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 30,
-                  fontWeight: FontWeight.w900,
-                  color: ArmiColors.textPrimary,
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  action.label,
+                  style: const TextStyle(
+                    fontSize: 23,
+                    fontWeight: FontWeight.w800,
+                    color: ArmiColors.textPrimary,
+                    letterSpacing: -0.4,
+                  ),
                 ),
+              ),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 28,
+                color: ArmiColors.clinicalBlue.withValues(alpha: 0.44),
               ),
             ],
           ),
-          const SizedBox(height: 22),
-          Expanded(child: body),
-        ],
+        ),
       ),
     );
   }
 
-  Widget _buildPanelButtons({
+  Widget _decisionButtons({
     required String leftLabel,
     required VoidCallback onLeft,
     required String rightLabel,
@@ -399,44 +525,49 @@ class _PatientTesseractHomeScreenState extends State<PatientTesseractHomeScreen>
       children: [
         Expanded(
           child: SizedBox(
-            height: 88,
-            child: OutlinedButton.icon(
-              onPressed: onLeft,
-              icon: const Icon(Icons.close_rounded, size: 26),
-              label: Text(
-                leftLabel,
-                style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900),
-              ),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: ArmiColors.textSecondary,
-                side: BorderSide(
-                  color: _accentForState(_avatarState).withValues(alpha: 0.22),
-                  width: 1.4,
+            height: 82,
+            child: _glassSurface(
+              radius: 28,
+              padding: EdgeInsets.zero,
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(28),
+                  onTap: onLeft,
+                  child: Center(
+                    child: Text(
+                      leftLabel,
+                      style: const TextStyle(
+                        fontSize: 25,
+                        fontWeight: FontWeight.w800,
+                        color: ArmiColors.textSecondary,
+                      ),
+                    ),
+                  ),
                 ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(26),
-                ),
-                backgroundColor: Colors.white.withValues(alpha: 0.88),
               ),
             ),
           ),
         ),
-        const SizedBox(width: 16),
+        const SizedBox(width: 18),
         Expanded(
           child: SizedBox(
-            height: 88,
-            child: FilledButton.icon(
+            height: 82,
+            child: FilledButton(
               onPressed: onRight,
-              icon: const Icon(Icons.arrow_forward_rounded, size: 26),
-              label: Text(
-                rightLabel,
-                style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900),
-              ),
               style: FilledButton.styleFrom(
                 backgroundColor: _accentForState(_avatarState),
                 foregroundColor: Colors.white,
+                elevation: 0,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(26),
+                  borderRadius: BorderRadius.circular(28),
+                ),
+              ),
+              child: Text(
+                rightLabel,
+                style: const TextStyle(
+                  fontSize: 25,
+                  fontWeight: FontWeight.w800,
                 ),
               ),
             ),
@@ -446,34 +577,44 @@ class _PatientTesseractHomeScreenState extends State<PatientTesseractHomeScreen>
     );
   }
 
-  Widget _buildVoicePanel() {
-    return _buildPanelShell(
-      title: '음성 요청',
-      icon: Icons.graphic_eq_rounded,
-      body: Column(
+  Widget _actionsPanel() {
+    return ListView.separated(
+      padding: EdgeInsets.zero,
+      physics: const BouncingScrollPhysics(),
+      itemCount: _actions.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 9),
+      itemBuilder: (context, index) => _actionTile(_actions[index]),
+    );
+  }
+
+  Widget _voicePanel() {
+    return _glassSurface(
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          _panelHeader(icon: Icons.graphic_eq_rounded, title: '음성 요청'),
+          const SizedBox(height: 26),
           Text(
-            _panelTitle,
+            _statusTitle,
             style: const TextStyle(
-              fontSize: 34,
+              fontSize: 38,
               fontWeight: FontWeight.w900,
               color: ArmiColors.textPrimary,
             ),
           ),
           const SizedBox(height: 14),
           Text(
-            _panelSubtitle,
+            _statusSubtitle,
             style: const TextStyle(
-              fontSize: 23,
+              fontSize: 24,
+              height: 1.45,
               fontWeight: FontWeight.w600,
               color: ArmiColors.textSecondary,
-              height: 1.45,
             ),
           ),
           const Spacer(),
-          _buildPanelButtons(
-            leftLabel: '홈',
+          _decisionButtons(
+            leftLabel: '닫기',
             onLeft: _resetHome,
             rightLabel: '중지',
             onRight: _resetHome,
@@ -483,34 +624,34 @@ class _PatientTesseractHomeScreenState extends State<PatientTesseractHomeScreen>
     );
   }
 
-  Widget _buildQuickConfirmPanel() {
+  Widget _quickConfirmPanel() {
     final action = _selectedAction!;
-    return _buildPanelShell(
-      title: '빠른 요청',
-      icon: action.icon,
-      body: Column(
+    return _glassSurface(
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          _panelHeader(icon: action.icon, title: '빠른 요청'),
+          const SizedBox(height: 26),
           Text(
-            _panelTitle,
+            _statusTitle,
             style: const TextStyle(
-              fontSize: 34,
+              fontSize: 38,
               fontWeight: FontWeight.w900,
               color: ArmiColors.textPrimary,
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           Text(
-            _panelSubtitle,
+            _statusSubtitle,
             style: const TextStyle(
-              fontSize: 23,
+              fontSize: 24,
+              height: 1.45,
               fontWeight: FontWeight.w600,
               color: ArmiColors.textSecondary,
-              height: 1.45,
             ),
           ),
           const Spacer(),
-          _buildPanelButtons(
+          _decisionButtons(
             leftLabel: '아니요',
             onLeft: _resetHome,
             rightLabel: '전달하기',
@@ -521,19 +662,20 @@ class _PatientTesseractHomeScreenState extends State<PatientTesseractHomeScreen>
     );
   }
 
-  Widget _buildDirectInputPanel() {
-    return _buildPanelShell(
-      title: '직접 입력',
-      icon: Icons.edit_outlined,
-      body: Column(
+  Widget _directInputPanel() {
+    return _glassSurface(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          _panelHeader(icon: Icons.edit_outlined, title: '직접 입력'),
+          const SizedBox(height: 24),
           Expanded(
             child: TextField(
               controller: _textController,
               focusNode: _textFocusNode,
+              expands: true,
               minLines: null,
               maxLines: null,
-              expands: true,
               style: const TextStyle(
                 fontSize: 24,
                 fontWeight: FontWeight.w600,
@@ -546,32 +688,32 @@ class _PatientTesseractHomeScreenState extends State<PatientTesseractHomeScreen>
                   color: ArmiColors.textMuted,
                 ),
                 filled: true,
-                fillColor: ArmiColors.backgroundSoft,
+                fillColor: Colors.white.withValues(alpha: 0.62),
                 contentPadding: const EdgeInsets.all(22),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(26),
                   borderSide: BorderSide(
-                    color: _accentForState(_avatarState).withValues(alpha: 0.18),
+                    color: ArmiColors.clinicalBlueSoft.withValues(alpha: 0.85),
                   ),
                 ),
                 enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(26),
                   borderSide: BorderSide(
-                    color: _accentForState(_avatarState).withValues(alpha: 0.18),
+                    color: ArmiColors.clinicalBlueSoft.withValues(alpha: 0.85),
                   ),
                 ),
                 focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(26),
                   borderSide: BorderSide(
                     color: _accentForState(_avatarState),
-                    width: 1.4,
+                    width: 1.3,
                   ),
                 ),
               ),
             ),
           ),
           const SizedBox(height: 22),
-          _buildPanelButtons(
+          _decisionButtons(
             leftLabel: '홈',
             onLeft: _resetHome,
             rightLabel: '전달하기',
@@ -582,34 +724,37 @@ class _PatientTesseractHomeScreenState extends State<PatientTesseractHomeScreen>
     );
   }
 
-  Widget _buildEmergencyPanel() {
-    return _buildPanelShell(
-      title: '긴급 호출',
-      icon: Icons.notifications_active_rounded,
-      body: Column(
+  Widget _emergencyPanel() {
+    return _glassSurface(
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          _panelHeader(
+            icon: Icons.notifications_active_rounded,
+            title: '긴급 호출',
+          ),
+          const SizedBox(height: 26),
           Text(
-            _panelTitle,
+            _statusTitle,
             style: const TextStyle(
-              fontSize: 34,
+              fontSize: 38,
               fontWeight: FontWeight.w900,
               color: ArmiColors.textPrimary,
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           Text(
-            _panelSubtitle,
+            _statusSubtitle,
             style: const TextStyle(
-              fontSize: 23,
+              fontSize: 24,
+              height: 1.45,
               fontWeight: FontWeight.w600,
               color: ArmiColors.textSecondary,
-              height: 1.45,
             ),
           ),
           const Spacer(),
-          _buildPanelButtons(
-            leftLabel: '홈',
+          _decisionButtons(
+            leftLabel: '닫기',
             onLeft: _resetHome,
             rightLabel: '확인',
             onRight: _resetHome,
@@ -622,15 +767,15 @@ class _PatientTesseractHomeScreenState extends State<PatientTesseractHomeScreen>
   Widget _buildRightPanel() {
     switch (_panelMode) {
       case _PanelMode.actions:
-        return _buildActionsPanel();
+        return _actionsPanel();
       case _PanelMode.voice:
-        return _buildVoicePanel();
+        return _voicePanel();
       case _PanelMode.quickConfirm:
-        return _buildQuickConfirmPanel();
+        return _quickConfirmPanel();
       case _PanelMode.directInput:
-        return _buildDirectInputPanel();
+        return _directInputPanel();
       case _PanelMode.emergency:
-        return _buildEmergencyPanel();
+        return _emergencyPanel();
     }
   }
 
@@ -646,48 +791,48 @@ class _PatientTesseractHomeScreenState extends State<PatientTesseractHomeScreen>
             final width = constraints.maxWidth;
             final height = constraints.maxHeight;
             final outerPadding = width * 0.018;
-            final contentWidth = width - outerPadding * 2;
+            final contentWidth = width - outerPadding;
             final contentHeight = height - 32;
-            final avatarSize = width >= 1280 ? 520.0 : 420.0;
-            final avatarCenterX =
-                _panelMode == _PanelMode.actions ? contentWidth * 0.38 : contentWidth * 0.22;
+            final baseAvatarSize = width >= 1280 ? 920.0 : 810.0;
+            final avatarSize = _avatarState == ArmiAvatarState.alert
+                ? baseAvatarSize * 0.82
+                : baseAvatarSize;
             final avatarCenterY = contentHeight * 0.50;
-            final avatarLeft = avatarCenterX - avatarSize / 2;
-            final avatarTop = avatarCenterY - avatarSize / 2;
-            final panelLeft =
-                _panelMode == _PanelMode.actions ? contentWidth * 0.69 : avatarLeft + avatarSize + 42;
+            final avatarCenter = Offset(contentWidth * 0.5, avatarCenterY);
+            final avatarLeft = avatarCenter.dx - avatarSize / 2;
+            final avatarTop = avatarCenter.dy - avatarSize / 2;
+            final panelWidth = contentWidth * 0.17;
+            final panelLeft = contentWidth - panelWidth - 34;
 
             return Padding(
-              padding: EdgeInsets.fromLTRB(
-                outerPadding,
-                16,
-                outerPadding,
-                16,
-              ),
+              padding: EdgeInsets.fromLTRB(outerPadding, 16, outerPadding, 16),
               child: Container(
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(36),
                   boxShadow: [
                     BoxShadow(
-                      color: accent.withValues(alpha: 0.07),
-                      blurRadius: 26,
-                      offset: const Offset(0, 14),
+                      color: accent.withValues(alpha: 0.05),
+                      blurRadius: 32,
+                      offset: const Offset(0, 16),
                     ),
                   ],
                 ),
                 child: Stack(
                   children: [
                     Positioned.fill(
-                      child: ArmiHudBackground(
-                        accent: accent,
-                        animationValue: _hudController.value,
+                      child: Transform.translate(
+                        offset: Offset.zero,
+                        child: ArmiHudBackground(
+                          accent: accent,
+                          animationValue: _hudController.value,
+                        ),
                       ),
                     ),
-                    const Positioned(left: 36, top: 34, child: _HeaderLeft()),
+                    const Positioned(left: 34, top: 30, child: _HeaderLeft()),
                     Positioned(
-                      top: 26,
-                      right: 30,
+                      top: 28,
+                      right: 34,
                       child: ArmiEmergencyButton(onTap: _triggerEmergency),
                     ),
                     Positioned(
@@ -702,9 +847,9 @@ class _PatientTesseractHomeScreenState extends State<PatientTesseractHomeScreen>
                     ),
                     Positioned(
                       left: panelLeft,
-                      right: 30,
-                      top: 110,
-                      bottom: 146,
+                      top: 140,
+                      width: panelWidth,
+                      height: contentHeight - 148,
                       child: AnimatedSwitcher(
                         duration: const Duration(milliseconds: 320),
                         switchInCurve: Curves.easeOutCubic,
@@ -715,19 +860,7 @@ class _PatientTesseractHomeScreenState extends State<PatientTesseractHomeScreen>
                         ),
                       ),
                     ),
-                    Positioned(
-                      left: 34,
-                      right: 34,
-                      bottom: 28,
-                      height: 112,
-                      child: GestureDetector(
-                        onTap: _startVoiceFlow,
-                        child: VoiceWaveBar(
-                          accent: accent,
-                          animationValue: _hudController.value,
-                        ),
-                      ),
-                    ),
+
                   ],
                 ),
               ),
@@ -760,9 +893,26 @@ class _HeaderLeft extends StatelessWidget {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.78),
+            color: Colors.white.withValues(alpha: 0.08),
             borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: ArmiColors.border),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 0.78),
+              width: 0.9,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.white.withValues(alpha: 0.52),
+                blurRadius: 12,
+                spreadRadius: -7,
+                offset: const Offset(-2, -2),
+              ),
+              BoxShadow(
+                color: ArmiColors.clinicalBlue.withValues(alpha: 0.07),
+                blurRadius: 16,
+                spreadRadius: -8,
+                offset: const Offset(0, 8),
+              ),
+            ],
           ),
           child: const Row(
             mainAxisSize: MainAxisSize.min,

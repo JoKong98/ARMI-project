@@ -26,5 +26,6 @@ flutter:
   uses-material-design: true
   assets:
     - assets/animations/
+    - assets/images/
     - assets/armi/armi_avatar_v18_final_service.html
     - assets/armi/armi_avatar_v18_front_slight_top_service.html
