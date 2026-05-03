@@ -143,4 +143,36 @@ class AgentHealthClientTest {
 				.isEqualTo(AgentClientFailureType.HEALTH_CHECK_FAILED));
 		server.verify();
 	}
+
+	@Test
+	@DisplayName("baseUrl 설정이 비어 있으면 HEALTH_CHECK_FAILED 예외가 발생한다")
+	void createClient_blankBaseUrl() {
+		AgentProperties agentProperties = new AgentProperties(
+			" ",
+			"internal-token",
+			null,
+			null
+		);
+
+		assertThatThrownBy(() -> new AgentHealthClient(agentProperties, RestClient.builder()))
+			.isInstanceOf(AgentClientException.class)
+			.satisfies(ex -> assertThat(((AgentClientException)ex).getFailureType())
+				.isEqualTo(AgentClientFailureType.HEALTH_CHECK_FAILED));
+	}
+
+	@Test
+	@DisplayName("internalToken 설정이 비어 있으면 INVALID_INTERNAL_TOKEN 예외가 발생한다")
+	void createClient_blankInternalToken() {
+		AgentProperties agentProperties = new AgentProperties(
+			"http://agent.test",
+			" ",
+			null,
+			null
+		);
+
+		assertThatThrownBy(() -> new AgentHealthClient(agentProperties, RestClient.builder()))
+			.isInstanceOf(AgentClientException.class)
+			.satisfies(ex -> assertThat(((AgentClientException)ex).getFailureType())
+				.isEqualTo(AgentClientFailureType.INVALID_INTERNAL_TOKEN));
+	}
 }

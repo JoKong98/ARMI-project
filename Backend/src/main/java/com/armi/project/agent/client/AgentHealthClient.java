@@ -27,10 +27,9 @@ public class AgentHealthClient {
 	private final RestClient restClient;
 
 	public AgentHealthClient(AgentProperties agentProperties, RestClient.Builder restClientBuilder) {
+		validateProperties(agentProperties);
 		RestClient.Builder builder = restClientBuilder.baseUrl(agentProperties.baseUrl());
-		if (agentProperties.internalToken() != null) {
-			builder.defaultHeader(INTERNAL_TOKEN_HEADER, agentProperties.internalToken());
-		}
+		builder.defaultHeader(INTERNAL_TOKEN_HEADER, agentProperties.internalToken());
 		if (agentProperties.connectTimeout() != null && agentProperties.readTimeout() != null) {
 			SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
 			requestFactory.setConnectTimeout(agentProperties.connectTimeout());
@@ -39,6 +38,21 @@ public class AgentHealthClient {
 		}
 
 		this.restClient = builder.build();
+	}
+
+	private void validateProperties(AgentProperties agentProperties) {
+		if (agentProperties.baseUrl() == null || agentProperties.baseUrl().isBlank()) {
+			throw new AgentClientException(
+				AgentClientFailureType.HEALTH_CHECK_FAILED,
+				"Agent baseUrl 설정이 필요합니다."
+			);
+		}
+		if (agentProperties.internalToken() == null || agentProperties.internalToken().isBlank()) {
+			throw new AgentClientException(
+				AgentClientFailureType.INVALID_INTERNAL_TOKEN,
+				"Agent 내부 인증 토큰 설정이 필요합니다."
+			);
+		}
 	}
 
 	public AgentHealthResponse checkAgentHealth() {
