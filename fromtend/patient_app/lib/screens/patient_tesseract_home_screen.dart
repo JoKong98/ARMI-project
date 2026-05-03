@@ -1,13 +1,15 @@
 import 'dart:async';
-import 'dart:ui';
 
 import 'package:flutter/material.dart';
 
 import '../constants/armi_avatar_state.dart';
 import '../theme/armi_colors.dart';
 import '../widgets/armi_avatar_webview.dart';
-import '../widgets/armi_emergency_button.dart';
 import '../widgets/armi_hud_background.dart';
+
+// ────────────────────────────────────────────────────────────────────────────
+// Enums & data models
+// ────────────────────────────────────────────────────────────────────────────
 
 enum _PanelMode { actions, voice, quickConfirm, directInput, emergency }
 
@@ -25,6 +27,48 @@ class _QuickAction {
   final String hintText;
 }
 
+// ────────────────────────────────────────────────────────────────────────────
+// Rail shape clipper — chamfered vertical panel
+// 오른쪽 상단·하단 모서리가 사선으로 잘린 세로 패널 외형
+// ────────────────────────────────────────────────────────────────────────────
+
+class _RailClipper extends CustomClipper<Path> {
+  const _RailClipper({this.chamfer = 22.0, this.cornerRadius = 10.0});
+
+  /// 오른쪽 상단·하단 사선 컷팅 크기 (px)
+  final double chamfer;
+
+  /// 왼쪽 상단·하단 둥근 모서리 반지름 (px)
+  final double cornerRadius;
+
+  @override
+  Path getClip(Size size) {
+    final w = size.width;
+    final h = size.height;
+    final c = chamfer;
+    final r = cornerRadius;
+    return Path()
+      ..moveTo(r, 0)
+      ..lineTo(w - c, 0)                            // 상단 → 우상 chamfer 시작
+      ..lineTo(w, c)                                // 우상 사선 컷팅
+      ..lineTo(w, h - c)                            // 우측 → 우하 chamfer 시작
+      ..lineTo(w - c, h)                            // 우하 사선 컷팅
+      ..lineTo(r, h)                                // 하단
+      ..quadraticBezierTo(0, h, 0, h - r)           // 좌하 곡선
+      ..lineTo(0, r)                                // 좌측
+      ..quadraticBezierTo(0, 0, r, 0)               // 좌상 곡선
+      ..close();
+  }
+
+  @override
+  bool shouldReclip(_RailClipper old) =>
+      old.chamfer != chamfer || old.cornerRadius != cornerRadius;
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Widget
+// ────────────────────────────────────────────────────────────────────────────
+
 class PatientTesseractHomeScreen extends StatefulWidget {
   const PatientTesseractHomeScreen({super.key});
 
@@ -33,7 +77,8 @@ class PatientTesseractHomeScreen extends StatefulWidget {
       _PatientTesseractHomeScreenState();
 }
 
-class _PatientTesseractHomeScreenState extends State<PatientTesseractHomeScreen>
+class _PatientTesseractHomeScreenState
+    extends State<PatientTesseractHomeScreen>
     with SingleTickerProviderStateMixin {
   final GlobalKey<ArmiAvatarWebViewState> _avatarKey =
       GlobalKey<ArmiAvatarWebViewState>();
@@ -42,6 +87,7 @@ class _PatientTesseractHomeScreenState extends State<PatientTesseractHomeScreen>
 
   late final AnimationController _hudController;
 
+  // ── Quick action definitions ───────────────────────────────────────────────
   final List<_QuickAction> _actions = const [
     _QuickAction(
       label: '물',
@@ -75,6 +121,7 @@ class _PatientTesseractHomeScreenState extends State<PatientTesseractHomeScreen>
     ),
   ];
 
+  // ── State ──────────────────────────────────────────────────────────────────
   _PanelMode _panelMode = _PanelMode.actions;
   _QuickAction? _selectedAction;
   String _avatarState = ArmiAvatarState.idle;
@@ -82,6 +129,7 @@ class _PatientTesseractHomeScreenState extends State<PatientTesseractHomeScreen>
   String _statusSubtitle = '필요한 항목을 선택하거나 말씀해 주세요.';
   Timer? _flowTimer;
 
+  // ── Lifecycle ──────────────────────────────────────────────────────────────
   @override
   void initState() {
     super.initState();
@@ -100,6 +148,7 @@ class _PatientTesseractHomeScreenState extends State<PatientTesseractHomeScreen>
     super.dispose();
   }
 
+  // ── Accent color ───────────────────────────────────────────────────────────
   Color _accentForState(String state) {
     switch (state) {
       case ArmiAvatarState.listening:
@@ -126,12 +175,11 @@ class _PatientTesseractHomeScreenState extends State<PatientTesseractHomeScreen>
     }
   }
 
+  // ── State management ───────────────────────────────────────────────────────
   Future<void> _setAvatarState(String state) async {
     _avatarState = state;
     await _avatarKey.currentState?.setAvatarState(state);
-    if (mounted) {
-      setState(() {});
-    }
+    if (mounted) setState(() {});
   }
 
   Future<void> _switchState({
@@ -140,15 +188,11 @@ class _PatientTesseractHomeScreenState extends State<PatientTesseractHomeScreen>
     required String subtitle,
     _PanelMode? panelMode,
   }) async {
-    if (!mounted) {
-      return;
-    }
+    if (!mounted) return;
     setState(() {
       _statusTitle = title;
       _statusSubtitle = subtitle;
-      if (panelMode != null) {
-        _panelMode = panelMode;
-      }
+      if (panelMode != null) _panelMode = panelMode;
     });
     await _setAvatarState(avatarState);
   }
@@ -262,9 +306,7 @@ class _PatientTesseractHomeScreenState extends State<PatientTesseractHomeScreen>
       panelMode: _PanelMode.directInput,
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        _textFocusNode.requestFocus();
-      }
+      if (mounted) _textFocusNode.requestFocus();
     });
   }
 
@@ -279,9 +321,11 @@ class _PatientTesseractHomeScreenState extends State<PatientTesseractHomeScreen>
       return;
     }
 
-    final isSearch = text.contains('날씨') || text.contains('뉴스') || text.contains('정보');
+    final isSearch =
+        text.contains('날씨') || text.contains('뉴스') || text.contains('정보');
     await _switchState(
-      avatarState: isSearch ? ArmiAvatarState.searching : ArmiAvatarState.thinking,
+      avatarState:
+          isSearch ? ArmiAvatarState.searching : ArmiAvatarState.thinking,
       title: isSearch ? '정보를 조회하고 있어요' : '요청을 분석하고 있어요',
       subtitle: isSearch ? '필요한 정보를 찾는 중이에요.' : '입력한 요청을 정리하고 있어요.',
     );
@@ -314,259 +358,222 @@ class _PatientTesseractHomeScreenState extends State<PatientTesseractHomeScreen>
     );
   }
 
-  Widget _glassSurface({
+  // ── White card surface ─────────────────────────────────────────────────────
+  /// 패널 공통 컨테이너 — 흰색 솔리드 카드 스타일
+  Widget _whiteSurface({
     required Widget child,
-    double radius = 34,
-    EdgeInsets padding = const EdgeInsets.all(24),
+    double radius = 32,
+    EdgeInsets padding = const EdgeInsets.all(28),
   }) {
-    final accent = _accentForState(_avatarState);
-    final borderRadius = BorderRadius.circular(radius);
-
+    final br = BorderRadius.circular(radius);
     return Container(
       decoration: BoxDecoration(
-        borderRadius: borderRadius,
-        boxShadow: [
-          // Thin glass panels need light around them, not a heavy solid fill.
+        borderRadius: br,
+        color: Colors.white.withValues(alpha: 0.96),
+        border: Border.all(color: const Color(0xFFDDEAF8), width: 1.25),
+        boxShadow: const [
           BoxShadow(
-            color: Colors.white.withValues(alpha: 0.72),
-            blurRadius: 18,
-            spreadRadius: -8,
-            offset: const Offset(-2, -2),
+            color: Color(0x0F000000),
+            blurRadius: 24,
+            offset: Offset(0, 10),
           ),
           BoxShadow(
-            color: const Color(0xFFBFDFFF).withValues(alpha: 0.18),
-            blurRadius: 28,
-            spreadRadius: -10,
-            offset: const Offset(0, 14),
-          ),
-          BoxShadow(
-            color: accent.withValues(alpha: 0.055),
-            blurRadius: 34,
-            spreadRadius: -14,
-            offset: const Offset(0, 18),
+            color: Color(0x10446EAA),
+            blurRadius: 42,
+            offset: Offset(0, 22),
           ),
         ],
       ),
       child: ClipRRect(
-        borderRadius: borderRadius,
-        child: BackdropFilter(
-          filter: ImageFilter.blur(
-            sigmaX: 34,
-            sigmaY: 34,
-          ),
-          child: Container(
-            padding: padding,
-            decoration: BoxDecoration(
-              borderRadius: borderRadius,
-
-              // Keep the actual fill almost transparent.
-              // The glass effect comes from border + highlight + glow, not from a white card fill.
-              color: Colors.white.withValues(alpha: 0.025),
-
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.86),
-                width: 1.2,
-              ),
-
-              // Very weak blue glass tint so the button is visible even over white.
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  Colors.white.withValues(alpha: 0.18),
-                  const Color(0xFFBFDFFF).withValues(alpha: 0.105),
-                  accent.withValues(alpha: 0.035),
-                  Colors.white.withValues(alpha: 0.018),
-                ],
-                stops: const [0.0, 0.38, 0.72, 1.0],
-              ),
-            ),
-            foregroundDecoration: BoxDecoration(
-              borderRadius: borderRadius,
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  Colors.white.withValues(alpha: 0.34),
-                  Colors.white.withValues(alpha: 0.08),
-                  Colors.white.withValues(alpha: 0.00),
-                ],
-                stops: const [0.0, 0.20, 0.62],
-              ),
-            ),
-            child: child,
-          ),
+        borderRadius: br,
+        child: Padding(
+          padding: padding,
+          child: child,
         ),
       ),
     );
   }
 
-  Widget _panelHeader({
-    required IconData icon,
-    required String title,
+  // ── Left navigation rail ───────────────────────────────────────────────────
+  /// 사선 컷팅된 흰색 세로 rail 패널 (CustomClipper 사용)
+  Widget _leftNavigationRail({
+    required double railWidth,
+    required double railHeight,
+    required double iconBtnSize,
+    required Color accent,
   }) {
-    return Row(
-      children: [
-        Container(
-          width: 60,
-          height: 60,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                Colors.white.withValues(alpha: 0.94),
-                ArmiColors.clinicalBlueSoft.withValues(alpha: 0.92),
+    return ClipPath(
+      clipper: _RailClipper(
+        chamfer: (railWidth * 0.22).clamp(18.0, 28.0),
+        cornerRadius: 10.0,
+      ),
+      child: Container(
+        width: railWidth,
+        height: railHeight,
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          boxShadow: [
+            BoxShadow(
+              color: Color(0x12000000),
+              blurRadius: 22,
+              offset: Offset(4, 8),
+            ),
+            BoxShadow(
+              color: Color(0x144C8EDB),
+              blurRadius: 34,
+              offset: Offset(8, 18),
+            ),
+          ],
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            for (int i = 0; i < _actions.length; i++) ...[
+              _railIconButton(
+                action: _actions[i],
+                isActive: (_panelMode == _PanelMode.quickConfirm &&
+                        _selectedAction == _actions[i]) ||
+                    (_panelMode == _PanelMode.directInput &&
+                        _actions[i].label == '직접입력'),
+                btnSize: iconBtnSize,
+                accent: accent,
+              ),
+              if (i < _actions.length - 1) ...[
+                SizedBox(height: (iconBtnSize * 0.14).clamp(10.0, 14.0)),
+                Center(
+                  child: Container(
+                    width: railWidth * 0.45,
+                    height: 1.2,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFD0DCE8),
+                      borderRadius: BorderRadius.circular(1),
+                    ),
+                  ),
+                ),
+                SizedBox(height: (iconBtnSize * 0.14).clamp(10.0, 14.0)),
               ],
-            ),
-            border: Border.all(
-              color: Colors.white.withValues(alpha: 0.9),
-            ),
-          ),
-          child: Icon(icon, size: 28, color: ArmiColors.clinicalBlue),
-        ),
-        const SizedBox(width: 18),
-        Text(
-          title,
-          style: const TextStyle(
-            fontSize: 30,
-            fontWeight: FontWeight.w800,
-            color: ArmiColors.textPrimary,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _actionTile(_QuickAction action) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(30),
-      onTap: () => _openAction(action),
-      child: _glassSurface(
-        radius: 30,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        child: SizedBox(
-          height: 76,
-          child: Row(
-            children: [
-              Container(
-                width: 50,
-                height: 50,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Colors.white.withValues(alpha: 0.035),
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      Colors.white.withValues(alpha: 0.20),
-                      const Color(0xFFBFDFFF).withValues(alpha: 0.12),
-                      _accentForState(_avatarState).withValues(alpha: 0.045),
-                    ],
-                    stops: const [0.0, 0.52, 1.0],
-                  ),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.82),
-                    width: 0.8,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.white.withValues(alpha: 0.62),
-                      blurRadius: 10,
-                      spreadRadius: -6,
-                      offset: const Offset(-2, -2),
-                    ),
-                    BoxShadow(
-                      color: const Color(0xFFBFDFFF).withValues(alpha: 0.12),
-                      blurRadius: 16,
-                      spreadRadius: -8,
-                      offset: const Offset(0, 8),
-                    ),
-                  ],
-                ),
-                child: Icon(
-                  action.icon,
-                  size: 25,
-                  color: ArmiColors.clinicalBlue,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  action.label,
-                  style: const TextStyle(
-                    fontSize: 23,
-                    fontWeight: FontWeight.w800,
-                    color: ArmiColors.textPrimary,
-                    letterSpacing: -0.4,
-                  ),
-                ),
-              ),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 28,
-                color: ArmiColors.clinicalBlue.withValues(alpha: 0.44),
-              ),
             ],
-          ),
+          ],
         ),
       ),
     );
   }
+
+  Widget _railIconButton({
+    required _QuickAction action,
+    required bool isActive,
+    required double btnSize,
+    required Color accent,
+  }) {
+    return GestureDetector(
+      onTap: () => _openAction(action),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOutCubic,
+        width: btnSize,
+        height: btnSize,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          // 활성: accent 연한 배경 / 비활성: 투명 (border 없음)
+          color: isActive
+              ? accent.withValues(alpha: 0.13)
+              : Colors.transparent,
+          boxShadow: isActive
+              ? [
+                  BoxShadow(
+                    color: accent.withValues(alpha: 0.24),
+                    blurRadius: 16,
+                    spreadRadius: -2,
+                    offset: const Offset(0, 4),
+                  ),
+                ]
+              : null,
+        ),
+        child: Icon(
+          action.icon,
+          size: btnSize * 0.52,
+          // 활성: accent 색상 / 비활성: 차분한 슬레이트 블루
+          color: isActive ? accent : const Color(0xFF5C6E86),
+        ),
+      ),
+    );
+  }
+
+  // ── Panel label ────────────────────────────────────────────────────────────
+
+  Widget _panelLabel(String text, double labelSize) {
+    return Text(
+      text,
+      style: TextStyle(
+        fontSize: labelSize,
+        fontWeight: FontWeight.w700,
+        color: ArmiColors.clinicalBlue.withValues(alpha: 0.60),
+        letterSpacing: 0.8,
+      ),
+    );
+  }
+
+  // ── Decision buttons ───────────────────────────────────────────────────────
 
   Widget _decisionButtons({
     required String leftLabel,
     required VoidCallback onLeft,
     required String rightLabel,
     required VoidCallback onRight,
+    required double buttonHeight,
+    required double buttonTextSize,
+    required Color accent,
   }) {
     return Row(
       children: [
         Expanded(
           child: SizedBox(
-            height: 82,
-            child: _glassSurface(
-              radius: 28,
-              padding: EdgeInsets.zero,
-              child: Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(28),
-                  onTap: onLeft,
-                  child: Center(
-                    child: Text(
-                      leftLabel,
-                      style: const TextStyle(
-                        fontSize: 25,
-                        fontWeight: FontWeight.w800,
-                        color: ArmiColors.textSecondary,
-                      ),
-                    ),
-                  ),
+            height: buttonHeight,
+            child: OutlinedButton(
+              onPressed: onLeft,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: ArmiColors.textSecondary,
+                side: const BorderSide(color: Color(0xFFD6E2F0), width: 1.4),
+                backgroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(22),
+                ),
+                elevation: 0,
+              ),
+              child: Text(
+                leftLabel,
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: buttonTextSize,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ),
           ),
         ),
-        const SizedBox(width: 18),
+        const SizedBox(width: 12),
         Expanded(
           child: SizedBox(
-            height: 82,
+            height: buttonHeight,
             child: FilledButton(
               onPressed: onRight,
               style: FilledButton.styleFrom(
-                backgroundColor: _accentForState(_avatarState),
+                backgroundColor: accent,
                 foregroundColor: Colors.white,
                 elevation: 0,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(28),
+                  borderRadius: BorderRadius.circular(22),
                 ),
               ),
               child: Text(
                 rightLabel,
-                style: const TextStyle(
-                  fontSize: 25,
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: buttonTextSize,
                   fontWeight: FontWeight.w800,
                 ),
               ),
@@ -577,76 +584,216 @@ class _PatientTesseractHomeScreenState extends State<PatientTesseractHomeScreen>
     );
   }
 
-  Widget _actionsPanel() {
-    return ListView.separated(
-      padding: EdgeInsets.zero,
-      physics: const BouncingScrollPhysics(),
-      itemCount: _actions.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 9),
-      itemBuilder: (context, index) => _actionTile(_actions[index]),
+  // ── Left dynamic panel ─────────────────────────────────────────────────────
+
+  Widget _buildLeftPanel({
+    required double titleSize,
+    required double bodySize,
+    required double labelSize,
+    required double buttonTextSize,
+    required double buttonHeight,
+    required Color accent,
+  }) {
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 320),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      transitionBuilder: (child, animation) => FadeTransition(
+        opacity: animation,
+        child: SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(0.0, 0.04),
+            end: Offset.zero,
+          ).animate(animation),
+          child: child,
+        ),
+      ),
+      child: KeyedSubtree(
+        key: ValueKey(_panelMode),
+        child: _panelContent(
+          titleSize: titleSize,
+          bodySize: bodySize,
+          labelSize: labelSize,
+          buttonTextSize: buttonTextSize,
+          buttonHeight: buttonHeight,
+          accent: accent,
+        ),
+      ),
     );
   }
 
-  Widget _voicePanel() {
-    return _glassSurface(
+  Widget _panelContent({
+    required double titleSize,
+    required double bodySize,
+    required double labelSize,
+    required double buttonTextSize,
+    required double buttonHeight,
+    required Color accent,
+  }) {
+    switch (_panelMode) {
+      case _PanelMode.actions:
+        return _idlePanel(
+          titleSize: titleSize,
+          bodySize: bodySize,
+          labelSize: labelSize,
+          buttonTextSize: buttonTextSize,
+          buttonHeight: buttonHeight,
+          accent: accent,
+        );
+      case _PanelMode.quickConfirm:
+        return _confirmPanel(
+          titleSize: titleSize,
+          bodySize: bodySize,
+          labelSize: labelSize,
+          buttonTextSize: buttonTextSize,
+          buttonHeight: buttonHeight,
+          accent: accent,
+        );
+      case _PanelMode.voice:
+        return _voicePanel(
+          titleSize: titleSize,
+          bodySize: bodySize,
+          labelSize: labelSize,
+          buttonTextSize: buttonTextSize,
+          buttonHeight: buttonHeight,
+          accent: accent,
+        );
+      case _PanelMode.directInput:
+        return _directInputPanel(
+          titleSize: titleSize,
+          bodySize: bodySize,
+          labelSize: labelSize,
+          buttonTextSize: buttonTextSize,
+          buttonHeight: buttonHeight,
+          accent: accent,
+        );
+      case _PanelMode.emergency:
+        return _emergencyPanel(
+          titleSize: titleSize,
+          bodySize: bodySize,
+          labelSize: labelSize,
+          buttonTextSize: buttonTextSize,
+          buttonHeight: buttonHeight,
+          accent: accent,
+        );
+    }
+  }
+
+  // ── Panel: idle (actions) ──────────────────────────────────────────────────
+
+  Widget _idlePanel({
+    required double titleSize,
+    required double bodySize,
+    required double labelSize,
+    required double buttonTextSize,
+    required double buttonHeight,
+    required Color accent,
+  }) {
+    return _whiteSurface(
+      radius: 30,
+      padding: const EdgeInsets.fromLTRB(28, 26, 28, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _panelHeader(icon: Icons.graphic_eq_rounded, title: '음성 요청'),
-          const SizedBox(height: 26),
+          _panelLabel('대기 중', labelSize),
+          const SizedBox(height: 10),
           Text(
-            _statusTitle,
-            style: const TextStyle(
-              fontSize: 38,
+            '무엇이 필요하세요?',
+            style: TextStyle(
+              fontSize: titleSize,
               fontWeight: FontWeight.w900,
+              height: 1.12,
               color: ArmiColors.textPrimary,
+              letterSpacing: -0.6,
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           Text(
-            _statusSubtitle,
-            style: const TextStyle(
-              fontSize: 24,
-              height: 1.45,
+            '왼쪽 버튼을 눌러\n필요한 항목을 요청하세요.',
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: bodySize,
               fontWeight: FontWeight.w600,
+              height: 1.45,
               color: ArmiColors.textSecondary,
             ),
           ),
           const Spacer(),
-          _decisionButtons(
-            leftLabel: '닫기',
-            onLeft: _resetHome,
-            rightLabel: '중지',
-            onRight: _resetHome,
+          SizedBox(
+            height: buttonHeight,
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: _startVoiceFlow,
+              icon: Icon(Icons.mic_rounded, size: buttonTextSize + 2),
+              label: Text(
+                '음성으로 요청',
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: buttonTextSize,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: accent,
+                side: BorderSide(
+                  color: accent.withValues(alpha: 0.50),
+                  width: 1.4,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(22),
+                ),
+                backgroundColor: accent.withValues(alpha: 0.06),
+              ),
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _quickConfirmPanel() {
-    final action = _selectedAction!;
-    return _glassSurface(
+  // ── Panel: quick confirm ───────────────────────────────────────────────────
+
+  Widget _confirmPanel({
+    required double titleSize,
+    required double bodySize,
+    required double labelSize,
+    required double buttonTextSize,
+    required double buttonHeight,
+    required Color accent,
+  }) {
+    if (_selectedAction == null) return const SizedBox.shrink();
+    return _whiteSurface(
+      radius: 30,
+      padding: const EdgeInsets.fromLTRB(28, 26, 28, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _panelHeader(icon: action.icon, title: '빠른 요청'),
-          const SizedBox(height: 26),
+          _panelLabel('요청 확인', labelSize),
+          const SizedBox(height: 10),
           Text(
             _statusTitle,
-            style: const TextStyle(
-              fontSize: 38,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: titleSize,
               fontWeight: FontWeight.w900,
+              height: 1.12,
               color: ArmiColors.textPrimary,
+              letterSpacing: -0.6,
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           Text(
             _statusSubtitle,
-            style: const TextStyle(
-              fontSize: 24,
-              height: 1.45,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: bodySize,
               fontWeight: FontWeight.w600,
+              height: 1.45,
               color: ArmiColors.textSecondary,
             ),
           ),
@@ -656,19 +803,90 @@ class _PatientTesseractHomeScreenState extends State<PatientTesseractHomeScreen>
             onLeft: _resetHome,
             rightLabel: '전달하기',
             onRight: _runQuickActionFlow,
+            buttonHeight: buttonHeight,
+            buttonTextSize: buttonTextSize,
+            accent: accent,
           ),
         ],
       ),
     );
   }
 
-  Widget _directInputPanel() {
-    return _glassSurface(
+  // ── Panel: voice ───────────────────────────────────────────────────────────
+
+  Widget _voicePanel({
+    required double titleSize,
+    required double bodySize,
+    required double labelSize,
+    required double buttonTextSize,
+    required double buttonHeight,
+    required Color accent,
+  }) {
+    return _whiteSurface(
+      radius: 30,
+      padding: const EdgeInsets.fromLTRB(28, 26, 28, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _panelHeader(icon: Icons.edit_outlined, title: '직접 입력'),
-          const SizedBox(height: 24),
+          _panelLabel('음성 요청', labelSize),
+          const SizedBox(height: 10),
+          Text(
+            _statusTitle,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: titleSize,
+              fontWeight: FontWeight.w900,
+              height: 1.12,
+              color: ArmiColors.textPrimary,
+              letterSpacing: -0.6,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            _statusSubtitle,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: bodySize,
+              fontWeight: FontWeight.w600,
+              height: 1.45,
+              color: ArmiColors.textSecondary,
+            ),
+          ),
+          const Spacer(),
+          _decisionButtons(
+            leftLabel: '닫기',
+            onLeft: _resetHome,
+            rightLabel: '중지',
+            onRight: _resetHome,
+            buttonHeight: buttonHeight,
+            buttonTextSize: buttonTextSize,
+            accent: accent,
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ── Panel: direct input ────────────────────────────────────────────────────
+
+  Widget _directInputPanel({
+    required double titleSize,
+    required double bodySize,
+    required double labelSize,
+    required double buttonTextSize,
+    required double buttonHeight,
+    required Color accent,
+  }) {
+    return _whiteSurface(
+      radius: 30,
+      padding: const EdgeInsets.fromLTRB(28, 26, 28, 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _panelLabel('직접 입력', labelSize),
+          const SizedBox(height: 14),
           Expanded(
             child: TextField(
               controller: _textController,
@@ -676,79 +894,89 @@ class _PatientTesseractHomeScreenState extends State<PatientTesseractHomeScreen>
               expands: true,
               minLines: null,
               maxLines: null,
-              style: const TextStyle(
-                fontSize: 24,
+              style: TextStyle(
+                fontSize: bodySize,
                 fontWeight: FontWeight.w600,
                 color: ArmiColors.textPrimary,
               ),
               decoration: InputDecoration(
                 hintText: '필요한 내용을 입력해 주세요.',
-                hintStyle: const TextStyle(
-                  fontSize: 22,
+                hintStyle: TextStyle(
+                  fontSize: bodySize - 2,
                   color: ArmiColors.textMuted,
                 ),
                 filled: true,
-                fillColor: Colors.white.withValues(alpha: 0.62),
-                contentPadding: const EdgeInsets.all(22),
+                fillColor: const Color(0xFFF0F5FB),
+                contentPadding: const EdgeInsets.all(18),
                 border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(26),
-                  borderSide: BorderSide(
-                    color: ArmiColors.clinicalBlueSoft.withValues(alpha: 0.85),
-                  ),
+                  borderRadius: BorderRadius.circular(20),
+                  borderSide: const BorderSide(color: Color(0xFFD6E2F0)),
                 ),
                 enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(26),
-                  borderSide: BorderSide(
-                    color: ArmiColors.clinicalBlueSoft.withValues(alpha: 0.85),
-                  ),
+                  borderRadius: BorderRadius.circular(20),
+                  borderSide: const BorderSide(color: Color(0xFFD6E2F0)),
                 ),
                 focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(26),
-                  borderSide: BorderSide(
-                    color: _accentForState(_avatarState),
-                    width: 1.3,
-                  ),
+                  borderRadius: BorderRadius.circular(20),
+                  borderSide: BorderSide(color: accent, width: 1.4),
                 ),
               ),
             ),
           ),
-          const SizedBox(height: 22),
+          const SizedBox(height: 14),
           _decisionButtons(
             leftLabel: '홈',
             onLeft: _resetHome,
             rightLabel: '전달하기',
             onRight: _submitDirectInput,
+            buttonHeight: buttonHeight,
+            buttonTextSize: buttonTextSize,
+            accent: accent,
           ),
         ],
       ),
     );
   }
 
-  Widget _emergencyPanel() {
-    return _glassSurface(
+  // ── Panel: emergency ───────────────────────────────────────────────────────
+
+  Widget _emergencyPanel({
+    required double titleSize,
+    required double bodySize,
+    required double labelSize,
+    required double buttonTextSize,
+    required double buttonHeight,
+    required Color accent,
+  }) {
+    return _whiteSurface(
+      radius: 30,
+      padding: const EdgeInsets.fromLTRB(28, 26, 28, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _panelHeader(
-            icon: Icons.notifications_active_rounded,
-            title: '긴급 호출',
-          ),
-          const SizedBox(height: 26),
+          _panelLabel('긴급 호출', labelSize),
+          const SizedBox(height: 10),
           Text(
             _statusTitle,
-            style: const TextStyle(
-              fontSize: 38,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: titleSize,
               fontWeight: FontWeight.w900,
+              height: 1.12,
               color: ArmiColors.textPrimary,
+              letterSpacing: -0.6,
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           Text(
             _statusSubtitle,
-            style: const TextStyle(
-              fontSize: 24,
-              height: 1.45,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: bodySize,
               fontWeight: FontWeight.w600,
+              height: 1.45,
               color: ArmiColors.textSecondary,
             ),
           ),
@@ -758,54 +986,164 @@ class _PatientTesseractHomeScreenState extends State<PatientTesseractHomeScreen>
             onLeft: _resetHome,
             rightLabel: '확인',
             onRight: _resetHome,
+            buttonHeight: buttonHeight,
+            buttonTextSize: buttonTextSize,
+            accent: accent,
           ),
         ],
       ),
     );
   }
 
-  Widget _buildRightPanel() {
-    switch (_panelMode) {
-      case _PanelMode.actions:
-        return _actionsPanel();
-      case _PanelMode.voice:
-        return _voicePanel();
-      case _PanelMode.quickConfirm:
-        return _quickConfirmPanel();
-      case _PanelMode.directInput:
-        return _directInputPanel();
-      case _PanelMode.emergency:
-        return _emergencyPanel();
-    }
+  // ── Emergency button ───────────────────────────────────────────────────────
+  /// 우상단 빨간 솔리드 긴급 호출 버튼
+  Widget _buildEmergencyButton({
+    required double width,
+    required double height,
+    required double textSize,
+  }) {
+    return GestureDetector(
+      onTap: _triggerEmergency,
+      child: Container(
+        width: width,
+        height: height,
+        decoration: BoxDecoration(
+          color: const Color(0xFFE53935),
+          borderRadius: BorderRadius.circular(30),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x55E53935),
+              blurRadius: 20,
+              spreadRadius: -4,
+              offset: Offset(0, 8),
+            ),
+          ],
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.notifications_active_rounded,
+              color: Colors.white,
+              size: textSize + 4,
+            ),
+            const SizedBox(width: 10),
+            Text(
+              '긴급 호출',
+              style: TextStyle(
+                fontSize: textSize,
+                fontWeight: FontWeight.w800,
+                color: Colors.white,
+                letterSpacing: -0.2,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
+
+  // ── Build ──────────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
     final accent = _accentForState(_avatarState);
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF4F8FC),
+      backgroundColor: Colors.white,
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) {
             final width = constraints.maxWidth;
             final height = constraints.maxHeight;
-            final outerPadding = width * 0.018;
-            final contentWidth = width - outerPadding;
-            final contentHeight = height - 32;
-            final baseAvatarSize = width >= 1280 ? 920.0 : 810.0;
-            final avatarSize = _avatarState == ArmiAvatarState.alert
-                ? baseAvatarSize * 0.82
-                : baseAvatarSize;
-            final avatarCenterY = contentHeight * 0.50;
-            final avatarCenter = Offset(contentWidth * 0.5, avatarCenterY);
-            final avatarLeft = avatarCenter.dx - avatarSize / 2;
-            final avatarTop = avatarCenter.dy - avatarSize / 2;
-            final panelWidth = contentWidth * 0.17;
-            final panelLeft = contentWidth - panelWidth - 34;
+
+            // ── Outer card padding ──────────────────────────────────────────
+            final hPad = (width * 0.022).clamp(20.0, 38.0);
+            final vPad = (height * 0.026).clamp(20.0, 34.0);
+            final contentWidth = width - hPad * 2;
+            final contentHeight = height - vPad * 2;
+
+            // ── Rail ────────────────────────────────────────────────────────
+            // railLeft   : 화면 좌측 끝에서 약간 띄움 (8px)
+            // railWidth  : 사선 컷팅 세로 버튼 패널 너비
+            // railTop    : 상단 header 영역 아래 시작 위치
+            // railHeight : 패널 높이
+            const railLeft = 8.0;
+            final railWidth = (contentWidth * 0.075).clamp(84.0, 112.0);
+            // railTop:
+            // - 기존 0.10 / 70~100은 ARMI + 연결됨 pill과 너무 가까워 겹침이 생김
+            // - 0.145 / 106~136으로 내려서 상단 헤더와 안정적으로 분리
+            final railTop = (contentHeight * 0.145).clamp(106.0, 136.0);
+            final railHeight = (contentHeight * 0.74).clamp(500.0, 670.0);
+
+            // ── Gap between rail / panel / avatar area ──────────────────────
+            final gap = (contentWidth * 0.016).clamp(16.0, 24.0);
+
+            // ── Left panel ──────────────────────────────────────────────────
+            // leftPanelLeft   : railLeft + rail 너비 + gap
+            // leftPanelWidth  : 흰색 카드 패널 너비 (1.5× 체감 확대)
+            // leftPanelHeight : railTop 기준 약간 위에서 시작, 독자 높이
+            final leftPanelLeft = railLeft + railWidth + gap;
+            final leftPanelWidth = (contentWidth * 0.34).clamp(400.0, 540.0);
+            // leftPanelTop / leftPanelHeight:
+            // - panel은 rail과 같은 시작선으로 맞춤
+            // - 면적은 기존 대비 크게 유지하되, 상단 헤더와 겹치지 않게 railTop 기준 배치
+            final leftPanelTop = railTop;
+            final leftPanelHeight = (contentHeight * 0.74).clamp(500.0, 690.0);
+
+            // ── Main (avatar) area ──────────────────────────────────────────
+            // mainAreaLeft  : 패널 우측 끝 + gap
+            // mainAreaRight : 오른쪽 여백 제외한 끝
+            // mainAreaWidth : 아바타가 배치되는 가로 폭
+            final mainAreaLeft = leftPanelLeft + leftPanelWidth + gap;
+            final mainAreaRight =
+                contentWidth - (contentWidth * 0.03).clamp(28.0, 44.0);
+            final mainAreaWidth = mainAreaRight - mainAreaLeft;
+
+            // ── Avatar: fixed in right area ─────────────────────────────────
+            // avatarSize    : 아바타 WebView 정사각형 크기
+            // avatarCenterX : main area 내 아바타 가로 중심 (0.56 — 약간 오른쪽)
+            // avatarCenterY : 세로 중심 (contentHeight × 0.49)
+            final avatarSize = (mainAreaWidth * 1.09).clamp(676.0, 1118.0);
+            final avatarCenterX = mainAreaLeft + mainAreaWidth * 0.56;
+            final avatarCenterY = contentHeight * 0.49;
+            final avatarLeft = avatarCenterX - avatarSize / 2;
+            final avatarTop = avatarCenterY - avatarSize / 2;
+
+            // ── HUD ring center — fraction of contentWidth ──────────────────
+            // rings / halos / platform 이 아바타 중심을 따르도록 전달
+            final hudCxf = avatarCenterX / contentWidth;
+
+            // ── Emergency button ─────────────────────────────────────────────
+            // 우상단 빨간 솔리드 긴급 호출 버튼 크기
+            final emergencyBtnWidth =
+                (contentWidth * 0.16).clamp(200.0, 250.0);
+            final emergencyBtnHeight =
+                (contentHeight * 0.085).clamp(70.0, 88.0);
+
+            // ── Text sizes ──────────────────────────────────────────────────
+            final titleSize = (width * 0.028).clamp(34.0, 44.0);
+            final bodySize = (width * 0.017).clamp(22.0, 28.0);
+            final labelSize = (width * 0.013).clamp(16.0, 20.0);
+            final buttonTextSize = (width * 0.018).clamp(20.0, 26.0);
+            final buttonHeight = (contentHeight * 0.082).clamp(68.0, 82.0);
+
+            // ── Rail icon button size ────────────────────────────────────────
+            // iconBtnSize : 각 아이콘 버튼 지름 (원형)
+            // iconBtnSize:
+            // - 좌측 rail 버튼은 아이콘만 남기고 크게 보이게 함
+            // - rail 내부 overflow 방지를 위해 68~84 범위로 제한
+            final iconBtnSize = (railWidth * 0.84).clamp(68.0, 84.0);
+
+            // ── ARMI logo font size ──────────────────────────────────────────
+            final logoSize = (width * 0.028).clamp(34.0, 42.0);
+
+            // ── Connection pill height ───────────────────────────────────────
+            final connectionPillHeight =
+                (contentHeight * 0.055).clamp(38.0, 46.0);
 
             return Padding(
-              padding: EdgeInsets.fromLTRB(outerPadding, 16, outerPadding, 16),
+              padding: EdgeInsets.fromLTRB(hPad, vPad, hPad, vPad),
               child: Container(
                 decoration: BoxDecoration(
                   color: Colors.white,
@@ -818,50 +1156,152 @@ class _PatientTesseractHomeScreenState extends State<PatientTesseractHomeScreen>
                     ),
                   ],
                 ),
-                child: Stack(
-                  children: [
-                    Positioned.fill(
-                      child: Transform.translate(
-                        offset: Offset.zero,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(36),
+                  child: Stack(
+                    children: [
+                      // ── 1. Full-screen HUD background ───────────────────
+                      // ArmiHudBackground 자체 애니메이션; accent + ring 중심만 전달
+                      Positioned.fill(
                         child: ArmiHudBackground(
                           accent: accent,
                           animationValue: _hudController.value,
+                          centerXFactor: hudCxf,
+                          // x 양수 → 배경 이미지 오른쪽, y 양수 → 아래
+                          // backgroundOffset:
+                          // - x: contentWidth 비율 기반. 양수면 배경/HUD 이미지가 오른쪽으로 이동
+                          // - y: contentHeight 비율 기반. 양수면 아래로 이동
+                          // - 하드코딩 290px 대신 태블릿 크기에 맞는 적응형 값 사용
+                          backgroundOffset: Offset(
+                            contentWidth * 0.02,
+                            contentHeight * 0.015,
+                          ),
+                          // backgroundScale: 배경 이미지 확대율
+                          backgroundScale: 1.10,
                         ),
                       ),
-                    ),
-                    const Positioned(left: 34, top: 30, child: _HeaderLeft()),
-                    Positioned(
-                      top: 28,
-                      right: 34,
-                      child: ArmiEmergencyButton(onTap: _triggerEmergency),
-                    ),
-                    Positioned(
-                      left: avatarLeft,
-                      top: avatarTop,
-                      width: avatarSize,
-                      height: avatarSize,
-                      child: ArmiAvatarWebView(
-                        key: _avatarKey,
-                        initialState: _avatarState,
-                      ),
-                    ),
-                    Positioned(
-                      left: panelLeft,
-                      top: 140,
-                      width: panelWidth,
-                      height: contentHeight - 148,
-                      child: AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 320),
-                        switchInCurve: Curves.easeOutCubic,
-                        switchOutCurve: Curves.easeInCubic,
-                        child: KeyedSubtree(
-                          key: ValueKey(_panelMode),
-                          child: _buildRightPanel(),
-                        ),
-                      ),
-                    ),
 
-                  ],
+                      // ── 2a. Blue linear gradient ambience ───────────────
+                      // 왼쪽 배경 보정:
+                      // - 회색 veil 금지
+                      // - 레퍼런스처럼 왼쪽에서 파란 공기감이 들어오고 중앙으로 갈수록 사라짐
+                      // - 불투명 색(0xFF...)을 쓰면 회색 커튼처럼 보이므로 alpha가 있는 blue만 사용
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: DecoratedBox(
+                            decoration: const BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.centerRight,
+                                colors: [
+                                  Color(0x99D7E9FF), // left: visible soft blue
+                                  Color(0x70C5DCFF), // left-mid: blue ambience
+                                  Color(0x38DCEBFF), // mid: fade
+                                  Color(0x12F3F9FF), // center: almost gone
+                                  Colors.transparent,
+                                ],
+                                stops: [0.0, 0.18, 0.34, 0.48, 0.62],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+
+                      // ── 2b. Blue radial glow — left panel 영역 ──────────
+                      // 패널 뒤쪽에만 국소적인 파란 glow를 추가해 왼쪽 잘림/단절감을 완화
+                      Positioned(
+                        left: -contentWidth * 0.06,
+                        top: contentHeight * 0.04,
+                        width: contentWidth * 0.50,
+                        height: contentHeight * 0.92,
+                        child: IgnorePointer(
+                          child: DecoratedBox(
+                            decoration: const BoxDecoration(
+                              gradient: RadialGradient(
+                                center: Alignment(-0.72, -0.10),
+                                radius: 1.05,
+                                colors: [
+                                  Color(0x88BFD9FF),
+                                  Color(0x44D7E9FF),
+                                  Color(0x12F1F7FF),
+                                  Colors.transparent,
+                                ],
+                                stops: [0.0, 0.34, 0.62, 1.0],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+
+                      // ── 3. Tesseract avatar — fixed, never moves ─────────
+                      Positioned(
+                        left: avatarLeft,
+                        top: avatarTop,
+                        width: avatarSize,
+                        height: avatarSize,
+                        child: ArmiAvatarWebView(
+                          key: _avatarKey,
+                          initialState: _avatarState,
+                        ),
+                      ),
+
+                      // ── 4. Left navigation rail ──────────────────────────
+                      // 사선 컷팅 흰색 세로 패널, 화면 좌측 가장자리에서 8px 띄움
+                      Positioned(
+                        left: railLeft,
+                        top: railTop,
+                        width: railWidth,
+                        height: railHeight,
+                        child: _leftNavigationRail(
+                          railWidth: railWidth,
+                          railHeight: railHeight,
+                          iconBtnSize: iconBtnSize,
+                          accent: accent,
+                        ),
+                      ),
+
+                      // ── 5. Left dynamic panel ────────────────────────────
+                      // 상태별 전환 패널 (흰색 카드); 아바타/HUD는 영향 없음
+                      Positioned(
+                        left: leftPanelLeft,
+                        top: leftPanelTop,
+                        width: leftPanelWidth,
+                        height: leftPanelHeight,
+                        child: _buildLeftPanel(
+                          titleSize: titleSize,
+                          bodySize: bodySize,
+                          labelSize: labelSize,
+                          buttonTextSize: buttonTextSize,
+                          buttonHeight: buttonHeight,
+                          accent: accent,
+                        ),
+                      ),
+
+                      // ── 6. ARMI logo — top-left ──────────────────────────
+                      Positioned(
+                        // ARMI + 연결됨 pill:
+                        // 연결됨은 로고 아래가 아니라 오른쪽에 Row로 배치됨
+                        left: 28,
+                        top: 26,
+                        child: _HeaderLeft(
+                          logoSize: logoSize,
+                          pillHeight: connectionPillHeight,
+                        ),
+                      ),
+
+                      // ── 7. Emergency button — top-right ─────────────────
+                      // 빨간 솔리드 긴급 호출 버튼 (glow shadow 포함)
+                      Positioned(
+                        top: 28,
+                        right: 34,
+                        child: _buildEmergencyButton(
+                          width: emergencyBtnWidth,
+                          height: emergencyBtnHeight,
+                          textSize: buttonTextSize,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             );
@@ -872,57 +1312,76 @@ class _PatientTesseractHomeScreenState extends State<PatientTesseractHomeScreen>
   }
 }
 
+// ────────────────────────────────────────────────────────────────────────────
+// Header (ARMI logo + connection pill)
+// ────────────────────────────────────────────────────────────────────────────
+
 class _HeaderLeft extends StatelessWidget {
-  const _HeaderLeft();
+  const _HeaderLeft({
+    required this.logoSize,
+    required this.pillHeight,
+  });
+
+  /// ARMI 로고 폰트 크기 — responsive: (width × 0.028).clamp(34, 42)
+  final double logoSize;
+
+  /// 연결됨 pill 높이 — responsive: (contentHeight × 0.055).clamp(38, 46)
+  final double pillHeight;
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    // pill 내부 텍스트 크기: pillHeight 기준으로 비례
+    final pillTextSize = (pillHeight * 0.40).clamp(14.0, 19.0);
+    final pillIconSize = (pillHeight * 0.28).clamp(10.0, 14.0);
+    final pillHPad = (pillHeight * 0.38).clamp(12.0, 18.0);
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        const Text(
+        // ARMI 로고
+        Text(
           'ARMI',
           style: TextStyle(
-            fontSize: 34,
+            fontSize: logoSize,
             fontWeight: FontWeight.w900,
             color: ArmiColors.clinicalBlue,
             letterSpacing: -0.8,
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(width: 16),
+        // 연결됨 status pill — 로고 오른쪽에 가로 배치
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          height: pillHeight,
+          padding: EdgeInsets.symmetric(horizontal: pillHPad),
           decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.08),
+            color: Colors.white.withValues(alpha: 0.92),
             borderRadius: BorderRadius.circular(999),
             border: Border.all(
-              color: Colors.white.withValues(alpha: 0.78),
-              width: 0.9,
+              color: const Color(0xFFD8E8F8),
+              width: 1.0,
             ),
-            boxShadow: [
+            boxShadow: const [
               BoxShadow(
-                color: Colors.white.withValues(alpha: 0.52),
-                blurRadius: 12,
-                spreadRadius: -7,
-                offset: const Offset(-2, -2),
-              ),
-              BoxShadow(
-                color: ArmiColors.clinicalBlue.withValues(alpha: 0.07),
-                blurRadius: 16,
-                spreadRadius: -8,
-                offset: const Offset(0, 8),
+                color: Color(0x10000000),
+                blurRadius: 10,
+                offset: Offset(0, 4),
               ),
             ],
           ),
-          child: const Row(
+          child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.circle, size: 12, color: Color(0xFF18AE66)),
-              SizedBox(width: 10),
+              Icon(
+                Icons.circle,
+                size: pillIconSize,
+                color: const Color(0xFF18AE66),
+              ),
+              const SizedBox(width: 8),
               Text(
                 '연결됨',
                 style: TextStyle(
-                  fontSize: 18,
+                  fontSize: pillTextSize,
                   fontWeight: FontWeight.w700,
                   color: ArmiColors.textPrimary,
                 ),

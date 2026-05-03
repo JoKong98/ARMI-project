@@ -13,7 +13,7 @@ import 'package:flutter/material.dart';
 ///
 /// ---------------------------------------------------------------------------
 /// REQUIRED ASSET:
-/// assets/images/armi_hud_background.png
+/// assets/images/armi_hud_background_gradient.png
 ///
 /// pubspec.yaml:
 /// flutter:
@@ -54,11 +54,15 @@ class ArmiHudBackground extends StatefulWidget {
     /// This affects ONLY the PNG background image.
     /// It does NOT move the Flutter HUD rings, platform overlay, or beam.
     /// ---------------------------------------------------------------------
-    this.backgroundScale = 1.15,
-    this.backgroundOffset = const Offset(0, 50),
+    // New gradient background is already composed as a full-screen 16:9 asset.
+    // Keep defaults neutral first; adjust from parent only if the platform axis
+    // does not visually match the tesseract.
+    this.backgroundScale = 1.0,
+    this.backgroundOffset = Offset.zero,
 
     /// Overall overlay strength (0.0 ~ 1.0)
-    this.overlayOpacity = 1.0,
+    /// Recommended with the new baked gradient background: 0.70~0.90
+    this.overlayOpacity = 0.82,
 
     /// Move ONLY the rising light beam left/right.
     ///
@@ -71,7 +75,16 @@ class ArmiHudBackground extends StatefulWidget {
     /// -0.08   : stronger left move
     ///
     /// This does NOT move the platform or the main HUD circles.
-    this.beamOffsetXFactor = 0.03,
+    this.beamOffsetXFactor = 0.032,
+
+    /// Center X factor for the HUD rings, halos, and platform.
+    ///
+    /// 0.5 = screen center (default)
+    /// 0.30 = far left (when avatar shifts to make room for expanded panel)
+    ///
+    /// Animate this value (e.g. with TweenAnimationBuilder) to make the entire
+    /// HUD scene follow the avatar as it moves horizontally.
+    this.centerXFactor = 0.64,
   });
 
   final Color accent;
@@ -97,6 +110,9 @@ class ArmiHudBackground extends StatefulWidget {
 
   /// Beam left/right position factor based on screen width.
   final double beamOffsetXFactor;
+
+  /// HUD rings / halos / platform center X factor (fraction of widget width).
+  final double centerXFactor;
 
   @override
   State<ArmiHudBackground> createState() => _ArmiHudBackgroundState();
@@ -157,70 +173,32 @@ class _ArmiHudBackgroundState extends State<ArmiHudBackground>
               offset: widget.backgroundOffset,
               child: Transform.scale(
                 scale: widget.backgroundScale,
-                child: ImageFiltered(
-                  imageFilter: ImageFilter.blur(sigmaX: 1.0, sigmaY: 1.0),
-                  child: ColorFiltered(
-                    colorFilter: const ColorFilter.matrix(<double>[
-                      // Slight desaturation + brightness lift
-                      0.72, 0.18, 0.10, 0, 18,
-                      0.12, 0.76, 0.12, 0, 18,
-                      0.10, 0.18, 0.72, 0, 18,
-                      0.00, 0.00, 0.00, 1, 0,
-                    ]),
-                    child: Image.asset(
-                      widget.assetPath,
-                      fit: widget.fit,
-                      alignment: widget.alignment,
-                      filterQuality: FilterQuality.high,
-                      errorBuilder: (context, error, stackTrace) {
-                        return const DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [
-                                Color(0xFFF8FAFD),
-                                Color(0xFFF3F6FA),
-                                Color(0xFFF9FBFD),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
+                child: Image.asset(
+                  widget.assetPath,
+                  fit: widget.fit,
+                  alignment: widget.alignment,
+                  filterQuality: FilterQuality.high,
+                  errorBuilder: (context, error, stackTrace) {
+                    return const ColoredBox(color: Colors.white);
+                  },
                 ),
               ),
             ),
 
-            // 2) Neutral white/silver wash to make various state colors fit.
+            // The new PNG already contains the left blue gradient ambience.
+            // Keep this veil extremely subtle; do NOT add another strong code
+            // gradient on top or the screen will look gray/washed out again.
             DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: [
-                    Colors.white.withValues(alpha: 0.22),
-                    Colors.white.withValues(alpha: 0.10),
-                    Colors.white.withValues(alpha: 0.18),
-                  ],
-                  stops: const [0.0, 0.50, 1.0],
-                ),
-              ),
-            ),
-
-            // 3) Light side veil to keep UI readable.
-            DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.centerLeft,
-                  end: Alignment.centerRight,
-                  colors: [
-                    Colors.white.withValues(alpha: 0.08),
+                    Colors.white.withValues(alpha: 0.035),
                     Colors.transparent,
-                    Colors.white.withValues(alpha: 0.08),
+                    Colors.white.withValues(alpha: 0.045),
                   ],
-                  stops: const [0.0, 0.48, 1.0],
+                  stops: const [0.0, 0.52, 1.0],
                 ),
               ),
             ),
@@ -236,6 +214,7 @@ class _ArmiHudBackgroundState extends State<ArmiHudBackground>
                       accent: resolved,
                       animationValue: _controller.value,
                       beamOffsetXFactor: widget.beamOffsetXFactor,
+                      centerXFactor: widget.centerXFactor,
                     ),
                   ),
                 );
@@ -253,20 +232,25 @@ class _ArmiHudOverlayPainter extends CustomPainter {
     required this.accent,
     required this.animationValue,
     required this.beamOffsetXFactor,
+    this.centerXFactor = 0.5,
   });
 
   final Color accent;
   final double animationValue;
   final double beamOffsetXFactor;
 
+  /// Fraction of widget width where rings/halos/platform are centered.
+  /// Matches the avatar center so the HUD scene follows the avatar.
+  final double centerXFactor;
+
   @override
   void paint(Canvas canvas, Size size) {
     // Position controls:
-    // - avatarCenter: rotating HUD / avatar glow center
-    // - platformCenter: bottom stage/platform center
+    // - avatarCenter: rotating HUD / avatar glow center (follows avatar via centerXFactor)
+    // - platformCenter: bottom stage/platform center (3% left of avatar center)
     // - radius: main HUD ring size
-    final avatarCenter = Offset(size.width * 0.5, size.height * 0.5);
-    final platformCenter = Offset(size.width * 0.47, size.height * 0.80);
+    final avatarCenter = Offset(size.width * centerXFactor, size.height * 0.5);
+    final platformCenter = Offset(size.width * (centerXFactor - 0.03), size.height * 0.80);
     final radius = size.shortestSide * 0.36;
     final pulse = 0.5 + 0.5 * math.sin(animationValue * math.pi * 2);
 
@@ -645,6 +629,7 @@ class _ArmiHudOverlayPainter extends CustomPainter {
   bool shouldRepaint(covariant _ArmiHudOverlayPainter oldDelegate) {
     return oldDelegate.accent != accent ||
         oldDelegate.animationValue != animationValue ||
-        oldDelegate.beamOffsetXFactor != beamOffsetXFactor;
+        oldDelegate.beamOffsetXFactor != beamOffsetXFactor ||
+        oldDelegate.centerXFactor != centerXFactor;
   }
 }

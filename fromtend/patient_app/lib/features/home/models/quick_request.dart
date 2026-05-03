@@ -86,18 +86,35 @@ extension QuickRequestX on QuickRequest {
     }
   }
 
+  /// 확인 패널 대제목 (예: "물 요청", "요청 내용 입력")
+  String get confirmTitle {
+    switch (this) {
+      case QuickRequest.water:
+        return '물 요청';
+      case QuickRequest.phone:
+        return '휴대폰 요청';
+      case QuickRequest.tissue:
+        return '티슈 요청';
+      case QuickRequest.towel:
+        return '수건 요청';
+      case QuickRequest.directInput:
+        return '요청 내용 입력';
+    }
+  }
+
+  /// 확인 패널 보조 질문 문장
   String get confirmHeadline {
     switch (this) {
       case QuickRequest.water:
-        return '물을 가져다드릴까요?';
+        return '물을 가져다 드릴까요?';
       case QuickRequest.phone:
-        return '휴대폰을 가져다드릴까요?';
+        return '휴대폰을 가져다 드릴까요?';
       case QuickRequest.tissue:
-        return '티슈를 가져다드릴까요?';
+        return '티슈를 가져다 드릴까요?';
       case QuickRequest.towel:
-        return '수건을 가져다드릴까요?';
+        return '수건을 가져다 드릴까요?';
       case QuickRequest.directInput:
-        return '입력하신 내용을 전달할까요?';
+        return '필요한 내용을 입력해 주세요.';
     }
   }
 

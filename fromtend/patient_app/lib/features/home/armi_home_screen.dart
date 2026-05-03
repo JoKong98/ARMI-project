@@ -816,7 +816,7 @@ class _InlineConversationPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.94),
+        color: Colors.white.withValues(alpha: 0.96),
         borderRadius: BorderRadius.circular(metrics.surfaceRadius),
         border: Border.all(
           color: ArmiColors.border.withValues(alpha: 0.75),
@@ -824,111 +824,83 @@ class _InlineConversationPanel extends StatelessWidget {
       ),
       padding: EdgeInsets.all(metrics.surfacePaddingX),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Container(
-                width: metrics.promptIconCircle,
-                height: metrics.promptIconCircle,
-                decoration: const BoxDecoration(
-                  color: ArmiColors.iconCircle,
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  Icons.mic_none_rounded,
-                  color: ArmiColors.primary,
-                  size: metrics.promptIconCircle * 0.44,
-                ),
-              ),
-              SizedBox(width: metrics.cardGap),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '음성 요청',
-                      style: TextStyle(
-                        fontSize: metrics.promptTextSize * 0.92,
-                        fontWeight: FontWeight.w800,
-                        color: ArmiColors.primaryDeep,
-                      ),
-                    ),
-                    SizedBox(height: metrics.smallGap * 0.45),
-                    Text(
-                      '말씀하신 내용이 이곳에 대화처럼 정리됩니다.',
-                      style: TextStyle(
-                        fontSize: metrics.progressLabelSize,
-                        fontWeight: FontWeight.w600,
-                        color: ArmiColors.textSecondary,
-                        height: 1.35,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          SizedBox(height: metrics.sectionGap * 0.85),
-          Expanded(
-            child: Container(
-              padding: EdgeInsets.all(metrics.surfacePaddingY),
-              decoration: BoxDecoration(
-                color: ArmiColors.surfaceSoft,
-                borderRadius: BorderRadius.circular(metrics.surfaceRadius * 0.82),
-                border: Border.all(
-                  color: ArmiColors.border.withValues(alpha: 0.72),
-                ),
-              ),
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final userWidth = constraints.maxWidth * 0.58;
-                  final aiWidth = constraints.maxWidth * 0.78;
-                  final userHeight = constraints.maxHeight * 0.18;
-                  final aiHeight = constraints.maxHeight * 0.24;
-
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(
-                        '최근 대화 미리보기',
-                        style: TextStyle(
-                          fontSize: metrics.progressLabelSize * 0.95,
-                          fontWeight: FontWeight.w700,
-                          color: ArmiColors.textSecondary,
-                        ),
-                      ),
-                      SizedBox(height: metrics.cardGap),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: _GhostBubble(
-                          width: userWidth,
-                          height: userHeight,
-                          color: ArmiColors.primaryTint,
-                          borderColor: ArmiColors.primary.withValues(alpha: 0.12),
-                          label: '물 좀 가져다줘',
-                          labelColor: ArmiColors.primaryDeep,
-                        ),
-                      ),
-                      SizedBox(height: metrics.cardGap),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: _GhostBubble(
-                          width: aiWidth,
-                          height: aiHeight,
-                          color: Colors.white,
-                          borderColor: ArmiColors.border.withValues(alpha: 0.85),
-                          label: '네, 요청 내용을 확인하고 있어요.',
-                          labelColor: ArmiColors.textPrimary,
-                        ),
-                      ),
-                      const Spacer(),
-                    ],
-                  );
-                },
-              ),
+          // 1. 상태 라벨
+          Text(
+            '음성 요청',
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+              color: ArmiColors.clinicalBlue.withValues(alpha: 0.72),
             ),
           ),
+          const SizedBox(height: 18),
+
+          // 2. Glass pill — 사용자 최근 발화 placeholder
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+            decoration: BoxDecoration(
+              color: ArmiColors.primaryTint,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(
+                color: ArmiColors.border.withValues(alpha: 0.55),
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.mic_rounded,
+                  size: 15,
+                  color: ArmiColors.primary,
+                ),
+                const SizedBox(width: 7),
+                const Flexible(
+                  child: Text(
+                    '말씀하고 계세요…',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      color: ArmiColors.primaryDeep,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 18),
+
+          // 3. 대제목 — ARMI 응답
+          const Text(
+            '듣고 있어요',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 34,
+              fontWeight: FontWeight.w900,
+              height: 1.12,
+              color: ArmiColors.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 18),
+
+          // 4. 보조 안내
+          const Text(
+            '천천히 말씀해 주세요.',
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 23,
+              fontWeight: FontWeight.w700,
+              height: 1.32,
+              color: ArmiColors.textSecondary,
+            ),
+          ),
+
+          const Spacer(),
         ],
       ),
     );
@@ -962,111 +934,51 @@ class _QuickRequestPanel extends StatelessWidget {
       ),
       padding: EdgeInsets.all(metrics.surfacePaddingX),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Container(
-                width: metrics.promptIconCircle,
-                height: metrics.promptIconCircle,
-                decoration: const BoxDecoration(
-                  color: ArmiColors.iconCircle,
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  request.icon,
-                  color: ArmiColors.primary,
-                  size: metrics.promptIconCircle * 0.46,
-                ),
-              ),
-              SizedBox(width: metrics.cardGap),
-              Expanded(
-                child: Text(
-                  '빠른 요청',
-                  style: TextStyle(
-                    fontSize: metrics.promptTextSize,
-                    fontWeight: FontWeight.w800,
-                    color: ArmiColors.primaryDeep,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          SizedBox(height: metrics.sectionGap),
-          Expanded(
-            child: Container(
-              padding: EdgeInsets.all(metrics.surfacePaddingY * 1.1),
-              decoration: BoxDecoration(
-                color: ArmiColors.surfaceSoft,
-                borderRadius: BorderRadius.circular(metrics.surfaceRadius * 0.82),
-                border: Border.all(
-                  color: ArmiColors.border.withValues(alpha: 0.72),
-                ),
-              ),
-              child: SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      request.label,
-                      style: TextStyle(
-                        fontSize: metrics.promptTextSize * 1.56,
-                        fontWeight: FontWeight.w800,
-                        color: ArmiColors.primaryDeep,
-                      ),
-                    ),
-                    SizedBox(height: metrics.smallGap * 1.2),
-                    Text(
-                      request.progressSubtitle,
-                      style: TextStyle(
-                        fontSize: metrics.promptTextSize * 0.96,
-                        fontWeight: FontWeight.w600,
-                        color: ArmiColors.textSecondary,
-                        height: 1.45,
-                      ),
-                    ),
-                    SizedBox(height: metrics.sectionGap * 1.1),
-                    Container(
-                      width: double.infinity,
-                      padding: EdgeInsets.symmetric(
-                        horizontal: metrics.surfacePaddingY * 1.1,
-                        vertical: metrics.surfacePaddingY * 1.1,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(
-                          metrics.surfaceRadius * 0.68,
-                        ),
-                        border: Border.all(
-                          color: ArmiColors.primaryLight.withValues(alpha: 0.55),
-                        ),
-                      ),
-                      child: Text(
-                        request.confirmHeadline.replaceAll('\n', ' '),
-                        style: TextStyle(
-                          fontSize: metrics.promptTextSize * 1.12,
-                          fontWeight: FontWeight.w700,
-                          color: ArmiColors.textPrimary,
-                          height: 1.35,
-                        ),
-                      ),
-                    ),
-                    SizedBox(height: metrics.sectionGap * 1.1),
-                    Text(
-                      '요청을 확인한 뒤 바로 전달할까요?',
-                      style: TextStyle(
-                        fontSize: metrics.promptTextSize * 0.86,
-                        fontWeight: FontWeight.w700,
-                        color: ArmiColors.textSecondary,
-                        height: 1.35,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+          // ── 1. 상태 라벨 ─────────────────────────────────────────
+          Text(
+            '요청 확인',
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+              color: ArmiColors.clinicalBlue.withValues(alpha: 0.72),
             ),
           ),
-          SizedBox(height: metrics.sectionGap),
+
+          const SizedBox(height: 18),
+
+          // ── 2. 대제목 ────────────────────────────────────────────
+          Text(
+            request.confirmTitle,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 34,
+              fontWeight: FontWeight.w900,
+              height: 1.12,
+              color: ArmiColors.textPrimary,
+            ),
+          ),
+
+          const SizedBox(height: 18),
+
+          // ── 3. 보조 질문 문장 ─────────────────────────────────────
+          Text(
+            request.confirmHeadline,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 23,
+              fontWeight: FontWeight.w700,
+              height: 1.32,
+              color: ArmiColors.textSecondary,
+            ),
+          ),
+
+          const Spacer(),
+
+          // ── 4. 버튼 ──────────────────────────────────────────────
           Row(
             children: [
               Expanded(
