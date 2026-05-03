@@ -28,7 +28,7 @@ public class SecurityTestController {
 		return "staff";
 	}
 
-	@GetMapping("/internal/api/v1/agent/tools/test")
+	@GetMapping("/internal/api/v1/agent-tools/test")
 	public String agentToolEndpoint() {
 		return "agent-tool";
 	}

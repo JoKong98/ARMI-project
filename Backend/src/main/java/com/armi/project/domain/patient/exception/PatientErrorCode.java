@@ -12,6 +12,7 @@ import lombok.RequiredArgsConstructor;
 public enum PatientErrorCode implements ErrorCode {
 
 	VOICE_ALREADY_REGISTERED(HttpStatus.CONFLICT, "PATIENT_409_VOICE_ALREADY_REGISTERED", "Voice is already registered."),
+	PATIENT_NOT_FOUND(HttpStatus.NOT_FOUND, "PATIENT_404_NOT_FOUND", "환자를 찾을 수 없습니다."),
 	PATIENT_NOT_ADMITTED(HttpStatus.BAD_REQUEST, "PATIENT_400_NOT_ADMITTED", "현재 입원 중인 환자가 아닙니다.");
 
 	private final HttpStatus httpStatus;

@@ -152,7 +152,7 @@ class SecurityConfigTest {
 	@Test
 	@DisplayName("Agent Tool API는 내부 토큰 없이 호출 시 401 응답을 반환한다")
 	void agentToolPathWithoutInternalTokenReturnsUnauthorizedJson() throws Exception {
-		mockMvc.perform(get("/internal/api/v1/agent/tools/test"))
+		mockMvc.perform(get("/internal/api/v1/agent-tools/test"))
 			.andExpect(status().isUnauthorized())
 			.andExpect(jsonPath("$.status").value(401))
 			.andExpect(jsonPath("$.code").value("AUTH_001"));
@@ -161,7 +161,7 @@ class SecurityConfigTest {
 	@Test
 	@DisplayName("Agent Tool API는 잘못된 내부 토큰으로 호출 시 401 응답을 반환한다")
 	void agentToolPathWithInvalidInternalTokenReturnsUnauthorizedJson() throws Exception {
-		mockMvc.perform(get("/internal/api/v1/agent/tools/test")
+		mockMvc.perform(get("/internal/api/v1/agent-tools/test")
 				.header(InternalApiConstants.HEADER_NAME, "invalid-internal-token"))
 			.andExpect(status().isUnauthorized())
 			.andExpect(jsonPath("$.status").value(401))
@@ -173,7 +173,7 @@ class SecurityConfigTest {
 	void agentToolPathWithJwtOnlyReturnsForbiddenJson() throws Exception {
 		String token = jwtProvider.issueStaffToken(1L, "staff01", "NURSE");
 
-		mockMvc.perform(get("/internal/api/v1/agent/tools/test")
+		mockMvc.perform(get("/internal/api/v1/agent-tools/test")
 				.header("Authorization", "Bearer " + token))
 			.andExpect(status().isForbidden())
 			.andExpect(jsonPath("$.status").value(403))
@@ -183,7 +183,7 @@ class SecurityConfigTest {
 	@Test
 	@DisplayName("Agent Tool API는 올바른 내부 토큰으로 호출 시 접근할 수 있다")
 	void agentToolPathWithValidInternalTokenIsAccessible() throws Exception {
-		mockMvc.perform(get("/internal/api/v1/agent/tools/test")
+		mockMvc.perform(get("/internal/api/v1/agent-tools/test")
 				.header(InternalApiConstants.HEADER_NAME, "test-internal-token"))
 			.andExpect(status().isOk())
 			.andExpect(content().string("agent-tool"));
