@@ -1,0 +1,137 @@
+package com.armi.project.agent.client;
+
+import java.net.ConnectException;
+import java.net.SocketTimeoutException;
+import java.util.Objects;
+
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+
+import com.armi.project.agent.config.AgentProperties;
+import com.armi.project.agent.dto.response.AgentHealthResponse;
+import com.armi.project.agent.exception.AgentClientException;
+import com.armi.project.agent.exception.AgentClientFailureType;
+
+@Component
+public class AgentHealthClient {
+
+	private static final String HEALTH_PATH = "/internal/api/v1/agent/health";
+	private static final String INTERNAL_TOKEN_HEADER = "X-Internal-Token";
+	private static final String READY_STATUS = "READY";
+
+	private final RestClient restClient;
+
+	public AgentHealthClient(AgentProperties agentProperties, RestClient.Builder restClientBuilder) {
+		RestClient.Builder builder = restClientBuilder.baseUrl(agentProperties.baseUrl());
+		if (agentProperties.internalToken() != null) {
+			builder.defaultHeader(INTERNAL_TOKEN_HEADER, agentProperties.internalToken());
+		}
+		if (agentProperties.connectTimeout() != null && agentProperties.readTimeout() != null) {
+			SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
+			requestFactory.setConnectTimeout(agentProperties.connectTimeout());
+			requestFactory.setReadTimeout(agentProperties.readTimeout());
+			builder.requestFactory(requestFactory);
+		}
+
+		this.restClient = builder.build();
+	}
+
+	public AgentHealthResponse checkAgentHealth() {
+		try {
+			AgentHealthResponse response = restClient.get()
+				.uri(HEALTH_PATH)
+				.header(HttpHeaders.ACCEPT, "application/json")
+				.retrieve()
+				.onStatus(status -> status.value() == 401, (request, clientResponse) -> {
+					throw new AgentClientException(
+						AgentClientFailureType.INVALID_INTERNAL_TOKEN,
+						clientResponse.getStatusCode(),
+						"Agent 내부 인증 토큰이 유효하지 않습니다.",
+						null
+					);
+				})
+				.onStatus(status -> status.value() == 503, (request, clientResponse) -> {
+				})
+				.onStatus(HttpStatusCode::isError, (request, clientResponse) -> {
+					throw new AgentClientException(
+						AgentClientFailureType.HEALTH_CHECK_FAILED,
+						clientResponse.getStatusCode(),
+						"Agent 상태 확인 중 오류가 발생했습니다.",
+						null
+					);
+				})
+				.body(AgentHealthResponse.class);
+
+			if (response == null || response.data() == null) {
+				throw new AgentClientException(
+					AgentClientFailureType.INVALID_RESPONSE,
+					"Agent Health 응답 스키마가 올바르지 않습니다."
+				);
+			}
+			return response;
+		} catch (ResourceAccessException e) {
+			throw handleResourceAccessFailure(e);
+		} catch (AgentClientException e) {
+			throw e;
+		} catch (RestClientException e) {
+			throw new AgentClientException(
+				AgentClientFailureType.INVALID_RESPONSE,
+				"Agent Health 응답을 해석할 수 없습니다.",
+				e
+			);
+		}
+	}
+
+	public boolean isAgentReady() {
+		try {
+			return isAgentReady(checkAgentHealth());
+		} catch (AgentClientException e) {
+			return false;
+		}
+	}
+
+	public boolean isAgentReady(AgentHealthResponse response) {
+		if (response == null || response.data() == null) {
+			return false;
+		}
+		return response.success()
+			&& response.data().ready()
+			&& READY_STATUS.equals(response.data().agentStatus());
+	}
+
+	private AgentClientException handleResourceAccessFailure(ResourceAccessException exception) {
+		Throwable rootCause = getRootCause(exception);
+		if (rootCause instanceof SocketTimeoutException) {
+			return new AgentClientException(
+				AgentClientFailureType.AGENT_TIMEOUT,
+				"Agent Health 호출 시간이 초과되었습니다.",
+				exception
+			);
+		}
+		if (rootCause instanceof ConnectException) {
+			return new AgentClientException(
+				AgentClientFailureType.CONNECTION_FAILED,
+				"Agent 서버에 연결할 수 없습니다.",
+				exception
+			);
+		}
+		return new AgentClientException(
+			AgentClientFailureType.HEALTH_CHECK_FAILED,
+			"Agent Health 호출에 실패했습니다.",
+			exception
+		);
+	}
+
+	private Throwable getRootCause(Throwable throwable) {
+		Throwable current = throwable;
+		while (current.getCause() != null && !Objects.equals(current, current.getCause())) {
+			current = current.getCause();
+		}
+		return current;
+	}
+}
