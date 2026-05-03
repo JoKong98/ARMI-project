@@ -119,15 +119,15 @@ extension QuickRequestX on QuickRequest {
   String get progressSubtitle {
     switch (this) {
       case QuickRequest.water:
-        return '곧 전달해드릴게요.';
+        return '곧 전달해드릴게요';
       case QuickRequest.phone:
-        return '병동에서 바로 찾아볼게요.';
+        return '병동에서 바로 찾아볼게요';
       case QuickRequest.tissue:
-        return '필요한 수량을 준비하고 있어요.';
+        return '필요한 수량을 준비하고 있어요';
       case QuickRequest.towel:
-        return '깨끗한 수건을 전달해드릴게요.';
+        return '깨끗한 수건을 전달해드릴게요';
       case QuickRequest.directInput:
-        return '입력하신 내용을 확인하고 있어요.';
+        return '입력하신 내용을 확인하고 있어요';
     }
   }
 

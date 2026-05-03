@@ -1,7 +1,7 @@
 ﻿import 'package:flutter/material.dart';
 
+import '../../screens/patient_tesseract_home_screen.dart';
 import '../../theme/armi_colors.dart';
-import '../home/armi_home_screen.dart';
 import '../home/models/assistant_ui_state.dart';
 import '../home/widgets/adaptive_ai_core.dart';
 import 'armi_loading_screen.dart';
@@ -59,7 +59,7 @@ class _ArmiResultScreenState extends State<ArmiResultScreen>
           robotState: AssistantUiState.jump,
           delay: const Duration(milliseconds: 1600),
           clearStack: true,
-          nextPageBuilder: (_) => const ArmiHomeScreen(),
+          nextPageBuilder: (_) => const PatientTesseractHomeScreen(),
         ),
       ),
     );
@@ -414,3 +414,5 @@ class _FailureBody extends StatelessWidget {
     );
   }
 }
+
+

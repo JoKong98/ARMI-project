@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
@@ -74,10 +74,8 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
     if (!mounted) return;
 
     if (widget.startWithTextInput) {
-      setState(() => _showTextComposer = true);
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        _textFocusNode.requestFocus();
+        unawaited(_openInitialTextComposer());
       });
       return;
     }
@@ -85,6 +83,16 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(_startListening());
+    });
+  }
+
+  Future<void> _openInitialTextComposer() async {
+    await Future<void>.delayed(const Duration(milliseconds: 140));
+    if (!mounted) return;
+    setState(() => _showTextComposer = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _textFocusNode.requestFocus();
     });
   }
 
@@ -510,7 +518,7 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
   }
 
   Future<void> _showNurseCallToast() async {
-    _showToast('간호사 호출은 준비 중입니다.');
+    _showToast('');
   }
 
   @override
@@ -518,9 +526,12 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
     final size = MediaQuery.sizeOf(context);
     final width = size.width;
     final compact = width < 900;
+    final primaryActionLabelSize = compact ? 20.0 : 25.0;
     final topPadding = compact ? 18.0 : 24.0;
-    final characterSize = compact ? width * 0.68 : width * 0.44;
-    final stageSize = compact ? characterSize * 1.15 : characterSize * 1.12;
+    final characterSize = compact
+        ? (size.height * 0.52).clamp(260.0, 400.0)
+        : (size.height * 0.62).clamp(380.0, 560.0);
+    final stageSize = characterSize * 1.05;
 
     return Scaffold(
       backgroundColor: ArmiColors.pageBackground,
@@ -571,76 +582,106 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
                   ),
                 ),
                 SizedBox(height: compact ? 12 : 20),
-                Text(
-                  _buildStatusText(),
-                  style: TextStyle(
-                    fontSize: compact ? 18 : 22,
-                    fontWeight: FontWeight.w700,
-                    color: ArmiColors.textSecondary,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
+                const SizedBox.shrink(),
                 AnimatedSize(
                   duration: const Duration(milliseconds: 220),
                   curve: Curves.easeOutCubic,
                   child: _showTextComposer
-                      ? Padding(
-                          padding: EdgeInsets.only(top: compact ? 14 : 18),
-                          child: _InlineComposer(
-                            compact: compact,
-                            controller: _textController,
-                            focusNode: _textFocusNode,
-                            onCancel: () {
-                              _textFocusNode.unfocus();
-                              setState(() => _showTextComposer = false);
-                            },
-                            onSubmit: _submitDirectInput,
-                          ),
-                        )
+                        ? Padding(
+                            padding: EdgeInsets.only(top: compact ? 14 : 18),
+                            child: AnimatedSlide(
+                              duration: const Duration(milliseconds: 320),
+                              curve: Curves.easeOutCubic,
+                              offset: _showTextComposer
+                                  ? Offset.zero
+                                  : const Offset(0, 0.16),
+                              child: AnimatedOpacity(
+                                duration: const Duration(milliseconds: 220),
+                                opacity: _showTextComposer ? 1 : 0,
+                                child: _InlineComposer(
+                                  compact: compact,
+                                  controller: _textController,
+                                  focusNode: _textFocusNode,
+                                  onCancel: _goHome,
+                                  onSubmit: _submitDirectInput,
+                                ),
+                              ),
+                            ),
+                          )
                       : const SizedBox.shrink(),
                 ),
                 SizedBox(height: compact ? 14 : 18),
-                Row(
-                  children: [
-                    Expanded(
-                      child: SizedBox(
-                        height: compact ? 64 : 78,
-                        child: ElevatedButton.icon(
-                          onPressed: _openTextComposer,
-                          icon: const Icon(Icons.keyboard_alt_outlined),
-                          label: const Text('직접 입력하기'),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: ArmiColors.primary,
-                            foregroundColor: Colors.white,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(999),
+                AnimatedSlide(
+                  duration: const Duration(milliseconds: 320),
+                  curve: Curves.easeOutCubic,
+                  offset: _showTextComposer ? const Offset(0, 0.42) : Offset.zero,
+                  child: AnimatedOpacity(
+                    duration: const Duration(milliseconds: 220),
+                    opacity: _showTextComposer ? 0 : 1,
+                    child: IgnorePointer(
+                      ignoring: _showTextComposer,
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: SizedBox(
+                              height: compact ? 86 : 96,
+                              child: ElevatedButton.icon(
+                                onPressed: _openTextComposer,
+                                icon: Icon(
+                                  Icons.keyboard_alt_outlined,
+                                  size: compact ? 28 : 34,
+                                ),
+                                label: Text(
+                                  '직접 입력',
+                                  style: TextStyle(
+                                    fontSize: primaryActionLabelSize,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: ArmiColors.primary,
+                                  foregroundColor: Colors.white,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
-                        ),
-                      ),
-                    ),
-                    SizedBox(width: compact ? 12 : 16),
-                    Expanded(
-                      child: SizedBox(
-                        height: compact ? 64 : 78,
-                        child: OutlinedButton.icon(
-                          onPressed: _goHome,
-                          icon: const Icon(Icons.home_outlined),
-                          label: const Text('홈으로 가기'),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: ArmiColors.primaryDeep,
-                            side: const BorderSide(
-                              color: ArmiColors.border,
-                              width: 1.6,
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(999),
+                          SizedBox(width: compact ? 12 : 16),
+                          Expanded(
+                            child: SizedBox(
+                              height: compact ? 86 : 96,
+                              child: OutlinedButton.icon(
+                                onPressed: _goHome,
+                                icon: Icon(
+                                  Icons.home_outlined,
+                                  size: compact ? 28 : 34,
+                                ),
+                                label: Text(
+                                  '홈',
+                                  style: TextStyle(
+                                    fontSize: primaryActionLabelSize,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: ArmiColors.primaryDeep,
+                                  side: const BorderSide(
+                                    color: ArmiColors.border,
+                                    width: 1.6,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
-                        ),
+                        ],
                       ),
                     ),
-                  ],
+                  ),
                 ),
               ],
             ),
@@ -650,23 +691,6 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
     );
   }
 
-  String _buildStatusText() {
-    if (_isProcessing) {
-      return 'ARMI가 생각하고 있어요.';
-    }
-    if (_isSpeaking) {
-      return 'ARMI가 답변을 읽어드리고 있어요.';
-    }
-    if (_isListening) {
-      return _recognizedText.trim().isEmpty
-          ? '듣고 있어요. 캐릭터를 다시 누르면 멈출 수 있어요.'
-          : _recognizedText;
-    }
-    if (_showTextComposer) {
-      return '말하기 어려운 상황이면 텍스트로 요청해 주세요.';
-    }
-    return '캐릭터를 눌러 말씀하시거나, 아래에서 직접 입력할 수 있어요.';
-  }
 }
 
 class _Header extends StatelessWidget {
@@ -686,7 +710,7 @@ class _Header extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          '행복병원 | 501호',
+          '',
           style: TextStyle(
             fontSize: compact ? 17 : 24,
             fontWeight: FontWeight.w800,
@@ -707,7 +731,7 @@ class _Header extends StatelessWidget {
             ),
             const SizedBox(width: 6),
             Text(
-              '간호 스테이션 연결됨',
+              '',
               style: TextStyle(
                 fontSize: compact ? 12 : 14,
                 fontWeight: FontWeight.w600,
@@ -743,15 +767,6 @@ class _Header extends StatelessWidget {
             const Icon(
               Icons.notifications_active_rounded,
               color: Colors.white,
-            ),
-            const SizedBox(width: 8),
-            Text(
-              '간호사 호출',
-              style: TextStyle(
-                fontSize: compact ? 16 : 20,
-                fontWeight: FontWeight.w800,
-                color: Colors.white,
-              ),
             ),
           ],
         ),
@@ -799,15 +814,7 @@ class _ConversationList extends StatelessWidget {
       return Center(
         child: Padding(
           padding: EdgeInsets.symmetric(horizontal: compact ? 24 : 40),
-          child: Text(
-            '첫 요청을 시작해 보세요.',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: compact ? 18 : 22,
-              fontWeight: FontWeight.w700,
-              color: ArmiColors.textMuted,
-            ),
-          ),
+          child: const SizedBox.shrink(),
         ),
       );
     }
@@ -855,14 +862,6 @@ class _CharacterStage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final glowOpacity = isListening
-        ? 0.18 + soundLevel * 0.18
-        : isProcessing
-            ? 0.16
-            : isSpeaking
-                ? 0.20
-                : 0.08;
-
     final scale = isListening
         ? 1.0 + soundLevel * 0.05
         : isProcessing
@@ -875,21 +874,6 @@ class _CharacterStage extends StatelessWidget {
       child: Stack(
         alignment: Alignment.center,
         children: [
-          AnimatedContainer(
-            duration: const Duration(milliseconds: 140),
-            width: characterSize * (1.02 + soundLevel * 0.10),
-            height: characterSize * (1.02 + soundLevel * 0.10),
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              boxShadow: [
-                BoxShadow(
-                  color: ArmiColors.primary.withValues(alpha: glowOpacity),
-                  blurRadius: 24 + soundLevel * 20,
-                  spreadRadius: 2 + soundLevel * 4,
-                ),
-              ],
-            ),
-          ),
           AnimatedScale(
             duration: const Duration(milliseconds: 180),
             scale: scale,
@@ -953,7 +937,7 @@ class _InlineComposer extends StatelessWidget {
             ),
             onSubmitted: (_) => onSubmit(),
             decoration: InputDecoration(
-              hintText: '예: 어제 수술한 부위가 조금 아파요.',
+              hintText: '',
               hintStyle: TextStyle(
                 fontSize: compact ? 18 : 20,
                 fontWeight: FontWeight.w500,
@@ -982,7 +966,13 @@ class _InlineComposer extends StatelessWidget {
                       borderRadius: BorderRadius.circular(999),
                     ),
                   ),
-                  child: const Text('닫기'),
+                  child: Text(
+                    '홈',
+                    style: TextStyle(
+                      fontSize: compact ? 20 : 25,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
                 ),
               ),
               const SizedBox(width: 12),
@@ -990,7 +980,13 @@ class _InlineComposer extends StatelessWidget {
                 child: ElevatedButton.icon(
                   onPressed: onSubmit,
                   icon: const Icon(Icons.send_rounded),
-                  label: const Text('전달하기'),
+                  label: Text(
+                    '전달하기',
+                    style: TextStyle(
+                      fontSize: compact ? 20 : 25,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
                   style: ElevatedButton.styleFrom(
                     minimumSize: const Size.fromHeight(56),
                     backgroundColor: ArmiColors.primary,
@@ -1084,8 +1080,7 @@ class _ChatBubble extends StatelessWidget {
         ? (message.createdAt.hour == 12 ? 12 : message.createdAt.hour - 12)
         : (message.createdAt.hour == 0 ? 12 : message.createdAt.hour);
     final minute = message.createdAt.minute.toString().padLeft(2, '0');
-    final period = message.createdAt.hour >= 12 ? '오후' : '오전';
-    return '$period $hour:$minute · ${message.isUser ? '사용자 요청' : 'ARMI 응답'}';
+    return '$hour:$minute';
   }
 }
 

@@ -50,8 +50,9 @@ class ArmiHeroSection extends StatelessWidget {
       builder: (context, c) {
         final h = c.maxHeight;
         final robotSize = (h > 0)
-            ? (compactCharacter ? h * 0.80 : h * 0.96)
+            ? (compactCharacter ? h * 0.86 : h * 1.02)
             : metrics.characterSize;
+        final displayScale = compactCharacter ? 2.0 : 2.35;
 
         final useColumn = metrics.isCompact;
 
@@ -149,7 +150,8 @@ class ArmiHeroSection extends StatelessWidget {
             // ── 우측: 캐릭터 + 버블/ZZZ ────────────────────────────────
             Flexible(
               flex: useColumn ? 0 : 48,
-              child: Center(
+              child: Align(
+                alignment: useColumn ? Alignment.center : const Alignment(0.08, 0.0),
                 child: Stack(
                   alignment: Alignment.center,
                   clipBehavior: Clip.none,
@@ -162,12 +164,15 @@ class ArmiHeroSection extends StatelessWidget {
                         child: ArmiListeningPulse(
                           active: isListening,
                           size: robotSize,
-                          child: SizedBox(
-                            width: robotSize,
-                            height: robotSize,
-                            child: AdaptiveAiCore(
-                              state: state,
-                              size: robotSize,
+                          child: Transform.scale(
+                            scale: displayScale,
+                            child: SizedBox(
+                              width: robotSize,
+                              height: robotSize,
+                              child: AdaptiveAiCore(
+                                state: state,
+                                size: robotSize,
+                              ),
                             ),
                           ),
                         ),

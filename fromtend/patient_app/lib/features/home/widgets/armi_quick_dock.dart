@@ -13,6 +13,7 @@ class ArmiQuickDock extends StatelessWidget {
     required this.onRequestTap,
     required this.onDirectInputTap,
     this.selectedRequest,
+    this.showLabels = true,
   });
 
   final ArmiScreenMetrics metrics;
@@ -20,6 +21,7 @@ class ArmiQuickDock extends StatelessWidget {
   final QuickRequest? selectedRequest;
   final ValueChanged<QuickRequest> onRequestTap;
   final VoidCallback onDirectInputTap;
+  final bool showLabels;
 
   @override
   Widget build(BuildContext context) {
@@ -56,6 +58,7 @@ class ArmiQuickDock extends StatelessWidget {
             metrics: metrics,
             label: items[index].label,
             icon: items[index].icon,
+            showLabel: showLabels,
             isSelected: items[index].selected,
             onTap: items[index].onTap,
           ),
@@ -73,6 +76,7 @@ class ArmiQuickDock extends StatelessWidget {
                 metrics: metrics,
                 label: items[i].label,
                 icon: items[i].icon,
+                showLabel: showLabels,
                 isSelected: items[i].selected,
                 onTap: items[i].onTap,
               ),
@@ -92,6 +96,7 @@ class _DockItem extends StatelessWidget {
     required this.icon,
     required this.onTap,
     required this.isSelected,
+    required this.showLabel,
   });
 
   final ArmiScreenMetrics metrics;
@@ -99,6 +104,7 @@ class _DockItem extends StatelessWidget {
   final IconData icon;
   final VoidCallback onTap;
   final bool isSelected;
+  final bool showLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -129,18 +135,20 @@ class _DockItem extends StatelessWidget {
                 size: metrics.dockIconSize,
               ),
             ),
-            SizedBox(height: metrics.dockLabelGap),
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: metrics.dockTextSize,
-                fontWeight: FontWeight.w800,
-                color: fg,
-                letterSpacing: -0.4,
+            if (showLabel) ...[
+              SizedBox(height: metrics.dockLabelGap),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: metrics.dockTextSize,
+                  fontWeight: FontWeight.w800,
+                  color: fg,
+                  letterSpacing: -0.4,
+                ),
               ),
-            ),
+            ],
           ],
         ),
       ),
