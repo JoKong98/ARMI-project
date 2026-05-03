@@ -1,5 +1,6 @@
 package com.armi.project.agent.service;
 
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -11,6 +12,9 @@ import com.armi.project.common.exception.BusinessException;
 import com.armi.project.domain.prohibiteditem.entity.ProhibitedItem;
 import com.armi.project.domain.prohibiteditem.entity.ProhibitedItemStatus;
 import com.armi.project.domain.prohibiteditem.repository.ProhibitedItemRepository;
+import com.armi.project.domain.session.entity.Session;
+import com.armi.project.domain.session.exception.SessionErrorCode;
+import com.armi.project.domain.session.repository.SessionRepository;
 
 import lombok.RequiredArgsConstructor;
 
@@ -21,12 +25,15 @@ public class AgentObjectPolicyToolServiceImpl implements AgentObjectPolicyToolSe
 
 	private static final String POLICY_BLOCKED = "BLOCKED";
 	private static final String POLICY_NOT_BLOCKED = "NOT_BLOCKED";
+	private static final String POLICY_UNKNOWN = "UNKNOWN";
 
 	private final ProhibitedItemRepository prohibitedItemRepository;
+	private final SessionRepository sessionRepository;
 
 	@Override
 	public AgentObjectPolicyToolResponse getObjectPolicy(AgentObjectPolicyToolRequest request) {
 		validateRequest(request);
+		validateSessionAccess(request);
 		String normalized = normalizeCandidateObject(request.candidateObject());
 		AgentObjectPolicyData data = findProhibitedItemPolicy(request.requestId(), normalized);
 		return AgentObjectPolicyToolResponse.success(data);
@@ -44,6 +51,15 @@ public class AgentObjectPolicyToolServiceImpl implements AgentObjectPolicyToolSe
 		}
 	}
 
+	private void validateSessionAccess(AgentObjectPolicyToolRequest request) {
+		Session session = sessionRepository.findById(request.sessionId())
+			.orElseThrow(() -> new BusinessException(SessionErrorCode.SESSION_NOT_FOUND));
+		if (!request.patientId().equals(session.getPatientId())
+			|| !request.tabletId().equals(session.getTabletId())) {
+			throw new BusinessException(AgentToolErrorCode.OBJECT_POLICY_ACCESS_DENIED);
+		}
+	}
+
 	private String normalizeCandidateObject(String candidateObject) {
 		String normalized = candidateObject.strip();
 		if (normalized.isBlank()) {
@@ -58,7 +74,7 @@ public class AgentObjectPolicyToolServiceImpl implements AgentObjectPolicyToolSe
 				.findByItemNameAndProhibitedItemStatus(normalized, ProhibitedItemStatus.ACTIVE)
 				.map(item -> blockedPolicy(requestId, normalized, item))
 				.orElseGet(() -> notBlockedPolicy(requestId, normalized));
-		} catch (Exception e) {
+		} catch (DataAccessException e) {
 			throw new BusinessException(AgentToolErrorCode.OBJECT_POLICY_UNAVAILABLE);
 		}
 	}
