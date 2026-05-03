@@ -109,7 +109,7 @@ mattermost-mr-notify:
     - chmod 600 "$DEV_SSH_PRIVATE_KEY"
   rules:
     - if: '$CI_COMMIT_BRANCH == "dev"'
-      when: manual
+      when: on_success
     - when: never
   allow_failure: false
 
