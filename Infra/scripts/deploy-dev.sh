@@ -27,7 +27,7 @@ if [ -n "$(git status --porcelain)" ]; then
 fi
 
 echo "[3/7] Sync branch: $TARGET_BRANCH"
-git fetch origin "$TARGET_BRANCH"
+GIT_TERMINAL_PROMPT=0 git fetch origin "$TARGET_BRANCH"
 
 if git show-ref --verify --quiet "refs/heads/$TARGET_BRANCH"; then
   git switch "$TARGET_BRANCH"
@@ -35,7 +35,12 @@ else
   git switch -c "$TARGET_BRANCH" --track "origin/$TARGET_BRANCH"
 fi
 
-git pull --ff-only origin "$TARGET_BRANCH"
+git reset --hard "origin/$TARGET_BRANCH"
+
+DEPLOY_SHA="$(git rev-parse HEAD)"
+DEPLOY_SHORT_SHA="$(git rev-parse --short HEAD)"
+echo "DEPLOY_SHA=$DEPLOY_SHA"
+echo "DEPLOY_SHORT_SHA=$DEPLOY_SHORT_SHA"
 
 echo "[4/7] Move to compose directory"
 cd "$COMPOSE_DIR"
@@ -47,6 +52,57 @@ echo "[6/7] Restart containers"
 docker compose --env-file "$ENV_FILE" up -d
 
 echo "[7/7] Check backend health"
+
+BACKEND_CONTAINER_ID="$(docker compose --env-file "$ENV_FILE" ps -q "$BACKEND_SERVICE")"
+if [ -z "$BACKEND_CONTAINER_ID" ]; then
+  echo "ERROR: backend container not found."
+  docker compose --env-file "$ENV_FILE" ps
+  exit 1
+fi
+
+for attempt in $(seq 1 "$HEALTH_CHECK_RETRIES"); do
+  BACKEND_HEALTH_STATUS="$(docker inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$BACKEND_CONTAINER_ID")"
+  echo "Docker health attempt ${attempt}/${HEALTH_CHECK_RETRIES}: $BACKEND_HEALTH_STATUS"
+
+  case "$BACKEND_HEALTH_STATUS" in
+    healthy)
+      break
+      ;;
+    unhealthy)
+      echo "ERROR: backend container is unhealthy."
+      echo
+      echo "===== docker compose ps ====="
+      docker compose --env-file "$ENV_FILE" ps
+      echo
+      echo "===== backend logs tail ====="
+      docker compose --env-file "$ENV_FILE" logs --tail=200 "$BACKEND_SERVICE"
+      exit 1
+      ;;
+    none)
+      echo "ERROR: backend container has no Docker healthcheck result."
+      echo
+      echo "===== docker compose ps ====="
+      docker compose --env-file "$ENV_FILE" ps
+      echo
+      echo "===== backend logs tail ====="
+      docker compose --env-file "$ENV_FILE" logs --tail=200 "$BACKEND_SERVICE"
+      exit 1
+      ;;
+    *)
+      if [ "$attempt" -eq "$HEALTH_CHECK_RETRIES" ]; then
+        echo "ERROR: backend container health did not become healthy."
+        echo
+        echo "===== docker compose ps ====="
+        docker compose --env-file "$ENV_FILE" ps
+        echo
+        echo "===== backend logs tail ====="
+        docker compose --env-file "$ENV_FILE" logs --tail=200 "$BACKEND_SERVICE"
+        exit 1
+      fi
+      sleep "$HEALTH_CHECK_INTERVAL_SECONDS"
+      ;;
+  esac
+done
 
 HEALTH_OK=false
 
@@ -64,6 +120,9 @@ done
 if [ "$HEALTH_OK" != "true" ]; then
   echo "ERROR: Backend health check failed."
   echo "Health URL: $HEALTH_URL"
+  echo
+  echo "===== smoke failure patterns ====="
+  docker compose --env-file "$ENV_FILE" logs --tail=200 "$BACKEND_SERVICE" | grep -E 'APPLICATION FAILED TO START|FlywayException|PSQLException|RedisConnectionFailureException' || true
   echo
   echo "===== docker compose ps ====="
   docker compose --env-file "$ENV_FILE" ps
