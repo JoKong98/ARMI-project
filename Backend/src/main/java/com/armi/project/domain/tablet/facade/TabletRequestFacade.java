@@ -4,10 +4,12 @@ import java.util.List;
 
 import org.springframework.stereotype.Component;
 
+import com.armi.project.agent.client.AgentHealthClient;
 import com.armi.project.agent.client.AgentPlanClient;
 import com.armi.project.agent.dto.request.AgentPlanRequest;
 import com.armi.project.agent.dto.response.AgentPlanResponse;
 import com.armi.project.agent.exception.AgentClientException;
+import com.armi.project.agent.exception.AgentClientFailureType;
 import com.armi.project.agent.service.AgentPlanActionExecutionContext;
 import com.armi.project.agent.service.AgentPlanActionService;
 import com.armi.project.common.exception.BusinessException;
@@ -44,6 +46,7 @@ public class TabletRequestFacade {
 	private final MissionService missionService;
 	private final ChatMessageService chatMessageService;
 	private final TabletRequestConverter tabletRequestConverter;
+	private final AgentHealthClient agentHealthClient;
 	private final AgentPlanClient agentPlanClient;
 	private final AgentPlanActionService agentPlanActionService;
 
@@ -79,9 +82,9 @@ public class TabletRequestFacade {
 			request.utterance()
 		);
 
-		requestService.changeStatus(newRequest, RequestStatus.AI_PROCESSING);
-
 		try {
+			validateAgentReady();
+			requestService.changeStatus(newRequest, RequestStatus.AI_PROCESSING);
 			AgentPlanResponse response = agentPlanClient.call(
 				createAgentPlanRequest(tabletId, request, ctx, session, newRequest)
 			);
@@ -95,6 +98,15 @@ public class TabletRequestFacade {
 		}
 
 		return tabletRequestConverter.toResponse(newRequest, session, chatMessage);
+	}
+
+	private void validateAgentReady() {
+		if (!agentHealthClient.isAgentReady()) {
+			throw new AgentClientException(
+				AgentClientFailureType.AGENT_UNAVAILABLE,
+				"Agent가 현재 요청을 처리할 수 없습니다."
+			);
+		}
 	}
 
 	private AgentPlanRequest createAgentPlanRequest(

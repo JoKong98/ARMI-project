@@ -17,6 +17,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import com.armi.project.agent.client.AgentHealthClient;
 import com.armi.project.agent.client.AgentPlanClient;
 import com.armi.project.agent.dto.request.AgentPlanRequest;
 import com.armi.project.agent.dto.response.AgentPlanResponse;
@@ -74,6 +75,9 @@ class TabletRequestFacadeTest {
 	private AgentPlanClient agentPlanClient;
 
 	@Mock
+	private AgentHealthClient agentHealthClient;
+
+	@Mock
 	private AgentPlanActionService agentPlanActionService;
 
 	@Test
@@ -96,6 +100,7 @@ class TabletRequestFacadeTest {
 			newRequest.changeStatus(RequestStatus.AI_PROCESSING);
 			return newRequest;
 		});
+		when(agentHealthClient.isAgentReady()).thenReturn(true);
 		when(agentPlanClient.call(any(AgentPlanRequest.class))).thenReturn(createAgentPlanResponse());
 
 		PatientRequestCreateResponse response = facade.createRequest(
@@ -154,6 +159,7 @@ class TabletRequestFacadeTest {
 			newRequest.changeStatus(RequestStatus.AI_PROCESSING);
 			return newRequest;
 		});
+		when(agentHealthClient.isAgentReady()).thenReturn(true);
 		when(agentPlanClient.call(any(AgentPlanRequest.class))).thenThrow(exception);
 		when(requestService.failRequest(newRequest)).thenAnswer(invocation -> {
 			newRequest.changeStatus(RequestStatus.FAILED);
@@ -169,6 +175,40 @@ class TabletRequestFacadeTest {
 		verify(missionService, never()).failMission(any(), any());
 	}
 
+	@Test
+	@DisplayName("Agent Health가 비정상이면 Request를 FAILED로 보존하고 Agent Plan 호출을 막는다")
+	void createRequest_agentHealthNotReady_marksRequestFailedAndSkipsPlanCall() {
+		TabletRequestFacade facade = createFacade();
+		PatientRequestCreateRequest request = new PatientRequestCreateRequest(InputType.VOICE, "물 말고 주스", null);
+		Session session = createSession();
+		Request newRequest = createRequest();
+		ChatMessage chatMessage = createChatMessage(newRequest.getRequestId(), session.getSessionId());
+
+		when(tabletService.getActiveTablet("TAB-05")).thenReturn(Tablet.create("TAB-05", "HW-TAB-05"));
+		when(bedStationService.getHomeContextByTabletId("TAB-05")).thenReturn(createHomeContext());
+		when(sessionService.getOrCreateSession(101L, "TAB-05", 12L)).thenReturn(session);
+		when(requestService.hasActiveRequestByPatient(101L)).thenReturn(false);
+		when(missionService.hasActiveMission(3001L)).thenReturn(false);
+		when(requestService.createRequest(3001L, 101L)).thenReturn(newRequest);
+		when(chatMessageService.createUserMessage(7001L, 3001L, 101L, "물 말고 주스")).thenReturn(chatMessage);
+		when(agentHealthClient.isAgentReady()).thenReturn(false);
+		when(requestService.failRequest(newRequest)).thenAnswer(invocation -> {
+			newRequest.changeStatus(RequestStatus.FAILED);
+			return newRequest;
+		});
+
+		assertThatThrownBy(() -> facade.createRequest("TAB-05", request, createPrincipal("TAB-05")))
+			.isInstanceOf(AgentClientException.class)
+			.satisfies(ex -> assertThat(((AgentClientException)ex).getFailureType())
+				.isEqualTo(AgentClientFailureType.AGENT_UNAVAILABLE));
+
+		assertThat(newRequest.getRequestStatus()).isEqualTo(RequestStatus.FAILED);
+		verify(requestService).failRequest(newRequest);
+		verify(requestService, never()).changeStatus(newRequest, RequestStatus.AI_PROCESSING);
+		verify(agentPlanClient, never()).call(any(AgentPlanRequest.class));
+		verify(agentPlanActionService, never()).executeSaveRequestMission(any(), any());
+	}
+
 	private TabletRequestFacade createFacade() {
 		return new TabletRequestFacade(
 			tabletService,
@@ -179,6 +219,7 @@ class TabletRequestFacadeTest {
 			missionService,
 			chatMessageService,
 			new TabletRequestConverter(),
+			agentHealthClient,
 			agentPlanClient,
 			agentPlanActionService
 		);
