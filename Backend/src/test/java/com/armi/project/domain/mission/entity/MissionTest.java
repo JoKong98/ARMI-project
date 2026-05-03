@@ -1,7 +1,7 @@
 package com.armi.project.domain.mission.entity;
 
 import com.armi.project.common.exception.BusinessException;
-import com.armi.project.common.exception.MissionErrorCode;
+import com.armi.project.domain.mission.exception.MissionErrorCode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 

@@ -3,7 +3,7 @@ package com.armi.project.domain.mission.entity;
 import java.time.OffsetDateTime;
 
 import com.armi.project.common.exception.BusinessException;
-import com.armi.project.common.exception.MissionErrorCode;
+import com.armi.project.domain.mission.exception.MissionErrorCode;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;

@@ -1,0 +1,62 @@
+package com.armi.project.domain.mission.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.util.ReflectionTestUtils.setField;
+
+import java.util.Optional;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import com.armi.project.common.exception.BusinessException;
+import com.armi.project.domain.mission.entity.InputType;
+import com.armi.project.domain.mission.entity.Intent;
+import com.armi.project.domain.mission.entity.Mission;
+import com.armi.project.domain.mission.entity.TaskType;
+import com.armi.project.domain.mission.exception.MissionErrorCode;
+import com.armi.project.domain.mission.repository.MissionRepository;
+
+@ExtendWith(MockitoExtension.class)
+class MissionServiceImplTest {
+
+	@Mock
+	private MissionRepository missionRepository;
+
+	@InjectMocks
+	private MissionServiceImpl missionService;
+
+	@Test
+	@DisplayName("미션 ID 기준으로 미션을 정상 조회한다")
+	void getMission_success() {
+		Mission mission = createMission(1L);
+
+		when(missionRepository.findById(1L)).thenReturn(Optional.of(mission));
+
+		Mission result = missionService.getMission(1L);
+
+		assertThat(result.getMissionId()).isEqualTo(1L);
+	}
+
+	@Test
+	@DisplayName("존재하지 않는 미션 ID이면 MISSION_NOT_FOUND 예외가 발생한다")
+	void getMission_notFound() {
+		when(missionRepository.findById(999L)).thenReturn(Optional.empty());
+
+		assertThatThrownBy(() -> missionService.getMission(999L))
+			.isInstanceOf(BusinessException.class)
+			.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
+				.isEqualTo(MissionErrorCode.MISSION_NOT_FOUND));
+	}
+
+	private Mission createMission(Long missionId) {
+		Mission mission = Mission.create(7001L, 3001L, TaskType.ROBOT_ACTION, Intent.DELIVER_OBJECT, InputType.VOICE);
+		setField(mission, "missionId", missionId);
+		return mission;
+	}
+}
