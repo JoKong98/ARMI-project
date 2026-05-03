@@ -15,8 +15,12 @@ def create_app() -> FastAPI:
     app.include_router(agent_router)
 
     @app.get("/health")
-    def health() -> dict[str, str]:
-        return {"status": "ok", "service": "care-agent"}
+    def health() -> dict[str, bool | str]:
+        return {
+            "status": "UP",
+            "service": "agent",
+            "graphReady": getattr(app.state, "agent_graph", None) is not None,
+        }
 
     return app
 

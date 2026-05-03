@@ -2,12 +2,12 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Request
 
-from app.core.state import initial_agent_state
-from app.schemas.api import AgentPlanRequest, AgentPlanResponse, response_from_state
+from app.schemas.api import AgentPlanRequest, AgentPlanResponse
 from app.schemas.enums import AgentStateStatus, FinalReason, Intent, TaskType
 from app.schemas.payloads import empty_payload
+from app.services.agent_plan_service import run_agent_plan
 
-router = APIRouter(prefix="/internal/api/v1")
+router = APIRouter()
 
 
 @router.post(
@@ -15,13 +15,18 @@ router = APIRouter(prefix="/internal/api/v1")
     response_model=AgentPlanResponse,
     response_model_by_alias=True,
 )
+@router.post(
+    "/internal/api/v1/agent/plan",
+    response_model=AgentPlanResponse,
+    response_model_by_alias=True,
+)
 def plan_agent(request_body: AgentPlanRequest, request: Request) -> AgentPlanResponse:
     _verify_internal_token(request)
     try:
-        graph = request.app.state.agent_graph
-        initial_state = initial_agent_state(request_body)
-        result_state = graph.invoke(initial_state)
-        return response_from_state(result_state)
+        graph = getattr(request.app.state, "agent_graph", None)
+        if graph is None:
+            raise RuntimeError("Agent graph is not initialized.")
+        return run_agent_plan(request_body, graph)
     except Exception:
         return _internal_error_response(request_body)
 

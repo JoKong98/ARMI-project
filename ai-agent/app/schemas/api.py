@@ -27,6 +27,7 @@ class AgentPlanRequest(CamelModel):
     patient_id: Identifier
     input_type: Channel = Channel.VOICE
     utterance: str | None = None
+    text: str | None = None
     quick_action_code: str | None = None
     context_window_size: int = Field(default=5, ge=0)
     channel: Channel | None = None
@@ -34,6 +35,8 @@ class AgentPlanRequest(CamelModel):
 
     @model_validator(mode="after")
     def validate_input_source(self) -> AgentPlanRequest:
+        if not self.utterance and self.text:
+            self.utterance = self.text
         if not self.tablet_id:
             device_id = self.metadata.get("deviceId") or self.metadata.get("tabletId")
             self.tablet_id = str(device_id or "UNKNOWN_TABLET")

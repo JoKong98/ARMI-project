@@ -13,14 +13,40 @@ def test_health_endpoint() -> None:
     response = client.get("/health")
 
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "service": "care-agent"}
+    assert response.json() == {"status": "UP", "service": "agent", "graphReady": True}
+
+
+def test_legacy_agent_plan_route_is_kept() -> None:
+    response = client.post("/agent/plan", json=base_request("hello"))
+
+    assert response.status_code == 200
+    AgentPlanResponse.model_validate(response.json())
+
+
+def test_agent_plan_accepts_text_alias_for_dev_smoke_test() -> None:
+    response = client.post(
+        AGENT_PLAN_PATH,
+        json={
+            "requestId": "REQ-TEST-001",
+            "sessionId": "SESSION-TEST-001",
+            "patientId": "PATIENT-TEST-001",
+            "text": "hello",
+        },
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    AgentPlanResponse.model_validate(body)
+    assert body["data"]["requestId"] == "REQ-TEST-001"
+    assert body["data"]["sessionId"] == "SESSION-TEST-001"
+    assert body["data"]["patientId"] == "PATIENT-TEST-001"
 
 
 def test_agent_plan_returns_contract_on_internal_error() -> None:
     original_graph = app.state.agent_graph
     app.state.agent_graph = FailingGraph()
     try:
-        response = client.post(AGENT_PLAN_PATH, json=base_request("휴대폰 줘"))
+        response = client.post(AGENT_PLAN_PATH, json=base_request("hello"))
     finally:
         app.state.agent_graph = original_graph
 
@@ -35,13 +61,6 @@ def test_agent_plan_returns_contract_on_internal_error() -> None:
     assert data["actionPlan"] == []
     assert all(value is None for value in data["payload"].values())
     assert data["error"]["code"] == "AGENT_INTERNAL_ERROR"
-    assert data["loopMeta"]["finalReason"] == "ERROR"
-    assert data["responseText"]
-    return
-    assert data["error"] == {
-        "code": "AGENT_INTERNAL_ERROR",
-        "message": "Agent 내부 오류가 발생했습니다.",
-    }
     assert data["loopMeta"]["finalReason"] == "ERROR"
     assert data["responseText"]
 
