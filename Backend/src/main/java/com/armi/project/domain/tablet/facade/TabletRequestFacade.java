@@ -6,7 +6,10 @@ import org.springframework.stereotype.Component;
 
 import com.armi.project.agent.client.AgentPlanClient;
 import com.armi.project.agent.dto.request.AgentPlanRequest;
+import com.armi.project.agent.dto.response.AgentPlanResponse;
 import com.armi.project.agent.exception.AgentClientException;
+import com.armi.project.agent.service.AgentPlanActionExecutionContext;
+import com.armi.project.agent.service.AgentPlanActionService;
 import com.armi.project.common.exception.BusinessException;
 import com.armi.project.common.exception.RequestErrorCode;
 import com.armi.project.common.security.jwt.JwtAuthenticationPrincipal;
@@ -42,6 +45,7 @@ public class TabletRequestFacade {
 	private final ChatMessageService chatMessageService;
 	private final TabletRequestConverter tabletRequestConverter;
 	private final AgentPlanClient agentPlanClient;
+	private final AgentPlanActionService agentPlanActionService;
 
 	public PatientRequestCreateResponse createRequest(
 		String tabletId,
@@ -78,7 +82,13 @@ public class TabletRequestFacade {
 		requestService.changeStatus(newRequest, RequestStatus.AI_PROCESSING);
 
 		try {
-			agentPlanClient.call(createAgentPlanRequest(tabletId, request, ctx, session, newRequest));
+			AgentPlanResponse response = agentPlanClient.call(
+				createAgentPlanRequest(tabletId, request, ctx, session, newRequest)
+			);
+			agentPlanActionService.executeSaveRequestMission(
+				response.data(),
+				new AgentPlanActionExecutionContext(newRequest, request.inputType())
+			);
 		} catch (AgentClientException e) {
 			requestService.failRequest(newRequest);
 			throw e;

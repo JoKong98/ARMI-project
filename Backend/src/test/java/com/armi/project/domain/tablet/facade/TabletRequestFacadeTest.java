@@ -22,6 +22,8 @@ import com.armi.project.agent.dto.request.AgentPlanRequest;
 import com.armi.project.agent.dto.response.AgentPlanResponse;
 import com.armi.project.agent.exception.AgentClientException;
 import com.armi.project.agent.exception.AgentClientFailureType;
+import com.armi.project.agent.service.AgentPlanActionExecutionContext;
+import com.armi.project.agent.service.AgentPlanActionService;
 import com.armi.project.common.security.jwt.JwtAuthenticationPrincipal;
 import com.armi.project.common.security.jwt.TokenType;
 import com.armi.project.domain.bedstation.dto.response.BedStationHomeContext;
@@ -71,6 +73,9 @@ class TabletRequestFacadeTest {
 	@Mock
 	private AgentPlanClient agentPlanClient;
 
+	@Mock
+	private AgentPlanActionService agentPlanActionService;
+
 	@Test
 	@DisplayName("환자 요청 생성 후 Agent Plan Client를 호출한다")
 	void createRequest_callsAgentPlan_success() {
@@ -119,6 +124,10 @@ class TabletRequestFacadeTest {
 		assertThat(payload.conversationHistory()).isEmpty();
 		assertThat(payload.metadata().roomId()).isEqualTo("ROOM-501");
 		assertThat(payload.metadata().bedId()).isEqualTo("BED-A");
+		verify(agentPlanActionService).executeSaveRequestMission(
+			org.mockito.ArgumentMatchers.any(),
+			org.mockito.ArgumentMatchers.any(AgentPlanActionExecutionContext.class)
+		);
 	}
 
 	@Test
@@ -170,7 +179,8 @@ class TabletRequestFacadeTest {
 			missionService,
 			chatMessageService,
 			new TabletRequestConverter(),
-			agentPlanClient
+			agentPlanClient,
+			agentPlanActionService
 		);
 	}
 
