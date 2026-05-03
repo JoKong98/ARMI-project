@@ -3,16 +3,22 @@ package com.armi.project.agent.dto.request;
 import java.time.OffsetDateTime;
 
 public record AgentPlanRequest(
-	Long requestId,
+	Long missionId,
 	String traceId,
-	Long sessionId,
-	String tabletId,
-	Long patientId,
 	String inputType,
-	String utterance,
+	String text,
 	String quickActionCode,
+	AgentPlanContext context,
 	AgentPlanMetadata metadata
 ) {
+
+	public record AgentPlanContext(
+		Long requestId,
+		Long sessionId,
+		String tabletId,
+		Long patientId
+	) {
+	}
 
 	public record AgentPlanMetadata(
 		Long bedStationId,

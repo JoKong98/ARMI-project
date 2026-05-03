@@ -55,11 +55,13 @@ class AgentPlanClientTest {
 			.andExpect(method(HttpMethod.POST))
 			.andExpect(header(InternalApiConstants.HEADER_NAME, "internal-token"))
 			.andExpect(content().contentType(MediaType.APPLICATION_JSON))
-			.andExpect(jsonPath("$.requestId").value(7001))
-			.andExpect(jsonPath("$.sessionId").value(3001))
-			.andExpect(jsonPath("$.patientId").value(101))
+			.andExpect(jsonPath("$.missionId").value(9001))
 			.andExpect(jsonPath("$.inputType").value("VOICE"))
-			.andExpect(jsonPath("$.utterance").value("물 말고 주스"))
+			.andExpect(jsonPath("$.text").value("물 말고 주스"))
+			.andExpect(jsonPath("$.context.requestId").value(7001))
+			.andExpect(jsonPath("$.context.sessionId").value(3001))
+			.andExpect(jsonPath("$.context.tabletId").value("TAB-05"))
+			.andExpect(jsonPath("$.context.patientId").value(101))
 			.andRespond(withSuccess("""
 				{
 				  "success": true,
@@ -170,14 +172,17 @@ class AgentPlanClientTest {
 
 	private AgentPlanRequest createRequest() {
 		return new AgentPlanRequest(
-			7001L,
+			9001L,
 			"req-20260424-001",
-			3001L,
-			"TAB-05",
-			101L,
 			"VOICE",
 			"물 말고 주스",
 			null,
+			new AgentPlanRequest.AgentPlanContext(
+				7001L,
+				3001L,
+				"TAB-05",
+				101L
+			),
 			new AgentPlanRequest.AgentPlanMetadata(
 				12L,
 				"501",
