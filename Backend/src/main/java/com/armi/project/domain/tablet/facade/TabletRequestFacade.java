@@ -1,5 +1,7 @@
 package com.armi.project.domain.tablet.facade;
 
+import java.util.List;
+
 import org.springframework.stereotype.Component;
 
 import com.armi.project.agent.client.AgentPlanClient;
@@ -12,7 +14,6 @@ import com.armi.project.domain.bedstation.dto.response.BedStationHomeContext;
 import com.armi.project.domain.bedstation.service.BedStationService;
 import com.armi.project.domain.chatmessage.entity.ChatMessage;
 import com.armi.project.domain.chatmessage.service.ChatMessageService;
-import com.armi.project.domain.mission.entity.Mission;
 import com.armi.project.domain.mission.service.MissionService;
 import com.armi.project.domain.patient.service.PatientService;
 import com.armi.project.domain.request.entity.Request;
@@ -74,19 +75,12 @@ public class TabletRequestFacade {
 			request.utterance()
 		);
 
-		Mission mission = missionService.createAgentPlanMission(
-			newRequest.getRequestId(),
-			session.getSessionId(),
-			request.inputType()
-		);
-
 		requestService.changeStatus(newRequest, RequestStatus.AI_PROCESSING);
 
 		try {
-			agentPlanClient.call(createAgentPlanRequest(tabletId, request, ctx, session, newRequest, mission));
+			agentPlanClient.call(createAgentPlanRequest(tabletId, request, ctx, session, newRequest));
 		} catch (AgentClientException e) {
 			requestService.failRequest(newRequest);
-			missionService.failMission(mission, e.getMessage());
 			throw e;
 		}
 
@@ -98,27 +92,25 @@ public class TabletRequestFacade {
 		PatientRequestCreateRequest request,
 		BedStationHomeContext ctx,
 		Session session,
-		Request newRequest,
-		Mission mission
+		Request newRequest
 	) {
 		return new AgentPlanRequest(
-			mission.getMissionId(),
+			newRequest.getRequestId(),
 			"request-" + newRequest.getRequestId(),
+			session.getSessionId(),
+			tabletId,
+			ctx.patientId(),
 			request.inputType().name(),
 			request.utterance(),
 			request.quickActionCode(),
-			new AgentPlanRequest.AgentPlanContext(
-				newRequest.getRequestId(),
-				session.getSessionId(),
-				tabletId,
-				ctx.patientId()
-			),
+			false,
+			false,
+			null,
+			List.of(),
 			new AgentPlanRequest.AgentPlanMetadata(
-				ctx.bedStationId(),
-				ctx.roomCode(),
-				ctx.bedNumber(),
-				ctx.robotId(),
-				newRequest.getCreatedAt()
+				"ROOM-" + ctx.roomCode(),
+				"BED-" + ctx.bedNumber(),
+				ctx.robotId()
 			)
 		);
 	}

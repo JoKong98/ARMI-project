@@ -12,8 +12,6 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
-import java.time.OffsetDateTime;
-
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -55,13 +53,19 @@ class AgentPlanClientTest {
 			.andExpect(method(HttpMethod.POST))
 			.andExpect(header(InternalApiConstants.HEADER_NAME, "internal-token"))
 			.andExpect(content().contentType(MediaType.APPLICATION_JSON))
-			.andExpect(jsonPath("$.missionId").value(9001))
+			.andExpect(jsonPath("$.requestId").value(7001))
+			.andExpect(jsonPath("$.sessionId").value(3001))
+			.andExpect(jsonPath("$.tabletId").value("TAB-05"))
+			.andExpect(jsonPath("$.patientId").value(101))
 			.andExpect(jsonPath("$.inputType").value("VOICE"))
-			.andExpect(jsonPath("$.text").value("물 말고 주스"))
-			.andExpect(jsonPath("$.context.requestId").value(7001))
-			.andExpect(jsonPath("$.context.sessionId").value(3001))
-			.andExpect(jsonPath("$.context.tabletId").value("TAB-05"))
-			.andExpect(jsonPath("$.context.patientId").value(101))
+			.andExpect(jsonPath("$.utterance").value("물 말고 주스"))
+			.andExpect(jsonPath("$.quickButtonCode").doesNotExist())
+			.andExpect(jsonPath("$.hasActiveMission").value(false))
+			.andExpect(jsonPath("$.hasActiveNurseCall").value(false))
+			.andExpect(jsonPath("$.conversationHistory").isArray())
+			.andExpect(jsonPath("$.metadata.roomId").value("ROOM-501"))
+			.andExpect(jsonPath("$.metadata.bedId").value("BED-01"))
+			.andExpect(jsonPath("$.metadata.deviceId").value("DEVICE-001"))
 			.andRespond(withSuccess("""
 				{
 				  "success": true,
@@ -172,23 +176,22 @@ class AgentPlanClientTest {
 
 	private AgentPlanRequest createRequest() {
 		return new AgentPlanRequest(
-			9001L,
-			"req-20260424-001",
+			7001L,
+			"request-7001",
+			3001L,
+			"TAB-05",
+			101L,
 			"VOICE",
 			"물 말고 주스",
 			null,
-			new AgentPlanRequest.AgentPlanContext(
-				7001L,
-				3001L,
-				"TAB-05",
-				101L
-			),
+			false,
+			false,
+			null,
+			java.util.List.of(),
 			new AgentPlanRequest.AgentPlanMetadata(
-				12L,
-				"501",
-				"A",
-				"DEVICE-001",
-				OffsetDateTime.parse("2026-04-24T10:30:00+09:00")
+				"ROOM-501",
+				"BED-01",
+				"DEVICE-001"
 			)
 		);
 	}

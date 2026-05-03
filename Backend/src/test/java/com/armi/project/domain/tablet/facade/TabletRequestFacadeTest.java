@@ -3,6 +3,7 @@ package com.armi.project.domain.tablet.facade;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.util.ReflectionTestUtils.setField;
@@ -29,10 +30,6 @@ import com.armi.project.domain.bedstation.service.BedStationService;
 import com.armi.project.domain.chatmessage.entity.ChatMessage;
 import com.armi.project.domain.chatmessage.service.ChatMessageService;
 import com.armi.project.domain.mission.entity.InputType;
-import com.armi.project.domain.mission.entity.Intent;
-import com.armi.project.domain.mission.entity.Mission;
-import com.armi.project.domain.mission.entity.MissionStatus;
-import com.armi.project.domain.mission.entity.TaskType;
 import com.armi.project.domain.mission.service.MissionService;
 import com.armi.project.domain.patient.service.PatientService;
 import com.armi.project.domain.request.entity.Request;
@@ -81,7 +78,6 @@ class TabletRequestFacadeTest {
 		Session session = createSession();
 		Request newRequest = createRequest();
 		ChatMessage chatMessage = createChatMessage(newRequest.getRequestId(), session.getSessionId());
-		Mission mission = createMission(newRequest.getRequestId(), session.getSessionId());
 
 		when(tabletService.getActiveTablet("TAB-05")).thenReturn(Tablet.create("TAB-05", "HW-TAB-05"));
 		when(bedStationService.getHomeContextByTabletId("TAB-05")).thenReturn(createHomeContext());
@@ -90,7 +86,6 @@ class TabletRequestFacadeTest {
 		when(missionService.hasActiveMission(3001L)).thenReturn(false);
 		when(requestService.createRequest(3001L, 101L)).thenReturn(newRequest);
 		when(chatMessageService.createUserMessage(7001L, 3001L, 101L, "물 말고 주스")).thenReturn(chatMessage);
-		when(missionService.createAgentPlanMission(7001L, 3001L, InputType.VOICE)).thenReturn(mission);
 		when(requestService.changeStatus(newRequest, RequestStatus.AI_PROCESSING)).thenAnswer(invocation -> {
 			newRequest.changeStatus(RequestStatus.AI_PROCESSING);
 			return newRequest;
@@ -112,23 +107,27 @@ class TabletRequestFacadeTest {
 		verify(agentPlanClient).call(captor.capture());
 		AgentPlanRequest payload = captor.getValue();
 
-		assertThat(payload.missionId()).isEqualTo(9001L);
-		assertThat(payload.text()).isEqualTo("물 말고 주스");
-		assertThat(payload.context().requestId()).isEqualTo(7001L);
-		assertThat(payload.context().sessionId()).isEqualTo(3001L);
-		assertThat(payload.context().tabletId()).isEqualTo("TAB-05");
-		assertThat(payload.context().patientId()).isEqualTo(101L);
+		assertThat(payload.requestId()).isEqualTo(7001L);
+		assertThat(payload.sessionId()).isEqualTo(3001L);
+		assertThat(payload.tabletId()).isEqualTo("TAB-05");
+		assertThat(payload.patientId()).isEqualTo(101L);
+		assertThat(payload.utterance()).isEqualTo("물 말고 주스");
+		assertThat(payload.hasActiveMission()).isFalse();
+		assertThat(payload.hasActiveNurseCall()).isFalse();
+		assertThat(payload.activeMissionSummary()).isNull();
+		assertThat(payload.conversationHistory()).isEmpty();
+		assertThat(payload.metadata().roomId()).isEqualTo("ROOM-501");
+		assertThat(payload.metadata().bedId()).isEqualTo("BED-A");
 	}
 
 	@Test
-	@DisplayName("Agent Plan 호출 실패 시 Request와 Mission을 FAILED 상태로 보존하고 예외를 전파한다")
-	void createRequest_agentPlanFailure_marksFailedAndPropagates() {
+	@DisplayName("Agent Plan 호출 실패 시 Request를 FAILED 상태로 보존하고 예외를 전파한다")
+	void createRequest_agentPlanFailure_marksRequestFailedAndPropagates() {
 		TabletRequestFacade facade = createFacade();
 		PatientRequestCreateRequest request = new PatientRequestCreateRequest(InputType.VOICE, "물 말고 주스", null);
 		Session session = createSession();
 		Request newRequest = createRequest();
 		ChatMessage chatMessage = createChatMessage(newRequest.getRequestId(), session.getSessionId());
-		Mission mission = createMission(newRequest.getRequestId(), session.getSessionId());
 		AgentClientException exception = new AgentClientException(
 			AgentClientFailureType.AGENT_UNAVAILABLE,
 			"Agent Plan 처리 중 Agent 장애가 발생했습니다."
@@ -141,7 +140,6 @@ class TabletRequestFacadeTest {
 		when(missionService.hasActiveMission(3001L)).thenReturn(false);
 		when(requestService.createRequest(3001L, 101L)).thenReturn(newRequest);
 		when(chatMessageService.createUserMessage(7001L, 3001L, 101L, "물 말고 주스")).thenReturn(chatMessage);
-		when(missionService.createAgentPlanMission(7001L, 3001L, InputType.VOICE)).thenReturn(mission);
 		when(requestService.changeStatus(newRequest, RequestStatus.AI_PROCESSING)).thenAnswer(invocation -> {
 			newRequest.changeStatus(RequestStatus.AI_PROCESSING);
 			return newRequest;
@@ -151,19 +149,14 @@ class TabletRequestFacadeTest {
 			newRequest.changeStatus(RequestStatus.FAILED);
 			return newRequest;
 		});
-		when(missionService.failMission(mission, exception.getMessage())).thenAnswer(invocation -> {
-			mission.fail(exception.getMessage());
-			return mission;
-		});
 
 		assertThatThrownBy(() -> facade.createRequest("TAB-05", request, createPrincipal("TAB-05")))
 			.isSameAs(exception);
 
 		assertThat(newRequest.getRequestStatus()).isEqualTo(RequestStatus.FAILED);
-		assertThat(mission.getMissionStatus()).isEqualTo(MissionStatus.FAILED);
-		assertThat(mission.getFailReason()).isEqualTo("Agent Plan 처리 중 Agent 장애가 발생했습니다.");
 		verify(requestService).failRequest(newRequest);
-		verify(missionService).failMission(mission, exception.getMessage());
+		verify(missionService, never()).createAgentPlanMission(any(), any(), any());
+		verify(missionService, never()).failMission(any(), any());
 	}
 
 	private TabletRequestFacade createFacade() {
@@ -200,12 +193,6 @@ class TabletRequestFacadeTest {
 		ChatMessage chatMessage = ChatMessage.create(requestId, sessionId, 101L, "물 말고 주스");
 		setField(chatMessage, "chatMessageId", 11001L);
 		return chatMessage;
-	}
-
-	private Mission createMission(Long requestId, Long sessionId) {
-		Mission mission = Mission.create(requestId, sessionId, TaskType.UNKNOWN, Intent.UNKNOWN, InputType.VOICE);
-		setField(mission, "missionId", 9001L);
-		return mission;
 	}
 
 	private AgentPlanResponse createAgentPlanResponse() {
