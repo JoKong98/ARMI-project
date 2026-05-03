@@ -5,6 +5,7 @@ import re
 import threading
 import time
 from collections.abc import Awaitable, Callable
+from datetime import datetime
 from typing import Any, TypeVar
 
 from app.builders.action_plan_builder import build_action_plan
@@ -69,6 +70,8 @@ from app.validators.route_guard import (
     extract_target_object,
     has_context_reference,
     is_context_reference_delivery_text,
+    is_current_date_request,
+    is_current_time_request,
     is_info_request_text,
     is_object_delivery_text,
     is_small_talk_text,
@@ -758,6 +761,9 @@ class GraphNodes:
         if intent == Intent.RETURN_HOME.value:
             return ["robot return-home payload build"]
         if task_type == TaskType.INFO_REQUEST.value:
+            entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+            if entities.get("info_kind") in {"CURRENT_TIME", "CURRENT_DATE"}:
+                return ["deterministic system time answer generation"]
             return ["WEB_SEARCH runtime lookup", "answer generation"]
         if task_type == TaskType.STAFF_MESSAGE.value:
             return ["staff message payload build"]
@@ -927,6 +933,9 @@ class GraphNodes:
         if intent == Intent.DELIVER_OBJECT.value:
             tools.append(RuntimeTool.GET_OBJECT_POLICY.value)
         if task_type == TaskType.INFO_REQUEST.value or intent == Intent.INFO_REQUEST.value:
+            if GraphNodes._is_deterministic_current_info_request(state):
+                tools.append(RuntimeTool.SYSTEM_TIME.value)
+                return tools
             tools.append(RuntimeTool.WEB_SEARCH.value)
         return tools
 
@@ -1454,7 +1463,11 @@ class GraphNodes:
             **self._used_tool_update(state, RuntimeTool.WEB_SEARCH.value),
         }
         try:
-            result = self._call_async(self.dependencies.web_search_client.search, payload)
+            result = self._call_async_with_timeout(
+                self.dependencies.web_search_client.search,
+                self.dependencies.settings.web_search_timeout_seconds,
+                payload,
+            )
             if not self._search_result_has_content(result):
                 return {
                     **update,
@@ -1491,11 +1504,18 @@ class GraphNodes:
                 ),
             }
         except Exception as exc:
+            result = {"success": False, "query": payload["query"], "error": str(exc)}
             return {
                 **update,
                 **self._fallback_update(state, "WEB_SEARCH_FAILED", str(exc), validation="ERROR"),
                 "task_type": TaskType.FALLBACK.value,
                 "intent": Intent.UNKNOWN.value,
+                "search_results": result,
+                "tool_results": self._tool_result_update(
+                    state,
+                    RuntimeTool.WEB_SEARCH.value,
+                    result,
+                ),
                 "response_text": build_response_text(
                     {
                         **state,
@@ -1581,6 +1601,29 @@ class GraphNodes:
         max_loop_count = self.dependencies.settings.max_loop_count
         loop_count = min(state.get("loop_count", 0) + 1, max_loop_count)
         deterministic = self._deterministic_reflection(state, loop_count, max_loop_count)
+
+        if deterministic.is_problem_solved and deterministic.next_action == NextAction.FINAL:
+            reflection = deterministic.model_dump(
+                mode="json",
+                by_alias=True,
+                exclude_none=True,
+            )
+            reflection["isProblemSolved"] = True
+            reflection["shouldRetry"] = False
+            reflection["nextAction"] = NextAction.FINAL.value
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    "loop_count": loop_count,
+                    "continue_loop": False,
+                    "next_action": NextAction.FINAL.value,
+                    "reflections": [*state.get("reflections", []), reflection],
+                    "latency": {"reflectionLlmMs": 0},
+                },
+                "reflectionLlmMs",
+                node_start,
+            )
 
         try:
             llm_start = time.perf_counter()
@@ -1825,6 +1868,27 @@ class GraphNodes:
     def final_answer(self, state: dict[str, Any]) -> dict[str, Any]:
         node_start = time.perf_counter()
         update = self._trace_update(state, "final_answer")
+        if state.get("agent_state") in {
+            AgentStateStatus.FALLBACK.value,
+            AgentStateStatus.ERROR.value,
+        } and state.get("response_text"):
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    "response_text": state["response_text"],
+                    "response_model_used": None,
+                    "response_generation_mode": RESPONSE_MODE_FALLBACK_TEMPLATE,
+                    "response_model_elapsed_ms": 0,
+                    "response_timeout_fallback_used": False,
+                    "latency": {
+                        "finalAnswerLlmMs": 0,
+                        "responseModelElapsedMs": 0,
+                    },
+                },
+                "finalAnswerLlmMs",
+                node_start,
+            )
         agent_state = (
             state.get("agent_state")
             if state.get("error_code")
@@ -2012,6 +2076,34 @@ class GraphNodes:
         fallback_response_text: str,
         agent_state: str,
     ) -> dict[str, Any]:
+        if self._is_deterministic_current_info_request(state):
+            response_text = self._current_info_response_text(state)
+            used_tools_update = (
+                self._used_tool_update(state, RuntimeTool.SYSTEM_TIME.value)
+                if RuntimeTool.SYSTEM_TIME.value not in state.get("used_tools", [])
+                else {}
+            )
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    **used_tools_update,
+                    "response_text": response_text,
+                    "agent_state": agent_state,
+                    "response_model_used": None,
+                    "response_generation_mode": RESPONSE_MODE_DETERMINISTIC,
+                    "response_model_elapsed_ms": 0,
+                    "response_timeout_fallback_used": False,
+                    "latency": {
+                        "finalAnswerLlmMs": 0,
+                        "infoFinalAnswerLlmMs": 0,
+                        "responseModelElapsedMs": 0,
+                    },
+                },
+                "finalAnswerLlmMs",
+                node_start,
+            )
+
         if not self._search_result_has_content(state.get("search_results")):
             fallback_state = {
                 **state,
@@ -2282,7 +2374,10 @@ class GraphNodes:
             except (OSError, AttributeError):
                 coroutine = method(*args, **kwargs)
                 return self._run_coroutine_without_loop(coroutine)
-            return loop.run_until_complete(method(*args, **kwargs))
+            try:
+                return loop.run_until_complete(method(*args, **kwargs))
+            finally:
+                self._close_thread_loop(loop)
         raise RuntimeError(
             "Synchronous graph.invoke cannot call async clients inside an event loop."
         )
@@ -2304,7 +2399,10 @@ class GraphNodes:
                 loop = self._get_or_create_event_loop()
             except (OSError, AttributeError):
                 return self._run_coroutine_without_loop(method(*args, **kwargs))
-            return loop.run_until_complete(_runner())
+            try:
+                return loop.run_until_complete(_runner())
+            finally:
+                self._close_thread_loop(loop)
         raise RuntimeError(
             "Synchronous graph.invoke cannot call async clients inside an event loop."
         )
@@ -2315,6 +2413,13 @@ class GraphNodes:
             loop = asyncio.new_event_loop()
             self._thread_local.event_loop = loop
         return loop
+
+    def _close_thread_loop(self, loop: asyncio.AbstractEventLoop) -> None:
+        try:
+            if not loop.is_closed():
+                loop.close()
+        finally:
+            self._thread_local.event_loop = None
 
     @staticmethod
     def _run_coroutine_without_loop(coroutine: Awaitable[T]) -> T:
@@ -2378,6 +2483,36 @@ class GraphNodes:
     @staticmethod
     def _safe_response_text(response_text: Any, fallback_response_text: str) -> str:
         return safe_response_text(response_text, fallback_response_text)
+
+    @staticmethod
+    def _is_deterministic_current_info_request(state: dict[str, Any]) -> bool:
+        entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+        info_kind = str(entities.get("info_kind") or entities.get("infoKind") or "")
+        if info_kind in {"CURRENT_TIME", "CURRENT_DATE"}:
+            return True
+        text = str(state.get("normalized_text") or state.get("utterance") or "")
+        return is_current_time_request(text) or is_current_date_request(text)
+
+    @staticmethod
+    def _current_info_response_text(state: dict[str, Any]) -> str:
+        now = GraphNodes._requested_datetime(state)
+        text = str(state.get("normalized_text") or state.get("utterance") or "")
+        entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+        info_kind = str(entities.get("info_kind") or entities.get("infoKind") or "")
+        if info_kind == "CURRENT_DATE" or is_current_date_request(text):
+            return f"오늘은 {now.year}년 {now.month}월 {now.day}일이에요."
+        return f"지금은 {now.hour}시 {now.minute:02d}분이에요."
+
+    @staticmethod
+    def _requested_datetime(state: dict[str, Any]) -> datetime:
+        metadata = state.get("metadata") if isinstance(state.get("metadata"), dict) else {}
+        raw_value = metadata.get("requestedAt") or metadata.get("timestamp")
+        if isinstance(raw_value, str) and raw_value.strip():
+            try:
+                return datetime.fromisoformat(raw_value.strip().replace("Z", "+00:00"))
+            except ValueError:
+                pass
+        return datetime.now().astimezone()
 
     def _post_process_response_model_output(
         self,

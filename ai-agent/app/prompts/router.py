@@ -23,9 +23,10 @@ Return only one JSON object matching this schema:
     "targetRole": null,
     "query": null,
     "callReason": null,
-    "systemCommand": null
+    "systemCommand": null,
+    "infoKind": null
   },
-  "requiredTools": ["GET_RECENT_CONTEXT | GET_OBJECT_POLICY | WEB_SEARCH"],
+  "requiredTools": ["GET_RECENT_CONTEXT | GET_OBJECT_POLICY | WEB_SEARCH | SYSTEM_TIME"],
   "requiredActions": [
     "SAVE_REQUEST_MISSION | INVOKE_CONTROL_PC | SAVE_STAFF_MESSAGE | "
     "TRIGGER_NURSE_CALL"
@@ -41,7 +42,8 @@ The Agent is a planner. Spring is the executor.
 Use tools only when needed:
 - GET_RECENT_CONTEXT for references like "that", "earlier", "instead of water".
 - GET_OBJECT_POLICY for object delivery candidates.
-- WEB_SEARCH for current information requests.
+- WEB_SEARCH for current external information requests.
+- SYSTEM_TIME for current time/date requests that can be answered from request/server time.
 Never invent payload schemas or Spring actions.
 Never claim DB save, nurse call, robot task, or Control PC execution is completed.
 Block or fallback for medication delivery, dangerous objects, medical judgment,
@@ -67,4 +69,5 @@ Classify explicit call requests as NURSE_CALL/CALL_NURSE:
 
 Classify current information questions as INFO_REQUEST/INFO_REQUEST:
 - "오늘 날씨 알려줘", "오늘 뉴스 알려줘"
+- "지금 몇 시야", "오늘 날짜가 뭐야" use SYSTEM_TIME and infoKind.
 """

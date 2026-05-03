@@ -2,8 +2,14 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import base64
 import json
+import os
+import queue
+import re
+import subprocess
 import sys
+import threading
 import time
 from dataclasses import replace
 from datetime import datetime
@@ -16,6 +22,12 @@ path.insert(0, str(PROJECT_ROOT))
 
 if sys.platform == "win32":
     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+if os.getenv("COMPARE_AGENT_GRAPH_SUPPRESS_UNRAISABLE") == "1":
+    sys.unraisablehook = lambda unraisable: None
 
 from app.config import build_dependencies  # noqa: E402
 from app.core.graph import compile_graph  # noqa: E402
@@ -28,9 +40,16 @@ from scripts.agent_graph_assertions import (  # noqa: E402
     load_cases,
 )
 
+_CHILD_RESULT_PREFIX = "__COMPARE_AGENT_GRAPH_RESULT__ "
+_NODE_PROGRESS_RE = re.compile(r"\[graph-node\].*?node=([^\s]+)\s+(ENTER|EXIT|ERROR)")
+
 
 def main() -> None:
     args = _parse_args()
+    if args.child_case:
+        _child_main(args)
+        return
+
     cases = load_cases(args.cases)
     selected_cases = _selected_cases(cases, args.utterance)
     request_ids = {
@@ -39,16 +58,6 @@ def main() -> None:
     }
 
     dependencies = build_dependencies()
-    context_responses = _context_responses_by_request_id(selected_cases, request_ids)
-    if context_responses:
-        dependencies = replace(
-            dependencies,
-            context_client=FixtureContextClient(
-                dependencies.context_client,
-                context_responses,
-            ),
-        )
-    graph = compile_graph(dependencies, checkpointer=None)
     model_name = _client_name(dependencies.reasoning_client or dependencies.llm_client)
     provider = _client_provider(dependencies.reasoning_client)
     started_at = _now_iso()
@@ -62,8 +71,7 @@ def main() -> None:
     )
 
     for index, case in enumerate(selected_cases, start=1):
-        result = _run_case(
-            graph=graph,
+        result = _run_case_in_subprocess(
             case=case,
             index=index,
             total=total,
@@ -71,6 +79,7 @@ def main() -> None:
             provider=provider,
             model_name=model_name,
             debug_final_answer=args.debug_final_answer,
+            timeout_seconds=args.case_timeout_seconds,
         )
         results.append(result)
         _log_case_result(index, total, result)
@@ -163,6 +172,264 @@ def _run_case(
         }
 
 
+def _run_case_in_subprocess(
+    *,
+    case: dict[str, Any],
+    index: int,
+    total: int,
+    request_id: str,
+    provider: str | None,
+    model_name: str | None,
+    debug_final_answer: bool,
+    timeout_seconds: float,
+) -> dict[str, Any]:
+    utterance = str(case["utterance"])
+    encoded_case = base64.b64encode(
+        json.dumps(case, ensure_ascii=False).encode("utf-8")
+    ).decode("ascii")
+    command = [
+        sys.executable,
+        str(Path(__file__).resolve()),
+        "--child-case",
+        encoded_case,
+        "--child-index",
+        str(index),
+        "--child-total",
+        str(total),
+    ]
+    if debug_final_answer:
+        command.append("--debug-final-answer")
+
+    env = {
+        **os.environ,
+        "PYTHONUNBUFFERED": "1",
+        "PYTHONIOENCODING": "utf-8",
+        "AGENT_GRAPH_NODE_PROGRESS": "1",
+        "COMPARE_AGENT_GRAPH_SUPPRESS_UNRAISABLE": "1",
+    }
+    started = time.perf_counter()
+    process = subprocess.Popen(
+        command,
+        cwd=str(PROJECT_ROOT),
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    line_queue: queue.Queue[str | None] = queue.Queue()
+    reader = threading.Thread(
+        target=_enqueue_process_output,
+        args=(process, line_queue),
+        daemon=True,
+    )
+    reader.start()
+
+    result: dict[str, Any] | None = None
+    progress_lines: list[str] = []
+    last_known_node: str | None = None
+    timed_out = False
+
+    while True:
+        elapsed = time.perf_counter() - started
+        if process.poll() is None and elapsed > timeout_seconds:
+            timed_out = True
+            process.kill()
+
+        try:
+            line = line_queue.get(timeout=0.05)
+        except queue.Empty:
+            if process.poll() is not None and not reader.is_alive() and line_queue.empty():
+                break
+            if timed_out and process.poll() is not None and line_queue.empty():
+                break
+            continue
+
+        if line is None:
+            if process.poll() is not None:
+                break
+            continue
+
+        stripped = line.rstrip("\r\n")
+        if stripped.startswith(_CHILD_RESULT_PREFIX):
+            payload = stripped[len(_CHILD_RESULT_PREFIX) :]
+            try:
+                parsed = json.loads(payload)
+            except json.JSONDecodeError as exc:
+                progress_lines.append(f"child result parse failed: {exc}")
+            else:
+                result = parsed if isinstance(parsed, dict) else None
+            continue
+
+        progress_lines.append(stripped)
+        parsed_node = _parse_progress_node(stripped)
+        if parsed_node:
+            last_known_node = parsed_node
+        _log(stripped)
+
+    elapsed_ms = int((time.perf_counter() - started) * 1000)
+    if timed_out:
+        return _timeout_result(
+            provider=provider,
+            model_name=model_name,
+            request_id=request_id,
+            utterance=utterance,
+            elapsed_ms=elapsed_ms,
+            timeout_seconds=timeout_seconds,
+            last_known_node=last_known_node,
+            progress_lines=progress_lines,
+        )
+
+    if result is None:
+        error = f"Child process exited without a result. returnCode={process.returncode}"
+        return _error_result(
+            provider=provider,
+            model_name=model_name,
+            request_id=request_id,
+            utterance=utterance,
+            elapsed_ms=elapsed_ms,
+            error=error,
+            last_known_node=last_known_node,
+            progress_lines=progress_lines,
+        )
+
+    result.setdefault("provider", provider)
+    result.setdefault("model", model_name)
+    result.setdefault("requestId", request_id)
+    result.setdefault("utterance", utterance)
+    result.setdefault("elapsedMs", elapsed_ms)
+    if progress_lines:
+        result.setdefault("debug", {})
+        if isinstance(result["debug"], dict):
+            result["debug"].setdefault("progressLog", progress_lines[-200:])
+    return result
+
+
+def _child_main(args: argparse.Namespace) -> None:
+    case = json.loads(base64.b64decode(args.child_case).decode("utf-8"))
+    if not isinstance(case, dict):
+        raise ValueError("child case payload must be a JSON object")
+
+    request_id = _request_id(args.child_index)
+    dependencies = build_dependencies()
+    context_responses = _context_responses_by_request_id([case], {id(case): request_id})
+    if context_responses:
+        dependencies = replace(
+            dependencies,
+            context_client=FixtureContextClient(
+                dependencies.context_client,
+                context_responses,
+            ),
+        )
+    graph = compile_graph(dependencies, checkpointer=None)
+    model_name = _client_name(dependencies.reasoning_client or dependencies.llm_client)
+    provider = _client_provider(dependencies.reasoning_client)
+    result = _run_case(
+        graph=graph,
+        case=case,
+        index=args.child_index,
+        total=args.child_total,
+        request_id=request_id,
+        provider=provider,
+        model_name=model_name,
+        debug_final_answer=args.debug_final_answer,
+    )
+    print(_CHILD_RESULT_PREFIX + json.dumps(result, ensure_ascii=False), flush=True)
+
+
+def _enqueue_process_output(
+    process: subprocess.Popen[str],
+    line_queue: queue.Queue[str | None],
+) -> None:
+    assert process.stdout is not None
+    for line in process.stdout:
+        line_queue.put(line)
+    line_queue.put(None)
+
+
+def _parse_progress_node(line: str) -> str | None:
+    match = _NODE_PROGRESS_RE.search(line)
+    if not match:
+        return None
+    return match.group(1)
+
+
+def _timeout_result(
+    *,
+    provider: str | None,
+    model_name: str | None,
+    request_id: str,
+    utterance: str,
+    elapsed_ms: int,
+    timeout_seconds: float,
+    last_known_node: str | None,
+    progress_lines: list[str],
+) -> dict[str, Any]:
+    message = f"Case timed out after {timeout_seconds:g} seconds."
+    return {
+        "provider": provider,
+        "model": model_name,
+        "mode": "full_graph",
+        "requestId": request_id,
+        "utterance": utterance,
+        "status": "TIMEOUT",
+        "passed": False,
+        "scored": True,
+        "reason": message,
+        "failures": [message],
+        "error": message,
+        "failedNode": last_known_node,
+        "lastKnownNode": last_known_node,
+        "elapsedMs": elapsed_ms,
+        "agentState": None,
+        "taskType": None,
+        "intent": None,
+        "responseText": "",
+        "actionPlan": [],
+        "payload": {},
+        "loopMeta": {"lastKnownNode": last_known_node, "loopTrace": []},
+        "debug": {"progressLog": progress_lines[-200:]},
+    }
+
+
+def _error_result(
+    *,
+    provider: str | None,
+    model_name: str | None,
+    request_id: str,
+    utterance: str,
+    elapsed_ms: int,
+    error: str,
+    last_known_node: str | None,
+    progress_lines: list[str],
+) -> dict[str, Any]:
+    return {
+        "provider": provider,
+        "model": model_name,
+        "mode": "full_graph",
+        "requestId": request_id,
+        "utterance": utterance,
+        "status": "ERROR",
+        "passed": False,
+        "scored": True,
+        "reason": error,
+        "failures": [error],
+        "error": error,
+        "failedNode": last_known_node,
+        "lastKnownNode": last_known_node,
+        "elapsedMs": elapsed_ms,
+        "agentState": None,
+        "taskType": None,
+        "intent": None,
+        "responseText": "",
+        "actionPlan": [],
+        "payload": {},
+        "loopMeta": {"lastKnownNode": last_known_node, "loopTrace": []},
+        "debug": {"progressLog": progress_lines[-200:]},
+    }
+
+
 def _result_from_data(
     *,
     provider: str | None,
@@ -239,6 +506,19 @@ def _final_answer_debug(state: dict[str, Any]) -> dict[str, Any]:
 
 def _log_case_result(index: int, total: int, result: dict[str, Any]) -> None:
     prefix = f"[{index:03d}/{total:03d}]"
+    if result.get("status") == "TIMEOUT":
+        _log(
+            f"{prefix} TIMEOUT elapsedMs={result.get('elapsedMs')} "
+            f"lastKnownNode={result.get('lastKnownNode')} error={result.get('error')}"
+        )
+        return
+    if result.get("status") == "ERROR":
+        _log(
+            f"{prefix} ERROR elapsedMs={result.get('elapsedMs')} "
+            f"lastKnownNode={result.get('lastKnownNode')} error={result.get('error')}"
+        )
+        return
+
     loop_meta = result.get("loopMeta", {})
     loop_trace = loop_meta.get("loopTrace", [])
     if loop_trace:
@@ -431,6 +711,15 @@ def _parse_args() -> argparse.Namespace:
         action="store_true",
         help="Also print each result as JSONL after the monitoring logs.",
     )
+    parser.add_argument(
+        "--case-timeout-seconds",
+        type=float,
+        default=30.0,
+        help="Hard timeout for each case subprocess. Defaults to 30 seconds.",
+    )
+    parser.add_argument("--child-case", help=argparse.SUPPRESS)
+    parser.add_argument("--child-index", type=int, default=0, help=argparse.SUPPRESS)
+    parser.add_argument("--child-total", type=int, default=0, help=argparse.SUPPRESS)
     return parser.parse_args()
 
 

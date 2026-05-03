@@ -356,6 +356,7 @@ class MockLLMClient:
             "messageType": entities.get("message_type"),
             "targetRole": entities.get("target_role") or ("NURSE" if staff_message else None),
             "query": entities.get("query"),
+            "infoKind": entities.get("info_kind") or entities.get("infoKind"),
             "callReason": entities.get("call_reason"),
             "systemCommand": (
                 entities.get("system_command") if intent == Intent.EMERGENCY_STOP else None
@@ -431,7 +432,29 @@ class MockLLMClient:
                 required_actions=[ActionType.TRIGGER_NURSE_CALL],
                 reason="explicit nurse call",
             )
-        if any(keyword in text for keyword in ("알려줘", "뉴스", "날씨", "몇 시")):
+        if any(keyword in text for keyword in ("지금 몇 시", "지금 몇시", "몇 시야", "몇시야")):
+            return MockLLMClient._router_result(
+                task_type=TaskType.INFO_REQUEST,
+                intent=Intent.INFO_REQUEST,
+                confidence=0.95,
+                problem_definition="환자가 현재 시간을 물었다.",
+                entities={"query": utterance, "info_kind": "CURRENT_TIME"},
+                required_tools=[RuntimeTool.SYSTEM_TIME],
+                required_actions=[],
+                reason="deterministic current time request",
+            )
+        if any(keyword in text for keyword in ("오늘 날짜", "오늘 며칠", "며칠이야")):
+            return MockLLMClient._router_result(
+                task_type=TaskType.INFO_REQUEST,
+                intent=Intent.INFO_REQUEST,
+                confidence=0.95,
+                problem_definition="환자가 오늘 날짜를 물었다.",
+                entities={"query": utterance, "info_kind": "CURRENT_DATE"},
+                required_tools=[RuntimeTool.SYSTEM_TIME],
+                required_actions=[],
+                reason="deterministic current date request",
+            )
+        if any(keyword in text for keyword in ("알려줘", "뉴스", "날씨")):
             return MockLLMClient._router_result(
                 task_type=TaskType.INFO_REQUEST,
                 intent=Intent.INFO_REQUEST,

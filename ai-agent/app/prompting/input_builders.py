@@ -260,6 +260,7 @@ def _reflection_entities(entities: Any) -> dict[str, Any]:
         "message_type",
         "target_role",
         "query",
+        "info_kind",
         "call_reason",
         "system_command",
         "urgency",

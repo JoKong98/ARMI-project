@@ -19,6 +19,7 @@ class RouterEntities(CamelModel):
     message_type: str | None = None
     target_role: str | None = None
     query: str | None = None
+    info_kind: str | None = None
     call_reason: str | None = None
     system_command: str | None = None
     urgency: str | None = None
@@ -126,6 +127,7 @@ def _normalize_entities(value: Any) -> dict[str, Any]:
         "body_part": "bodyPart",
         "message_type": "messageType",
         "target_role": "targetRole",
+        "info_kind": "infoKind",
         "call_reason": "callReason",
         "system_command": "systemCommand",
     }
@@ -144,6 +146,7 @@ def _normalize_entities(value: Any) -> dict[str, Any]:
         "bodyPart",
         "messageType",
         "targetRole",
+        "infoKind",
         "callReason",
         "systemCommand",
     }

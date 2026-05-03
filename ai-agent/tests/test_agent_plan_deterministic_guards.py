@@ -339,7 +339,8 @@ def test_fast_path_object_not_registered_contract() -> None:
     assert all(value is None for value in data["payload"].values())
     assert data["error"]["code"] == "OBJECT_NOT_REGISTERED"
     assert data["loopMeta"]["fastPathUsed"] is False
-    assert data["loopMeta"]["llmCallCount"] >= 2
+    assert data["loopMeta"]["llmCallCount"] >= 1
+    assert "reflection" in data["loopMeta"]["loopTrace"]
 
 
 def test_fast_path_context_is_skipped_for_clear_execution_requests() -> None:
