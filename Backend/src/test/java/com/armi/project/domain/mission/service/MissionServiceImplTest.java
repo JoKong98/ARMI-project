@@ -2,6 +2,7 @@ package com.armi.project.domain.mission.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.util.ReflectionTestUtils.setField;
 
@@ -18,6 +19,7 @@ import com.armi.project.common.exception.BusinessException;
 import com.armi.project.domain.mission.entity.InputType;
 import com.armi.project.domain.mission.entity.Intent;
 import com.armi.project.domain.mission.entity.Mission;
+import com.armi.project.domain.mission.entity.MissionStatus;
 import com.armi.project.domain.mission.entity.TaskType;
 import com.armi.project.domain.mission.exception.MissionErrorCode;
 import com.armi.project.domain.mission.repository.MissionRepository;
@@ -36,7 +38,7 @@ class MissionServiceImplTest {
 	void createMission_success() {
 		Mission mission = createMission(1L);
 
-		when(missionRepository.save(org.mockito.ArgumentMatchers.any(Mission.class))).thenReturn(mission);
+		when(missionRepository.save(any(Mission.class))).thenReturn(mission);
 
 		Mission result = missionService.createMission(
 			7001L,
@@ -47,6 +49,48 @@ class MissionServiceImplTest {
 		);
 
 		assertThat(result.getMissionId()).isEqualTo(1L);
+	}
+
+	@Test
+	@DisplayName("Agent 계획용 미션을 UNKNOWN 작업 유형과 UNKNOWN 의도로 생성한다")
+	void createAgentPlanMission_success() {
+		Mission mission = createAgentPlanMission(1L);
+
+		when(missionRepository.save(any(Mission.class))).thenReturn(mission);
+
+		Mission result = missionService.createAgentPlanMission(7001L, 3001L, InputType.VOICE);
+
+		assertThat(result.getMissionId()).isEqualTo(1L);
+		assertThat(result.getTaskType()).isEqualTo(TaskType.UNKNOWN);
+		assertThat(result.getIntent()).isEqualTo(Intent.UNKNOWN);
+		assertThat(result.getInputType()).isEqualTo(InputType.VOICE);
+		assertThat(result.getMissionStatus()).isEqualTo(MissionStatus.RECEIVED);
+	}
+
+	@Test
+	@DisplayName("미션 상태를 AI_PROCESSING으로 변경하고 저장한다")
+	void changeStatus_toAiProcessing_success() {
+		Mission mission = createAgentPlanMission(1L);
+
+		when(missionRepository.save(mission)).thenReturn(mission);
+
+		Mission result = missionService.changeStatus(mission, MissionStatus.AI_PROCESSING);
+
+		assertThat(result.getMissionStatus()).isEqualTo(MissionStatus.AI_PROCESSING);
+	}
+
+	@Test
+	@DisplayName("Agent 실패 시 미션을 FAILED 상태로 변경하고 실패 사유를 저장한다")
+	void failMission_fromAiProcessing_success() {
+		Mission mission = createAgentPlanMission(1L);
+		mission.changeStatus(MissionStatus.AI_PROCESSING);
+
+		when(missionRepository.save(mission)).thenReturn(mission);
+
+		Mission result = missionService.failMission(mission, "Agent Plan 호출 실패");
+
+		assertThat(result.getMissionStatus()).isEqualTo(MissionStatus.FAILED);
+		assertThat(result.getFailReason()).isEqualTo("Agent Plan 호출 실패");
 	}
 
 	@Test
@@ -74,6 +118,12 @@ class MissionServiceImplTest {
 
 	private Mission createMission(Long missionId) {
 		Mission mission = Mission.create(7001L, 3001L, TaskType.ROBOT_ACTION, Intent.DELIVER_OBJECT, InputType.VOICE);
+		setField(mission, "missionId", missionId);
+		return mission;
+	}
+
+	private Mission createAgentPlanMission(Long missionId) {
+		Mission mission = Mission.create(7001L, 3001L, TaskType.UNKNOWN, Intent.UNKNOWN, InputType.VOICE);
 		setField(mission, "missionId", missionId);
 		return mission;
 	}

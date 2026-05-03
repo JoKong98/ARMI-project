@@ -32,6 +32,12 @@ class MissionStatusTest {
 	}
 
 	@Test
+	@DisplayName("AI_PROCESSING에서 FAILED로 전이 가능하다")
+	void aiProcessingToFailed_allowed() {
+		assertThat(MissionStatus.AI_PROCESSING.canTransitionTo(MissionStatus.FAILED)).isTrue();
+	}
+
+	@Test
 	@DisplayName("READY에서 IN_PROGRESS로 전이 가능하다")
 	void readyToInProgress_allowed() {
 		assertThat(MissionStatus.READY.canTransitionTo(MissionStatus.IN_PROGRESS)).isTrue();

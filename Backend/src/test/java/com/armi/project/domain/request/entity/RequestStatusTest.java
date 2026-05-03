@@ -38,6 +38,12 @@ class RequestStatusTest {
 	}
 
 	@Test
+	@DisplayName("AI_PROCESSING에서 FAILED로 전이 가능하다")
+	void aiProcessingToFailed_allowed() {
+		assertThat(RequestStatus.AI_PROCESSING.canTransitionTo(RequestStatus.FAILED)).isTrue();
+	}
+
+	@Test
 	@DisplayName("PARSED에서 ACTION_PLANNED로 전이 가능하다")
 	void parsedToActionPlanned_allowed() {
 		assertThat(RequestStatus.PARSED.canTransitionTo(RequestStatus.ACTION_PLANNED)).isTrue();

@@ -106,4 +106,14 @@ class MissionTest {
 
 		assertThat(mission.getMissionStatus()).isEqualTo(MissionStatus.RECEIVED);
 	}
+
+	@Test
+	@DisplayName("UNKNOWN 작업 유형과 UNKNOWN 의도로 Mission을 생성할 수 있다")
+	void create_unknownTaskTypeAndIntent_success() {
+		Mission mission = Mission.create(1L, 1L, TaskType.UNKNOWN, Intent.UNKNOWN, InputType.VOICE);
+
+		assertThat(mission.getTaskType()).isEqualTo(TaskType.UNKNOWN);
+		assertThat(mission.getIntent()).isEqualTo(Intent.UNKNOWN);
+		assertThat(mission.getMissionStatus()).isEqualTo(MissionStatus.RECEIVED);
+	}
 }

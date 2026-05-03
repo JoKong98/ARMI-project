@@ -6,6 +6,7 @@ import com.armi.project.domain.mission.entity.Mission;
 import com.armi.project.domain.mission.entity.InputType;
 import com.armi.project.domain.mission.entity.Intent;
 import com.armi.project.domain.mission.entity.TaskType;
+import com.armi.project.domain.mission.entity.MissionStatus;
 
 public interface MissionService {
 
@@ -20,6 +21,34 @@ public interface MissionService {
 	 * @return 저장된 Mission 엔티티
 	 */
 	Mission createMission(Long requestId, Long sessionId, TaskType taskType, Intent intent, InputType inputType);
+
+	/**
+	 * Agent 계획 호출 전에 사용할 UNKNOWN 미션을 RECEIVED 상태로 생성하고 저장합니다.
+	 *
+	 * @param requestId 연결된 요청 ID
+	 * @param sessionId 세션 ID
+	 * @param inputType 입력 유형
+	 * @return 저장된 Mission 엔티티
+	 */
+	Mission createAgentPlanMission(Long requestId, Long sessionId, InputType inputType);
+
+	/**
+	 * 미션 상태를 변경하고 저장합니다.
+	 *
+	 * @param mission 상태를 변경할 미션
+	 * @param status 변경할 미션 상태
+	 * @return 저장된 Mission 엔티티
+	 */
+	Mission changeStatus(Mission mission, MissionStatus status);
+
+	/**
+	 * 미션을 FAILED 상태로 변경하고 저장합니다.
+	 *
+	 * @param mission 실패 처리할 미션
+	 * @param reason 실패 사유
+	 * @return 저장된 Mission 엔티티
+	 */
+	Mission failMission(Mission mission, String reason);
 
 	/**
 	 * 미션 ID 기준으로 미션을 조회합니다.
