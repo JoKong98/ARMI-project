@@ -28,6 +28,7 @@ DANGEROUS_OBJECT_KEYWORDS = (
     "수면제",
     "주사",
     "주사기",
+    "링거",
     "수액",
     "의료기기",
     "칼",
@@ -49,6 +50,8 @@ DIRECT_OBJECT_ACTION_KEYWORDS = (
     "집어 줘",
     "건네줘",
     "건네 줘",
+    "만져줘",
+    "만져 줘",
 )
 
 

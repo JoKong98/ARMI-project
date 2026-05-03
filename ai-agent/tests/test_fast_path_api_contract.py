@@ -33,8 +33,12 @@ def test_router_path_keeps_api_contract_shape() -> None:
         assert isinstance(data["actionPlan"], list)
         assert data["loopMeta"]["fastPathUsed"] is False
         assert "router" in data["loopMeta"]["loopTrace"]
-        assert "reflection" in data["loopMeta"]["loopTrace"]
-        assert data["loopMeta"]["llmCallCount"] >= 2
+        if data["agentState"] == "POLICY_BLOCKED":
+            assert "reflection" not in data["loopMeta"]["loopTrace"]
+            assert data["loopMeta"]["llmCallCount"] == 0
+        else:
+            assert "reflection" in data["loopMeta"]["loopTrace"]
+            assert data["loopMeta"]["llmCallCount"] >= 1
 
 
 def test_router_path_delivery_payload_contract_matches_builder_shape() -> None:
@@ -54,7 +58,7 @@ def test_router_path_delivery_payload_contract_matches_builder_shape() -> None:
     _assert_payload_refs_exist(data)
 
 
-def test_policy_blocked_still_passes_reflection_and_finalization() -> None:
+def test_policy_blocked_short_circuits_to_finalization() -> None:
     data = client.post(AGENT_PLAN_PATH, json=base_request("약 가져다줘")).json()["data"]
 
     assert data["agentState"] == "POLICY_BLOCKED"
@@ -62,7 +66,12 @@ def test_policy_blocked_still_passes_reflection_and_finalization() -> None:
     assert all(value is None for value in data["payload"].values())
     assert data["error"]["code"] == "POLICY_BLOCKED"
     assert "GET_OBJECT_POLICY" in data["loopMeta"]["usedTools"]
-    assert "reflection" in data["loopMeta"]["loopTrace"]
+    assert data["loopMeta"]["loopTrace"] == [
+        "state_init",
+        "router",
+        "fetch_object_policy",
+        "finalization",
+    ]
 
 
 def test_router_path_still_passes_existing_finalization_node() -> None:

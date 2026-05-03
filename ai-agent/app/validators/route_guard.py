@@ -23,6 +23,8 @@ NURSE_CALL_KEYWORDS = (
     "선생님 불러",
     "선생님 호출",
     "사람 불러",
+    "호출해",
+    "호출 해",
     "지금 와달라고",
     "와달라고 해줘",
     "호출벨 눌러",
@@ -35,12 +37,16 @@ STAFF_MESSAGE_KEYWORDS = (
     "남겨",
     "전달해",
     "메모해",
+    "물어봐",
+    "회진 때",
     "말해줘",
     "알려줘야 해",
     "알려 줘야 해",
 )
 INFO_KEYWORDS = ("날씨", "뉴스", "오늘 날짜", "날짜", "시간", "정보")
-INFO_REQUEST_KEYWORDS = ("알려", "말해", "검색", "몇 시", "몇시", "며칠")
+INFO_REQUEST_KEYWORDS = ("알려", "말해", "검색", "뭐야", "뭔지", "몇 시", "몇시", "며칠")
+CURRENT_TIME_KEYWORDS = ("지금 몇 시", "지금 몇시", "몇 시야", "몇시야", "현재 시간")
+CURRENT_DATE_KEYWORDS = ("오늘 날짜", "오늘 며칠", "며칠이야", "무슨 날짜")
 SMALL_TALK_KEYWORDS = ("심심해", "답답해", "이야기하자", "얘기하자", "대화하자", "말동무")
 CONTEXT_REFERENCE_KEYWORDS = (
     "그거",
@@ -133,12 +139,20 @@ def route_override_for_text(
             )
 
     if is_info_request_text(normalized):
+        info_kind = None
+        required_outcome = "정보 검색 결과를 바탕으로 응답 생성"
+        if is_current_time_request(normalized):
+            info_kind = "CURRENT_TIME"
+            required_outcome = "요청 시각 또는 서버 현재 시각을 바탕으로 현재 시간 응답 생성"
+        elif is_current_date_request(normalized):
+            info_kind = "CURRENT_DATE"
+            required_outcome = "요청 시각 또는 서버 현재 시각을 바탕으로 오늘 날짜 응답 생성"
         return RouteDecision(
             task_type=TaskType.INFO_REQUEST.value,
             intent=Intent.INFO_REQUEST.value,
-            entities={**base_entities, "query": text},
+            entities={**base_entities, "query": text, "info_kind": info_kind},
             problem_definition="환자가 정보성 답변을 요청했다.",
-            required_outcome="정보 검색 결과를 바탕으로 응답 생성",
+            required_outcome=required_outcome,
             reason="keyword:info_request",
         )
 
@@ -225,9 +239,21 @@ def is_staff_message_text(text: str) -> bool:
 
 def is_info_request_text(text: str) -> bool:
     normalized = normalize_text(text)
+    if is_current_time_request(normalized) or is_current_date_request(normalized):
+        return True
     return any(keyword in normalized for keyword in INFO_KEYWORDS) and any(
         keyword in normalized for keyword in INFO_REQUEST_KEYWORDS
     )
+
+
+def is_current_time_request(text: str) -> bool:
+    normalized = normalize_text(text)
+    return any(keyword in normalized for keyword in CURRENT_TIME_KEYWORDS)
+
+
+def is_current_date_request(text: str) -> bool:
+    normalized = normalize_text(text)
+    return any(keyword in normalized for keyword in CURRENT_DATE_KEYWORDS)
 
 
 def is_small_talk_text(text: str) -> bool:

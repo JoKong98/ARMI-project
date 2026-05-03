@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 from typing import Any
 
@@ -136,19 +137,83 @@ def test_info_request_uses_search_result_in_response_text() -> None:
     assert data["loopMeta"]["responseTimeoutFallbackUsed"] is True
 
 
-def test_execution_request_does_not_call_response_client() -> None:
-    response_client = RecordingLLMClient(model="qwen3:8b")
+def test_execution_request_uses_response_client_after_payload_build() -> None:
+    response_client = RecordingLLMClient(
+        model="qwen3:8b",
+        text_response="요청을 준비할게요.",
+    )
 
     data = _invoke("휴대폰 좀 줘", response_client=response_client)
 
     assert data["taskType"] == "ROBOT_ACTION"
     assert data["intent"] == "DELIVER_OBJECT"
-    assert data["loopMeta"]["responseGenerationMode"] == "DETERMINISTIC"
-    assert data["loopMeta"]["responseModelUsed"] is None
-    assert response_client.complete_text_calls == []
+    assert data["loopMeta"]["responseGenerationMode"] == "RESPONSE_MODEL"
+    assert data["loopMeta"]["responseModelUsed"] == "qwen3:8b"
+    assert len(response_client.complete_text_calls) == 1
+    assert "final_answer" in data["loopMeta"]["loopTrace"]
+
+    prompt_payload = json.loads(response_client.complete_text_calls[0][-1]["content"])
+    assert prompt_payload["utterance"] == "휴대폰 좀 줘"
+    assert prompt_payload["intent"] == "DELIVER_OBJECT"
+    assert prompt_payload["actionPlanSummary"]["actionTypes"]
+    assert prompt_payload["payloadSummary"]["populatedPayloads"]
+    assert prompt_payload["draftResponseText"]
+    assert "responseDraft" not in prompt_payload
+    assert prompt_payload["fallbackResponseText"]
+    assert prompt_payload["safetyConstraints"]
+
+
+def test_execution_request_records_final_answer_debug_state() -> None:
+    generated_text = "휴대폰 요청 확인했어요. 가져올 수 있도록 준비할게요."
+    response_client = RecordingLLMClient(
+        model="qwen3:8b",
+        text_response=generated_text,
+    )
+
+    state = _invoke_state("휴대폰 좀 줘", response_client=response_client)
+
+    assert state["final_answer_input"]["intent"] == "DELIVER_OBJECT"
+    assert state["final_answer_input"]["fallbackResponseText"]
+    assert state["final_answer_prompt"]
+    assert state["final_answer_raw_output"] == generated_text
+    assert state["post_processed_response_text"] == generated_text
+    assert state["response_generation_mode"] == "RESPONSE_MODEL"
+    assert state["response_fallback_reason"] is None
+
+
+def test_execution_request_marks_unsafe_raw_output_as_template_fallback() -> None:
+    response_client = RecordingLLMClient(
+        model="qwen3:8b",
+        text_response="호출 완료",
+    )
+
+    data = _invoke("간호사 불러줘", response_client=response_client)
+
+    assert data["loopMeta"]["responseGenerationMode"] == "FALLBACK_TEMPLATE"
+    assert data["loopMeta"]["responseTimeoutFallbackUsed"] is False
+    assert data["loopMeta"]["responseFallbackReason"] == "BANNED_PHRASE_IN_RESPONSE"
+    assert "호출 완료" not in data["responseText"]
 
 
 def _invoke(
+    utterance: str,
+    *,
+    settings: Settings | None = None,
+    reasoning_client: RecordingLLMClient | None = None,
+    response_client: RecordingLLMClient | None = None,
+    info_answer_client: RecordingLLMClient | None = None,
+) -> dict[str, Any]:
+    state = _invoke_state(
+        utterance,
+        settings=settings,
+        reasoning_client=reasoning_client,
+        response_client=response_client,
+        info_answer_client=info_answer_client,
+    )
+    return response_from_state(state).model_dump(by_alias=True)["data"]
+
+
+def _invoke_state(
     utterance: str,
     *,
     settings: Settings | None = None,
@@ -174,8 +239,7 @@ def _invoke(
         )
     )
     request = AgentPlanRequest.model_validate(base_request(utterance))
-    state = graph.invoke(initial_agent_state(request))
-    return response_from_state(state).model_dump(by_alias=True)["data"]
+    return graph.invoke(initial_agent_state(request))
 
 
 def _sentence_count(text: str) -> int:

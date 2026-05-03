@@ -56,6 +56,7 @@ class RuntimeTool(StrEnum):
     GET_RECENT_CONTEXT = "GET_RECENT_CONTEXT"
     GET_OBJECT_POLICY = "GET_OBJECT_POLICY"
     WEB_SEARCH = "WEB_SEARCH"
+    SYSTEM_TIME = "SYSTEM_TIME"
 
 
 class ActionType(StrEnum):

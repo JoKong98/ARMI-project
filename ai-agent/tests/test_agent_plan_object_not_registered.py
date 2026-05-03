@@ -10,7 +10,7 @@ client = TestClient(app)
 
 
 def test_unregistered_object_falls_back_without_action_plan() -> None:
-    response = client.post(AGENT_PLAN_PATH, json=base_request("노트북 가져다줘"))
+    response = client.post(AGENT_PLAN_PATH, json=base_request("우산 가져다줘"))
     assert response.status_code == 200
     body = response.json()
     AgentPlanResponse.model_validate(body)

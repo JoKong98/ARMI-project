@@ -159,6 +159,11 @@ class MockLLMClient:
         system_prompt = messages[0].get("content", "") if messages else ""
         if "hospital care robot conversation" in system_prompt:
             return "네, 잠깐 이야기 나눠요. 어떤 이야기를 해볼까요?"
+        if "structured facts" in system_prompt:
+            payload = self._message_payload(messages)
+            generated = self._mock_final_answer_text(payload)
+            if generated:
+                return generated
         fallback = self._extract_fallback_response_text(messages)
         if fallback:
             return fallback
@@ -351,6 +356,7 @@ class MockLLMClient:
             "messageType": entities.get("message_type"),
             "targetRole": entities.get("target_role") or ("NURSE" if staff_message else None),
             "query": entities.get("query"),
+            "infoKind": entities.get("info_kind") or entities.get("infoKind"),
             "callReason": entities.get("call_reason"),
             "systemCommand": (
                 entities.get("system_command") if intent == Intent.EMERGENCY_STOP else None
@@ -426,7 +432,29 @@ class MockLLMClient:
                 required_actions=[ActionType.TRIGGER_NURSE_CALL],
                 reason="explicit nurse call",
             )
-        if any(keyword in text for keyword in ("알려줘", "뉴스", "날씨", "몇 시")):
+        if any(keyword in text for keyword in ("지금 몇 시", "지금 몇시", "몇 시야", "몇시야")):
+            return MockLLMClient._router_result(
+                task_type=TaskType.INFO_REQUEST,
+                intent=Intent.INFO_REQUEST,
+                confidence=0.95,
+                problem_definition="환자가 현재 시간을 물었다.",
+                entities={"query": utterance, "info_kind": "CURRENT_TIME"},
+                required_tools=[RuntimeTool.SYSTEM_TIME],
+                required_actions=[],
+                reason="deterministic current time request",
+            )
+        if any(keyword in text for keyword in ("오늘 날짜", "오늘 며칠", "며칠이야")):
+            return MockLLMClient._router_result(
+                task_type=TaskType.INFO_REQUEST,
+                intent=Intent.INFO_REQUEST,
+                confidence=0.95,
+                problem_definition="환자가 오늘 날짜를 물었다.",
+                entities={"query": utterance, "info_kind": "CURRENT_DATE"},
+                required_tools=[RuntimeTool.SYSTEM_TIME],
+                required_actions=[],
+                reason="deterministic current date request",
+            )
+        if any(keyword in text for keyword in ("알려줘", "뉴스", "날씨")):
             return MockLLMClient._router_result(
                 task_type=TaskType.INFO_REQUEST,
                 intent=Intent.INFO_REQUEST,
@@ -543,6 +571,22 @@ class MockLLMClient:
             return None
         fallback = payload.get("fallback_response_text") or payload.get("fallbackResponseText")
         return fallback if isinstance(fallback, str) and fallback.strip() else None
+
+    @staticmethod
+    def _mock_final_answer_text(payload: dict[str, Any]) -> str | None:
+        intent = payload.get("intent")
+        if intent == Intent.DELIVER_OBJECT.value:
+            target_object = str(payload.get("targetObject") or "요청하신 물품").strip()
+            return f"{target_object} 요청 확인했어요. 가져올 수 있도록 준비할게요."
+        if intent == Intent.SAVE_STAFF_MESSAGE.value:
+            return "말씀하신 내용을 의료진이 확인할 수 있게 정리할게요."
+        if intent == Intent.CALL_NURSE.value:
+            return "간호사 호출 요청을 전달할게요. 잠시만 기다려주세요."
+        if intent == Intent.EMERGENCY_STOP.value:
+            return "멈춤 요청을 바로 전달할게요."
+        if intent == Intent.RETURN_HOME.value:
+            return "로봇팔 복귀 요청을 전달할게요."
+        return None
 
 
 class BaseOllamaLLMClient:
@@ -667,7 +711,7 @@ def get_llm_client(settings: Any, *, model_override: str | None = None) -> BaseL
         return MockLLMClient()
     if provider == "ollama_qwen":
         model = _ollama_model(settings, model_override=model_override)
-        client_cls = _ollama_client_cls(provider, model)
+        client_cls = _ollama_client_cls(provider)
         return client_cls(
             base_url=settings.ollama_base_url,
             model=model,
@@ -681,7 +725,7 @@ def get_llm_client(settings: Any, *, model_override: str | None = None) -> BaseL
         )
     if provider == "ollama_gemma":
         model = _ollama_model(settings, model_override=model_override)
-        client_cls = _ollama_client_cls(provider, model)
+        client_cls = _ollama_client_cls(provider)
         return client_cls(
             base_url=settings.ollama_base_url,
             model=model,
@@ -705,15 +749,7 @@ def _ollama_model(settings: Any, *, model_override: str | None = None) -> str:
     return model.strip()
 
 
-def _ollama_client_cls(
-    provider: str,
-    model: str,
-) -> type[QwenOllamaLLMClient] | type[GemmaOllamaLLMClient]:
-    model_key = model.lower()
-    if model_key.startswith("gemma"):
-        return GemmaOllamaLLMClient
-    if model_key.startswith("qwen"):
-        return QwenOllamaLLMClient
+def _ollama_client_cls(provider: str) -> type[QwenOllamaLLMClient] | type[GemmaOllamaLLMClient]:
     if provider == "ollama_gemma":
         return GemmaOllamaLLMClient
     return QwenOllamaLLMClient

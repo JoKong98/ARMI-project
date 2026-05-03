@@ -78,7 +78,7 @@ def test_agent_plan_route_uses_selected_ollama_client(
     assert (client_cls, "planning") not in calls
     assert (client_cls, "action_selection") not in calls
     assert (client_cls, "complete_text") in calls
-    assert (client_cls, "reflection") in calls
+    assert "reflection" in data["loopMeta"]["loopTrace"]
 
 
 def test_payload_build_does_not_use_payload_builder_llm(
@@ -123,9 +123,10 @@ def test_payload_build_does_not_use_payload_builder_llm(
     response = client.post(AGENT_PLAN_PATH, json=base_request("휴대폰 부탁"))
 
     assert response.status_code == 200
-    assert response.json()["data"]["agentState"] == "SUCCESS"
+    data = response.json()["data"]
+    assert data["agentState"] == "SUCCESS"
     assert "payload_builder" not in calls
-    assert "reflection" in calls
+    assert "reflection" in data["loopMeta"]["loopTrace"]
 
 
 def test_ollama_json_parse_failure_returns_fallback_response(

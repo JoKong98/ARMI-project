@@ -4,6 +4,7 @@ from typing import Any
 
 from app.schemas.enums import AgentStateStatus, Intent, TaskType
 from app.schemas.payloads import empty_payload
+from app.validators.task_intent_validator import guard_task_intent_pair
 
 
 def build_payloads(state: dict[str, Any]) -> dict[str, Any | None]:
@@ -13,6 +14,12 @@ def build_payloads(state: dict[str, Any]) -> dict[str, Any | None]:
         AgentStateStatus.ERROR.value,
     }:
         return empty_payload()
+
+    pair_guard = guard_task_intent_pair(state.get("task_type"), state.get("intent"))
+    if pair_guard.fallback_required:
+        return empty_payload()
+    if pair_guard.repaired:
+        state = {**state, "task_type": pair_guard.task_type, "intent": pair_guard.intent}
 
     intent = state.get("intent")
     if intent == Intent.DELIVER_OBJECT.value:

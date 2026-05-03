@@ -165,6 +165,29 @@ Qwen3 사용:
 export LLM_PROVIDER=ollama_qwen
 export OLLAMA_BASE_URL=http://localhost:11434
 export OLLAMA_MODEL=qwen3:30b-a3b-instruct-2507-q4_K_M
+export OLLAMA_TIMEOUT_SECONDS=120
+```
+
+Qwen3 30B router-only 비교:
+
+```bash
+export LLM_PROVIDER=ollama_qwen
+export OLLAMA_BASE_URL=http://localhost:11434
+export OLLAMA_MODEL='qwen3:30b-a3b-instruct-2507-q4_K_M'
+export USE_MOCK_CLIENTS=true
+export OLLAMA_TIMEOUT_SECONDS=120
+python scripts/compare_ollama_models.py
+```
+
+Qwen3 30B full Agent graph 비교:
+
+```bash
+export LLM_PROVIDER=ollama_qwen
+export OLLAMA_BASE_URL=http://localhost:11434
+export OLLAMA_MODEL='qwen3:30b-a3b-instruct-2507-q4_K_M'
+export USE_MOCK_CLIENTS=true
+export OLLAMA_TIMEOUT_SECONDS=120
+python scripts/compare_agent_graph.py
 ```
 
 Mock 사용:
@@ -355,8 +378,9 @@ Spring Action만 `actionPlan`에 포함됩니다.
 - `MockObjectPolicyClient`
   - `휴대폰`, `핸드폰`, `폰`: `ALLOWED`
   - `리모컨`: `ALLOWED`
-  - `약`, `알약`, `진통제`: `DANGEROUS`
-  - `노트북`: `matchedObject = null`
+  - `약`, `알약`, `진통제`, `수면제`: `BLOCKED`
+  - `칼`, `가위`, `유리컵`, `노트북`: `BLOCKED` 또는 `RESTRICTED`
+  - 등록되지 않은 물건: `matchedObject = null`
 - `MockWebSearchClient`
   - 정보성 요청에 대한 테스트 응답 반환
 

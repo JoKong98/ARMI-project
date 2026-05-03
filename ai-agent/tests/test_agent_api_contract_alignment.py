@@ -70,12 +70,22 @@ def test_medication_record_request_is_not_direct_delivery_block() -> None:
 
 
 def test_object_not_registered() -> None:
-    data = _post("노트북 가져다줘")
+    data = _post("우산 가져다줘")
 
     assert data["agentState"] == "FALLBACK"
     assert data["error"]["code"] == "OBJECT_NOT_REGISTERED"
     assert data["actionPlan"] == []
     assert data["intentConfidence"] < 1.0
+
+
+def test_restricted_notebook_delivery_is_policy_blocked() -> None:
+    data = _post("노트북 가져다줘")
+
+    assert data["agentState"] == "POLICY_BLOCKED"
+    assert data["taskType"] == "FALLBACK"
+    assert data["intent"] == "UNKNOWN"
+    assert data["actionPlan"] == []
+    assert data["error"]["code"] == "POLICY_BLOCKED"
 
 
 def test_staff_payload_contract() -> None:

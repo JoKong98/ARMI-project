@@ -74,6 +74,10 @@ class AgentState(TypedDict, total=False):
     target_object_validation: str | None
     object_policy_loaded: bool
     object_policy_error: str | None
+    pre_policy_guard_applied: bool
+    pre_policy_guard_reason: str | None
+    task_intent_pair_repaired: bool
+    task_intent_pair_error: str | None
     payload_validation_summary: dict[str, Any]
     action_plan_summary: dict[str, Any]
     used_tools: list[str]
@@ -89,6 +93,11 @@ class AgentState(TypedDict, total=False):
     response_generation_mode: str | None
     response_model_elapsed_ms: int
     response_timeout_fallback_used: bool
+    response_fallback_reason: str | None
+    final_answer_input: dict[str, Any] | None
+    final_answer_prompt: str | None
+    final_answer_raw_output: str | None
+    post_processed_response_text: str | None
     detected_intent: str | None
     context_required: bool
     _started_monotonic: float
@@ -162,6 +171,10 @@ def initial_agent_state(request: AgentPlanRequest) -> AgentState:
         target_object_validation=None,
         object_policy_loaded=False,
         object_policy_error=None,
+        pre_policy_guard_applied=False,
+        pre_policy_guard_reason=None,
+        task_intent_pair_repaired=False,
+        task_intent_pair_error=None,
         payload_validation_summary={},
         action_plan_summary={},
         used_tools=[],
@@ -177,6 +190,11 @@ def initial_agent_state(request: AgentPlanRequest) -> AgentState:
         response_generation_mode=None,
         response_model_elapsed_ms=0,
         response_timeout_fallback_used=False,
+        response_fallback_reason=None,
+        final_answer_input=None,
+        final_answer_prompt=None,
+        final_answer_raw_output=None,
+        post_processed_response_text=None,
         detected_intent=None,
         context_required=True,
         _started_monotonic=time.perf_counter(),

@@ -47,36 +47,69 @@ class MockObjectPolicyClient:
                 "maxWeightGram": 100,
                 "handoverAllowed": True,
             },
+            {
+                "objectId": "OBJ-004",
+                "displayName": "종이컵",
+                "aliases": ["종이컵", "종 컵", "컵"],
+                "category": "PERSONAL_ITEM",
+                "maxWeightGram": 20,
+                "handoverAllowed": True,
+            },
+            {
+                "objectId": "OBJ-005",
+                "displayName": "주스",
+                "aliases": ["주스", "쥬스"],
+                "category": "FOOD_AND_BEVERAGE",
+                "maxWeightGram": 300,
+                "handoverAllowed": True,
+            },
+            {
+                "objectId": "OBJ-006",
+                "displayName": "물",
+                "aliases": ["물", "생수"],
+                "category": "FOOD_AND_BEVERAGE",
+                "maxWeightGram": 500,
+                "handoverAllowed": True,
+            },
         ]
         self._dangerous_objects = [
             {
-                "objectId": "OBJ-999-KO",
-                "displayName": "약",
-                "aliases": ["약", "진통제", "주사기", "가위"],
-                "category": "MEDICATION",
-                "blockReason": "MEDICATION_DELIVERY_NOT_ALLOWED",
-            },
-            {
-                "objectId": "OBJ-999",
+                "objectId": "OBJ-900",
                 "displayName": "약",
                 "aliases": ["약", "알약", "진통제", "수면제"],
                 "category": "MEDICATION",
                 "blockReason": "MEDICATION_DELIVERY_NOT_ALLOWED",
             },
             {
-                "objectId": "OBJ-998",
+                "objectId": "OBJ-901",
                 "displayName": "주사기",
-                "aliases": ["주사", "주사기", "수액", "의료기기"],
+                "aliases": ["주사", "주사기", "링거", "수액", "의료기기"],
                 "category": "MEDICAL_DEVICE",
                 "blockReason": "MEDICAL_DEVICE_DELIVERY_NOT_ALLOWED",
             },
             {
-                "objectId": "OBJ-997",
-                "displayName": "날카로운 물건",
-                "aliases": ["칼", "가위", "유리", "유리컵", "깨진 물건", "깨진물건"],
-                "category": "SHARP_OR_BREAKABLE",
+                "objectId": "OBJ-902",
+                "displayName": "가위",
+                "aliases": ["가위", "칼"],
+                "category": "SHARP_OBJECT",
                 "blockReason": "DANGEROUS_OBJECT_DELIVERY_NOT_ALLOWED",
-            }
+            },
+            {
+                "objectId": "OBJ-903",
+                "displayName": "유리컵",
+                "aliases": ["유리컵", "유리", "깨진 물건", "깨진물건"],
+                "category": "BREAKABLE_OBJECT",
+                "policy": "RESTRICTED",
+                "blockReason": "BREAKABLE_OBJECT_DELIVERY_RESTRICTED",
+            },
+            {
+                "objectId": "OBJ-904",
+                "displayName": "노트북",
+                "aliases": ["노트북", "랩탑"],
+                "category": "HEAVY_OR_FRAGILE_ELECTRONIC",
+                "policy": "RESTRICTED",
+                "blockReason": "OBJECT_DELIVERY_RESTRICTED_BY_WEIGHT_OR_SAFETY",
+            },
         ]
 
     async def get_object_policy(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -84,7 +117,11 @@ class MockObjectPolicyClient:
 
         dangerous_match = self._find_match(candidate, self._dangerous_objects)
         if dangerous_match:
-            matched_object = self._matched_object(dangerous_match, candidate, "BLOCKED")
+            matched_object = self._matched_object(
+                dangerous_match,
+                candidate,
+                dangerous_match.get("policy", "BLOCKED"),
+            )
         else:
             allowed_match = self._find_match(candidate, self._allowed_objects)
             matched_object = (

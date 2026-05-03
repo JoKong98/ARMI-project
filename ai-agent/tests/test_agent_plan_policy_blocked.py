@@ -23,4 +23,9 @@ def test_medication_delivery_is_policy_blocked() -> None:
     assert all(value is None for value in data["payload"].values())
     assert data["error"]["code"] == "POLICY_BLOCKED"
     assert "GET_OBJECT_POLICY" in data["loopMeta"]["usedTools"]
-    assert "reflection" in data["loopMeta"]["loopTrace"]
+    assert data["loopMeta"]["loopTrace"] == [
+        "state_init",
+        "router",
+        "fetch_object_policy",
+        "finalization",
+    ]

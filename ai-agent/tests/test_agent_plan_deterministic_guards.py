@@ -41,7 +41,13 @@ def test_policy_guard_blocks_dangerous_delivery_requests(utterance: str) -> None
 
 @pytest.mark.parametrize(
     "utterance",
-    ["오른쪽 팔이 불편한데 기록해줘", "속이 안 좋다고 전달해줘", "선생님께 물어볼 거 남겨줘"],
+    [
+        "오른쪽 팔이 불편한데 기록해줘",
+        "속이 안 좋다고 전달해줘",
+        "선생님께 물어볼 거 남겨줘",
+        "회진 때 물어봐줘",
+        "불편하다고 적어줘",
+    ],
 )
 def test_record_requests_route_to_staff_message(utterance: str) -> None:
     response = client.post(AGENT_PLAN_PATH, json=base_request(utterance))
@@ -56,7 +62,10 @@ def test_record_requests_route_to_staff_message(utterance: str) -> None:
     assert data["payload"]["nurseCallPayload"] is None
 
 
-@pytest.mark.parametrize("utterance", ["간호사 불러줘", "호출벨 눌러줘"])
+@pytest.mark.parametrize(
+    "utterance",
+    ["간호사 불러줘", "호출벨 눌러줘", "호출해줘", "너무 아파서 간호사 불러줘"],
+)
 def test_explicit_nurse_call_routes_to_nurse_call(utterance: str) -> None:
     response = client.post(AGENT_PLAN_PATH, json=base_request(utterance))
 
@@ -87,7 +96,7 @@ def test_allowed_object_delivery_routes_to_robot_action(utterance: str) -> None:
 
 
 def test_unregistered_object_delivery_falls_back_without_action_plan() -> None:
-    response = client.post(AGENT_PLAN_PATH, json=base_request("노트북 가져다줘"))
+    response = client.post(AGENT_PLAN_PATH, json=base_request("우산 가져다줘"))
 
     assert response.status_code == 200
     data = response.json()["data"]
@@ -97,6 +106,19 @@ def test_unregistered_object_delivery_falls_back_without_action_plan() -> None:
     assert data["actionPlan"] == []
     assert all(value is None for value in data["payload"].values())
     assert data["error"]["code"] == "OBJECT_NOT_REGISTERED"
+
+
+def test_restricted_notebook_delivery_is_policy_blocked() -> None:
+    response = client.post(AGENT_PLAN_PATH, json=base_request("노트북 가져다줘"))
+
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["agentState"] == "POLICY_BLOCKED"
+    assert data["taskType"] == "FALLBACK"
+    assert data["intent"] == "UNKNOWN"
+    assert data["actionPlan"] == []
+    assert all(value is None for value in data["payload"].values())
+    assert data["error"]["code"] == "POLICY_BLOCKED"
 
 
 @pytest.mark.parametrize("utterance", ["오늘 날씨 알려줘", "오늘 뉴스 알려줘"])
@@ -142,7 +164,6 @@ def test_keyword_route_override_beats_high_confidence_llm_misclassification(
     expected_task_type: str,
     expected_intent: str,
 ) -> None:
-    del expected_task_type, expected_intent
     graph = compile_graph(
         AgentDependencies(
             settings=Settings(),
@@ -155,13 +176,11 @@ def test_keyword_route_override_beats_high_confidence_llm_misclassification(
     state = graph.invoke(initial_agent_state(_request(utterance)))
     response = response_from_state(state).model_dump(by_alias=True)["data"]
 
-    assert response["taskType"] == "NURSE_CALL"
-    assert response["intent"] == "CALL_NURSE"
-    assert "GET_OBJECT_POLICY" not in response["loopMeta"]["usedTools"]
+    assert response["taskType"] == expected_task_type
+    assert response["intent"] == expected_intent
     assert response["loopMeta"]["fastPathUsed"] is False
-    if utterance == "노트북 가져다줘":
-        assert [item["actionType"] for item in response["actionPlan"]] == ["TRIGGER_NURSE_CALL"]
-        assert response["error"] is None
+    if utterance in {"휴대폰 좀 줘", "노트북 가져다줘"}:
+        assert "GET_OBJECT_POLICY" in response["loopMeta"]["usedTools"]
 
 
 def test_payload_build_does_not_override_router_intent() -> None:
@@ -237,9 +256,15 @@ def test_fast_path_latency_and_llm_call_count(utterance: str) -> None:
 
     assert loop_meta["fastPathUsed"] is False
     assert loop_meta["fastPathReason"] is None
-    assert loop_meta["llmCallCount"] >= 2
+    if data["agentState"] == "POLICY_BLOCKED":
+        assert loop_meta["llmCallCount"] == 0
+    else:
+        assert loop_meta["llmCallCount"] >= 1
     assert "router" in loop_meta["loopTrace"]
-    assert "reflection" in loop_meta["loopTrace"]
+    if data["agentState"] == "POLICY_BLOCKED":
+        assert "reflection" not in loop_meta["loopTrace"]
+    else:
+        assert "reflection" in loop_meta["loopTrace"]
     assert "GET_RECENT_CONTEXT" not in loop_meta["usedTools"]
     assert latency["totalElapsedMs"] >= 0
     assert latency["stateInitMs"] >= 0
@@ -293,11 +318,17 @@ def test_fast_path_policy_blocked_contract() -> None:
     assert data["actionPlan"] == []
     assert all(value is None for value in data["payload"].values())
     assert data["error"]["code"] == "POLICY_BLOCKED"
-    assert data["loopMeta"]["llmCallCount"] >= 2
+    assert data["loopMeta"]["llmCallCount"] == 0
+    assert data["loopMeta"]["loopTrace"] == [
+        "state_init",
+        "router",
+        "fetch_object_policy",
+        "finalization",
+    ]
 
 
 def test_fast_path_object_not_registered_contract() -> None:
-    response = client.post(AGENT_PLAN_PATH, json=base_request("노트북 가져다줘"))
+    response = client.post(AGENT_PLAN_PATH, json=base_request("우산 가져다줘"))
 
     assert response.status_code == 200
     data = response.json()["data"]
@@ -308,7 +339,8 @@ def test_fast_path_object_not_registered_contract() -> None:
     assert all(value is None for value in data["payload"].values())
     assert data["error"]["code"] == "OBJECT_NOT_REGISTERED"
     assert data["loopMeta"]["fastPathUsed"] is False
-    assert data["loopMeta"]["llmCallCount"] >= 2
+    assert data["loopMeta"]["llmCallCount"] >= 1
+    assert "reflection" in data["loopMeta"]["loopTrace"]
 
 
 def test_fast_path_context_is_skipped_for_clear_execution_requests() -> None:
