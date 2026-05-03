@@ -24,6 +24,8 @@ import org.springframework.web.client.RestClient;
 import com.armi.project.agent.config.AgentProperties;
 import com.armi.project.agent.dto.request.AgentPlanRequest;
 import com.armi.project.agent.dto.response.AgentPlanResponse;
+import com.armi.project.agent.dto.response.AgentPlanResponse.ActionType;
+import com.armi.project.agent.dto.response.AgentPlanResponse.AgentState;
 import com.armi.project.agent.exception.AgentClientException;
 import com.armi.project.agent.exception.AgentClientFailureType;
 import com.armi.project.common.security.internalapi.InternalApiConstants;
@@ -78,10 +80,53 @@ class AgentPlanClientTest {
 				    "intent": "DELIVER_OBJECT",
 				    "intentConfidence": 0.94,
 				    "urgency": "NORMAL",
+				    "problemDefinition": "환자가 기존 물 요청을 주스로 변경해 달라고 요청했다.",
+				    "replaceActiveRobotMission": false,
+				    "requiresConfirmation": false,
+				    "confirmationQuestion": null,
 				    "responseText": "알겠습니다. 주스를 가져다드릴게요.",
-				    "actionPlan": [],
-				    "payload": {},
-				    "loopMeta": {}
+				    "actionPlan": [
+				      {
+				        "actionId": "ACT-001",
+				        "actionType": "SAVE_REQUEST_MISSION",
+				        "actionCategory": "SAVE",
+				        "executionMode": "SYNC",
+				        "payloadRef": "requestRecordPayload",
+				        "required": true,
+				        "timeoutMs": 3000,
+				        "retryPolicy": {
+				          "retryable": true,
+				          "maxRetry": 1
+				        },
+				        "idempotencyKey": "7001:SAVE_REQUEST_MISSION",
+				        "auditLogRequired": true
+				      }
+				    ],
+				    "payload": {
+				      "robotTaskPayload": null,
+				      "requestRecordPayload": {
+				        "taskType": "ROBOT_ACTION",
+				        "intent": "DELIVER_OBJECT",
+				        "missionType": "DELIVER_OBJECT",
+				        "originalUtterance": "물 말고 주스",
+				        "normalizedTargetObject": "주스",
+				        "urgency": "NORMAL",
+				        "patientId": 101,
+				        "sessionId": 3001,
+				        "requestId": 7001,
+				        "metadata": {}
+				      },
+				      "staffPayload": null,
+				      "nurseCallPayload": null,
+				      "systemControlPayload": null
+				    },
+				    "loopMeta": {
+				      "loopCount": 2,
+				      "usedTools": [],
+				      "finalReason": "request mission 저장 payload 생성 완료",
+				      "elapsedMs": 2130
+				    },
+				    "error": null
 				  },
 				  "error": null
 				}
@@ -91,9 +136,11 @@ class AgentPlanClientTest {
 
 		assertThat(response.success()).isTrue();
 		assertThat(response.data().requestId()).isEqualTo(7001L);
-		assertThat(response.data().agentState()).isEqualTo("SUCCESS");
-		assertThat(response.data().taskType()).isEqualTo("ROBOT_ACTION");
-		assertThat(response.data().actionPlan()).isEmpty();
+		assertThat(response.data().agentState()).isEqualTo(AgentState.SUCCESS);
+		assertThat(response.data().taskType().name()).isEqualTo("ROBOT_ACTION");
+		assertThat(response.data().actionPlan()).hasSize(1);
+		assertThat(response.data().actionPlan().get(0).actionType()).isEqualTo(ActionType.SAVE_REQUEST_MISSION);
+		assertThat(response.data().payload().requestRecordPayload().normalizedTargetObject()).isEqualTo("주스");
 		server.verify();
 	}
 
@@ -162,6 +209,126 @@ class AgentPlanClientTest {
 				    "patientId": 101,
 				    "agentState": "SUCCESS",
 				    "taskType": "ROBOT_ACTION"
+				  },
+				  "error": null
+				}
+				""", MediaType.APPLICATION_JSON));
+
+		assertThatThrownBy(() -> agentPlanClient.call(createRequest()))
+			.isInstanceOf(AgentClientException.class)
+			.satisfies(ex -> assertThat(((AgentClientException)ex).getFailureType())
+				.isEqualTo(AgentClientFailureType.INVALID_RESPONSE));
+		server.verify();
+	}
+
+	@Test
+	@DisplayName("알 수 없는 actionType이면 INVALID_RESPONSE 예외가 발생한다")
+	void call_unknownActionType() {
+		server.expect(once(), requestTo("http://agent.test/internal/api/v1/agent/plan"))
+			.andRespond(withSuccess("""
+				{
+				  "success": true,
+				  "data": {
+				    "requestId": 7001,
+				    "sessionId": 3001,
+				    "patientId": 101,
+				    "agentState": "SUCCESS",
+				    "taskType": "ROBOT_ACTION",
+				    "intent": "DELIVER_OBJECT",
+				    "intentConfidence": 0.94,
+				    "urgency": "NORMAL",
+				    "problemDefinition": "환자가 주스를 요청했다.",
+				    "replaceActiveRobotMission": false,
+				    "requiresConfirmation": false,
+				    "confirmationQuestion": null,
+				    "responseText": "주스를 가져다드릴게요.",
+				    "actionPlan": [
+				      {
+				        "actionId": "ACT-001",
+				        "actionType": "UNKNOWN_ACTION",
+				        "actionCategory": "SAVE",
+				        "executionMode": "SYNC",
+				        "payloadRef": "requestRecordPayload",
+				        "required": true,
+				        "timeoutMs": 3000,
+				        "retryPolicy": {
+				          "retryable": true,
+				          "maxRetry": 1
+				        },
+				        "idempotencyKey": "7001:UNKNOWN_ACTION",
+				        "auditLogRequired": true
+				      }
+				    ],
+				    "payload": {
+				      "requestRecordPayload": {}
+				    },
+				    "loopMeta": {
+				      "loopCount": 1,
+				      "usedTools": [],
+				      "finalReason": "테스트"
+				    }
+				  },
+				  "error": null
+				}
+				""", MediaType.APPLICATION_JSON));
+
+		assertThatThrownBy(() -> agentPlanClient.call(createRequest()))
+			.isInstanceOf(AgentClientException.class)
+			.satisfies(ex -> assertThat(((AgentClientException)ex).getFailureType())
+				.isEqualTo(AgentClientFailureType.INVALID_RESPONSE));
+		server.verify();
+	}
+
+	@Test
+	@DisplayName("actionPlan payloadRef가 가리키는 payload가 없으면 INVALID_RESPONSE 예외가 발생한다")
+	void call_missingPayloadRefTarget() {
+		server.expect(once(), requestTo("http://agent.test/internal/api/v1/agent/plan"))
+			.andRespond(withSuccess("""
+				{
+				  "success": true,
+				  "data": {
+				    "requestId": 7001,
+				    "sessionId": 3001,
+				    "patientId": 101,
+				    "agentState": "SUCCESS",
+				    "taskType": "ROBOT_ACTION",
+				    "intent": "DELIVER_OBJECT",
+				    "intentConfidence": 0.94,
+				    "urgency": "NORMAL",
+				    "problemDefinition": "환자가 주스를 요청했다.",
+				    "replaceActiveRobotMission": false,
+				    "requiresConfirmation": false,
+				    "confirmationQuestion": null,
+				    "responseText": "주스를 가져다드릴게요.",
+				    "actionPlan": [
+				      {
+				        "actionId": "ACT-001",
+				        "actionType": "SAVE_REQUEST_MISSION",
+				        "actionCategory": "SAVE",
+				        "executionMode": "SYNC",
+				        "payloadRef": "requestRecordPayload",
+				        "required": true,
+				        "timeoutMs": 3000,
+				        "retryPolicy": {
+				          "retryable": true,
+				          "maxRetry": 1
+				        },
+				        "idempotencyKey": "7001:SAVE_REQUEST_MISSION",
+				        "auditLogRequired": true
+				      }
+				    ],
+				    "payload": {
+				      "robotTaskPayload": null,
+				      "requestRecordPayload": null,
+				      "staffPayload": null,
+				      "nurseCallPayload": null,
+				      "systemControlPayload": null
+				    },
+				    "loopMeta": {
+				      "loopCount": 1,
+				      "usedTools": [],
+				      "finalReason": "테스트"
+				    }
 				  },
 				  "error": null
 				}

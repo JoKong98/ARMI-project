@@ -9,7 +9,6 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.util.ReflectionTestUtils.setField;
 
 import java.util.List;
-import java.util.Map;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -30,6 +29,8 @@ import com.armi.project.domain.bedstation.service.BedStationService;
 import com.armi.project.domain.chatmessage.entity.ChatMessage;
 import com.armi.project.domain.chatmessage.service.ChatMessageService;
 import com.armi.project.domain.mission.entity.InputType;
+import com.armi.project.domain.mission.entity.Intent;
+import com.armi.project.domain.mission.entity.TaskType;
 import com.armi.project.domain.mission.service.MissionService;
 import com.armi.project.domain.patient.service.PatientService;
 import com.armi.project.domain.request.entity.Request;
@@ -200,17 +201,23 @@ class TabletRequestFacadeTest {
 			true,
 			new AgentPlanResponse.AgentPlanData(
 				7001L,
+				"request-7001",
 				3001L,
 				101L,
-				"SUCCESS",
-				"ROBOT_ACTION",
-				"DELIVER_OBJECT",
+				AgentPlanResponse.AgentState.SUCCESS,
+				TaskType.ROBOT_ACTION,
+				Intent.DELIVER_OBJECT,
 				0.94,
-				"NORMAL",
+				AgentPlanResponse.Urgency.NORMAL,
+				"환자가 기존 물 요청을 주스로 변경해 달라고 요청했다.",
+				false,
+				false,
+				null,
 				"알겠습니다. 주스를 가져다드릴게요.",
 				List.of(),
-				Map.of(),
-				Map.of()
+				new AgentPlanResponse.AgentPlanPayload(null, null, null, null, null),
+				new AgentPlanResponse.AgentPlanLoopMeta(1, List.of(), "테스트 응답", 10L),
+				null
 			),
 			null
 		);
