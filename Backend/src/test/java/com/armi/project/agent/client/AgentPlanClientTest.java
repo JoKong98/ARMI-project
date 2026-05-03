@@ -1,0 +1,190 @@
+package com.armi.project.agent.client;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.client.ExpectedCount.once;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
+
+import java.time.OffsetDateTime;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.RestClient;
+
+import com.armi.project.agent.config.AgentProperties;
+import com.armi.project.agent.dto.request.AgentPlanRequest;
+import com.armi.project.agent.dto.response.AgentPlanResponse;
+import com.armi.project.agent.exception.AgentClientException;
+import com.armi.project.agent.exception.AgentClientFailureType;
+import com.armi.project.common.security.internalapi.InternalApiConstants;
+
+class AgentPlanClientTest {
+
+	private MockRestServiceServer server;
+	private AgentPlanClient agentPlanClient;
+
+	@BeforeEach
+	void setUp() {
+		RestClient.Builder restClientBuilder = RestClient.builder();
+		server = MockRestServiceServer.bindTo(restClientBuilder).build();
+		AgentProperties agentProperties = new AgentProperties(
+			"http://agent.test",
+			"internal-token",
+			null,
+			null
+		);
+		agentPlanClient = new AgentPlanClient(agentProperties, restClientBuilder);
+	}
+
+	@Test
+	@DisplayName("Agent Plan API를 호출하고 실행 계획 응답을 반환한다")
+	void call_success() {
+		server.expect(once(), requestTo("http://agent.test/internal/api/v1/agent/plan"))
+			.andExpect(method(HttpMethod.POST))
+			.andExpect(header(InternalApiConstants.HEADER_NAME, "internal-token"))
+			.andExpect(content().contentType(MediaType.APPLICATION_JSON))
+			.andExpect(jsonPath("$.requestId").value(7001))
+			.andExpect(jsonPath("$.sessionId").value(3001))
+			.andExpect(jsonPath("$.patientId").value(101))
+			.andExpect(jsonPath("$.inputType").value("VOICE"))
+			.andExpect(jsonPath("$.utterance").value("물 말고 주스"))
+			.andRespond(withSuccess("""
+				{
+				  "success": true,
+				  "data": {
+				    "requestId": 7001,
+				    "sessionId": 3001,
+				    "patientId": 101,
+				    "agentState": "SUCCESS",
+				    "taskType": "ROBOT_ACTION",
+				    "intent": "DELIVER_OBJECT",
+				    "intentConfidence": 0.94,
+				    "urgency": "NORMAL",
+				    "responseText": "알겠습니다. 주스를 가져다드릴게요.",
+				    "actionPlan": [],
+				    "payload": {},
+				    "loopMeta": {}
+				  },
+				  "error": null
+				}
+				""", MediaType.APPLICATION_JSON));
+
+		AgentPlanResponse response = agentPlanClient.call(createRequest());
+
+		assertThat(response.success()).isTrue();
+		assertThat(response.data().requestId()).isEqualTo(7001L);
+		assertThat(response.data().agentState()).isEqualTo("SUCCESS");
+		assertThat(response.data().taskType()).isEqualTo("ROBOT_ACTION");
+		assertThat(response.data().actionPlan()).isEmpty();
+		server.verify();
+	}
+
+	@Test
+	@DisplayName("401 응답은 내부 토큰 오류 예외로 변환한다")
+	void call_invalidInternalToken() {
+		server.expect(once(), requestTo("http://agent.test/internal/api/v1/agent/plan"))
+			.andRespond(withStatus(HttpStatus.UNAUTHORIZED));
+
+		assertThatThrownBy(() -> agentPlanClient.call(createRequest()))
+			.isInstanceOf(AgentClientException.class)
+			.satisfies(ex -> assertThat(((AgentClientException)ex).getFailureType())
+				.isEqualTo(AgentClientFailureType.INVALID_INTERNAL_TOKEN));
+		server.verify();
+	}
+
+	@Test
+	@DisplayName("Agent 4xx 응답은 요청 오류 예외로 변환한다")
+	void call_agentClientError() {
+		server.expect(once(), requestTo("http://agent.test/internal/api/v1/agent/plan"))
+			.andRespond(withStatus(HttpStatus.UNPROCESSABLE_ENTITY));
+
+		assertThatThrownBy(() -> agentPlanClient.call(createRequest()))
+			.isInstanceOf(AgentClientException.class)
+			.satisfies(ex -> assertThat(((AgentClientException)ex).getFailureType())
+				.isEqualTo(AgentClientFailureType.PLAN_REQUEST_FAILED));
+		server.verify();
+	}
+
+	@Test
+	@DisplayName("Agent 5xx 응답은 Agent 장애 예외로 변환한다")
+	void call_agentServerError() {
+		server.expect(once(), requestTo("http://agent.test/internal/api/v1/agent/plan"))
+			.andRespond(withServerError());
+
+		assertThatThrownBy(() -> agentPlanClient.call(createRequest()))
+			.isInstanceOf(AgentClientException.class)
+			.satisfies(ex -> assertThat(((AgentClientException)ex).getFailureType())
+				.isEqualTo(AgentClientFailureType.AGENT_UNAVAILABLE));
+		server.verify();
+	}
+
+	@Test
+	@DisplayName("504 응답은 Agent timeout 예외로 변환한다")
+	void call_agentTimeout() {
+		server.expect(once(), requestTo("http://agent.test/internal/api/v1/agent/plan"))
+			.andRespond(withStatus(HttpStatus.GATEWAY_TIMEOUT));
+
+		assertThatThrownBy(() -> agentPlanClient.call(createRequest()))
+			.isInstanceOf(AgentClientException.class)
+			.satisfies(ex -> assertThat(((AgentClientException)ex).getFailureType())
+				.isEqualTo(AgentClientFailureType.AGENT_TIMEOUT));
+		server.verify();
+	}
+
+	@Test
+	@DisplayName("응답 스키마가 올바르지 않으면 INVALID_RESPONSE 예외가 발생한다")
+	void call_invalidResponse() {
+		server.expect(once(), requestTo("http://agent.test/internal/api/v1/agent/plan"))
+			.andRespond(withSuccess("""
+				{
+				  "success": true,
+				  "data": {
+				    "requestId": 7001,
+				    "sessionId": 3001,
+				    "patientId": 101,
+				    "agentState": "SUCCESS",
+				    "taskType": "ROBOT_ACTION"
+				  },
+				  "error": null
+				}
+				""", MediaType.APPLICATION_JSON));
+
+		assertThatThrownBy(() -> agentPlanClient.call(createRequest()))
+			.isInstanceOf(AgentClientException.class)
+			.satisfies(ex -> assertThat(((AgentClientException)ex).getFailureType())
+				.isEqualTo(AgentClientFailureType.INVALID_RESPONSE));
+		server.verify();
+	}
+
+	private AgentPlanRequest createRequest() {
+		return new AgentPlanRequest(
+			7001L,
+			"req-20260424-001",
+			3001L,
+			"TAB-05",
+			101L,
+			"VOICE",
+			"물 말고 주스",
+			null,
+			new AgentPlanRequest.AgentPlanMetadata(
+				12L,
+				"501",
+				"A",
+				"DEVICE-001",
+				OffsetDateTime.parse("2026-04-24T10:30:00+09:00")
+			)
+		);
+	}
+}
