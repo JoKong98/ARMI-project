@@ -1,5 +1,7 @@
 package com.armi.project.common.exception;
 
+import com.armi.project.agent.exception.AgentClientErrorCode;
+import com.armi.project.agent.exception.AgentClientException;
 import com.armi.project.common.response.ErrorResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
@@ -86,6 +88,22 @@ public class GlobalExceptionHandler {
 	protected ResponseEntity<ErrorResponse> handleBusinessException(BusinessException e, HttpServletRequest request) {
 		log.warn("BusinessException: uri={}, message={}", request.getRequestURI(), e.getMessage());
 		ErrorResponse body = ErrorResponse.of(e.getErrorCode(), request.getRequestURI());
+		return ResponseEntity.status(body.getStatus()).body(body);
+	}
+
+	@ExceptionHandler(AgentClientException.class)
+	protected ResponseEntity<ErrorResponse> handleAgentClientException(
+			AgentClientException e, HttpServletRequest request) {
+		log.warn(
+			"AgentClientException: uri={}, failureType={}, message={}",
+			request.getRequestURI(),
+			e.getFailureType(),
+			e.getMessage()
+		);
+		ErrorResponse body = ErrorResponse.of(
+			AgentClientErrorCode.from(e.getFailureType()),
+			request.getRequestURI()
+		);
 		return ResponseEntity.status(body.getStatus()).body(body);
 	}
 
