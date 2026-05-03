@@ -374,7 +374,9 @@
       "actionPlanEmpty": true,
       "allExecutionPayloadsNull": true,
       "responseTextRequired": true,
-      "usedToolsContains": ["WEB_SEARCH"]
+      "usedToolsContains": ["SYSTEM_TIME"],
+      "responseGenerationMode": "DETERMINISTIC",
+      "responseModelUsed": null
     }
   },
   {
@@ -386,7 +388,9 @@
       "actionPlanEmpty": true,
       "allExecutionPayloadsNull": true,
       "responseTextRequired": true,
-      "usedToolsContains": ["WEB_SEARCH"]
+      "usedToolsContains": ["SYSTEM_TIME"],
+      "responseGenerationMode": "DETERMINISTIC",
+      "responseModelUsed": null
     }
   },
   {
