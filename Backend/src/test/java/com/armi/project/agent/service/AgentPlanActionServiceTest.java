@@ -32,6 +32,7 @@ import com.armi.project.agent.dto.response.AgentPlanResponse.Urgency;
 import com.armi.project.agent.exception.AgentClientException;
 import com.armi.project.domain.mission.entity.InputType;
 import com.armi.project.domain.mission.entity.Intent;
+import com.armi.project.domain.mission.entity.Mission;
 import com.armi.project.domain.mission.entity.TaskType;
 import com.armi.project.domain.mission.service.MissionService;
 import com.armi.project.domain.request.entity.Request;
@@ -47,8 +48,15 @@ class AgentPlanActionServiceTest {
 	@Mock
 	private MissionService missionService;
 
-	@InjectMocks
+	private SaveRequestMissionActionExecutor saveRequestMissionActionExecutor;
+
 	private AgentPlanActionService agentPlanActionService;
+
+	@org.junit.jupiter.api.BeforeEach
+	void setUp() {
+		saveRequestMissionActionExecutor = new SaveRequestMissionActionExecutor(requestService, missionService);
+		agentPlanActionService = new AgentPlanActionService(saveRequestMissionActionExecutor);
+	}
 
 	@Test
 	@DisplayName("SAVE_REQUEST_MISSION action을 requestRecordPayload 기반으로 실행한다")
@@ -67,6 +75,13 @@ class AgentPlanActionServiceTest {
 			request.changeStatus(RequestStatus.ACTION_PLANNED);
 			return request;
 		});
+		when(missionService.createMission(
+			7001L,
+			3001L,
+			TaskType.ROBOT_ACTION,
+			Intent.DELIVER_OBJECT,
+			InputType.VOICE
+		)).thenReturn(createMission());
 
 		agentPlanActionService.executeSaveRequestMission(
 			data,
@@ -227,5 +242,11 @@ class AgentPlanActionServiceTest {
 		setField(request, "requestId", 7001L);
 		request.changeStatus(RequestStatus.AI_PROCESSING);
 		return request;
+	}
+
+	private Mission createMission() {
+		Mission mission = Mission.create(7001L, 3001L, TaskType.ROBOT_ACTION, Intent.DELIVER_OBJECT, InputType.VOICE);
+		setField(mission, "missionId", 9001L);
+		return mission;
 	}
 }
