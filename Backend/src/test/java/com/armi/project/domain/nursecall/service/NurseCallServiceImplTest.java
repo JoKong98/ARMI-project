@@ -1,9 +1,12 @@
 package com.armi.project.domain.nursecall.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.util.ReflectionTestUtils.setField;
 
 import java.util.List;
+import java.util.Optional;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -14,9 +17,12 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 
+import com.armi.project.common.exception.BusinessException;
 import com.armi.project.domain.nursecall.dto.response.NurseCallListItemContext;
+import com.armi.project.domain.nursecall.entity.NurseCall;
 import com.armi.project.domain.nursecall.entity.NurseCallPriority;
 import com.armi.project.domain.nursecall.entity.NurseCallStatus;
+import com.armi.project.domain.nursecall.exception.NurseCallErrorCode;
 import com.armi.project.domain.nursecall.repository.NurseCallRepository;
 
 @ExtendWith(MockitoExtension.class)
@@ -72,5 +78,29 @@ class NurseCallServiceImplTest {
 		long result = nurseCallService.countNurseCalls(NurseCallStatus.PENDING, NurseCallPriority.EMERGENCY);
 
 		assertThat(result).isEqualTo(3L);
+	}
+
+	@Test
+	@DisplayName("간호사 호출 상태를 변경한다")
+	void updateNurseCallStatus_success() {
+		NurseCall nurseCall = NurseCall.create(5008L, 101L, NurseCallPriority.EMERGENCY);
+		setField(nurseCall, "nurseCallId", 9001L);
+
+		when(nurseCallRepository.findById(9001L)).thenReturn(Optional.of(nurseCall));
+
+		NurseCall result = nurseCallService.updateNurseCallStatus(9001L, NurseCallStatus.IN_PROGRESS, 1L);
+
+		assertThat(result.getNurseCallStatus()).isEqualTo(NurseCallStatus.IN_PROGRESS);
+	}
+
+	@Test
+	@DisplayName("존재하지 않는 호출이면 NOT_FOUND 예외가 발생한다")
+	void updateNurseCallStatus_notFound() {
+		when(nurseCallRepository.findById(999L)).thenReturn(Optional.empty());
+
+		assertThatThrownBy(() -> nurseCallService.updateNurseCallStatus(999L, NurseCallStatus.IN_PROGRESS, 1L))
+			.isInstanceOf(BusinessException.class)
+			.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
+				.isEqualTo(NurseCallErrorCode.NOT_FOUND));
 	}
 }

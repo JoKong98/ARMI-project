@@ -2,6 +2,9 @@ package com.armi.project.domain.nursecall.entity;
 
 import java.time.OffsetDateTime;
 
+import com.armi.project.common.exception.BusinessException;
+import com.armi.project.domain.nursecall.exception.NurseCallErrorCode;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -61,16 +64,57 @@ public class NurseCall {
 	}
 
 	public void resolve(Long staffId) {
+		validateTransition(NurseCallStatus.RESOLVED);
 		this.nurseCallStatus = NurseCallStatus.RESOLVED;
 		this.resolvedBy = staffId;
 		this.resolvedAt = OffsetDateTime.now();
 	}
 
 	public void cancel() {
+		validateTransition(NurseCallStatus.CANCELED);
 		this.nurseCallStatus = NurseCallStatus.CANCELED;
 	}
 
 	public boolean isCancelable() {
 		return this.nurseCallStatus == NurseCallStatus.PENDING;
+	}
+
+	public void startProgress() {
+		validateTransition(NurseCallStatus.IN_PROGRESS);
+		this.nurseCallStatus = NurseCallStatus.IN_PROGRESS;
+	}
+
+	public void changeStatus(NurseCallStatus newStatus, Long staffId) {
+		if (newStatus == NurseCallStatus.IN_PROGRESS) {
+			startProgress();
+			return;
+		}
+		if (newStatus == NurseCallStatus.RESOLVED) {
+			resolve(staffId);
+			return;
+		}
+		if (newStatus == NurseCallStatus.CANCELED) {
+			cancel();
+			return;
+		}
+		validateTransition(newStatus);
+	}
+
+	private void validateTransition(NurseCallStatus newStatus) {
+		if (this.nurseCallStatus == NurseCallStatus.RESOLVED) {
+			throw new BusinessException(NurseCallErrorCode.ALREADY_RESOLVED);
+		}
+		if (this.nurseCallStatus == NurseCallStatus.CANCELED) {
+			throw new BusinessException(NurseCallErrorCode.INVALID_STATUS_TRANSITION);
+		}
+		if (this.nurseCallStatus == NurseCallStatus.PENDING
+			&& (newStatus == NurseCallStatus.IN_PROGRESS || newStatus == NurseCallStatus.CANCELED)) {
+			return;
+		}
+		if (this.nurseCallStatus == NurseCallStatus.IN_PROGRESS
+			&& (newStatus == NurseCallStatus.RESOLVED || newStatus == NurseCallStatus.CANCELED)) {
+			return;
+		}
+		throw new BusinessException(NurseCallErrorCode.INVALID_STATUS_TRANSITION);
 	}
 }

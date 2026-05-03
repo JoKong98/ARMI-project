@@ -7,10 +7,12 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.armi.project.common.exception.BusinessException;
 import com.armi.project.domain.nursecall.dto.response.NurseCallListItemContext;
 import com.armi.project.domain.nursecall.entity.NurseCall;
 import com.armi.project.domain.nursecall.entity.NurseCallPriority;
 import com.armi.project.domain.nursecall.entity.NurseCallStatus;
+import com.armi.project.domain.nursecall.exception.NurseCallErrorCode;
 import com.armi.project.domain.nursecall.repository.NurseCallRepository;
 
 import lombok.RequiredArgsConstructor;
@@ -30,6 +32,21 @@ public class NurseCallServiceImpl implements NurseCallService {
 	@Transactional
 	public NurseCall createNurseCall(Long missionId, Long patientId, NurseCallPriority priority) {
 		return nurseCallRepository.save(NurseCall.create(missionId, patientId, priority));
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public NurseCall getNurseCall(Long nurseCallId) {
+		return nurseCallRepository.findById(nurseCallId)
+			.orElseThrow(() -> new BusinessException(NurseCallErrorCode.NOT_FOUND));
+	}
+
+	@Override
+	@Transactional
+	public NurseCall updateNurseCallStatus(Long nurseCallId, NurseCallStatus status, Long staffId) {
+		NurseCall nurseCall = getNurseCall(nurseCallId);
+		nurseCall.changeStatus(status, staffId);
+		return nurseCall;
 	}
 
 	@Override

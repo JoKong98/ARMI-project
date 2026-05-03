@@ -18,8 +18,11 @@ import com.armi.project.common.exception.BusinessException;
 import com.armi.project.common.security.jwt.JwtAuthenticationPrincipal;
 import com.armi.project.common.security.jwt.TokenType;
 import com.armi.project.domain.nursecall.converter.NurseCallConverter;
+import com.armi.project.domain.nursecall.dto.request.NurseCallStatusUpdateRequest;
 import com.armi.project.domain.nursecall.dto.response.NurseCallListItemContext;
 import com.armi.project.domain.nursecall.dto.response.NurseCallListResponse;
+import com.armi.project.domain.nursecall.dto.response.NurseCallStatusUpdateResponse;
+import com.armi.project.domain.nursecall.entity.NurseCall;
 import com.armi.project.domain.nursecall.entity.NurseCallPriority;
 import com.armi.project.domain.nursecall.entity.NurseCallStatus;
 import com.armi.project.domain.nursecall.exception.NurseCallErrorCode;
@@ -105,6 +108,42 @@ class StaffNurseCallFacadeTest {
 			.isInstanceOf(BusinessException.class)
 			.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 				.isEqualTo(NurseCallErrorCode.INVALID_PRIORITY));
+	}
+
+	@Test
+	@DisplayName("의료진이 간호사 호출 상태를 변경한다")
+	void updateNurseCallStatus_success() {
+		StaffNurseCallFacade facade = createFacade();
+		NurseCall nurseCall = NurseCall.create(5008L, 101L, NurseCallPriority.EMERGENCY);
+		org.springframework.test.util.ReflectionTestUtils.setField(nurseCall, "nurseCallId", 9001L);
+		nurseCall.changeStatus(NurseCallStatus.IN_PROGRESS, 1L);
+
+		when(nurseCallService.updateNurseCallStatus(9001L, NurseCallStatus.IN_PROGRESS, 1L)).thenReturn(nurseCall);
+
+		NurseCallStatusUpdateResponse response = facade.updateNurseCallStatus(
+			9001L,
+			new NurseCallStatusUpdateRequest("IN_PROGRESS"),
+			createStaffPrincipal()
+		);
+
+		assertThat(response.nurseCallId()).isEqualTo(9001L);
+		assertThat(response.nurseCallStatus()).isEqualTo("IN_PROGRESS");
+		assertThat(response.resolvedBy()).isNull();
+	}
+
+	@Test
+	@DisplayName("올바르지 않은 변경 상태이면 INVALID_STATUS 예외가 발생한다")
+	void updateNurseCallStatus_invalidStatus() {
+		StaffNurseCallFacade facade = createFacade();
+
+		assertThatThrownBy(() -> facade.updateNurseCallStatus(
+			9001L,
+			new NurseCallStatusUpdateRequest("DONE"),
+			createStaffPrincipal()
+		))
+			.isInstanceOf(BusinessException.class)
+			.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
+				.isEqualTo(NurseCallErrorCode.INVALID_STATUS));
 	}
 
 	private StaffNurseCallFacade createFacade() {

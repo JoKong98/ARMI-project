@@ -3,13 +3,18 @@ package com.armi.project.domain.nursecall.controller;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.armi.project.common.response.ApiResponse;
 import com.armi.project.common.security.jwt.JwtAuthenticationPrincipal;
+import com.armi.project.domain.nursecall.dto.request.NurseCallStatusUpdateRequest;
 import com.armi.project.domain.nursecall.dto.response.NurseCallListResponse;
+import com.armi.project.domain.nursecall.dto.response.NurseCallStatusUpdateResponse;
 import com.armi.project.domain.nursecall.facade.StaffNurseCallFacade;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -94,6 +99,61 @@ public class StaffNurseCallController {
 			priority,
 			page,
 			size,
+			principal
+		);
+		return ResponseEntity.ok(ApiResponse.success(response));
+	}
+
+	@PatchMapping("/{nurseCallId}/status")
+	@Operation(summary = "호출 상태 변경")
+	@ApiResponses({
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(
+			responseCode = "200",
+			description = "호출 상태 변경 성공",
+			content = @Content(
+				mediaType = "application/json",
+				examples = @ExampleObject(value = """
+					{
+					  "success": true,
+					  "data": {
+					    "nurseCallId": 9001,
+					    "nurseCallStatus": "IN_PROGRESS",
+					    "resolvedBy": null,
+					    "resolvedAt": null
+					  }
+					}
+					""")
+			)
+		),
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(
+			responseCode = "400",
+			description = "올바르지 않은 호출 상태"
+		),
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(
+			responseCode = "401",
+			description = "인증 정보 없음 또는 유효하지 않은 토큰"
+		),
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(
+			responseCode = "403",
+			description = "의료진 권한 없음"
+		),
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(
+			responseCode = "404",
+			description = "존재하지 않는 호출"
+		),
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(
+			responseCode = "409",
+			description = "이미 완료된 호출 또는 허용되지 않는 상태 변경"
+		)
+	})
+	public ResponseEntity<ApiResponse<NurseCallStatusUpdateResponse>> updateNurseCallStatus(
+		@PathVariable Long nurseCallId,
+		@RequestBody NurseCallStatusUpdateRequest request,
+		@AuthenticationPrincipal JwtAuthenticationPrincipal principal
+	) {
+		NurseCallStatusUpdateResponse response = staffNurseCallFacade.updateNurseCallStatus(
+			nurseCallId,
+			request,
 			principal
 		);
 		return ResponseEntity.ok(ApiResponse.success(response));

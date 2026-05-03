@@ -10,6 +10,7 @@ import com.armi.project.domain.nursecall.dto.response.NurseCallListResponse;
 import com.armi.project.domain.nursecall.dto.response.NurseCallListResponse.NurseCallItemResponse;
 import com.armi.project.domain.nursecall.dto.response.NurseCallListResponse.NurseCallSummaryResponse;
 import com.armi.project.domain.nursecall.dto.response.CreateNurseCallResponse;
+import com.armi.project.domain.nursecall.dto.response.NurseCallStatusUpdateResponse;
 import com.armi.project.domain.nursecall.entity.NurseCall;
 
 @Component
@@ -58,6 +59,15 @@ public class NurseCallConverter {
 			context.nurseCallStatus().name(),
 			context.createdAt(),
 			context.resolvedAt()
+		);
+	}
+
+	public NurseCallStatusUpdateResponse toStatusUpdateResponse(NurseCall nurseCall) {
+		return new NurseCallStatusUpdateResponse(
+			nurseCall.getNurseCallId(),
+			nurseCall.getNurseCallStatus().name(),
+			nurseCall.getResolvedBy(),
+			nurseCall.getResolvedAt()
 		);
 	}
 }

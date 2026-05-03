@@ -22,6 +22,24 @@ public interface NurseCallService {
 	NurseCall createNurseCall(Long missionId, Long patientId, NurseCallPriority priority);
 
 	/**
+	 * 간호사 호출 ID 기준으로 호출을 조회합니다.
+	 *
+	 * @param nurseCallId 조회할 간호사 호출 ID
+	 * @return 간호사 호출 엔티티
+	 */
+	NurseCall getNurseCall(Long nurseCallId);
+
+	/**
+	 * 간호사 호출 상태를 변경합니다.
+	 *
+	 * @param nurseCallId 상태를 변경할 간호사 호출 ID
+	 * @param status 변경할 호출 상태
+	 * @param staffId 처리 의료진 ID
+	 * @return 변경된 간호사 호출
+	 */
+	NurseCall updateNurseCallStatus(Long nurseCallId, NurseCallStatus status, Long staffId);
+
+	/**
 	 * 간호사 호출 목록을 조회합니다.
 	 *
 	 * @param status 호출 상태 필터

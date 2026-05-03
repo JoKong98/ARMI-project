@@ -10,8 +10,11 @@ import com.armi.project.common.exception.BusinessException;
 import com.armi.project.common.security.jwt.JwtAuthenticationPrincipal;
 import com.armi.project.common.security.jwt.TokenType;
 import com.armi.project.domain.nursecall.converter.NurseCallConverter;
+import com.armi.project.domain.nursecall.dto.request.NurseCallStatusUpdateRequest;
 import com.armi.project.domain.nursecall.dto.response.NurseCallListItemContext;
 import com.armi.project.domain.nursecall.dto.response.NurseCallListResponse;
+import com.armi.project.domain.nursecall.dto.response.NurseCallStatusUpdateResponse;
+import com.armi.project.domain.nursecall.entity.NurseCall;
 import com.armi.project.domain.nursecall.entity.NurseCallPriority;
 import com.armi.project.domain.nursecall.entity.NurseCallStatus;
 import com.armi.project.domain.nursecall.exception.NurseCallErrorCode;
@@ -56,6 +59,17 @@ public class StaffNurseCallFacade {
 		return nurseCallConverter.toListResponse(contexts, all, pending, inProgress, resolved);
 	}
 
+	public NurseCallStatusUpdateResponse updateNurseCallStatus(
+		Long nurseCallId,
+		NurseCallStatusUpdateRequest request,
+		JwtAuthenticationPrincipal principal
+	) {
+		validateStaffAccess(principal);
+		NurseCallStatus status = parseRequiredStatus(request);
+		NurseCall nurseCall = nurseCallService.updateNurseCallStatus(nurseCallId, status, principal.staffId());
+		return nurseCallConverter.toStatusUpdateResponse(nurseCall);
+	}
+
 	private void validateStaffAccess(JwtAuthenticationPrincipal principal) {
 		if (principal == null || principal.tokenType() != TokenType.STAFF || principal.staffId() == null) {
 			throw new BusinessException(StaffErrorCode.STAFF_ACCESS_DENIED);
@@ -71,6 +85,13 @@ public class StaffNurseCallFacade {
 		} catch (IllegalArgumentException e) {
 			throw new BusinessException(NurseCallErrorCode.INVALID_STATUS);
 		}
+	}
+
+	private NurseCallStatus parseRequiredStatus(NurseCallStatusUpdateRequest request) {
+		if (request == null || request.nurseCallStatus() == null || request.nurseCallStatus().isBlank()) {
+			throw new BusinessException(NurseCallErrorCode.INVALID_STATUS);
+		}
+		return parseStatus(request.nurseCallStatus());
 	}
 
 	private NurseCallPriority parsePriority(String priority) {
