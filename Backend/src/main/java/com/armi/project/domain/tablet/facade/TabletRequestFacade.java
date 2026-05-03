@@ -2,6 +2,9 @@ package com.armi.project.domain.tablet.facade;
 
 import org.springframework.stereotype.Component;
 
+import com.armi.project.agent.client.AgentPlanClient;
+import com.armi.project.agent.dto.request.AgentPlanRequest;
+import com.armi.project.agent.exception.AgentClientException;
 import com.armi.project.common.exception.BusinessException;
 import com.armi.project.common.exception.RequestErrorCode;
 import com.armi.project.common.security.jwt.JwtAuthenticationPrincipal;
@@ -9,9 +12,11 @@ import com.armi.project.domain.bedstation.dto.response.BedStationHomeContext;
 import com.armi.project.domain.bedstation.service.BedStationService;
 import com.armi.project.domain.chatmessage.entity.ChatMessage;
 import com.armi.project.domain.chatmessage.service.ChatMessageService;
+import com.armi.project.domain.mission.entity.Mission;
 import com.armi.project.domain.mission.service.MissionService;
 import com.armi.project.domain.patient.service.PatientService;
 import com.armi.project.domain.request.entity.Request;
+import com.armi.project.domain.request.entity.RequestStatus;
 import com.armi.project.domain.request.service.RequestService;
 import com.armi.project.domain.session.entity.Session;
 import com.armi.project.domain.session.service.SessionService;
@@ -35,6 +40,7 @@ public class TabletRequestFacade {
 	private final MissionService missionService;
 	private final ChatMessageService chatMessageService;
 	private final TabletRequestConverter tabletRequestConverter;
+	private final AgentPlanClient agentPlanClient;
 
 	public PatientRequestCreateResponse createRequest(
 		String tabletId,
@@ -68,7 +74,53 @@ public class TabletRequestFacade {
 			request.utterance()
 		);
 
+		Mission mission = missionService.createAgentPlanMission(
+			newRequest.getRequestId(),
+			session.getSessionId(),
+			request.inputType()
+		);
+
+		requestService.changeStatus(newRequest, RequestStatus.AI_PROCESSING);
+
+		try {
+			agentPlanClient.call(createAgentPlanRequest(tabletId, request, ctx, session, newRequest, mission));
+		} catch (AgentClientException e) {
+			requestService.failRequest(newRequest);
+			missionService.failMission(mission, e.getMessage());
+			throw e;
+		}
+
 		return tabletRequestConverter.toResponse(newRequest, session, chatMessage);
+	}
+
+	private AgentPlanRequest createAgentPlanRequest(
+		String tabletId,
+		PatientRequestCreateRequest request,
+		BedStationHomeContext ctx,
+		Session session,
+		Request newRequest,
+		Mission mission
+	) {
+		return new AgentPlanRequest(
+			mission.getMissionId(),
+			"request-" + newRequest.getRequestId(),
+			request.inputType().name(),
+			request.utterance(),
+			request.quickActionCode(),
+			new AgentPlanRequest.AgentPlanContext(
+				newRequest.getRequestId(),
+				session.getSessionId(),
+				tabletId,
+				ctx.patientId()
+			),
+			new AgentPlanRequest.AgentPlanMetadata(
+				ctx.bedStationId(),
+				ctx.roomCode(),
+				ctx.bedNumber(),
+				ctx.robotId(),
+				newRequest.getCreatedAt()
+			)
+		);
 	}
 
 	private void validateTabletAccess(String tabletId, JwtAuthenticationPrincipal principal) {
