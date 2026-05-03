@@ -1,6 +1,7 @@
 package com.armi.project.agent.service;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -50,12 +51,15 @@ class AgentPlanActionServiceTest {
 
 	private SaveRequestMissionActionExecutor saveRequestMissionActionExecutor;
 
+	private AgentPlanActionRouter agentPlanActionRouter;
+
 	private AgentPlanActionService agentPlanActionService;
 
 	@org.junit.jupiter.api.BeforeEach
 	void setUp() {
 		saveRequestMissionActionExecutor = new SaveRequestMissionActionExecutor(requestService, missionService);
-		agentPlanActionService = new AgentPlanActionService(saveRequestMissionActionExecutor);
+		agentPlanActionRouter = new AgentPlanActionRouter(List.of(saveRequestMissionActionExecutor));
+		agentPlanActionService = new AgentPlanActionService(agentPlanActionRouter);
 	}
 
 	@Test
@@ -97,6 +101,48 @@ class AgentPlanActionServiceTest {
 		);
 		verify(requestService).changeStatus(request, RequestStatus.PARSED);
 		verify(requestService).changeStatus(request, RequestStatus.ACTION_PLANNED);
+	}
+
+	@Test
+	@DisplayName("ActionPlan 전체 실행은 Router를 통해 순서대로 실행 결과를 반환한다")
+	void execute_routesAllActionsAndReturnsResults() {
+		Request request = createAiProcessingRequest();
+		AgentPlanData data = createData(
+			createSaveRequestMissionAction(PayloadRef.requestRecordPayload),
+			createRequestRecordPayload()
+		);
+
+		when(requestService.changeStatus(request, RequestStatus.PARSED)).thenAnswer(invocation -> {
+			request.changeStatus(RequestStatus.PARSED);
+			return request;
+		});
+		when(requestService.changeStatus(request, RequestStatus.ACTION_PLANNED)).thenAnswer(invocation -> {
+			request.changeStatus(RequestStatus.ACTION_PLANNED);
+			return request;
+		});
+		when(missionService.createMission(
+			7001L,
+			3001L,
+			TaskType.ROBOT_ACTION,
+			Intent.DELIVER_OBJECT,
+			InputType.VOICE
+		)).thenReturn(createMission());
+
+		List<AgentPlanActionExecutionResult> results = agentPlanActionService.execute(
+			data,
+			new AgentPlanActionExecutionContext(request, InputType.VOICE)
+		);
+
+		assertThat(results).hasSize(1);
+		assertThat(results.get(0).success()).isTrue();
+		assertThat(results.get(0).actionType()).isEqualTo(ActionType.SAVE_REQUEST_MISSION);
+		verify(missionService).createMission(
+			7001L,
+			3001L,
+			TaskType.ROBOT_ACTION,
+			Intent.DELIVER_OBJECT,
+			InputType.VOICE
+		);
 	}
 
 	@Test

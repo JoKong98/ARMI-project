@@ -1,5 +1,8 @@
 package com.armi.project.agent.service;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -13,7 +16,19 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class AgentPlanActionService {
 
-	private final SaveRequestMissionActionExecutor saveRequestMissionActionExecutor;
+	private final AgentPlanActionRouter agentPlanActionRouter;
+
+	@Transactional
+	public List<AgentPlanActionExecutionResult> execute(
+		AgentPlanResponse.AgentPlanData data,
+		AgentPlanActionExecutionContext context
+	) {
+		List<AgentPlanActionExecutionResult> results = new ArrayList<>();
+		for (AgentPlanAction action : data.actionPlan()) {
+			results.add(agentPlanActionRouter.route(data, action, context));
+		}
+		return results;
+	}
 
 	@Transactional
 	public void executeSaveRequestMission(
@@ -24,7 +39,7 @@ public class AgentPlanActionService {
 		if (action == null) {
 			return;
 		}
-		saveRequestMissionActionExecutor.execute(data, action, context);
+		agentPlanActionRouter.route(data, action, context);
 	}
 
 	private AgentPlanAction findSaveRequestMissionAction(AgentPlanResponse.AgentPlanData data) {
