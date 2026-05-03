@@ -48,3 +48,8 @@ app:
     exposed-headers: []
     allow-credentials: true
     max-age: 3600
+  agent:
+    base-url: ${AGENT_BASE_URL:http://localhost:8000}
+    internal-token: ${AGENT_INTERNAL_TOKEN:local-internal-token}
+    connect-timeout: ${AGENT_CONNECT_TIMEOUT:2s}
+    read-timeout: ${AGENT_READ_TIMEOUT:5s}

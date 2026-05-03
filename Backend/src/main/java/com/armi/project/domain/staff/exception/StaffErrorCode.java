@@ -1,0 +1,19 @@
+package com.armi.project.domain.staff.exception;
+
+import org.springframework.http.HttpStatus;
+
+import com.armi.project.common.exception.ErrorCode;
+
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+
+@Getter
+@RequiredArgsConstructor
+public enum StaffErrorCode implements ErrorCode {
+
+	STAFF_ACCESS_DENIED(HttpStatus.FORBIDDEN, "STAFF_403_ACCESS_DENIED", "의료진 권한이 필요합니다.");
+
+	private final HttpStatus httpStatus;
+	private final String code;
+	private final String message;
+}

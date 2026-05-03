@@ -2,6 +2,9 @@ package com.armi.project.domain.patientinquiry.entity;
 
 import java.time.OffsetDateTime;
 
+import com.armi.project.common.exception.BusinessException;
+import com.armi.project.domain.patientinquiry.exception.PatientInquiryErrorCode;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -84,10 +87,12 @@ public class PatientInquiry {
 	}
 
 	public void check() {
+		validateTransition(InquiryStatus.CHECKED);
 		this.inquiryStatus = InquiryStatus.CHECKED;
 	}
 
 	public void resolve(Long staffId) {
+		validateTransition(InquiryStatus.RESOLVED);
 		this.inquiryStatus = InquiryStatus.RESOLVED;
 		this.resolvedBy = staffId;
 		this.resolvedAt = OffsetDateTime.now();
@@ -95,5 +100,31 @@ public class PatientInquiry {
 
 	public void updateMemo(String memoText) {
 		this.memoText = memoText;
+	}
+
+	public void changeStatus(InquiryStatus newStatus, Long staffId) {
+		if (newStatus == InquiryStatus.CHECKED) {
+			check();
+			return;
+		}
+		if (newStatus == InquiryStatus.RESOLVED) {
+			resolve(staffId);
+			return;
+		}
+		validateTransition(newStatus);
+	}
+
+	private void validateTransition(InquiryStatus newStatus) {
+		if (this.inquiryStatus == InquiryStatus.RESOLVED) {
+			throw new BusinessException(PatientInquiryErrorCode.ALREADY_RESOLVED);
+		}
+		if (this.inquiryStatus == InquiryStatus.PENDING
+			&& (newStatus == InquiryStatus.CHECKED || newStatus == InquiryStatus.RESOLVED)) {
+			return;
+		}
+		if (this.inquiryStatus == InquiryStatus.CHECKED && newStatus == InquiryStatus.RESOLVED) {
+			return;
+		}
+		throw new BusinessException(PatientInquiryErrorCode.INVALID_STATUS_TRANSITION);
 	}
 }
