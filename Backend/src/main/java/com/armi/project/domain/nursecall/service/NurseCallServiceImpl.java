@@ -5,6 +5,8 @@ import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.armi.project.domain.nursecall.entity.NurseCall;
+import com.armi.project.domain.nursecall.entity.NurseCallPriority;
 import com.armi.project.domain.nursecall.entity.NurseCallStatus;
 import com.armi.project.domain.nursecall.repository.NurseCallRepository;
 
@@ -20,6 +22,12 @@ public class NurseCallServiceImpl implements NurseCallService {
 	);
 
 	private final NurseCallRepository nurseCallRepository;
+
+	@Override
+	@Transactional
+	public NurseCall createNurseCall(Long missionId, Long patientId, NurseCallPriority priority) {
+		return nurseCallRepository.save(NurseCall.create(missionId, patientId, priority));
+	}
 
 	@Override
 	@Transactional(readOnly = true)

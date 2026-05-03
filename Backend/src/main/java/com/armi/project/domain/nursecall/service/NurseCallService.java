@@ -1,6 +1,19 @@
 package com.armi.project.domain.nursecall.service;
 
+import com.armi.project.domain.nursecall.entity.NurseCall;
+import com.armi.project.domain.nursecall.entity.NurseCallPriority;
+
 public interface NurseCallService {
+
+	/**
+	 * 간호사 호출을 생성합니다.
+	 *
+	 * @param missionId 연결할 미션 ID
+	 * @param patientId 환자 ID
+	 * @param priority 호출 우선순위
+	 * @return 저장된 간호사 호출
+	 */
+	NurseCall createNurseCall(Long missionId, Long patientId, NurseCallPriority priority);
 
 	/**
 	 * 환자 ID 기준으로 진행 중인 간호사 호출 존재 여부를 확인합니다.

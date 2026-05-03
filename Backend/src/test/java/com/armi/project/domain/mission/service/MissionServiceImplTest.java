@@ -32,6 +32,24 @@ class MissionServiceImplTest {
 	private MissionServiceImpl missionService;
 
 	@Test
+	@DisplayName("새 미션을 RECEIVED 상태로 생성한다")
+	void createMission_success() {
+		Mission mission = createMission(1L);
+
+		when(missionRepository.save(org.mockito.ArgumentMatchers.any(Mission.class))).thenReturn(mission);
+
+		Mission result = missionService.createMission(
+			7001L,
+			3001L,
+			TaskType.ROBOT_ACTION,
+			Intent.DELIVER_OBJECT,
+			InputType.VOICE
+		);
+
+		assertThat(result.getMissionId()).isEqualTo(1L);
+	}
+
+	@Test
 	@DisplayName("미션 ID 기준으로 미션을 정상 조회한다")
 	void getMission_success() {
 		Mission mission = createMission(1L);

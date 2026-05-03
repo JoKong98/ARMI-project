@@ -1,8 +1,25 @@
 package com.armi.project.domain.mission.service;
 
+import java.util.Optional;
+
 import com.armi.project.domain.mission.entity.Mission;
+import com.armi.project.domain.mission.entity.InputType;
+import com.armi.project.domain.mission.entity.Intent;
+import com.armi.project.domain.mission.entity.TaskType;
 
 public interface MissionService {
+
+	/**
+	 * 새 미션을 RECEIVED 상태로 생성하고 저장합니다.
+	 *
+	 * @param requestId 연결된 요청 ID
+	 * @param sessionId 세션 ID
+	 * @param taskType 작업 유형
+	 * @param intent 세부 의도
+	 * @param inputType 입력 유형
+	 * @return 저장된 Mission 엔티티
+	 */
+	Mission createMission(Long requestId, Long sessionId, TaskType taskType, Intent intent, InputType inputType);
 
 	/**
 	 * 미션 ID 기준으로 미션을 조회합니다.
@@ -11,6 +28,14 @@ public interface MissionService {
 	 * @return 미션 엔티티
 	 */
 	Mission getMission(Long missionId);
+
+	/**
+	 * 미션 ID 기준으로 미션을 조회합니다.
+	 *
+	 * @param missionId 조회할 미션 ID
+	 * @return 미션 조회 결과
+	 */
+	Optional<Mission> findMission(Long missionId);
 
 	/**
 	 * 세션 ID 기준으로 처리 중인 미션 존재 여부를 확인합니다.

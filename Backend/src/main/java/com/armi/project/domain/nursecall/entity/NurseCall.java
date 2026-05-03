@@ -69,4 +69,8 @@ public class NurseCall {
 	public void cancel() {
 		this.nurseCallStatus = NurseCallStatus.CANCELED;
 	}
+
+	public boolean isCancelable() {
+		return this.nurseCallStatus == NurseCallStatus.PENDING;
+	}
 }
