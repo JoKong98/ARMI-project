@@ -1,10 +1,13 @@
 package com.armi.project.domain.nursecall.service;
 
+import java.util.List;
 import java.util.Set;
 
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.armi.project.domain.nursecall.dto.response.NurseCallListItemContext;
 import com.armi.project.domain.nursecall.entity.NurseCall;
 import com.armi.project.domain.nursecall.entity.NurseCallPriority;
 import com.armi.project.domain.nursecall.entity.NurseCallStatus;
@@ -27,6 +30,22 @@ public class NurseCallServiceImpl implements NurseCallService {
 	@Transactional
 	public NurseCall createNurseCall(Long missionId, Long patientId, NurseCallPriority priority) {
 		return nurseCallRepository.save(NurseCall.create(missionId, patientId, priority));
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public List<NurseCallListItemContext> getNurseCallList(
+		NurseCallStatus status,
+		NurseCallPriority priority,
+		Pageable pageable
+	) {
+		return nurseCallRepository.findNurseCallList(status, priority, pageable).getContent();
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public long countNurseCalls(NurseCallStatus status, NurseCallPriority priority) {
+		return nurseCallRepository.countByStatusAndPriority(status, priority);
 	}
 
 	@Override

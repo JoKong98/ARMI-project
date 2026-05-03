@@ -1,8 +1,14 @@
 package com.armi.project.domain.nursecall.converter;
 
+import java.util.List;
+
 import org.springframework.stereotype.Component;
 
 import com.armi.project.domain.mission.entity.Mission;
+import com.armi.project.domain.nursecall.dto.response.NurseCallListItemContext;
+import com.armi.project.domain.nursecall.dto.response.NurseCallListResponse;
+import com.armi.project.domain.nursecall.dto.response.NurseCallListResponse.NurseCallItemResponse;
+import com.armi.project.domain.nursecall.dto.response.NurseCallListResponse.NurseCallSummaryResponse;
 import com.armi.project.domain.nursecall.dto.response.CreateNurseCallResponse;
 import com.armi.project.domain.nursecall.entity.NurseCall;
 
@@ -19,6 +25,39 @@ public class NurseCallConverter {
 			nurseCall.getPriority().name(),
 			nurseCall.getCreatedAt(),
 			nurseCall.isCancelable()
+		);
+	}
+
+	public NurseCallListResponse toListResponse(
+		List<NurseCallListItemContext> contexts,
+		long all,
+		long pending,
+		long inProgress,
+		long resolved
+	) {
+		List<NurseCallItemResponse> items = contexts.stream()
+			.map(this::toItemResponse)
+			.toList();
+
+		return new NurseCallListResponse(
+			new NurseCallSummaryResponse(all, pending, inProgress, resolved),
+			items
+		);
+	}
+
+	private NurseCallItemResponse toItemResponse(NurseCallListItemContext context) {
+		return new NurseCallItemResponse(
+			context.nurseCallId(),
+			context.missionId(),
+			context.patientId(),
+			context.patientName(),
+			context.bedStationId(),
+			context.roomCode(),
+			context.bedNumber(),
+			context.priority().name(),
+			context.nurseCallStatus().name(),
+			context.createdAt(),
+			context.resolvedAt()
 		);
 	}
 }

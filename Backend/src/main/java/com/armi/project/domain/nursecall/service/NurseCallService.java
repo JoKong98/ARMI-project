@@ -1,7 +1,13 @@
 package com.armi.project.domain.nursecall.service;
 
+import java.util.List;
+
+import org.springframework.data.domain.Pageable;
+
+import com.armi.project.domain.nursecall.dto.response.NurseCallListItemContext;
 import com.armi.project.domain.nursecall.entity.NurseCall;
 import com.armi.project.domain.nursecall.entity.NurseCallPriority;
+import com.armi.project.domain.nursecall.entity.NurseCallStatus;
 
 public interface NurseCallService {
 
@@ -14,6 +20,29 @@ public interface NurseCallService {
 	 * @return 저장된 간호사 호출
 	 */
 	NurseCall createNurseCall(Long missionId, Long patientId, NurseCallPriority priority);
+
+	/**
+	 * 간호사 호출 목록을 조회합니다.
+	 *
+	 * @param status 호출 상태 필터
+	 * @param priority 호출 우선순위 필터
+	 * @param pageable 페이지 정보
+	 * @return 간호사 호출 목록
+	 */
+	List<NurseCallListItemContext> getNurseCallList(
+		NurseCallStatus status,
+		NurseCallPriority priority,
+		Pageable pageable
+	);
+
+	/**
+	 * 상태와 우선순위 기준으로 간호사 호출 개수를 조회합니다.
+	 *
+	 * @param status 호출 상태 필터
+	 * @param priority 호출 우선순위 필터
+	 * @return 호출 개수
+	 */
+	long countNurseCalls(NurseCallStatus status, NurseCallPriority priority);
 
 	/**
 	 * 환자 ID 기준으로 진행 중인 간호사 호출 존재 여부를 확인합니다.
