@@ -1,5 +1,6 @@
 package com.armi.project.domain.nursecall.repository;
 
+import java.util.Optional;
 import java.util.Set;
 
 import org.springframework.data.domain.Page;
@@ -16,6 +17,11 @@ import com.armi.project.domain.nursecall.entity.NurseCallStatus;
 public interface NurseCallRepository extends JpaRepository<NurseCall, Long> {
 
 	boolean existsByPatientIdAndNurseCallStatusIn(Long patientId, Set<NurseCallStatus> statuses);
+
+	Optional<NurseCall> findTopByPatientIdAndNurseCallStatusInOrderByCreatedAtDesc(
+		Long patientId,
+		Set<NurseCallStatus> statuses
+	);
 
 	@Query("""
 		SELECT new com.armi.project.domain.nursecall.dto.response.NurseCallListItemContext(

@@ -7,6 +7,7 @@ import com.armi.project.domain.mission.repository.MissionRepository;
 import com.armi.project.domain.nursecall.repository.NurseCallRepository;
 import com.armi.project.domain.patient.repository.PatientRepository;
 import com.armi.project.domain.patientinquiry.repository.PatientInquiryRepository;
+import com.armi.project.domain.prohibiteditem.repository.ProhibitedItemRepository;
 import com.armi.project.domain.request.repository.RequestRepository;
 import com.armi.project.domain.robot.repository.RobotRepository;
 import com.armi.project.domain.session.repository.SessionRepository;
@@ -67,6 +68,9 @@ class TabletAuthControllerTest {
 
 	@MockitoBean
 	private RequestRepository requestRepository;
+
+	@MockitoBean
+	private ProhibitedItemRepository prohibitedItemRepository;
 
 	@Autowired
 	void setUp(WebApplicationContext context) {

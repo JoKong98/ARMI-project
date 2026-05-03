@@ -16,12 +16,12 @@ import com.armi.project.agent.config.AgentProperties;
 import com.armi.project.agent.dto.response.AgentHealthResponse;
 import com.armi.project.agent.exception.AgentClientException;
 import com.armi.project.agent.exception.AgentClientFailureType;
+import com.armi.project.common.security.internalapi.InternalApiConstants;
 
 @Component
 public class AgentHealthClient {
 
 	private static final String HEALTH_PATH = "/internal/api/v1/agent/health";
-	private static final String INTERNAL_TOKEN_HEADER = "X-Internal-Token";
 	private static final String READY_STATUS = "READY";
 
 	private final RestClient restClient;
@@ -29,7 +29,7 @@ public class AgentHealthClient {
 	public AgentHealthClient(AgentProperties agentProperties, RestClient.Builder restClientBuilder) {
 		validateProperties(agentProperties);
 		RestClient.Builder builder = restClientBuilder.baseUrl(agentProperties.baseUrl());
-		builder.defaultHeader(INTERNAL_TOKEN_HEADER, agentProperties.internalToken());
+		builder.defaultHeader(InternalApiConstants.HEADER_NAME, agentProperties.internalToken());
 		if (agentProperties.connectTimeout() != null && agentProperties.readTimeout() != null) {
 			SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
 			requestFactory.setConnectTimeout(agentProperties.connectTimeout());
