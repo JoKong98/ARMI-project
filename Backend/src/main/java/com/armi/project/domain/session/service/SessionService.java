@@ -23,6 +23,14 @@ public interface SessionService {
 	Optional<Session> findActiveSession(String tabletId);
 
 	/**
+	 * 세션 ID 기준으로 세션을 조회합니다.
+	 *
+	 * @param sessionId 조회할 세션 ID
+	 * @return 세션 엔티티
+	 */
+	Session getSession(Long sessionId);
+
+	/**
 	 * 활성 세션을 조회하거나 없으면 새로 생성합니다.
 	 *
 	 * @param patientId    환자 ID

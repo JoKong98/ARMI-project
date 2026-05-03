@@ -1,5 +1,7 @@
 package com.armi.project.domain.chatmessage.service;
 
+import java.util.List;
+
 import com.armi.project.domain.chatmessage.entity.ChatMessage;
 
 public interface ChatMessageService {
@@ -14,4 +16,12 @@ public interface ChatMessageService {
 	 * @return 저장된 ChatMessage 엔티티
 	 */
 	ChatMessage createUserMessage(Long requestId, Long sessionId, Long patientId, String userText);
+
+	/**
+	 * 세션 ID 기준으로 대화 이력을 조회합니다.
+	 *
+	 * @param sessionId 조회할 세션 ID
+	 * @return 대화 이력 목록
+	 */
+	List<ChatMessage> getMessagesBySessionId(Long sessionId);
 }
