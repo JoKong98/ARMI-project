@@ -1,16 +1,14 @@
-﻿import 'dart:async';
+import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_tts/flutter_tts.dart';
 import 'package:permission_handler/permission_handler.dart';
-import 'package:speech_to_text/speech_recognition_error.dart';
-import 'package:speech_to_text/speech_recognition_result.dart';
-import 'package:speech_to_text/speech_to_text.dart';
 
 import '../../theme/armi_colors.dart';
 import '../ai/services/armi_local_ai_service.dart';
 import '../home/models/assistant_ui_state.dart';
 import '../home/widgets/adaptive_ai_core.dart';
+import 'armi_voice_engine.dart';
+import 'native_android_voice_engine.dart';
 
 class ArmiVoicePage extends StatefulWidget {
   const ArmiVoicePage({
@@ -25,27 +23,20 @@ class ArmiVoicePage extends StatefulWidget {
 }
 
 class _ArmiVoicePageState extends State<ArmiVoicePage> {
-  final SpeechToText _speechToText = SpeechToText();
-  final FlutterTts _flutterTts = FlutterTts();
+  final ArmiVoiceEngine _voiceEngine = NativeAndroidVoiceEngine();
   final ArmiLocalAiService _localAiService = ArmiLocalAiService();
   final ScrollController _scrollController = ScrollController();
   final TextEditingController _textController = TextEditingController();
   final FocusNode _textFocusNode = FocusNode();
   final List<_ChatMessage> _messages = <_ChatMessage>[];
 
-  bool _speechAvailable = false;
   bool _hasMicPermission = false;
-  bool _hasProcessedResult = false;
   bool _isListening = false;
   bool _isProcessing = false;
   bool _isSpeaking = false;
   bool _showTextComposer = false;
 
   double _soundLevel = 0.0;
-  double _minSoundLevel = 50000.0;
-  double _maxSoundLevel = -50000.0;
-  String _localeId = 'ko_KR';
-  String _recognizedText = '';
   int _messageIdCounter = 0;
   AssistantUiState _assistantState = AssistantUiState.idle;
 
@@ -57,8 +48,7 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
 
   @override
   void dispose() {
-    unawaited(_speechToText.stop());
-    unawaited(_flutterTts.stop());
+    unawaited(_voiceEngine.dispose());
     _localAiService.dispose();
     _scrollController.dispose();
     _textController.dispose();
@@ -68,8 +58,7 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
 
   Future<void> _initializeVoiceFeatures() async {
     await _requestMicrophonePermission();
-    await _initializeSpeechToText();
-    await _initializeTts();
+    await _voiceEngine.initialize();
 
     if (!mounted) return;
 
@@ -110,98 +99,6 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
     }
   }
 
-  Future<void> _initializeSpeechToText() async {
-    if (!_hasMicPermission) return;
-
-    try {
-      final available = await _speechToText.initialize(
-        onStatus: _handleSpeechStatus,
-        onError: _handleSpeechError,
-        debugLogging: false,
-      );
-
-      if (available) {
-        await _resolveListeningLocale();
-      }
-
-      if (!mounted) return;
-      setState(() => _speechAvailable = available);
-    } catch (error) {
-      debugPrint('Speech initialize error: $error');
-      if (!mounted) return;
-      setState(() => _speechAvailable = false);
-    }
-  }
-
-  Future<void> _resolveListeningLocale() async {
-    try {
-      final locales = await _speechToText.locales();
-      LocaleName? selected;
-
-      for (final locale in locales) {
-        final id = locale.localeId.toLowerCase();
-        if (id == 'ko_kr' || id == 'ko-kr') {
-          selected = locale;
-          break;
-        }
-      }
-
-      selected ??= locales.cast<LocaleName?>().firstWhere(
-            (locale) =>
-                locale != null && locale.localeId.toLowerCase().startsWith('ko'),
-            orElse: () => null,
-          );
-
-      selected ??= await _speechToText.systemLocale();
-
-      if (selected != null) {
-        _localeId = selected.localeId;
-      }
-    } catch (error) {
-      debugPrint('Speech locale resolve error: $error');
-      _localeId = 'ko_KR';
-    }
-  }
-
-  Future<void> _initializeTts() async {
-    try {
-      await _flutterTts.setLanguage('ko-KR');
-      await _flutterTts.setQueueMode(0);
-      await _flutterTts.setSpeechRate(0.45);
-      await _flutterTts.setPitch(1.0);
-      await _flutterTts.setVolume(1.0);
-      await _flutterTts.awaitSpeakCompletion(true);
-      await _flutterTts.setAudioAttributesForNavigation();
-
-      _flutterTts.setStartHandler(() {
-        if (!mounted) return;
-        setState(() {
-          _isSpeaking = true;
-          _assistantState = AssistantUiState.speaking;
-        });
-      });
-
-      void endSpeaking() {
-        if (!mounted) return;
-        setState(() {
-          _isSpeaking = false;
-          if (!_isListening && !_isProcessing) {
-            _assistantState = AssistantUiState.idle;
-          }
-        });
-      }
-
-      _flutterTts.setCompletionHandler(endSpeaking);
-      _flutterTts.setCancelHandler(endSpeaking);
-      _flutterTts.setErrorHandler((message) {
-        debugPrint('TTS error: $message');
-        endSpeaking();
-      });
-    } catch (error) {
-      debugPrint('TTS initialize error: $error');
-    }
-  }
-
   Future<void> _toggleListening() async {
     if (_isListening) {
       await _stopListening();
@@ -221,151 +118,47 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
       }
     }
 
-    if (!_speechAvailable) {
-      await _initializeSpeechToText();
-      if (!_speechAvailable) {
-        _showToast('음성 인식을 사용할 수 없습니다.');
-        return;
-      }
-    }
-
     _textFocusNode.unfocus();
 
-    try {
-      _hasProcessedResult = false;
-      await _flutterTts.stop();
+    if (!mounted) return;
+    setState(() {
+      _isListening = true;
+      _isSpeaking = false;
+      _showTextComposer = false;
+      _assistantState = AssistantUiState.listening;
+      _soundLevel = 0.0;
+    });
 
+    final text = await _voiceEngine.listenOnce(
+      localeId: 'ko-KR',
+      listenFor: const Duration(seconds: 15),
+    );
+
+    if (!mounted) return;
+    setState(() {
+      _isListening = false;
+      _soundLevel = 0.0;
+    });
+
+    if (text != null && text.trim().isNotEmpty) {
+      await _processRecognizedText(text.trim());
+    } else {
       if (!mounted) return;
       setState(() {
-        _isListening = true;
-        _isSpeaking = false;
-        _showTextComposer = false;
-        _assistantState = AssistantUiState.listening;
-        _recognizedText = '';
-        _soundLevel = 0.0;
-        _minSoundLevel = 50000.0;
-        _maxSoundLevel = -50000.0;
-      });
-
-      await _speechToText.listen(
-        onResult: _handleSpeechResult,
-        localeId: _localeId,
-        listenFor: const Duration(seconds: 15),
-        pauseFor: const Duration(seconds: 4),
-        onSoundLevelChange: _handleSoundLevelChange,
-        listenOptions: SpeechListenOptions(
-          partialResults: true,
-          cancelOnError: false,
-          listenMode: ListenMode.confirmation,
-        ),
-      );
-    } catch (error) {
-      debugPrint('Speech listen error: $error');
-      if (!mounted) return;
-      setState(() {
-        _isListening = false;
-        _assistantState = AssistantUiState.idle;
+        if (!_isProcessing && !_isSpeaking) {
+          _assistantState = AssistantUiState.idle;
+        }
       });
     }
   }
 
   Future<void> _stopListening() async {
-    try {
-      await _speechToText.stop();
-    } catch (error) {
-      debugPrint('Speech stop error: $error');
-    }
-
-    if (_recognizedText.trim().isNotEmpty && !_hasProcessedResult) {
-      await _processRecognizedText(_recognizedText);
-      return;
-    }
-
+    await _voiceEngine.stop();
     if (!mounted) return;
     setState(() {
       _isListening = false;
       _soundLevel = 0.0;
-      if (!_isProcessing && !_isSpeaking) {
-        _assistantState = AssistantUiState.idle;
-      }
     });
-  }
-
-  void _handleSpeechStatus(String status) {
-    debugPrint('Speech status: $status');
-    if (!mounted) return;
-
-    if (status == 'listening') {
-      setState(() {
-        _isListening = true;
-        _assistantState = AssistantUiState.listening;
-      });
-      return;
-    }
-
-    if (status == 'done' || status == 'notListening') {
-      if (_isListening &&
-          _recognizedText.trim().isNotEmpty &&
-          !_hasProcessedResult) {
-        unawaited(_processRecognizedText(_recognizedText));
-      } else if (_isListening && _recognizedText.trim().isEmpty) {
-        setState(() {
-          _isListening = false;
-          _soundLevel = 0.0;
-          if (!_isProcessing && !_isSpeaking) {
-            _assistantState = AssistantUiState.idle;
-          }
-        });
-      }
-    }
-  }
-
-  void _handleSpeechError(SpeechRecognitionError error) {
-    debugPrint('Speech error: ${error.errorMsg} / permanent=${error.permanent}');
-    if (!mounted) return;
-
-    final message = error.errorMsg;
-    if ((message.contains('error_speech_timeout') ||
-            message.contains('error_no_match')) &&
-        _recognizedText.trim().isNotEmpty &&
-        !_hasProcessedResult) {
-      unawaited(_processRecognizedText(_recognizedText));
-      return;
-    }
-
-    setState(() {
-      _isListening = false;
-      _soundLevel = 0.0;
-      if (!_isProcessing && !_isSpeaking) {
-        _assistantState = AssistantUiState.idle;
-      }
-    });
-  }
-
-  void _handleSoundLevelChange(double level) {
-    if (!mounted) return;
-
-    _minSoundLevel = _minSoundLevel > level ? level : _minSoundLevel;
-    _maxSoundLevel = _maxSoundLevel < level ? level : _maxSoundLevel;
-
-    final range = (_maxSoundLevel - _minSoundLevel).abs();
-    final normalized =
-        range < 1 ? 0.0 : ((level - _minSoundLevel) / range).clamp(0.0, 1.0);
-
-    setState(() => _soundLevel = normalized);
-  }
-
-  void _handleSpeechResult(SpeechRecognitionResult result) {
-    debugPrint(
-      'Speech result: "${result.recognizedWords}" / final=${result.finalResult}',
-    );
-    if (!mounted) return;
-
-    setState(() => _recognizedText = result.recognizedWords);
-
-    if (result.finalResult && result.recognizedWords.trim().isNotEmpty) {
-      unawaited(_processRecognizedText(result.recognizedWords));
-    }
   }
 
   Future<void> _submitDirectInput() async {
@@ -374,7 +167,6 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
 
     _textController.clear();
     _textFocusNode.unfocus();
-    _hasProcessedResult = true;
 
     setState(() {
       _showTextComposer = false;
@@ -401,9 +193,7 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
 
   Future<void> _processRecognizedText(String text) async {
     final trimmed = text.trim();
-    if (trimmed.isEmpty || _hasProcessedResult) return;
-
-    _hasProcessedResult = true;
+    if (trimmed.isEmpty) return;
 
     if (mounted) {
       setState(() {
@@ -436,19 +226,23 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
   }
 
   Future<void> _speakResponse(String text) async {
+    if (!mounted) return;
+    setState(() {
+      _isSpeaking = true;
+      _assistantState = AssistantUiState.speaking;
+    });
     try {
-      await _flutterTts.stop();
-      await _flutterTts.speak(text);
+      await _voiceEngine.speak(text);
     } catch (error) {
       debugPrint('Speak error: $error');
-      if (!mounted) return;
-      setState(() {
-        _isSpeaking = false;
-        if (!_isListening && !_isProcessing) {
-          _assistantState = AssistantUiState.idle;
-        }
-      });
     }
+    if (!mounted) return;
+    setState(() {
+      _isSpeaking = false;
+      if (!_isListening && !_isProcessing) {
+        _assistantState = AssistantUiState.idle;
+      }
+    });
   }
 
   void _addMessage(String text, {required bool isUser}) {
@@ -489,7 +283,7 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
         _assistantState = AssistantUiState.idle;
       }
     });
-    unawaited(_speechToText.stop());
+    unawaited(_voiceEngine.stop());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _textFocusNode.requestFocus();
@@ -498,12 +292,7 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
 
   Future<void> _goHome() async {
     _textFocusNode.unfocus();
-    try {
-      await _speechToText.stop();
-    } catch (_) {}
-    try {
-      await _flutterTts.stop();
-    } catch (_) {}
+    await _voiceEngine.stop();
     if (!mounted) return;
     Navigator.of(context).pop();
   }

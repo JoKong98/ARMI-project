@@ -1,23 +1,28 @@
 import 'dart:convert';
 
+import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
 import '../armi_api_config.dart';
 import '../armi_api_exception.dart';
+import '../armi_tablet_session_store.dart';
 import '../models/armi_api_models.dart';
 import 'armi_api_repository.dart';
 
 /// Spring Boot EC2 서버와 통신하는 실제 구현체.
 ///
-/// 1차에서는 [setupTabletAuth]만 구현하며,
-/// 나머지 메서드는 [UnimplementedError]를 던진다.
+/// 현재 구현:
+/// - 태블릿 초기 인증
+/// - 태블릿 홈 스냅샷 조회
+///
+/// 나머지 API는 이후 단계에서 구현한다.
 class SpringArmiApiRepository implements ArmiApiRepository {
   SpringArmiApiRepository({http.Client? client})
       : _client = client ?? http.Client();
 
   final http.Client _client;
 
-  // ── 1차 구현: 태블릿 인증 ────────────────────────────────────────
+  // ── 태블릿 인증 ────────────────────────────────────────────────
 
   @override
   Future<TabletSetupAuthResDto> setupTabletAuth(
@@ -25,26 +30,42 @@ class SpringArmiApiRepository implements ArmiApiRepository {
   ) async {
     final uri = Uri.parse('${ArmiApiConfig.baseUrl}${ArmiApiConfig.setupPath}');
 
+    debugPrint('[ARMI AUTH] POST $uri');
+    debugPrint('[ARMI AUTH] BODY ${jsonEncode(request.toJson())}');
+
     final http.Response response;
+
     try {
       response = await _client
           .post(
             uri,
-            headers: {'Content-Type': 'application/json'},
+            headers: {
+              'Content-Type': 'application/json',
+            },
             body: jsonEncode(request.toJson()),
           )
           .timeout(ArmiApiConfig.connectTimeout);
     } catch (e) {
-      throw ArmiApiException(
+      debugPrint('[ARMI AUTH] NETWORK ERROR: $e');
+
+      throw const ArmiApiException(
         statusCode: 0,
         message: '서버에 연결할 수 없습니다. 네트워크 상태를 확인해 주세요.',
       );
     }
 
+    final responseText = utf8.decode(response.bodyBytes);
+
+    debugPrint('[ARMI AUTH] STATUS ${response.statusCode}');
+    debugPrint('[ARMI AUTH] RESPONSE $responseText');
+
     final Map<String, dynamic> body;
+
     try {
-      body = jsonDecode(response.body) as Map<String, dynamic>;
-    } catch (_) {
+      body = jsonDecode(responseText) as Map<String, dynamic>;
+    } catch (e) {
+      debugPrint('[ARMI AUTH] JSON PARSE ERROR: $e');
+
       throw ArmiApiException(
         statusCode: response.statusCode,
         message: '서버 응답을 파싱할 수 없습니다.',
@@ -53,7 +74,14 @@ class SpringArmiApiRepository implements ArmiApiRepository {
 
     if (response.statusCode == 200 && body['success'] == true) {
       final data = body['data'] as Map<String, dynamic>;
-      return TabletSetupAuthResDto.fromJson(data);
+      final auth = TabletSetupAuthResDto.fromJson(data);
+
+      ArmiTabletSessionStore.saveAuth(auth);
+
+      debugPrint('[ARMI AUTH] SUCCESS tabletId=${auth.tabletId}');
+      debugPrint('[ARMI AUTH] TOKEN EXISTS=${auth.accessToken.isNotEmpty}');
+
+      return auth;
     }
 
     throw ArmiApiException(
@@ -62,46 +90,134 @@ class SpringArmiApiRepository implements ArmiApiRepository {
     );
   }
 
-  // ── 미구현 메서드 (2차 이후 구현) ────────────────────────────────
+  // ── 공통 GET helper ──────────────────────────────────────────────
+
+  Future<Map<String, dynamic>> _getData(String path) async {
+    final token = ArmiTabletSessionStore.accessToken;
+
+    if (token == null || token.isEmpty) {
+      debugPrint('[ARMI GET] NO TOKEN');
+
+      throw const ArmiApiException(
+        statusCode: 401,
+        message: '인증 정보가 없습니다. 다시 설치 인증을 진행해 주세요.',
+      );
+    }
+
+    final tokenType = ArmiTabletSessionStore.tokenType ?? 'Bearer';
+
+    final base = ArmiApiConfig.baseUrl.endsWith('/')
+        ? ArmiApiConfig.baseUrl.substring(0, ArmiApiConfig.baseUrl.length - 1)
+        : ArmiApiConfig.baseUrl;
+
+    final uri = Uri.parse('$base$path');
+
+    debugPrint('[ARMI GET] GET $uri');
+    debugPrint('[ARMI GET] AUTH HEADER EXISTS=${token.isNotEmpty}');
+
+    final http.Response response;
+
+    try {
+      response = await _client
+          .get(
+            uri,
+            headers: {
+              'Authorization': '$tokenType $token',
+            },
+          )
+          .timeout(ArmiApiConfig.receiveTimeout);
+    } catch (e) {
+      debugPrint('[ARMI GET] NETWORK ERROR: $e');
+
+      throw const ArmiApiException(
+        statusCode: 0,
+        message: '서버에 연결할 수 없습니다. 네트워크 상태를 확인해 주세요.',
+      );
+    }
+
+    final responseText = utf8.decode(response.bodyBytes);
+
+    debugPrint('[ARMI GET] STATUS ${response.statusCode}');
+    debugPrint('[ARMI GET] RESPONSE $responseText');
+
+    final Map<String, dynamic> body;
+
+    try {
+      body = jsonDecode(responseText) as Map<String, dynamic>;
+    } catch (e) {
+      debugPrint('[ARMI GET] JSON PARSE ERROR: $e');
+
+      throw ArmiApiException(
+        statusCode: response.statusCode,
+        message: '서버 응답을 파싱할 수 없습니다.',
+      );
+    }
+
+    if (response.statusCode == 200 && body['success'] == true) {
+      return body['data'] as Map<String, dynamic>;
+    }
+
+    throw ArmiApiException(
+      statusCode: response.statusCode,
+      message: body['message'] as String? ?? '요청에 실패했습니다.',
+    );
+  }
+
+  // ── 태블릿 홈 스냅샷 조회 ───────────────────────────────────────
 
   @override
-  Future<ArmiHomeSnapshotDto> fetchHomeSnapshot(String tabletId) =>
-      throw UnimplementedError('fetchHomeSnapshot is not implemented yet.');
+  Future<ArmiHomeSnapshotDto> fetchHomeSnapshot(String tabletId) async {
+    final data = await _getData(ArmiApiConfig.homePath(tabletId));
+    final snapshot = ArmiHomeSnapshotDto.fromJson(data);
+
+    ArmiTabletSessionStore.saveHomeSnapshot(snapshot);
+
+    return snapshot;
+  }
+
+  // ── 미구현 메서드: 이후 단계에서 구현 ───────────────────────────
 
   @override
   Future<CreatePatientRequestResDto> createPatientRequest({
     required String tabletId,
     required CreatePatientRequestReqDto request,
-  }) =>
-      throw UnimplementedError('createPatientRequest is not implemented yet.');
+  }) {
+    throw UnimplementedError('createPatientRequest is not implemented yet.');
+  }
 
   @override
-  Future<RequestStatusResDto> fetchRequestStatus(int requestId) =>
-      throw UnimplementedError('fetchRequestStatus is not implemented yet.');
+  Future<RequestStatusResDto> fetchRequestStatus(int requestId) {
+    throw UnimplementedError('fetchRequestStatus is not implemented yet.');
+  }
 
   @override
   Future<MissionStateResDto> fetchMissionState(
     int missionId, {
     int stepIndex = 0,
-  }) =>
-      throw UnimplementedError('fetchMissionState is not implemented yet.');
+  }) {
+    throw UnimplementedError('fetchMissionState is not implemented yet.');
+  }
 
   @override
-  Future<SessionMessagesResDto> fetchSessionMessages(int sessionId) =>
-      throw UnimplementedError('fetchSessionMessages is not implemented yet.');
+  Future<SessionMessagesResDto> fetchSessionMessages(int sessionId) {
+    throw UnimplementedError('fetchSessionMessages is not implemented yet.');
+  }
 
   @override
   Future<VoiceRegistrationCompleteResDto> completeVoiceRegistration({
     required String tabletId,
     required VoiceRegistrationCompleteReqDto request,
-  }) =>
-      throw UnimplementedError(
-          'completeVoiceRegistration is not implemented yet.');
+  }) {
+    throw UnimplementedError(
+      'completeVoiceRegistration is not implemented yet.',
+    );
+  }
 
   @override
   Future<CreateNurseCallResDto> createNurseCall({
     required String tabletId,
     required CreateNurseCallReqDto request,
-  }) =>
-      throw UnimplementedError('createNurseCall is not implemented yet.');
+  }) {
+    throw UnimplementedError('createNurseCall is not implemented yet.');
+  }
 }

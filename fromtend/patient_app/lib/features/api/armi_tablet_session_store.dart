@@ -1,8 +1,9 @@
-import 'models/tablet_setup_auth_dto.dart';
+import 'models/armi_api_models.dart';
 
-/// 태블릿 인증 세션을 메모리에 보관한다.
+/// 태블릿 인증/홈 스냅샷 정보를 앱 실행 중 메모리에 저장하는 임시 세션 저장소.
 ///
-/// 앱이 재시작되면 초기화되므로 앱 재시작 시 다시 인증이 필요하다.
+/// 현재는 메모리 저장 방식이므로 앱을 완전히 종료하면 값이 사라진다.
+/// 추후 자동 로그인/세션 유지가 필요하면 shared_preferences 기반으로 교체한다.
 class ArmiTabletSessionStore {
   ArmiTabletSessionStore._();
 
@@ -10,21 +11,44 @@ class ArmiTabletSessionStore {
   static int? patientId;
   static int? bedStationId;
   static String? robotId;
+
   static String? accessToken;
   static String? tokenType;
   static int? expiresIn;
 
-  static bool get isAuthenticated =>
-      accessToken != null && accessToken!.isNotEmpty;
+  static String? voiceState;
+  static bool hasActiveSession = false;
+  static bool hasActiveMission = false;
+  static bool hasActiveNurseCall = false;
 
-  static void save(TabletSetupAuthResDto data) {
-    tabletId = data.tabletId;
-    patientId = data.patientId;
-    bedStationId = data.bedStationId;
-    robotId = data.robotId;
-    accessToken = data.accessToken;
-    tokenType = data.tokenType;
-    expiresIn = data.expiresIn;
+  static bool get hasSession {
+    return tabletId != null &&
+        tabletId!.isNotEmpty &&
+        accessToken != null &&
+        accessToken!.isNotEmpty;
+  }
+
+  static void saveAuth(TabletSetupAuthResDto auth) {
+    tabletId = auth.tabletId;
+    patientId = auth.patientId;
+    bedStationId = auth.bedStationId;
+    robotId = auth.robotId;
+
+    accessToken = auth.accessToken;
+    tokenType = auth.tokenType;
+    expiresIn = auth.expiresIn;
+  }
+
+  static void saveHomeSnapshot(ArmiHomeSnapshotDto snapshot) {
+    tabletId = snapshot.tabletId;
+    patientId = snapshot.patientId;
+    bedStationId = snapshot.bedStationId;
+    robotId = snapshot.robotId;
+
+    voiceState = snapshot.voiceState;
+    hasActiveSession = snapshot.hasActiveSession;
+    hasActiveMission = snapshot.hasActiveMission;
+    hasActiveNurseCall = snapshot.hasActiveNurseCall;
   }
 
   static void clear() {
@@ -32,8 +56,14 @@ class ArmiTabletSessionStore {
     patientId = null;
     bedStationId = null;
     robotId = null;
+
     accessToken = null;
     tokenType = null;
     expiresIn = null;
+
+    voiceState = null;
+    hasActiveSession = false;
+    hasActiveMission = false;
+    hasActiveNurseCall = false;
   }
 }

@@ -7,7 +7,7 @@ import '../../theme/armi_colors.dart';
 import '../../widgets/armi_avatar_webview.dart';
 import '../api/armi_api_exception.dart';
 import '../api/armi_tablet_session_store.dart';
-import '../api/models/tablet_setup_auth_dto.dart';
+import '../api/models/armi_api_models.dart';
 import '../api/repositories/spring_armi_api_repository.dart';
 import 'armi_welcome_screen.dart';
 import 'toss_page_route.dart';
@@ -31,6 +31,8 @@ class _TabletSetupScreenState extends State<TabletSetupScreen>
   final TextEditingController _setupPasswordCtrl = TextEditingController(
     text: 'hospital-setup-password',
   );
+
+  final SpringArmiApiRepository _repo = SpringArmiApiRepository();
 
   bool _isLoading = false;
   String? _errorText;
@@ -71,21 +73,21 @@ class _TabletSetupScreenState extends State<TabletSetupScreen>
     super.dispose();
   }
 
-  final _repo = SpringArmiApiRepository();
-
   Future<void> _submit() async {
     final tabletId = _tabletIdCtrl.text.trim();
     final setupPassword = _setupPasswordCtrl.text.trim();
 
     if (tabletId.isEmpty || setupPassword.isEmpty) {
       await _avatarKey.currentState?.setAvatarState(ArmiAvatarState.confused);
+
+      if (!mounted) return;
+
       setState(() {
         _errorText = '태블릿 ID와 설치 비밀번호를 모두 입력해 주세요.';
       });
       return;
     }
 
-    // context는 async gap 이전에 캡처한다
     final navigator = Navigator.of(context);
 
     setState(() {
@@ -95,7 +97,13 @@ class _TabletSetupScreenState extends State<TabletSetupScreen>
 
     await _avatarKey.currentState?.setAvatarState(ArmiAvatarState.thinking);
 
+    bool authDone = false;
+
     try {
+      debugPrint('[TABLET SETUP] SUBMIT START');
+      debugPrint('[TABLET SETUP] tabletId=$tabletId');
+      debugPrint('[TABLET SETUP] setupPassword=$setupPassword');
+
       final result = await _repo.setupTabletAuth(
         TabletSetupAuthReqDto(
           tabletId: tabletId,
@@ -103,7 +111,22 @@ class _TabletSetupScreenState extends State<TabletSetupScreen>
         ),
       );
 
-      ArmiTabletSessionStore.save(result);
+      authDone = true;
+
+      debugPrint('[TABLET SETUP] AUTH DONE');
+      debugPrint('[TABLET SETUP] result.tabletId=${result.tabletId}');
+      debugPrint(
+        '[TABLET SETUP] storedTokenExists=${ArmiTabletSessionStore.accessToken?.isNotEmpty == true}',
+      );
+
+      final snapshot = await _repo.fetchHomeSnapshot(result.tabletId);
+
+      ArmiTabletSessionStore.saveHomeSnapshot(snapshot);
+
+      debugPrint('[TABLET SETUP] HOME SNAPSHOT DONE');
+      debugPrint('[TABLET SETUP] snapshot.tabletId=${snapshot.tabletId}');
+      debugPrint('[TABLET SETUP] snapshot.patientId=${snapshot.patientId}');
+      debugPrint('[TABLET SETUP] snapshot.robotId=${snapshot.robotId}');
 
       if (!mounted) return;
 
@@ -111,18 +134,39 @@ class _TabletSetupScreenState extends State<TabletSetupScreen>
         TossPageRoute(page: const ArmiWelcomeScreen()),
       );
     } on ArmiApiException catch (e) {
+      debugPrint('[TABLET SETUP] ArmiApiException');
+      debugPrint('[TABLET SETUP] statusCode=${e.statusCode}');
+      debugPrint('[TABLET SETUP] message=${e.message}');
+      debugPrint('[TABLET SETUP] authDone=$authDone');
+
       await _avatarKey.currentState?.setAvatarState(ArmiAvatarState.confused);
+
       if (!mounted) return;
+
       setState(() {
-        _errorText = e.statusCode == 0
-            ? e.message
-            : '태블릿 ID 또는 설치 비밀번호가 올바르지 않습니다.';
+        if (e.statusCode == 0) {
+          _errorText = e.message;
+        } else if (!authDone) {
+          _errorText = '태블릿 ID 또는 설치 비밀번호가 올바르지 않습니다.';
+        } else if (e.statusCode == 401) {
+          _errorText = '인증 정보가 유효하지 않습니다. 다시 등록해 주세요.';
+        } else {
+          _errorText = '홈 정보를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.';
+        }
       });
-    } catch (_) {
+    } catch (e, stackTrace) {
+      debugPrint('[TABLET SETUP] UNKNOWN ERROR: $e');
+      debugPrint('[TABLET SETUP] STACK: $stackTrace');
+      debugPrint('[TABLET SETUP] authDone=$authDone');
+
       await _avatarKey.currentState?.setAvatarState(ArmiAvatarState.confused);
+
       if (!mounted) return;
+
       setState(() {
-        _errorText = '태블릿 ID 또는 설치 비밀번호가 올바르지 않습니다.';
+        _errorText = authDone
+            ? '홈 정보를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.'
+            : '태블릿 ID 또는 설치 비밀번호가 올바르지 않습니다.';
       });
     } finally {
       if (mounted) {
@@ -168,7 +212,6 @@ class _TabletSetupScreenState extends State<TabletSetupScreen>
                         alignment: Alignment.center,
                       ),
                     ),
-
                     Positioned.fill(
                       child: DecoratedBox(
                         decoration: BoxDecoration(
@@ -185,7 +228,6 @@ class _TabletSetupScreenState extends State<TabletSetupScreen>
                         ),
                       ),
                     ),
-
                     Positioned(
                       top: h * 0.020,
                       left: hPad,
@@ -232,7 +274,6 @@ class _TabletSetupScreenState extends State<TabletSetupScreen>
                         ),
                       ),
                     ),
-
                     Positioned(
                       left: (w - avatarSize) / 2,
                       top: avatarCY - avatarSize / 2,
@@ -243,7 +284,6 @@ class _TabletSetupScreenState extends State<TabletSetupScreen>
                         initialState: ArmiAvatarState.idle,
                       ),
                     ),
-
                     Positioned(
                       left: 0,
                       right: 0,
@@ -303,7 +343,6 @@ class _TabletSetupScreenState extends State<TabletSetupScreen>
                         ),
                       ),
                     ),
-
                     Positioned(
                       left: 0,
                       right: 0,
@@ -344,9 +383,7 @@ class _TabletSetupScreenState extends State<TabletSetupScreen>
                                   height: fieldHeight,
                                   obscureText: false,
                                 ),
-
                                 SizedBox(height: h * 0.012),
-
                                 _SetupTextField(
                                   controller: _setupPasswordCtrl,
                                   hintText: '설치 비밀번호',
@@ -355,7 +392,6 @@ class _TabletSetupScreenState extends State<TabletSetupScreen>
                                   height: fieldHeight,
                                   obscureText: true,
                                 ),
-
                                 if (_errorText != null) ...[
                                   SizedBox(height: h * 0.012),
                                   AnimatedSwitcher(
@@ -405,9 +441,7 @@ class _TabletSetupScreenState extends State<TabletSetupScreen>
                                     ),
                                   ),
                                 ],
-
                                 SizedBox(height: h * 0.018),
-
                                 SizedBox(
                                   width: double.infinity,
                                   height: buttonHeight,
@@ -445,9 +479,7 @@ class _TabletSetupScreenState extends State<TabletSetupScreen>
                                     ),
                                   ),
                                 ),
-
                                 SizedBox(height: h * 0.010),
-
                                 Text(
                                   '등록 후 ARMI 온보딩으로 이동합니다.',
                                   textAlign: TextAlign.center,

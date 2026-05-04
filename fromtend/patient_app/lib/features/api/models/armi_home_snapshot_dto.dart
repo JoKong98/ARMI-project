@@ -25,8 +25,8 @@ class ArmiHomeSnapshotDto {
 
   factory ArmiHomeSnapshotDto.fromJson(Map<String, dynamic> json) {
     return ArmiHomeSnapshotDto(
-      patientId: json['patientId'] as int,
-      bedStationId: json['bedStationId'] as int,
+      patientId: json['patientId'] as int? ?? 0,
+      bedStationId: json['bedStationId'] as int? ?? 0,
       tabletId: json['tabletId'] as String,
       robotId: json['robotId'] as String?,
       robotAvailable: json['robotAvailable'] as bool? ?? false,
