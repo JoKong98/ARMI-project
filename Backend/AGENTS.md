@@ -102,12 +102,22 @@ Backend 코드를 작성하거나 수정하기 전에는 기본적으로 아래 
 - `.codex.local/07-backend-architecture.md`
 - `.codex.local/08-api-design.md`
 
+Control PC, Redis runtime, WebSocket realtime 연동 작업이면 추가로 읽는다.
+
+- `.codex.local/12-b-runtime-controlpc-check.md`
+- `.codex.local/13-b-runtime-controlpc-implementation-order.md`
+
 ### REST API / Internal API / WebSocket / gRPC
 
 읽을 문서:
 
 - `.codex.local/08-api-design.md`
 - `.codex.local/07-backend-architecture.md`
+
+WebSocket realtime, Redis runtime store, Control PC gRPC/protobuf 구현 작업이면 추가로 읽는다.
+
+- `.codex.local/12-b-runtime-controlpc-check.md`
+- `.codex.local/13-b-runtime-controlpc-implementation-order.md`
 
 ### 서비스 범위 / MVP 판단 / 안전 정책
 
@@ -140,6 +150,8 @@ Backend 코드를 작성하거나 수정하기 전에는 기본적으로 아래 
 - API/WebSocket/gRPC 계약: `08-api-design.md`
 - Git/PR/review: `10-git-pr-review.md`
 - 현재 코드 위치와 구현 색인: `11-code-map.md`
+- B Runtime / Control PC 현재 상태 점검: `12-b-runtime-controlpc-check.md`
+- B Runtime / Control PC 구현 순서: `13-b-runtime-controlpc-implementation-order.md`
 
 문서와 실제 코드가 충돌하면 기존 코드를 먼저 확인한다. 동작 변경이 필요하면 충돌 내용을 설명한 뒤 수정한다.
 
