@@ -3,6 +3,7 @@ package com.armi.project.domain.patientinquiry.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.util.ReflectionTestUtils.setField;
 
 import java.util.List;
@@ -33,6 +34,28 @@ class PatientInquiryServiceImplTest {
 
 	@InjectMocks
 	private PatientInquiryServiceImpl patientInquiryService;
+
+	@Test
+	@DisplayName("Creates patient inquiry")
+	void createPatientInquiry_success() {
+		PatientInquiry patientInquiry = createPatientInquiry();
+		setField(patientInquiry, "patientInquiryId", 3001L);
+
+		when(patientInquiryRepository.save(org.mockito.ArgumentMatchers.any(PatientInquiry.class)))
+			.thenReturn(patientInquiry);
+
+		PatientInquiry result = patientInquiryService.createPatientInquiry(
+			5102L,
+			101L,
+			"I have a question.",
+			"I have a question.",
+			InquiryCategory.PATIENT_QUESTION
+		);
+
+		assertThat(result.getPatientInquiryId()).isEqualTo(3001L);
+		assertThat(result.getInquiryStatus()).isEqualTo(InquiryStatus.PENDING);
+		verify(patientInquiryRepository).save(org.mockito.ArgumentMatchers.any(PatientInquiry.class));
+	}
 
 	@Test
 	@DisplayName("필터 조건으로 환자 문의 목록을 조회한다")

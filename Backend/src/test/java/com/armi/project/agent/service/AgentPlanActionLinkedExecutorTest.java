@@ -35,24 +35,35 @@ import com.armi.project.domain.mission.service.MissionService;
 import com.armi.project.domain.nursecall.entity.NurseCall;
 import com.armi.project.domain.nursecall.entity.NurseCallPriority;
 import com.armi.project.domain.nursecall.service.NurseCallService;
+import com.armi.project.domain.patientinquiry.entity.InquiryCategory;
+import com.armi.project.domain.patientinquiry.entity.PatientInquiry;
+import com.armi.project.domain.patientinquiry.service.PatientInquiryService;
 import com.armi.project.domain.request.entity.Request;
 import com.armi.project.domain.request.entity.RequestStatus;
 
 class AgentPlanActionLinkedExecutorTest {
 
 	@Test
-	@DisplayName("Router는 로봇 제어, 간호사 호출, 의료진 문의 Executor와 연계할 수 있다")
+	@DisplayName("Router routes robot control, nurse call, and staff message executors")
 	void router_routesLinkedActionExecutors() {
 		MissionService missionService = mock(MissionService.class);
 		NurseCallService nurseCallService = mock(NurseCallService.class);
+		PatientInquiryService patientInquiryService = mock(PatientInquiryService.class);
 		when(nurseCallService.hasActiveNurseCall(101L)).thenReturn(false);
 		when(missionService.findMissionByRequestId(7001L)).thenReturn(Optional.of(createMission()));
 		when(nurseCallService.createNurseCall(5008L, 101L, NurseCallPriority.NORMAL))
 			.thenReturn(createNurseCall());
+		when(patientInquiryService.createPatientInquiry(
+			5008L,
+			101L,
+			"I have a question.",
+			"I have a question.",
+			InquiryCategory.PATIENT_QUESTION
+		)).thenReturn(createPatientInquiry());
 
 		AgentPlanActionRouter router = new AgentPlanActionRouter(List.of(
 			new RobotControlActionExecutor(),
-			new StaffMessageActionExecutor(),
+			new StaffMessageActionExecutor(missionService, patientInquiryService),
 			new NurseCallActionExecutor(missionService, nurseCallService)
 		));
 
@@ -64,8 +75,8 @@ class AgentPlanActionLinkedExecutorTest {
 		assertThat(router.route(
 			createData(createPayload()),
 			createAction(ActionType.SAVE_STAFF_MESSAGE, ActionCategory.SAVE, PayloadRef.staffPayload),
-			null
-		).errorCode()).isEqualTo("STAFF_MESSAGE_EXECUTOR_NOT_CONNECTED");
+			createContext()
+		).success()).isTrue();
 		assertThat(router.route(
 			createData(createPayload()),
 			createAction(ActionType.TRIGGER_NURSE_CALL, ActionCategory.EVENT, PayloadRef.nurseCallPayload),
@@ -74,7 +85,7 @@ class AgentPlanActionLinkedExecutorTest {
 	}
 
 	@Test
-	@DisplayName("로봇 제어 Executor는 systemControlPayload도 수용한다")
+	@DisplayName("Robot control executor accepts systemControlPayload")
 	void robotControlExecutor_acceptsSystemControlPayload() {
 		AgentPlanActionRouter router = new AgentPlanActionRouter(List.of(new RobotControlActionExecutor()));
 
@@ -99,14 +110,14 @@ class AgentPlanActionLinkedExecutorTest {
 			Intent.DELIVER_OBJECT,
 			0.94,
 			Urgency.NORMAL,
-			"테스트",
+			"test problem",
 			false,
 			false,
 			null,
-			"테스트 응답",
+			"test response",
 			List.of(),
 			payload,
-			new AgentPlanLoopMeta(1, List.of(), "테스트", 10L),
+			new AgentPlanLoopMeta(1, List.of(), "done", 10L),
 			null
 		);
 	}
@@ -116,7 +127,7 @@ class AgentPlanActionLinkedExecutorTest {
 			new RobotTaskPayload(
 				TaskType.ROBOT_ACTION,
 				Intent.DELIVER_OBJECT,
-				"물",
+				"water",
 				null,
 				null,
 				Urgency.NORMAL,
@@ -131,11 +142,11 @@ class AgentPlanActionLinkedExecutorTest {
 				Intent.SAVE_STAFF_MESSAGE,
 				"PATIENT_QUESTION",
 				"PATIENT_QUESTION",
-				"문의가 있어요",
-				"문의가 있어요",
+				"I have a question.",
+				"I have a question.",
 				null,
 				Urgency.NORMAL,
-				"문의가 있어요",
+				"I have a question.",
 				"NURSE",
 				101L,
 				3001L,
@@ -146,9 +157,9 @@ class AgentPlanActionLinkedExecutorTest {
 				TaskType.NURSE_CALL,
 				Intent.CALL_NURSE,
 				"NURSE_CALL",
-				"도움 요청",
+				"help",
 				Urgency.NORMAL,
-				"간호사 불러줘",
+				"please call a nurse",
 				101L,
 				3001L,
 				7001L,
@@ -158,9 +169,9 @@ class AgentPlanActionLinkedExecutorTest {
 				TaskType.SYSTEM_CONTROL,
 				Intent.EMERGENCY_STOP,
 				"EMERGENCY_STOP",
-				"긴급 정지",
+				"emergency stop",
 				Urgency.EMERGENCY,
-				"멈춰",
+				"stop",
 				101L,
 				3001L,
 				7001L,
@@ -201,5 +212,17 @@ class AgentPlanActionLinkedExecutorTest {
 		NurseCall nurseCall = NurseCall.create(5008L, 101L, NurseCallPriority.NORMAL);
 		setField(nurseCall, "nurseCallId", 9001L);
 		return nurseCall;
+	}
+
+	private PatientInquiry createPatientInquiry() {
+		PatientInquiry patientInquiry = PatientInquiry.create(
+			5008L,
+			101L,
+			"I have a question.",
+			"I have a question.",
+			InquiryCategory.PATIENT_QUESTION
+		);
+		setField(patientInquiry, "patientInquiryId", 3001L);
+		return patientInquiry;
 	}
 }
