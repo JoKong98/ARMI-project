@@ -115,21 +115,22 @@ class _ArmiWelcomeScreenState extends State<ArmiWelcomeScreen>
             final w = c.maxWidth;
             final h = c.maxHeight;
 
-            // ── 테서렉트 크기: 메인 페이지 수준으로 ─────────────────────
-            // 메인 페이지: avatarSize ≈ mainAreaWidth * 1.09, clamp(676, 1118)
-            // 웰컴 화면: 가로/세로 중 작은 값의 88% → 태블릿 landscape에서 약 680px
+            // ── 테서렉트 크기: 기존 유지 ───────────────────────────────
             final avatarSize = min(w * 0.62, h * 0.88).clamp(220.0, 820.0);
 
-            // 테서렉트 중심 Y: 화면 중앙보다 약간 위
-            // 하단 텍스트/버튼 영역 확보용
+            // ── 테서렉트 위치: 기존 유지 ───────────────────────────────
             final avatarCY = h * 0.41;
 
-            // ── 하단 컨텐츠 폰트/버튼 크기 ─────────────────────────────
-            final titleSize = min(h * 0.054, w * 0.037).clamp(26.0, 58.0);
-            final subtitleSize = min(h * 0.038, w * 0.026).clamp(18.0, 42.0);
-            final bodySize = min(h * 0.033, w * 0.023).clamp(16.0, 36.0);
+            // ── 텍스트 크기 확대 ─────────────────────────────────────
+            final titleSize = min(h * 0.066, w * 0.045).clamp(34.0, 72.0);
+            final subtitleSize = min(h * 0.046, w * 0.032).clamp(24.0, 48.0);
+            final bodySize = min(h * 0.037, w * 0.026).clamp(19.0, 38.0);
+
             final btnH = (h * 0.082).clamp(52.0, 86.0);
             final hPad = w * 0.07;
+
+            // 멘트 영역은 화면 중앙에서 조금 아래로 시작
+            final textTop = h * 0.50;
 
             return Stack(
               clipBehavior: Clip.hardEdge,
@@ -161,7 +162,7 @@ class _ArmiWelcomeScreenState extends State<ArmiWelcomeScreen>
                   ),
                 ),
 
-                // ── 1. 테서렉트 — 중앙 배치, 메인 페이지 수준 크기 ───────
+                // ── 1. 테서렉트 ───────────────────────────────────────
                 Positioned(
                   left: (w - avatarSize) / 2,
                   top: avatarCY - avatarSize / 2,
@@ -192,7 +193,74 @@ class _ArmiWelcomeScreenState extends State<ArmiWelcomeScreen>
                   ),
                 ),
 
-                // ── 3. 하단: 텍스트 + 버튼 ─────────────────────────────
+                // ── 3. 멘트 영역: y축 중앙 부근부터 아래로 배치 ────────
+                Positioned(
+                  left: hPad,
+                  right: hPad,
+                  top: textTop,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      FadeTransition(
+                        opacity: _line1Fade,
+                        child: SlideTransition(
+                          position: _line1Slide,
+                          child: Text(
+                            '안녕하세요! 👋',
+                            style: TextStyle(
+                              fontSize: titleSize,
+                              fontWeight: FontWeight.w800,
+                              color: ArmiColors.primaryDeep,
+                              letterSpacing: -1.4,
+                              height: 1.3,
+                            ),
+                          ),
+                        ),
+                      ),
+
+                      SizedBox(height: h * 0.024),
+
+                      FadeTransition(
+                        opacity: _line2Fade,
+                        child: SlideTransition(
+                          position: _line2Slide,
+                          child: Text(
+                            '저는 ARMI 케어 로봇이에요',
+                            style: TextStyle(
+                              fontSize: subtitleSize,
+                              fontWeight: FontWeight.w800,
+                              color: ArmiColors.textPrimary,
+                              letterSpacing: -0.7,
+                              height: 1.28,
+                            ),
+                          ),
+                        ),
+                      ),
+
+                      SizedBox(height: h * 0.03),
+
+                      FadeTransition(
+                        opacity: _line3Fade,
+                        child: SlideTransition(
+                          position: _line3Slide,
+                          child: Text(
+                            '이름을 말씀해 주시면 바로 시작할게요',
+                            style: TextStyle(
+                              fontSize: bodySize,
+                              fontWeight: FontWeight.w600,
+                              color: ArmiColors.textSecondary,
+                              letterSpacing: -0.2,
+                              height: 1.42,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+                // ── 4. 하단 버튼 영역: 버튼만 하단 고정 ────────────────
                 Positioned(
                   left: 0,
                   right: 0,
@@ -200,9 +268,9 @@ class _ArmiWelcomeScreenState extends State<ArmiWelcomeScreen>
                   child: Container(
                     padding: EdgeInsets.fromLTRB(
                       hPad,
-                      h * 0.018,
+                      h * 0.026,
                       hPad,
-                      h * 0.014,
+                      h * 0.022,
                     ),
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
@@ -210,116 +278,46 @@ class _ArmiWelcomeScreenState extends State<ArmiWelcomeScreen>
                         end: Alignment.bottomCenter,
                         colors: [
                           Colors.white.withValues(alpha: 0.00),
-                          Colors.white.withValues(alpha: 0.72),
+                          Colors.white.withValues(alpha: 0.58),
                           Colors.white.withValues(alpha: 0.94),
                         ],
                         stops: const [0.0, 0.34, 1.0],
                       ),
                     ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // 줄 1: 인사
-                        FadeTransition(
-                          opacity: _line1Fade,
-                          child: SlideTransition(
-                            position: _line1Slide,
-                            child: Text(
-                              '안녕하세요! 👋',
+                    child: FadeTransition(
+                      opacity: _btnFade,
+                      child: SlideTransition(
+                        position: _btnSlide,
+                        child: SizedBox(
+                          width: double.infinity,
+                          height: btnH,
+                          child: ElevatedButton.icon(
+                            onPressed: _onStart,
+                            icon: Icon(
+                              Icons.mic_rounded,
+                              size: btnH * 0.46,
+                            ),
+                            label: Text(
+                              '음성으로 시작하기',
                               style: TextStyle(
-                                fontSize: titleSize,
+                                fontSize: bodySize * 1.02,
                                 fontWeight: FontWeight.w800,
-                                color: ArmiColors.primaryDeep,
-                                letterSpacing: -1.2,
-                                height: 1.05,
-                              ),
-                            ),
-                          ),
-                        ),
-
-                        SizedBox(height: h * 0.008),
-
-                        // 줄 2: 소개
-                        FadeTransition(
-                          opacity: _line2Fade,
-                          child: SlideTransition(
-                            position: _line2Slide,
-                            child: Text(
-                              '저는 ARMI 케어 로봇이에요',
-                              style: TextStyle(
-                                fontSize: subtitleSize,
-                                fontWeight: FontWeight.w700,
-                                color: ArmiColors.textPrimary,
                                 letterSpacing: -0.5,
-                                height: 1.18,
                               ),
                             ),
-                          ),
-                        ),
-
-                        SizedBox(height: h * 0.006),
-
-                        // 줄 3: 안내
-                        FadeTransition(
-                          opacity: _line3Fade,
-                          child: SlideTransition(
-                            position: _line3Slide,
-                            child: Text(
-                              '이름을 말씀해 주시면 바로 시작할게요',
-                              style: TextStyle(
-                                fontSize: bodySize,
-                                fontWeight: FontWeight.w500,
-                                color: ArmiColors.textSecondary,
-                                letterSpacing: -0.2,
-                                height: 1.18,
-                              ),
-                            ),
-                          ),
-                        ),
-
-                        SizedBox(height: h * 0.018),
-
-                        // CTA 버튼
-                        FadeTransition(
-                          opacity: _btnFade,
-                          child: SlideTransition(
-                            position: _btnSlide,
-                            child: SizedBox(
-                              width: double.infinity,
-                              height: btnH,
-                              child: ElevatedButton.icon(
-                                onPressed: _onStart,
-                                icon: Icon(
-                                  Icons.mic_rounded,
-                                  size: btnH * 0.46,
-                                ),
-                                label: Text(
-                                  '음성으로 시작하기',
-                                  style: TextStyle(
-                                    fontSize: bodySize * 1.06,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: -0.5,
-                                  ),
-                                ),
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: ArmiColors.primary,
-                                  foregroundColor: Colors.white,
-                                  elevation: 0,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(
-                                      btnH / 2,
-                                    ),
-                                  ),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: ArmiColors.primary,
+                              foregroundColor: Colors.white,
+                              elevation: 0,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(
+                                  btnH / 2,
                                 ),
                               ),
                             ),
                           ),
                         ),
-
-                        // overflow 방지용으로 기존 h * 0.030보다 줄임
-                        SizedBox(height: h * 0.012),
-                      ],
+                      ),
                     ),
                   ),
                 ),

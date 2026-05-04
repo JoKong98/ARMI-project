@@ -143,7 +143,6 @@ class _SuccessBody extends StatelessWidget {
     final avatarCY = h * 0.36;
     final hPad = w * 0.08;
 
-    final badgeFontSize = h * 0.020;
     final titleSize = metrics.titleSize;
     final bodySize = metrics.bodySize;
     final buttonH = (h * 0.086).clamp(54.0, 82.0);
@@ -207,48 +206,6 @@ class _SuccessBody extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                OnboardingRevealLine(
-                  delay: const Duration(milliseconds: 220),
-                  child: Container(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: h * 0.020,
-                      vertical: h * 0.009,
-                    ),
-                    decoration: BoxDecoration(
-                      color: ArmiColors.primary,
-                      borderRadius: BorderRadius.circular(30),
-                      boxShadow: [
-                        BoxShadow(
-                          color: ArmiColors.primary.withValues(alpha: 0.18),
-                          blurRadius: 18,
-                          offset: const Offset(0, 8),
-                        ),
-                      ],
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.check_circle_rounded,
-                          color: Colors.white,
-                          size: h * 0.023,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          '음성 인식 완료',
-                          style: TextStyle(
-                            fontSize: badgeFontSize,
-                            fontWeight: FontWeight.w700,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-
-                SizedBox(height: h * 0.014),
-
                 OnboardingRevealLine(
                   delay: const Duration(milliseconds: 420),
                   child: Text(

@@ -363,7 +363,7 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
       case _RegistrationState.success:
         return '이름을 확인했어요!';
       case _RegistrationState.failed:
-        return '이름을 다시 들려주세요';
+        return '이름을 인식하지 못했어요. \n 마이크 버튼을 눌러 다시 시도해 주세요';
       case _RegistrationState.idle:
         return '마이크 버튼을 눌러 시작해 주세요';
     }
@@ -380,13 +380,14 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
       case _RegistrationState.success:
         return '인식된 성함: $_recognizedName';
       case _RegistrationState.failed:
-        return '인식이 어려웠어요. 다시 한 번 또렷하게 말씀해 주세요.';
+        return '';
       case _RegistrationState.idle:
         return '이름을 크고 또렷하게 말씀해 주세요';
     }
   }
 
   bool get _isListening => _state == _RegistrationState.listening;
+  bool get _isFailed => _state == _RegistrationState.failed;
 
   @override
   Widget build(BuildContext context) {
@@ -415,6 +416,11 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
             final micAreaSize = h * 0.17;
             final micButtonSize = h * 0.125;
             final skipButtonH = (h * 0.072).clamp(48.0, 76.0);
+
+            // 실패 화면에서는 안내 문구를 제거했기 때문에 제목을 조금 더 아래로 배치
+            final statusTop = _isFailed ? h * 0.64 : h * 0.59;
+
+            final statusSubtitle = _statusSubtitle;
 
             return Stack(
               clipBehavior: Clip.hardEdge,
@@ -487,7 +493,7 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
                 Positioned(
                   left: hPad,
                   right: hPad,
-                  top: h * 0.59,
+                  top: statusTop,
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -500,24 +506,26 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
                           color: _isListening
                               ? ArmiColors.primaryDeep
                               : ArmiColors.textPrimary,
-                          height: 1.12,
+                          height: 1.14,
                           letterSpacing: -0.8,
                         ),
                       ),
-                      SizedBox(height: h * 0.010),
-                      Text(
-                        _statusSubtitle,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: bodySize,
-                          fontWeight: FontWeight.w500,
-                          color: _isListening
-                              ? ArmiColors.primary
-                              : ArmiColors.textSecondary,
-                          height: 1.32,
-                          letterSpacing: -0.2,
+                      if (statusSubtitle.isNotEmpty) ...[
+                        SizedBox(height: h * 0.010),
+                        Text(
+                          statusSubtitle,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: bodySize,
+                            fontWeight: FontWeight.w500,
+                            color: _isListening
+                                ? ArmiColors.primary
+                                : ArmiColors.textSecondary,
+                            height: 1.32,
+                            letterSpacing: -0.2,
+                          ),
                         ),
-                      ),
+                      ],
                     ],
                   ),
                 ),
@@ -530,9 +538,9 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
                   child: Container(
                     padding: EdgeInsets.fromLTRB(
                       hPad,
-                      h * 0.018,
+                      h * 0.048,
                       hPad,
-                      h * 0.014,
+                      h * 0.004,
                     ),
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
@@ -600,10 +608,8 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
                                           color: ArmiColors.primary.withValues(
                                             alpha: _isListening ? 0.40 : 0.14,
                                           ),
-                                          blurRadius:
-                                              _isListening ? 32 : 18,
-                                          spreadRadius:
-                                              _isListening ? 8 : 3,
+                                          blurRadius: _isListening ? 32 : 18,
+                                          spreadRadius: _isListening ? 8 : 3,
                                         ),
                                       ],
                                     ),
