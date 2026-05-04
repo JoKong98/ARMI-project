@@ -1,0 +1,170 @@
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == "dev"'
+    - when: never
+
+stages:
+  - test
+  - build
+  - deploy
+
+variables:
+  GRADLE_USER_HOME: "$CI_PROJECT_DIR/.gradle"
+
+.gradle-cache:
+  cache:
+    key:
+      files:
+        - Backend/build.gradle.kts
+        - Backend/settings.gradle.kts
+    paths:
+      - .gradle/caches
+      - .gradle/wrapper
+
+backend-test:
+  extends: .gradle-cache
+  image: gradle:8.13-jdk21
+  stage: test
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == "dev"'
+    - when: never
+  script:
+    - cd Backend
+    - chmod +x gradlew
+    - ./gradlew test --no-daemon
+
+backend-build:
+  extends: .gradle-cache
+  image: gradle:8.13-jdk21
+  stage: build
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "dev"'
+    - when: never
+  script:
+    - cd Backend
+    - chmod +x gradlew
+    - ./gradlew clean bootJar -x test --no-daemon
+
+mattermost-mr-notify:
+  image: alpine:3.20
+  stage: .pre
+  needs: []
+  allow_failure: true
+  variables:
+    GIT_DEPTH: "0"
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - when: never
+  before_script:
+    - apk add --no-cache curl git jq
+  script:
+    - |
+      if [ -z "${MATTERMOST_WEBHOOK_URL:-}" ]; then
+        echo "ERROR: MATTERMOST_WEBHOOK_URL is not configured."
+        exit 1
+      fi
+
+      TARGET_BRANCH="${CI_MERGE_REQUEST_TARGET_BRANCH_NAME:-main}"
+      git fetch origin "$TARGET_BRANCH" --quiet
+
+      COMMIT_COUNT="$(git rev-list --count "origin/$TARGET_BRANCH..$CI_COMMIT_SHA")"
+      if [ "$COMMIT_COUNT" -gt 10 ]; then
+        COMMITS="$(git log "origin/$TARGET_BRANCH..$CI_COMMIT_SHA" --pretty=format:'- %s' | head -n 10)"
+        COMMITS="${COMMITS}
+      - ...and $((COMMIT_COUNT - 10)) more commits."
+      elif [ "$COMMIT_COUNT" -eq 0 ]; then
+        COMMITS="- No commit changes found."
+      else
+        COMMITS="$(git log "origin/$TARGET_BRANCH..$CI_COMMIT_SHA" --pretty=format:'- %s')"
+      fi
+
+      MR_INFO="$(curl --fail --silent --show-error --header "JOB-TOKEN: $CI_JOB_TOKEN" "$CI_API_V4_URL/projects/$CI_PROJECT_ID/merge_requests/$CI_MERGE_REQUEST_IID" || echo "{}")"
+      REVIEWERS="$(printf '%s' "$MR_INFO" | jq -r '.reviewers | map(.name) | join(", ")' 2>/dev/null || true)"
+      if [ -z "$REVIEWERS" ] || [ "$REVIEWERS" = "null" ]; then
+        REVIEWERS="Not assigned"
+      fi
+
+      MESSAGE="$(cat <<EOF
+      **MR review request**
+      - **Title**: [$CI_MERGE_REQUEST_TITLE]($CI_MERGE_REQUEST_PROJECT_URL/-/merge_requests/$CI_MERGE_REQUEST_IID)
+      - **Author**: $GITLAB_USER_NAME
+      - **Reviewers**: $REVIEWERS
+
+      **Commits ($COMMIT_COUNT)**
+      $COMMITS
+      EOF
+      )"
+
+      PAYLOAD="$(jq -n --arg text "$MESSAGE" '{"text": $text}')"
+      curl --fail --silent --show-error -X POST -H 'Content-Type: application/json' -d "$PAYLOAD" "$MATTERMOST_WEBHOOK_URL"
+      echo "Mattermost MR notification sent."
+
+.deploy-dev-base:
+  image: alpine:3.20
+  stage: deploy
+  before_script:
+    - apk add --no-cache openssh-client bash git curl
+    - chmod 600 "$DEV_SSH_PRIVATE_KEY"
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "dev"'
+      when: on_success
+    - when: never
+  allow_failure: false
+
+deploy-dev-dry-run:
+  extends: .deploy-dev-base
+  script:
+    - |
+      ssh \
+        -i "$DEV_SSH_PRIVATE_KEY" \
+        -o IdentitiesOnly=yes \
+        -o UserKnownHostsFile="$DEV_SSH_KNOWN_HOSTS" \
+        -p "$DEV_SSH_PORT" \
+        "$DEV_SSH_USER@$DEV_SSH_HOST" \
+        "DEV_APP_DIR='$DEV_APP_DIR' DEV_DEPLOY_SCRIPT='$DEV_DEPLOY_SCRIPT' bash -s" <<'REMOTE'
+      set -euo pipefail
+      test -d "$DEV_APP_DIR"
+      test -f "$DEV_DEPLOY_SCRIPT"
+      bash -n "$DEV_DEPLOY_SCRIPT"
+      cd "$DEV_APP_DIR"
+      GIT_TERMINAL_PROMPT=0 timeout 30s git fetch --dry-run origin dev
+      REMOTE
+
+deploy-dev:
+  extends: .deploy-dev-base
+  needs:
+    - job: deploy-dev-dry-run
+  resource_group: dev-deploy
+  interruptible: false
+  script:
+    - |
+      git fetch origin dev --quiet
+      LATEST_SHA="$(git rev-parse origin/dev)"
+      if [ "$LATEST_SHA" != "$CI_COMMIT_SHA" ]; then
+        echo "Skipping deploy because this pipeline is not the latest dev commit."
+        echo "latest dev sha: $LATEST_SHA"
+        echo "CI_COMMIT_SHA: $CI_COMMIT_SHA"
+        exit 0
+      fi
+    - |
+      ssh \
+        -i "$DEV_SSH_PRIVATE_KEY" \
+        -o IdentitiesOnly=yes \
+        -o UserKnownHostsFile="$DEV_SSH_KNOWN_HOSTS" \
+        -p "$DEV_SSH_PORT" \
+        "$DEV_SSH_USER@$DEV_SSH_HOST" \
+        "DEV_APP_DIR='$DEV_APP_DIR' DEV_DEPLOY_SCRIPT='$DEV_DEPLOY_SCRIPT' CI_COMMIT_SHA='$CI_COMMIT_SHA' bash -s" <<'REMOTE'
+      set -euo pipefail
+      cd "$DEV_APP_DIR"
+      GIT_TERMINAL_PROMPT=0 timeout 30s git fetch origin dev
+      REMOTE_SHA="$(git rev-parse origin/dev)"
+      if [ "$REMOTE_SHA" != "$CI_COMMIT_SHA" ]; then
+        echo "ERROR: origin/dev does not match CI_COMMIT_SHA."
+        echo "origin dev sha: $REMOTE_SHA"
+        echo "CI_COMMIT_SHA: $CI_COMMIT_SHA"
+        exit 1
+      fi
+      bash "$DEV_DEPLOY_SCRIPT" dev
+      REMOTE
