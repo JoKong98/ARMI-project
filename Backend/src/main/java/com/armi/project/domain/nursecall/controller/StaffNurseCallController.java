@@ -17,9 +17,11 @@ import com.armi.project.domain.nursecall.dto.response.NurseCallListResponse;
 import com.armi.project.domain.nursecall.dto.response.NurseCallStatusUpdateResponse;
 import com.armi.project.domain.nursecall.facade.StaffNurseCallFacade;
 
+import com.armi.project.common.response.ErrorResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.ExampleObject;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -72,19 +74,23 @@ public class StaffNurseCallController {
 		),
 		@io.swagger.v3.oas.annotations.responses.ApiResponse(
 			responseCode = "400",
-			description = "올바르지 않은 호출 상태 또는 우선순위 필터"
+			description = "올바르지 않은 호출 상태 또는 우선순위 필터",
+			content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))
 		),
 		@io.swagger.v3.oas.annotations.responses.ApiResponse(
 			responseCode = "401",
-			description = "인증 정보 없음 또는 유효하지 않은 토큰"
+			description = "인증 정보 없음 또는 유효하지 않은 토큰",
+			content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))
 		),
 		@io.swagger.v3.oas.annotations.responses.ApiResponse(
 			responseCode = "403",
-			description = "의료진 권한 없음"
+			description = "의료진 권한 없음",
+			content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))
 		),
 		@io.swagger.v3.oas.annotations.responses.ApiResponse(
 			responseCode = "404",
-			description = "요청한 리소스를 찾을 수 없음"
+			description = "요청한 리소스를 찾을 수 없음",
+			content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))
 		)
 	})
 	public ResponseEntity<ApiResponse<NurseCallListResponse>> getNurseCallList(
@@ -127,23 +133,28 @@ public class StaffNurseCallController {
 		),
 		@io.swagger.v3.oas.annotations.responses.ApiResponse(
 			responseCode = "400",
-			description = "올바르지 않은 호출 상태"
+			description = "올바르지 않은 호출 상태",
+			content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))
 		),
 		@io.swagger.v3.oas.annotations.responses.ApiResponse(
 			responseCode = "401",
-			description = "인증 정보 없음 또는 유효하지 않은 토큰"
+			description = "인증 정보 없음 또는 유효하지 않은 토큰",
+			content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))
 		),
 		@io.swagger.v3.oas.annotations.responses.ApiResponse(
 			responseCode = "403",
-			description = "의료진 권한 없음"
+			description = "의료진 권한 없음",
+			content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))
 		),
 		@io.swagger.v3.oas.annotations.responses.ApiResponse(
 			responseCode = "404",
-			description = "존재하지 않는 호출"
+			description = "존재하지 않는 호출",
+			content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))
 		),
 		@io.swagger.v3.oas.annotations.responses.ApiResponse(
 			responseCode = "409",
-			description = "이미 완료된 호출 또는 허용되지 않는 상태 변경"
+			description = "이미 완료된 호출 또는 허용되지 않는 상태 변경",
+			content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))
 		)
 	})
 	public ResponseEntity<ApiResponse<NurseCallStatusUpdateResponse>> updateNurseCallStatus(
