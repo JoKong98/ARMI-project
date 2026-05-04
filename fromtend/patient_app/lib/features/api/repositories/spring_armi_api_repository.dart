@@ -175,6 +175,114 @@ class SpringArmiApiRepository implements ArmiApiRepository {
     return snapshot;
   }
 
+  // ── 공통 PATCH helper ────────────────────────────────────────────
+
+  Future<Map<String, dynamic>> _patchData(
+    String path,
+    Map<String, dynamic> payload,
+  ) async {
+    final token = ArmiTabletSessionStore.accessToken;
+
+    if (token == null || token.isEmpty) {
+      debugPrint('[ARMI PATCH] NO TOKEN');
+      throw const ArmiApiException(
+        statusCode: 401,
+        message: '인증 정보가 없습니다. 다시 설치 인증을 진행해 주세요.',
+      );
+    }
+
+    final tokenType = ArmiTabletSessionStore.tokenType ?? 'Bearer';
+
+    final base = ArmiApiConfig.baseUrl.endsWith('/')
+        ? ArmiApiConfig.baseUrl.substring(0, ArmiApiConfig.baseUrl.length - 1)
+        : ArmiApiConfig.baseUrl;
+
+    final uri = Uri.parse('$base$path');
+
+    debugPrint('[ARMI PATCH] PATCH $uri');
+    debugPrint('[ARMI PATCH] BODY ${jsonEncode(payload)}');
+    debugPrint('[ARMI PATCH] AUTH HEADER EXISTS=${token.isNotEmpty}');
+
+    final http.Response response;
+    try {
+      response = await _client
+          .patch(
+            uri,
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': '$tokenType $token',
+            },
+            body: jsonEncode(payload),
+          )
+          .timeout(ArmiApiConfig.receiveTimeout);
+    } catch (e) {
+      debugPrint('[ARMI PATCH] NETWORK ERROR: $e');
+      throw const ArmiApiException(
+        statusCode: 0,
+        message: '서버에 연결할 수 없습니다. 네트워크 상태를 확인해 주세요.',
+      );
+    }
+
+    final responseText = utf8.decode(response.bodyBytes);
+
+    debugPrint('[ARMI PATCH] STATUS ${response.statusCode}');
+    debugPrint('[ARMI PATCH] RESPONSE $responseText');
+
+    final Map<String, dynamic> body;
+    try {
+      body = responseText.isEmpty
+          ? <String, dynamic>{}
+          : jsonDecode(responseText) as Map<String, dynamic>;
+    } catch (e) {
+      debugPrint('[ARMI PATCH] JSON PARSE ERROR: $e');
+      debugPrint('[ARMI PATCH] NON-JSON RESPONSE: $responseText');
+      throw ArmiApiException(
+        statusCode: response.statusCode,
+        message: response.statusCode >= 500
+            ? '서버가 일시적으로 응답하지 않습니다.'
+            : '서버 응답을 파싱할 수 없습니다.',
+      );
+    }
+
+    if (response.statusCode >= 200 &&
+        response.statusCode < 300 &&
+        body['success'] == true) {
+      final data = body['data'];
+      if (data is Map<String, dynamic>) {
+        return data;
+      }
+      return <String, dynamic>{};
+    }
+
+    throw ArmiApiException(
+      statusCode: response.statusCode,
+      message: body['message'] as String? ?? '요청에 실패했습니다.',
+    );
+  }
+
+  // ── 음성 등록 완료 ─────────────────────────────────────────────
+
+  @override
+  Future<VoiceRegistrationCompleteResDto> completeVoiceRegistration({
+    required String tabletId,
+    required VoiceRegistrationCompleteReqDto request,
+  }) async {
+    final data = await _patchData(
+      ArmiApiConfig.voiceRegistrationPath(tabletId),
+      request.toJson(),
+    );
+
+    final result = VoiceRegistrationCompleteResDto.fromJson(data);
+
+    if (result.voiceState != null && result.voiceState!.isNotEmpty) {
+      ArmiTabletSessionStore.voiceState = result.voiceState;
+    } else if (result.voiceRegistered) {
+      ArmiTabletSessionStore.voiceState = 'REGISTERED';
+    }
+
+    return result;
+  }
+
   // ── 미구현 메서드: 이후 단계에서 구현 ───────────────────────────
 
   @override
@@ -201,16 +309,6 @@ class SpringArmiApiRepository implements ArmiApiRepository {
   @override
   Future<SessionMessagesResDto> fetchSessionMessages(int sessionId) {
     throw UnimplementedError('fetchSessionMessages is not implemented yet.');
-  }
-
-  @override
-  Future<VoiceRegistrationCompleteResDto> completeVoiceRegistration({
-    required String tabletId,
-    required VoiceRegistrationCompleteReqDto request,
-  }) {
-    throw UnimplementedError(
-      'completeVoiceRegistration is not implemented yet.',
-    );
   }
 
   @override

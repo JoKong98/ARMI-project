@@ -21,16 +21,16 @@ class VoiceRegistrationCompleteResDto {
   });
 
   final String tabletId;
-  final int patientId;
+  final int? patientId;
   final bool voiceRegistered;
-  final String voiceState;
+  final String? voiceState;
 
   factory VoiceRegistrationCompleteResDto.fromJson(Map<String, dynamic> json) {
     return VoiceRegistrationCompleteResDto(
-      tabletId: json['tabletId'] as String,
-      patientId: json['patientId'] as int,
-      voiceRegistered: json['voiceRegistered'] as bool? ?? false,
-      voiceState: json['voiceState'] as String? ?? 'IDLE',
+      tabletId: json['tabletId'] as String? ?? '',
+      patientId: json['patientId'] as int?,
+      voiceRegistered: json['voiceRegistered'] as bool? ?? true,
+      voiceState: json['voiceState'] as String?,
     );
   }
 

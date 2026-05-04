@@ -15,4 +15,7 @@ class ArmiApiConfig {
   static const String setupPath = '/api/v1/tablets/auth/setup';
 
   static String homePath(String tabletId) => '/api/v1/tablets/$tabletId/home';
+
+  static String voiceRegistrationPath(String tabletId) =>
+      '/api/v1/tablets/$tabletId/voice-registration';
 }

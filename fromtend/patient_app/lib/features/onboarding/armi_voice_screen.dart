@@ -2,15 +2,17 @@ import 'dart:async';
 import 'dart:math' show min;
 
 import 'package:flutter/material.dart';
-import 'package:flutter_tts/flutter_tts.dart';
 import 'package:permission_handler/permission_handler.dart';
-import 'package:speech_to_text/speech_recognition_error.dart';
-import 'package:speech_to_text/speech_recognition_result.dart';
-import 'package:speech_to_text/speech_to_text.dart';
 
 import '../../constants/armi_avatar_state.dart';
 import '../../theme/armi_colors.dart';
 import '../../widgets/armi_avatar_webview.dart';
+import '../api/armi_api_exception.dart';
+import '../api/armi_tablet_session_store.dart';
+import '../api/models/armi_api_models.dart';
+import '../api/repositories/spring_armi_api_repository.dart';
+import '../voice/armi_voice_engine.dart';
+import '../voice/native_android_voice_engine.dart';
 import 'armi_loading_screen.dart';
 import 'armi_result_screen.dart';
 import 'toss_page_route.dart';
@@ -36,15 +38,11 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
   final GlobalKey<ArmiAvatarWebViewState> _avatarKey =
       GlobalKey<ArmiAvatarWebViewState>();
 
-  final SpeechToText _speechToText = SpeechToText();
-  final FlutterTts _flutterTts = FlutterTts();
+  final ArmiVoiceEngine _voiceEngine = NativeAndroidVoiceEngine();
 
   _RegistrationState _state = _RegistrationState.idle;
-  bool _speechAvailable = false;
   bool _hasMicPermission = false;
-  bool _hasProcessed = false;
   String _recognizedName = '';
-  String _localeId = 'ko_KR';
 
   late final AnimationController _pulseCtrl;
   late final Animation<double> _pulseAnim;
@@ -89,8 +87,7 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
     _wave1.dispose();
     _wave2.dispose();
     _wave3.dispose();
-    unawaited(_speechToText.stop());
-    unawaited(_flutterTts.stop());
+    unawaited(_voiceEngine.dispose());
     super.dispose();
   }
 
@@ -114,9 +111,11 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
 
   Future<void> _initialize() async {
     await _requestPermission();
-    await _initializeSpeech();
-    await _initializeTts();
-
+    try {
+      await _voiceEngine.initialize();
+    } catch (e) {
+      debugPrint('Voice engine init error: $e');
+    }
     if (!mounted) return;
     await _speakPrompt();
   }
@@ -128,77 +127,19 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
     setState(() => _hasMicPermission = status.isGranted);
   }
 
-  Future<void> _initializeSpeech() async {
-    if (!_hasMicPermission) return;
-
-    try {
-      final available = await _speechToText.initialize(
-        onStatus: _onSpeechStatus,
-        onError: _onSpeechError,
-        debugLogging: false,
-      );
-
-      if (available) {
-        await _resolveLocale();
-      }
-
-      if (!mounted) return;
-      setState(() => _speechAvailable = available);
-    } catch (error) {
-      debugPrint('Voice registration speech init error: $error');
-    }
-  }
-
-  Future<void> _resolveLocale() async {
-    final locales = await _speechToText.locales();
-
-    for (final locale in locales) {
-      final id = locale.localeId.toLowerCase();
-      if (id == 'ko_kr' || id == 'ko-kr') {
-        _localeId = locale.localeId;
-        return;
-      }
-    }
-
-    final systemLocale = await _speechToText.systemLocale();
-    if (systemLocale != null) {
-      _localeId = systemLocale.localeId;
-    }
-  }
-
-  Future<void> _initializeTts() async {
-    await _flutterTts.setLanguage('ko-KR');
-    await _flutterTts.setSpeechRate(0.43);
-    await _flutterTts.setPitch(1.0);
-    await _flutterTts.setVolume(1.0);
-    await _flutterTts.awaitSpeakCompletion(true);
-
-    _flutterTts.setStartHandler(() {
-      if (!mounted) return;
-      _setRegistrationState(_RegistrationState.speakingPrompt);
-    });
-
-    _flutterTts.setCompletionHandler(() {
-      if (!mounted) return;
-      if (_state == _RegistrationState.speakingPrompt) {
-        unawaited(_startListening());
-      }
-    });
-
-    _flutterTts.setErrorHandler((message) {
-      debugPrint('Voice registration TTS error: $message');
-      if (!mounted) return;
-      if (_state == _RegistrationState.speakingPrompt) {
-        unawaited(_startListening());
-      }
-    });
-  }
-
   Future<void> _speakPrompt() async {
-    await _flutterTts.stop();
+    await _voiceEngine.stop();
     await _avatarKey.currentState?.setAvatarState(ArmiAvatarState.speaking);
     _setRegistrationState(_RegistrationState.speakingPrompt);
-    await _flutterTts.speak('안녕하세요. 성함을 천천히 말씀해 주세요.');
+
+    try {
+      await _voiceEngine.speak('안녕하세요. 성함을 천천히 말씀해 주세요.');
+    } catch (e) {
+      debugPrint('Voice registration TTS error: $e');
+    }
+
+    if (!mounted || _state != _RegistrationState.speakingPrompt) return;
+    await _startListening();
   }
 
   Future<void> _startListening() async {
@@ -207,34 +148,44 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
       return;
     }
 
-    if (!_speechAvailable) {
-      _showSnackBar('음성 인식을 사용할 수 없습니다.');
-      return;
-    }
-
-    _hasProcessed = false;
     _setRegistrationState(_RegistrationState.listening);
     await _avatarKey.currentState?.setAvatarState(ArmiAvatarState.listening);
     _startWaves();
 
-    await _speechToText.listen(
-      onResult: _onSpeechResult,
-      localeId: _localeId,
-      listenFor: const Duration(seconds: 8),
-      pauseFor: const Duration(seconds: 2),
-      listenOptions: SpeechListenOptions(
-        partialResults: true,
-        cancelOnError: false,
-        listenMode: ListenMode.confirmation,
-      ),
-    );
+    String? recognized;
+
+    try {
+      recognized = await _voiceEngine.listenOnce(
+        localeId: 'ko-KR',
+        listenFor: const Duration(seconds: 8),
+      );
+    } catch (e) {
+      debugPrint('Voice registration listen error: $e');
+    }
+
+    if (!mounted || _state != _RegistrationState.listening) return;
+
+    final trimmed = recognized?.trim() ?? '';
+
+    if (trimmed.isNotEmpty) {
+      setState(() => _recognizedName = trimmed);
+      await _handleRecognitionComplete(trimmed);
+      return;
+    }
+
+    _stopWaves();
+    _setRegistrationState(_RegistrationState.failed);
+    await _avatarKey.currentState?.setAvatarState(ArmiAvatarState.confused);
   }
 
   Future<void> _retry() async {
     _recognizedName = '';
-    _hasProcessed = false;
     _stopWaves();
-    await _speechToText.stop();
+
+    // listenOnce가 완료된 뒤 상태를 덮어쓰지 못하도록 먼저 idle로 변경
+    _setRegistrationState(_RegistrationState.idle);
+
+    await _voiceEngine.stop();
 
     if (mounted) setState(() {});
     await _speakPrompt();
@@ -244,6 +195,39 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
     _stopWaves();
     _setRegistrationState(_RegistrationState.thinking);
     await _avatarKey.currentState?.setAvatarState(ArmiAvatarState.thinking);
+
+    final tabletId = ArmiTabletSessionStore.tabletId;
+    final token = ArmiTabletSessionStore.accessToken;
+
+    if (tabletId == null ||
+        tabletId.isEmpty ||
+        token == null ||
+        token.isEmpty) {
+      debugPrint('[VOICE REGISTRATION] MISSING TABLET SESSION');
+      _showSnackBar('태블릿 인증 정보가 없습니다. 다시 등록해 주세요.');
+      await _avatarKey.currentState?.setAvatarState(ArmiAvatarState.confused);
+      _setRegistrationState(_RegistrationState.failed);
+      return;
+    }
+
+    try {
+      await SpringArmiApiRepository().completeVoiceRegistration(
+        tabletId: tabletId,
+        request: const VoiceRegistrationCompleteReqDto(voiceRegistered: true),
+      );
+    } on ArmiApiException catch (e) {
+      debugPrint('[VOICE REGISTRATION] API ERROR ${e.statusCode} ${e.message}');
+      _showSnackBar('음성 등록 정보를 저장하지 못했습니다. 다시 시도해 주세요.');
+      await _avatarKey.currentState?.setAvatarState(ArmiAvatarState.confused);
+      _setRegistrationState(_RegistrationState.failed);
+      return;
+    } catch (e) {
+      debugPrint('[VOICE REGISTRATION] UNKNOWN ERROR $e');
+      _showSnackBar('음성 등록 정보를 저장하지 못했습니다. 다시 시도해 주세요.');
+      await _avatarKey.currentState?.setAvatarState(ArmiAvatarState.confused);
+      _setRegistrationState(_RegistrationState.failed);
+      return;
+    }
 
     if (!mounted) return;
 
@@ -272,57 +256,15 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
     setState(() => _state = next);
   }
 
-  void _onSpeechStatus(String status) {
-    debugPrint('Voice registration speech status: $status');
-
-    if (!mounted) return;
-
-    if ((status == 'done' || status == 'notListening') &&
-        _recognizedName.trim().isNotEmpty &&
-        !_hasProcessed) {
-      unawaited(_handleRecognitionComplete(_recognizedName));
-    }
-  }
-
-  void _onSpeechError(SpeechRecognitionError error) {
-    debugPrint(
-      'Voice registration speech error: ${error.errorMsg} / permanent=${error.permanent}',
-    );
-
-    if (!mounted) return;
-
-    if (_recognizedName.trim().isNotEmpty && !_hasProcessed) {
-      unawaited(_handleRecognitionComplete(_recognizedName));
-      return;
-    }
-
-    _stopWaves();
-    _setRegistrationState(_RegistrationState.failed);
-    unawaited(
-      _avatarKey.currentState?.setAvatarState(ArmiAvatarState.confused),
-    );
-  }
-
-  void _onSpeechResult(SpeechRecognitionResult result) {
-    if (!mounted) return;
-
-    setState(() => _recognizedName = result.recognizedWords.trim());
-
-    if (result.finalResult && result.recognizedWords.trim().isNotEmpty) {
-      unawaited(_handleRecognitionComplete(result.recognizedWords.trim()));
-    }
-  }
-
   Future<void> _handleRecognitionComplete(String recognized) async {
     final trimmed = recognized.trim();
 
-    if (trimmed.isEmpty || _hasProcessed) return;
+    if (trimmed.isEmpty) return;
 
-    _hasProcessed = true;
     _stopWaves();
     _setRegistrationState(_RegistrationState.success);
 
-    await _speechToText.stop();
+    await _voiceEngine.stop();
     await _avatarKey.currentState?.setAvatarState(ArmiAvatarState.confirm);
 
     if (!mounted) return;
@@ -338,7 +280,9 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
   void _onMicTap() {
     switch (_state) {
       case _RegistrationState.listening:
-        unawaited(_speechToText.stop());
+        _setRegistrationState(_RegistrationState.idle);
+        _stopWaves();
+        unawaited(_voiceEngine.stop());
         break;
       case _RegistrationState.success:
         unawaited(_continueWithName(_recognizedName));
