@@ -13,7 +13,7 @@ B 담당 Jira 태스크의 권장 구현 순서와 의존성을 정리한다.
 기준 문서:
 
 ```text
-Backend/.codex.local/12-b-runtime-controlpc-check.md
+Backend/docs/codex/12-b-runtime-controlpc-check.md
 ```
 
 현재 확인된 상태:

@@ -149,7 +149,7 @@ Import 순서:
 ## Layer Rules
 
 - 새 코드를 작성하기 전에 기존 Controller, Service, Repository, DTO, Entity 패턴을 먼저 확인한다.
-- 레이어별 상세 책임과 파일 위치는 `.codex.local/02-project-structure.md`와 `.codex.local/07-backend-architecture.md`를 따른다.
+- 레이어별 상세 책임과 파일 위치는 `docs/codex/02-project-structure.md`와 `docs/codex/07-backend-architecture.md`를 따른다.
 - 기존 코드와 문서가 충돌하면 기존 코드를 먼저 확인하고, 충돌 내용을 보고한 뒤 변경한다.
 
 ## DTO Rules

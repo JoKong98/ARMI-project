@@ -107,7 +107,7 @@ Redis 사용 원칙:
 
 - Redis는 영구 저장소가 아니다.
 - 영속 데이터는 PostgreSQL에 저장한다.
-- Redis key, TTL, value shape는 `.codex.local/05-db-redis-design.md`를 따른다.
+- Redis key, TTL, value shape는 `docs/codex/05-db-redis-design.md`를 따른다.
 
 ## Internal HTTP API for AI Agent
 

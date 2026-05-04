@@ -1,0 +1,11 @@
+# ARMI Backend project-scoped Codex config
+
+project_root_markers = [".git"]
+
+# MCP server examples are kept as usage configuration references.
+# Example:
+#
+# [mcp_servers.serena]
+# startup_timeout_sec = 30
+# command = "serena"
+# args = ["start-mcp-server", "--project-from-cwd", "--context=codex"]
