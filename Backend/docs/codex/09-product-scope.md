@@ -242,7 +242,7 @@ MVP:
 - Agent는 긴급 정지 의도를 판단하고 `systemControlPayload`를 생성한다.
 - 실제 긴급 정지 실행은 Spring Boot가 Control PC에 요청한다.
 - 긴급 정지는 일반 로봇 작업보다 높은 우선순위로 처리한다.
-- EmergencyStop 처리 구조는 `.codex.local/07-backend-architecture.md`와 `.codex.local/06-data-enum.md`를 따른다.
+- EmergencyStop 처리 구조는 `docs/codex/07-backend-architecture.md`와 `docs/codex/06-data-enum.md`를 따른다.
 
 ## Exception Handling Scenarios
 

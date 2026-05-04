@@ -291,7 +291,7 @@ Redis 제외 용도:
 - 영속 로그 저장
 - 사용자 원문 장기 저장
 
-세부 Redis key와 TTL은 `.codex.local/05-db-redis-design.md`를 따른다.
+세부 Redis key와 TTL은 `docs/codex/05-db-redis-design.md`를 따른다.
 
 ## Resilience Rules
 
@@ -312,7 +312,7 @@ Redis 제외 용도:
 
 주의:
 
-- 상태값은 `.codex.local/06-data-enum.md` 기준을 사용한다.
+- 상태값은 `docs/codex/06-data-enum.md` 기준을 사용한다.
 - 문서에 없는 `AI_FAILED`, `ROBOT_DISPATCHED` 같은 상태값을 임의로 추가하지 않는다.
 
 ### gRPC idempotency

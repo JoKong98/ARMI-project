@@ -22,7 +22,7 @@ Codex는 새 기능을 만들거나 기존 기능을 수정하기 전에 이 문
 
 - 패키지, 클래스, API path, 주요 책임이 바뀌면 이 문서도 함께 수정한다.
 - 이 문서와 실제 코드가 충돌하면 실제 코드를 우선 확인한다.
-- 이 문서는 상세 설계서가 아니라 탐색용 색인이다. 상세 규칙은 각 `.codex.local` 문서를 따른다.
+- 이 문서는 상세 설계서가 아니라 탐색용 색인이다. 상세 규칙은 각 `docs/codex` 문서를 따른다.
 
 ## Current Root
 
@@ -153,6 +153,13 @@ src/main/java/com/armi/project
 | `service/AgentContextToolServiceImpl` | 이전 대화, active mission, active nurse call, tablet runtime 조회 |
 | `service/AgentObjectPolicyToolService` | 물품 정책 tool service contract |
 | `service/AgentObjectPolicyToolServiceImpl` | `prohibited_items` 기준 `BLOCKED`, `NOT_BLOCKED`, `UNKNOWN` 반환 |
+| `service/AgentPlanActionService` | Agent actionPlan 순차 실행, required action 실패 검증, 실행 결과 context 저장 |
+| `service/AgentPlanActionRouter` | `ActionType`별 `AgentPlanActionExecutor` 매핑과 라우팅 |
+| `service/SaveRequestMissionActionExecutor` | `SAVE_REQUEST_MISSION` action으로 mission 생성 및 request 상태 변경 |
+| `service/StaffMessageActionExecutor` | `SAVE_STAFF_MESSAGE` action으로 patient inquiry 생성 |
+| `service/NurseCallActionExecutor` | `TRIGGER_NURSE_CALL` action으로 nurse call 생성 |
+| `service/RobotControlActionExecutor` | `INVOKE_CONTROL_PC` action 검증 placeholder. 실제 Control PC client 연결은 아직 없음 |
+| `service/AgentPlanActionExecutionContext` | request/inputType과 action 실행 결과를 후속 action에서 참조하기 위한 context |
 | `exception/AgentClientException` | Agent outbound client 예외 |
 | `exception/AgentClientFailureType` | Agent client failure type |
 | `exception/AgentToolErrorCode` | Agent Tool API error code |
@@ -166,7 +173,8 @@ Agent DTO:
 
 - `AgentPlanClient`, `AgentHealthClient`는 Backend Controller가 아니다. Backend가 FastAPI Agent를 호출하는 outbound client다.
 - Agent Tool API만 Backend가 제공하는 internal API다.
-- ActionPlan Router/Executor는 아직 없다. 추가할 때 `agent` 아래에 둔다.
+- ActionPlan Router/Executor는 `agent.service` 아래에 있다.
+- `INVOKE_CONTROL_PC` executor는 존재하지만 현재는 payload 검증 후 실패 결과를 반환하는 연결 지점이다.
 
 ## Domain Code Map
 
@@ -190,11 +198,12 @@ Agent DTO:
 - setup 인증: hardwareId/password 확인 후 tablet JWT 발급
 - 홈 조회: tablet -> bed station -> patient/robot/session/mission/nurse call context 조립
 - 음성 등록 완료: tablet 접근 검증 후 patient voice registration 완료 처리
-- 환자 요청 생성: request 생성, chat message user_text 저장까지만 구현
+- 환자 요청 생성: request 생성, chat message user_text 저장 후 Agent health/plan 호출과 actionPlan 실행까지 연결
 
 주의:
 
-- 환자 요청 생성에서 Agent Plan 호출, actionPlan 실행, mission 생성, WebSocket 발행은 아직 후속 작업이다.
+- 환자 요청 생성에서 WebSocket 발행과 Redis runtime 갱신은 아직 후속 작업이다.
+- `INVOKE_CONTROL_PC` action은 현재 placeholder executor만 있으므로 실제 로봇 작업은 아직 Control PC로 전달되지 않는다.
 
 ### `domain.bedstation`
 
@@ -318,6 +327,9 @@ Agent DTO:
 주요 method:
 
 - `createMission(Long requestId, Long sessionId, TaskType taskType, Intent intent, InputType inputType)`
+- `createAgentPlanMission(Long requestId, Long sessionId, InputType inputType)`
+- `changeStatus(Mission mission, MissionStatus status)`
+- `failMission(Mission mission, String reason)`
 - `getMission(Long missionId)`
 - `findMission(Long missionId)`
 - `hasActiveMission(Long sessionId)`
@@ -388,6 +400,7 @@ Agent DTO:
 
 주요 method:
 
+- `createPatientInquiry(Long missionId, Long patientId, String rawText, String content, InquiryCategory category)`
 - `getPatientInquiryList(...)`
 - `updatePatientInquiryStatus(Long patientInquiryId, InquiryStatus status, Long staffId)`
 - `updatePatientInquiryMemo(Long patientInquiryId, String memoText)`
@@ -396,7 +409,8 @@ Agent DTO:
 
 주의:
 
-- `SAVE_STAFF_MESSAGE` action 실행과 환자 문의 생성 flow는 아직 연결되어 있지 않다.
+- `SAVE_STAFF_MESSAGE` action 실행 시 `PatientInquiryService.createPatientInquiry(...)`로 환자 문의를 생성한다.
+- actionPlan 안에서 앞선 `SAVE_REQUEST_MISSION` 성공 결과의 missionId를 사용해 문의를 mission에 연결한다.
 - 현재는 의료진 조회/상태/메모 API 중심이다.
 
 ### `domain.prohibiteditem`
@@ -550,10 +564,35 @@ TabletRequestController
 -> MissionService.hasActiveMission
 -> RequestService.createRequest
 -> ChatMessageService.createUserMessage
+-> AgentHealthClient.isAgentReady
+-> RequestService.changeStatus(AI_PROCESSING)
+-> AgentPlanClient.call
+-> AgentPlanActionService.execute
+-> AgentPlanActionRouter
+-> AgentPlanActionExecutor implementations
 -> TabletRequestConverter
 ```
 
-현재 여기서 멈춘다. Agent Plan 호출과 actionPlan 실행은 아직 연결되지 않았다.
+현재 Agent Plan 호출과 actionPlan 실행은 연결되어 있다.
+
+actionPlan 실행 세부 흐름:
+
+```text
+AgentPlanActionService
+-> AgentPlanActionRouter
+-> SaveRequestMissionActionExecutor
+   -> MissionService.createMission
+   -> RequestService.changeStatus(PARSED)
+   -> RequestService.changeStatus(ACTION_PLANNED)
+-> StaffMessageActionExecutor
+   -> PatientInquiryService.createPatientInquiry
+-> NurseCallActionExecutor
+   -> NurseCallService.createNurseCall
+-> RobotControlActionExecutor
+   -> payload 검증 후 CONTROL_PC_EXECUTOR_NOT_CONNECTED 실패 반환
+```
+
+후속 action은 `AgentPlanActionExecutionContext`에 저장된 이전 성공 결과를 참조한다. 현재 `SAVE_STAFF_MESSAGE`, `TRIGGER_NURSE_CALL`은 `SAVE_REQUEST_MISSION`의 resultRefId를 missionId로 사용한다.
 
 ### Agent context tool
 
@@ -629,11 +668,12 @@ StaffPatientInquiryController
 | --- | --- |
 | Application | `ProjectApplicationTest` |
 | Agent client/tool | `AgentPlanClientTest`, `AgentHealthClientTest`, `AgentContextToolControllerTest`, `AgentContextToolServiceImplTest` |
+| Agent action execution | `AgentPlanActionServiceTest`, `AgentPlanActionRouterTest`, `AgentPlanActionExecutorTest`, `AgentPlanActionLinkedExecutorTest`, `NurseCallActionExecutorTest`, `StaffMessageActionExecutorTest` |
 | Security/CORS/JWT | `SecurityConfigTest`, `CorsConfigTest`, `JwtProviderTest`, `JwtChannelInterceptorTest` |
 | Exception | `GlobalExceptionHandlerTest` |
 | Entity state machine | `RequestStatusTest`, `RequestTest`, `MissionStatusTest`, `MissionTest`, `NurseCallTest` |
 | Domain service | `TabletServiceImplTest`, `PatientServiceImplTest`, `BedStationServiceImplTest`, `SessionServiceImplTest`, `MissionServiceImplTest`, `NurseCallServiceImplTest`, `PatientInquiryServiceImplTest`, `ChatMessageServiceImplTest` |
-| Facade | `MissionStateFacadeTest`, `SessionMessagesFacadeTest`, `NurseCallFacadeTest`, `StaffNurseCallFacadeTest`, `StaffPatientInquiryFacadeTest` |
+| Facade | `TabletRequestFacadeTest`, `MissionStateFacadeTest`, `SessionMessagesFacadeTest`, `NurseCallFacadeTest`, `StaffNurseCallFacadeTest`, `StaffPatientInquiryFacadeTest` |
 | Controller | `TabletAuthControllerTest`, `TabletVoiceRegistrationControllerTest` |
 
 ## Known Gaps
@@ -650,12 +690,10 @@ StaffPatientInquiryController
 - Control PC client
 - Control PC stream event receiver
 - RobotActionLog service
-- Agent ActionPlan Router
-- Agent ActionPlan Executor
+- `INVOKE_CONTROL_PC` action의 실제 Control PC client 연결
 - `GET /api/v1/requests/{requestId}`
 - `POST /api/v1/tablets/{tabletId}/emergency-stop`
-- 환자 요청 생성 이후 Agent Plan 호출과 actionPlan 실행
-- `SAVE_STAFF_MESSAGE` action 기반 patient inquiry 생성 flow
+- 환자 요청 생성 이후 Redis runtime 갱신과 WebSocket 발행
 - Staff 로그인/API flow
 
 ## Duplicate Prevention Rules

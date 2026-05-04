@@ -19,7 +19,7 @@ Source: 데이터베이스 스키마 정의서 Ver 2.1, 최종 업데이트 2026
 
 주의:
 
-- Enum 값은 최신화되지 않았을 수 있으므로 `.codex.local/06-data-enum.md`를 기준으로 관리한다.
+- Enum 값은 최신화되지 않았을 수 있으므로 `docs/codex/06-data-enum.md`를 기준으로 관리한다.
 - DB/Redis 문서의 핵심 기준은 테이블 책임, PK 명칭, 영속/휘발 데이터 분리다.
 - DB 컬럼명과 Redis 필드명은 가능한 한 동일하게 맞춘다.
 
@@ -56,7 +56,7 @@ Source: 데이터베이스 스키마 정의서 Ver 2.1, 최종 업데이트 2026
 
 - `patients`는 현재 `name`, `patient_status`, `voice_registered`, `age`, `sex`를 포함한다.
 - `patients.age`는 `SMALLINT`, `patients.sex`는 `VARCHAR(10)` 기준이다.
-- `patients.sex` 값은 `.codex.local/06-data-enum.md`의 `Sex` enum을 따른다.
+- `patients.sex` 값은 `docs/codex/06-data-enum.md`의 `Sex` enum을 따른다.
 - `bed_stations`는 병상 스테이션 연결 테이블이다.
 - 병상 위치 중복 방지를 위해 `(room_code, bed_number)`는 unique composite 기준이다.
 - `bed_stations.tablet_id`, `bed_stations.robot_id`, `bed_stations.patient_id`는 현재 매핑 기준이다.
@@ -467,7 +467,7 @@ Redis에 저장할 데이터:
 - 기존 migration 파일은 수정하지 않는다.
 - 새 변경은 새 version 파일로 추가한다.
 - PK 명칭은 최신 PK 명칭 표를 따른다.
-- Enum/status/type 값은 `.codex.local/06-data-enum.md`를 확인한 뒤 반영한다.
+- Enum/status/type 값은 `docs/codex/06-data-enum.md`를 확인한 뒤 반영한다.
 - Entity 변경 시 DB schema, migration, repository/query, DTO/API 영향을 함께 확인한다.
 
 ## Excluded From MVP Redis Scope

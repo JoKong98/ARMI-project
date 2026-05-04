@@ -60,7 +60,7 @@ profile 규칙:
 secret 관리 기준:
 
 - 실제 secret, token, password, private key는 repository에 커밋하지 않는다.
-- `.env`, `.env.local`, `.env.dev` 등 secret이 들어갈 수 있는 파일은 git 추적 여부를 확인한다.
+- `.env` 등 secret이 들어갈 수 있는 파일은 git 추적 여부를 확인한다.
 - 예시 파일이 필요하면 실제 값 대신 placeholder를 사용한다.
 - 로그에 secret 값을 출력하지 않는다.
 - 테스트 fixture에 실제 credential을 넣지 않는다.

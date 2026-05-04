@@ -18,9 +18,9 @@ Codex는 Controller, DTO, API path, 응답 구조, 외부 연동 contract를 작
 
 중복 관리를 피하기 위해 아래 기준은 이 문서에 상세 반복하지 않는다.
 
-- PK/DB/Redis 명칭 기준: `.codex.local/05-db-redis-design.md`
-- enum/status/type 기준: `.codex.local/06-data-enum.md`
-- Spring Boot 중심 오케스트레이션과 책임 경계: `.codex.local/07-backend-architecture.md`
+- PK/DB/Redis 명칭 기준: `docs/codex/05-db-redis-design.md`
+- enum/status/type 기준: `docs/codex/06-data-enum.md`
+- Spring Boot 중심 오케스트레이션과 책임 경계: `docs/codex/07-backend-architecture.md`
 
 ## MVP Scope Summary
 
@@ -98,7 +98,7 @@ Internal API 원칙:
 
 - Internal API는 외부 client에 노출하지 않는다.
 - Client는 `/internal/**`를 직접 호출하지 않는다.
-- Internal API 보안과 네트워크 제한은 `.codex.local/07-backend-architecture.md`를 따른다.
+- Internal API 보안과 네트워크 제한은 `docs/codex/07-backend-architecture.md`를 따른다.
 
 ### Backend Outbound Agent API Contract
 
@@ -160,7 +160,7 @@ Internal API 원칙:
 - Tool 사용 여부는 Agent가 판단한다.
 - Spring Boot는 후보 물품명 기준 정책만 조회한다.
 - Agent가 정책 결과를 해석하고 최종 응답/계획을 생성한다.
-- `POLICY_BLOCKED`는 intent 값으로 사용하지 않는다. 자세한 enum 기준은 `.codex.local/06-data-enum.md`를 따른다.
+- `POLICY_BLOCKED`는 intent 값으로 사용하지 않는다. 자세한 enum 기준은 `docs/codex/06-data-enum.md`를 따른다.
 - `ALLOWED`, `RESTRICTED`를 사용하려면 Agent와 Backend mapper를 함께 변경한다.
 
 ## Current Implementation Notes
@@ -240,7 +240,7 @@ Channel: `/topic/staff/inquiries`
 | G2 | `StreamTaskEvents` | Control PC -> Spring Boot | 로봇 작업 진행 상태 이벤트 스트리밍. 진행률, 현재 단계, 실패 사유 수신 | P0 |
 | G3 | `Health` | Spring Boot -> Control PC | Control PC 준비 상태 확인. 작업 요청 전 사전 점검에 사용 | P1 |
 
-gRPC 세부 책임과 resilience 기준은 `.codex.local/07-backend-architecture.md`를 따른다.
+gRPC 세부 책임과 resilience 기준은 `docs/codex/07-backend-architecture.md`를 따른다.
 
 ## Development Priority
 
