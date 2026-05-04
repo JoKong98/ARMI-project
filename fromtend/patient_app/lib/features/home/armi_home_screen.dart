@@ -1008,60 +1008,6 @@ class _QuickRequestPanel extends StatelessWidget {
   }
 }
 
-class _GhostBubble extends StatelessWidget {
-  const _GhostBubble({
-    required this.width,
-    required this.height,
-    required this.color,
-    required this.borderColor,
-    this.label,
-    this.labelColor,
-  });
-
-  final double width;
-  final double height;
-  final Color color;
-  final Color borderColor;
-  final String? label;
-  final Color? labelColor;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: width,
-      height: height,
-      alignment: Alignment.center,
-      padding: const EdgeInsets.symmetric(horizontal: 18),
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(28),
-        border: Border.all(color: borderColor),
-        boxShadow: [
-          BoxShadow(
-            color: ArmiColors.shadow.withValues(alpha: 0.04),
-            blurRadius: 14,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: label == null
-          ? null
-          : Text(
-              label!,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-                color: labelColor ?? ArmiColors.textPrimary,
-                height: 1.3,
-              ),
-            ),
-    );
-  }
-}
-
 class _OverlayActionButton extends StatelessWidget {
   const _OverlayActionButton({
     required this.height,

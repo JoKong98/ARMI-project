@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:ui';
 import 'package:flutter/material.dart';
 
 /// ARMI HUD background (hybrid asset + Flutter overlay)

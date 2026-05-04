@@ -64,9 +64,7 @@ class ArmiAvatarWebViewState extends State<ArmiAvatarWebView> {
           },
           onWebResourceError: (error) {
             debugPrint('Avatar webview load error: ${error.description}');
-            if (!mounted) {
-              return;
-            }
+            if (!mounted) return;
             setState(() => _hasError = true);
             widget.onLoaded?.call(false);
           },
@@ -76,9 +74,7 @@ class ArmiAvatarWebViewState extends State<ArmiAvatarWebView> {
   }
 
   Future<void> setAvatarState(String state) async {
-    if (_hasError) {
-      return;
-    }
+    if (_hasError) return;
     if (!_isReady) {
       _pendingState = state;
       return;

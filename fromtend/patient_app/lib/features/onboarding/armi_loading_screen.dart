@@ -1,209 +1,145 @@
-﻿import 'dart:async';
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../../theme/armi_colors.dart';
-import '../home/models/assistant_ui_state.dart';
-import '../home/widgets/adaptive_ai_core.dart';
-import 'onboarding_metrics.dart';
+import '../../constants/armi_avatar_state.dart';
 import 'onboarding_reveal_line.dart';
+import 'tesseract_onboarding_shell.dart';
 import 'toss_page_route.dart';
 
 class ArmiLoadingScreen extends StatefulWidget {
   const ArmiLoadingScreen({
     super.key,
     required this.message,
-    this.subMessage = '',
     required this.nextPageBuilder,
+    this.subMessage = '',
     this.delay = const Duration(milliseconds: 1800),
-    this.robotState = AssistantUiState.thinking,
-    this.clearStack = false,
   });
 
   final String message;
   final String subMessage;
   final WidgetBuilder nextPageBuilder;
   final Duration delay;
-  final AssistantUiState robotState;
-  final bool clearStack;
 
   @override
   State<ArmiLoadingScreen> createState() => _ArmiLoadingScreenState();
 }
 
-class _ArmiLoadingScreenState extends State<ArmiLoadingScreen>
-    with TickerProviderStateMixin {
-  late final AnimationController _dotsCtrl;
-  late final AnimationController _fadeCtrl;
+class _ArmiLoadingScreenState extends State<ArmiLoadingScreen> {
   Timer? _timer;
 
   @override
   void initState() {
     super.initState();
-
-    _dotsCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 900),
-    )..repeat();
-
-    _fadeCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 500),
-    )..forward();
-
-    _timer = Timer(widget.delay, _proceed);
+    _timer = Timer(widget.delay, _goNext);
   }
 
   @override
   void dispose() {
-    _dotsCtrl.dispose();
-    _fadeCtrl.dispose();
     _timer?.cancel();
     super.dispose();
   }
 
-  void _proceed() {
+  void _goNext() {
     if (!mounted) return;
-    final next = widget.nextPageBuilder(context);
-    if (widget.clearStack) {
-      Navigator.of(context).pushAndRemoveUntil(
-        TossPageRoute(page: next),
-        (_) => false,
-      );
-    } else {
-      Navigator.of(context).pushReplacement(
-        TossPageRoute(page: next),
-      );
-    }
+    Navigator.of(context).pushReplacement(
+      TossPageRoute(page: widget.nextPageBuilder(context)),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.white,
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (ctx, c) {
-            final h = c.maxHeight;
-            final metrics = OnboardingMetrics.fromHeight(h);
-            return FadeTransition(
-              opacity: CurvedAnimation(
-                parent: _fadeCtrl,
-                curve: Curves.easeOut,
+    return TesseractOnboardingShell(
+      avatarState: ArmiAvatarState.thinking,
+      title: widget.message,
+      subtitle: widget.subMessage.isEmpty ? '잠시만 기다려 주세요.' : widget.subMessage,
+      content: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          OnboardingRevealLine(
+            delay: const Duration(milliseconds: 120),
+            child: Text(
+              'ARMI가 등록 정보를 확인하고 있어요.',
+              style: const TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w700,
+                color: Color(0xFF41566E),
               ),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  const Spacer(flex: 2),
-                  Transform.scale(
-                    scale: metrics.characterScale,
-                    child: SizedBox(
-                      width: metrics.characterSize,
-                      height: metrics.characterSize,
-                      child: AdaptiveAiCore(
-                        state: widget.robotState,
-                        size: metrics.characterSize,
-                      ),
-                    ),
-                  ),
-                  SizedBox(height: h * 0.042),
-                  OnboardingRevealLine(
-                    delay: const Duration(milliseconds: 220),
-                    child: Text(
-                      widget.message,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: metrics.titleSize,
-                        fontWeight: FontWeight.w800,
-                        color: ArmiColors.textPrimary,
-                        letterSpacing: -0.5,
-                      ),
-                    ),
-                  ),
-                  if (widget.subMessage.isNotEmpty) ...[
-                    SizedBox(height: h * 0.013),
-                    OnboardingRevealLine(
-                      delay: const Duration(milliseconds: 420),
-                      child: Text(
-                        widget.subMessage,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: metrics.bodySize,
-                          fontWeight: FontWeight.w500,
-                          color: ArmiColors.textSecondary,
-                        ),
-                      ),
-                    ),
-                  ],
-                  SizedBox(height: h * 0.042),
-                  OnboardingRevealLine(
-                    delay: const Duration(milliseconds: 620),
-                    child: _AnimatedDots(ctrl: _dotsCtrl, dotSize: h * 0.020),
-                  ),
-                  const Spacer(flex: 3),
-                  Padding(
-                    padding: EdgeInsets.only(bottom: h * 0.04),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Container(
-                          width: 9,
-                          height: 9,
-                          decoration: const BoxDecoration(
-                            color: ArmiColors.primary,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 7),
-                        Text(
-                          'ARMI Care',
-                          style: TextStyle(
-                            fontSize: h * 0.021,
-                            fontWeight: FontWeight.w700,
-                            color: ArmiColors.primaryDeep,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+            ),
+          ),
+          const SizedBox(height: 24),
+          const _LoadingBars(),
+          const Spacer(),
+          OnboardingRevealLine(
+            delay: const Duration(milliseconds: 260),
+            child: Text(
+              '현재는 Flutter 내부에서 STT/TTS와 등록 흐름을 먼저 검증하는 단계입니다.',
+              style: const TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF6C8094),
+                height: 1.6,
               ),
-            );
-          },
-        ),
+            ),
+          ),
+        ],
       ),
     );
   }
 }
 
-class _AnimatedDots extends StatelessWidget {
-  const _AnimatedDots({required this.ctrl, required this.dotSize});
+class _LoadingBars extends StatefulWidget {
+  const _LoadingBars();
 
-  final AnimationController ctrl;
-  final double dotSize;
+  @override
+  State<_LoadingBars> createState() => _LoadingBarsState();
+}
+
+class _LoadingBarsState extends State<_LoadingBars>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1100),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
-      animation: ctrl,
-      builder: (_, __) {
+      animation: _controller,
+      builder: (context, _) {
         return Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: List.generate(3, (i) {
-            final delay = i / 3.0;
-            final t = ((ctrl.value - delay + 1.0) % 1.0);
-            final scale = 0.45 + 0.55 * (t < 0.5 ? 2 * t : 2 * (1 - t));
-            return Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-              child: Transform.scale(
-                scale: scale,
-                child: Container(
-                  width: dotSize,
-                  height: dotSize,
-                  decoration: const BoxDecoration(
-                    color: ArmiColors.primary,
-                    shape: BoxShape.circle,
+          children: List.generate(4, (index) {
+            final t = (_controller.value + index * 0.18) % 1.0;
+            final width = 42 + (1 - (t - 0.5).abs() * 2) * 48;
+            return Expanded(
+              child: Padding(
+                padding: const EdgeInsets.only(right: 10),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Container(
+                    width: width,
+                    height: 14,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(999),
+                      gradient: const LinearGradient(
+                        colors: [
+                          Color(0xFFB8D7FF),
+                          Color(0xFF6AA9FF),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),
