@@ -1,9 +1,13 @@
 package com.armi.project.agent.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.util.ReflectionTestUtils.setField;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -23,18 +27,33 @@ import com.armi.project.agent.dto.response.AgentPlanResponse.RobotTaskPayload;
 import com.armi.project.agent.dto.response.AgentPlanResponse.StaffPayload;
 import com.armi.project.agent.dto.response.AgentPlanResponse.SystemControlPayload;
 import com.armi.project.agent.dto.response.AgentPlanResponse.Urgency;
+import com.armi.project.domain.mission.entity.InputType;
 import com.armi.project.domain.mission.entity.Intent;
+import com.armi.project.domain.mission.entity.Mission;
 import com.armi.project.domain.mission.entity.TaskType;
+import com.armi.project.domain.mission.service.MissionService;
+import com.armi.project.domain.nursecall.entity.NurseCall;
+import com.armi.project.domain.nursecall.entity.NurseCallPriority;
+import com.armi.project.domain.nursecall.service.NurseCallService;
+import com.armi.project.domain.request.entity.Request;
+import com.armi.project.domain.request.entity.RequestStatus;
 
 class AgentPlanActionLinkedExecutorTest {
 
 	@Test
 	@DisplayName("Router는 로봇 제어, 간호사 호출, 의료진 문의 Executor와 연계할 수 있다")
 	void router_routesLinkedActionExecutors() {
+		MissionService missionService = mock(MissionService.class);
+		NurseCallService nurseCallService = mock(NurseCallService.class);
+		when(nurseCallService.hasActiveNurseCall(101L)).thenReturn(false);
+		when(missionService.findMissionByRequestId(7001L)).thenReturn(Optional.of(createMission()));
+		when(nurseCallService.createNurseCall(5008L, 101L, NurseCallPriority.NORMAL))
+			.thenReturn(createNurseCall());
+
 		AgentPlanActionRouter router = new AgentPlanActionRouter(List.of(
 			new RobotControlActionExecutor(),
 			new StaffMessageActionExecutor(),
-			new NurseCallActionExecutor()
+			new NurseCallActionExecutor(missionService, nurseCallService)
 		));
 
 		assertThat(router.route(
@@ -50,8 +69,8 @@ class AgentPlanActionLinkedExecutorTest {
 		assertThat(router.route(
 			createData(createPayload()),
 			createAction(ActionType.TRIGGER_NURSE_CALL, ActionCategory.EVENT, PayloadRef.nurseCallPayload),
-			null
-		).errorCode()).isEqualTo("NURSE_CALL_EXECUTOR_NOT_CONNECTED");
+			createContext()
+		).success()).isTrue();
 	}
 
 	@Test
@@ -163,5 +182,24 @@ class AgentPlanActionLinkedExecutorTest {
 			"7001:" + actionType.name(),
 			true
 		);
+	}
+
+	private AgentPlanActionExecutionContext createContext() {
+		Request request = Request.create(3001L, 101L);
+		setField(request, "requestId", 7001L);
+		request.changeStatus(RequestStatus.AI_PROCESSING);
+		return new AgentPlanActionExecutionContext(request, InputType.VOICE);
+	}
+
+	private Mission createMission() {
+		Mission mission = Mission.create(7001L, 3001L, TaskType.NURSE_CALL, Intent.CALL_NURSE, InputType.VOICE);
+		setField(mission, "missionId", 5008L);
+		return mission;
+	}
+
+	private NurseCall createNurseCall() {
+		NurseCall nurseCall = NurseCall.create(5008L, 101L, NurseCallPriority.NORMAL);
+		setField(nurseCall, "nurseCallId", 9001L);
+		return nurseCall;
 	}
 }

@@ -116,6 +116,18 @@ class MissionServiceImplTest {
 				.isEqualTo(MissionErrorCode.MISSION_NOT_FOUND));
 	}
 
+	@Test
+	@DisplayName("requestId 기준으로 미션을 조회한다")
+	void findMissionByRequestId_success() {
+		Mission mission = createMission(1L);
+
+		when(missionRepository.findByRequestId(7001L)).thenReturn(Optional.of(mission));
+
+		Optional<Mission> result = missionService.findMissionByRequestId(7001L);
+
+		assertThat(result).contains(mission);
+	}
+
 	private Mission createMission(Long missionId) {
 		Mission mission = Mission.create(7001L, 3001L, TaskType.ROBOT_ACTION, Intent.DELIVER_OBJECT, InputType.VOICE);
 		setField(mission, "missionId", missionId);

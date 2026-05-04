@@ -16,4 +16,6 @@ public interface MissionRepository extends JpaRepository<Mission, Long> {
 		Long sessionId,
 		Set<MissionStatus> statuses
 	);
+
+	Optional<Mission> findByRequestId(Long requestId);
 }

@@ -71,6 +71,12 @@ public class MissionServiceImpl implements MissionService {
 
 	@Override
 	@Transactional(readOnly = true)
+	public Optional<Mission> findMissionByRequestId(Long requestId) {
+		return missionRepository.findByRequestId(requestId);
+	}
+
+	@Override
+	@Transactional(readOnly = true)
 	public boolean hasActiveMission(Long sessionId) {
 		return missionRepository.existsBySessionIdAndMissionStatusIn(sessionId, ACTIVE_STATUSES);
 	}

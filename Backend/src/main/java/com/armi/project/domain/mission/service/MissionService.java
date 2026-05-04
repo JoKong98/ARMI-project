@@ -67,6 +67,14 @@ public interface MissionService {
 	Optional<Mission> findMission(Long missionId);
 
 	/**
+	 * Finds a mission by request ID.
+	 *
+	 * @param requestId request ID linked to the mission
+	 * @return mission lookup result
+	 */
+	Optional<Mission> findMissionByRequestId(Long requestId);
+
+	/**
 	 * 세션 ID 기준으로 처리 중인 미션 존재 여부를 확인합니다.
 	 *
 	 * @param sessionId 확인할 세션 ID
