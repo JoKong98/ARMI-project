@@ -129,7 +129,7 @@ class TabletRequestFacadeTest {
 		assertThat(payload.conversationHistory()).isEmpty();
 		assertThat(payload.metadata().roomId()).isEqualTo("ROOM-501");
 		assertThat(payload.metadata().bedId()).isEqualTo("BED-A");
-		verify(agentPlanActionService).executeSaveRequestMission(
+		verify(agentPlanActionService).execute(
 			org.mockito.ArgumentMatchers.any(),
 			org.mockito.ArgumentMatchers.any(AgentPlanActionExecutionContext.class)
 		);
@@ -206,7 +206,7 @@ class TabletRequestFacadeTest {
 		verify(requestService).failRequest(newRequest);
 		verify(requestService, never()).changeStatus(newRequest, RequestStatus.AI_PROCESSING);
 		verify(agentPlanClient, never()).call(any(AgentPlanRequest.class));
-		verify(agentPlanActionService, never()).executeSaveRequestMission(any(), any());
+		verify(agentPlanActionService, never()).execute(any(), any());
 	}
 
 	private TabletRequestFacade createFacade() {

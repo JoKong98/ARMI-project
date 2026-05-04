@@ -88,7 +88,7 @@ public class TabletRequestFacade {
 			AgentPlanResponse response = agentPlanClient.call(
 				createAgentPlanRequest(tabletId, request, ctx, session, newRequest)
 			);
-			agentPlanActionService.executeSaveRequestMission(
+			agentPlanActionService.execute(
 				response.data(),
 				new AgentPlanActionExecutionContext(newRequest, request.inputType())
 			);
