@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:math';
+import 'dart:math' show min;
 
 import 'package:flutter/material.dart';
 
@@ -89,8 +89,7 @@ class _ArmiWelcomeScreenState extends State<ArmiWelcomeScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      // 배경색은 gradient edge와 맞춤 (SafeArea 바깥 영역용)
-      backgroundColor: const Color(0xFFC8E4FF),
+      backgroundColor: Colors.white,
       body: SafeArea(
         child: LayoutBuilder(builder: (ctx, c) {
           final w = c.maxWidth;
@@ -118,17 +117,7 @@ class _ArmiWelcomeScreenState extends State<ArmiWelcomeScreen>
           return Stack(
             clipBehavior: Clip.hardEdge,
             children: [
-              // ── 1. HUD 배경 ─────────────────────────────────────────────
-              Positioned.fill(
-                child: CustomPaint(
-                  painter: _WelcomeBgPainter(
-                    avatarCYFraction: avatarCY / h,
-                    avatarSizeFraction: avatarSize / min(w, h),
-                  ),
-                ),
-              ),
-
-              // ── 2. 테서렉트 — 중앙 배치, 메인 페이지 수준 크기 ─────────
+              // ── 1. 테서렉트 — 중앙 배치, 메인 페이지 수준 크기 ──────────
               Positioned(
                 left: (w - avatarSize) / 2,
                 top: avatarCY - avatarSize / 2,
@@ -145,29 +134,7 @@ class _ArmiWelcomeScreenState extends State<ArmiWelcomeScreen>
                 ),
               ),
 
-              // ── 3. 상단 그라디언트 페이드 (배경 블렌딩) ─────────────────
-              Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                height: h * 0.13,
-                child: IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: const BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          Color(0xE0EEF6FF),
-                          Colors.transparent,
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-
-              // ── 4. 상단 바 (ARMI 칩 + 시계) ─────────────────────────────
+              // ── 2. 상단 바 (ARMI 칩 + 시계) ─────────────────────────────
               Positioned(
                 top: h * 0.028,
                 left: hPad,
@@ -181,8 +148,7 @@ class _ArmiWelcomeScreenState extends State<ArmiWelcomeScreen>
                 ),
               ),
 
-              // ── 5. 하단: 그라디언트 페이드 + 텍스트 + 버튼 ──────────────
-              // Stack의 후순위 → 테서렉트 위에 렌더링되므로 overflow 없음
+              // ── 3. 하단: 텍스트 + 버튼 ──────────────────────────────────
               Positioned(
                 left: 0,
                 right: 0,
@@ -191,26 +157,8 @@ class _ArmiWelcomeScreenState extends State<ArmiWelcomeScreen>
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // transparent → white 그라디언트 (테서렉트와 자연스럽게 연결)
-                    IgnorePointer(
-                      child: Container(
-                        height: h * 0.11,
-                        decoration: const BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [
-                              Colors.transparent,
-                              Color(0xF2FFFFFF),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-
-                    // 텍스트 + 버튼 영역 (흰색 고정 배경)
                     Container(
-                      color: const Color(0xF8FFFFFF),
+                      color: Colors.white,
                       padding: EdgeInsets.fromLTRB(hPad, 0, hPad, 0),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -319,116 +267,6 @@ class _ArmiWelcomeScreenState extends State<ArmiWelcomeScreen>
       ),
     );
   }
-}
-
-// ── 배경 (HUD 링 + 방사형 그라디언트 + 블롭 + 웨이브) ─────────────────────────
-
-class _WelcomeBgPainter extends CustomPainter {
-  const _WelcomeBgPainter({
-    required this.avatarCYFraction,
-    required this.avatarSizeFraction,
-  });
-
-  final double avatarCYFraction;
-  final double avatarSizeFraction;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
-    final cx = w / 2;
-    final cy = h * avatarCYFraction;
-
-    // ── 1. 방사형 기본 배경 ─────────────────────────────────────────────
-    final bgPaint = Paint()
-      ..shader = RadialGradient(
-        center: Alignment(0, (avatarCYFraction - 0.5) * 2),
-        radius: 0.95,
-        colors: const [
-          Colors.white,
-          Color(0xFFDCEEFF),
-          Color(0xFFC2DCFF),
-        ],
-        stops: const [0.0, 0.65, 1.0],
-      ).createShader(Rect.fromLTWH(0, 0, w, h));
-    canvas.drawRect(Rect.fromLTWH(0, 0, w, h), bgPaint);
-
-    // ── 2. HUD 동심원 링 ────────────────────────────────────────────────
-    final ringPaint = Paint()
-      ..style = PaintingStyle.stroke;
-
-    // 테서렉트 크기 기반으로 링 반경 결정
-    final baseR = min(w, h) * avatarSizeFraction * 0.50;
-    const ringCount = 5;
-    for (var i = 1; i <= ringCount; i++) {
-      final r = baseR * (0.28 + i * 0.18);
-      final alpha = (0.18 - i * 0.028).clamp(0.0, 0.18);
-      ringPaint
-        ..color = Color.fromRGBO(70, 140, 240, alpha)
-        ..strokeWidth = i == 2 ? 1.2 : 0.75;
-      canvas.drawCircle(Offset(cx, cy), r, ringPaint);
-    }
-
-    // ── 3. 미세 HUD 점선 아크 (12시 방향 약 60° 섹터) ──────────────────
-    final dashPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.6
-      ..color = const Color(0x1A5090E0);
-
-    final dashR = baseR * 1.28;
-    const dashStep = 0.08; // radians per dash segment
-    for (var angle = -pi / 3; angle < pi / 3; angle += dashStep * 2) {
-      canvas.drawArc(
-        Rect.fromCircle(center: Offset(cx, cy), radius: dashR),
-        angle,
-        dashStep,
-        false,
-        dashPaint,
-      );
-    }
-
-    // ── 4. 소프트 앰비언트 블롭 ─────────────────────────────────────────
-    void blob(double bx, double by, double r, Color c) {
-      final paint = Paint()
-        ..shader = RadialGradient(
-          colors: [c, Colors.transparent],
-        ).createShader(Rect.fromCircle(center: Offset(bx, by), radius: r));
-      canvas.drawCircle(Offset(bx, by), r, paint);
-    }
-
-    blob(w * 0.92, h * 0.05, w * 0.11, const Color(0x5098CCFF));
-    blob(w * 0.04, h * 0.10, w * 0.08, const Color(0x48A8D8FF));
-    blob(w * 0.07, h * 0.90, w * 0.10, const Color(0x3898BEFF));
-    blob(w * 0.88, h * 0.88, w * 0.08, const Color(0x3090BCFF));
-
-    // ── 5. 하단 웨이브 라인 ─────────────────────────────────────────────
-    void wave(double yFrac, double ampFrac, double alpha) {
-      final wavePaint = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 0.9
-        ..color = Color.fromRGBO(100, 160, 230, alpha);
-      final path = Path()
-        ..moveTo(0, h * yFrac)
-        ..quadraticBezierTo(
-          w * 0.28, h * (yFrac - ampFrac),
-          w * 0.52, h * yFrac,
-        )
-        ..quadraticBezierTo(
-          w * 0.76, h * (yFrac + ampFrac),
-          w, h * yFrac,
-        );
-      canvas.drawPath(path, wavePaint);
-    }
-
-    wave(0.80, 0.030, 0.14);
-    wave(0.85, 0.025, 0.10);
-    wave(0.90, 0.020, 0.07);
-  }
-
-  @override
-  bool shouldRepaint(_WelcomeBgPainter old) =>
-      old.avatarCYFraction != avatarCYFraction ||
-      old.avatarSizeFraction != avatarSizeFraction;
 }
 
 // ── ARMI 칩 ──────────────────────────────────────────────────────────────────
