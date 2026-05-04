@@ -71,7 +71,7 @@ mattermost-mr-notify:
 
       COMMIT_COUNT="$(git rev-list --count "origin/$TARGET_BRANCH..$CI_COMMIT_SHA")"
       if [ "$COMMIT_COUNT" -gt 10 ]; then
-        COMMITS="$(git log "origin/$TARGET_BRANCH..$CI_COMMIT_SHA" --pretty=format:'- %s' | head -n 10)"
+        COMMITS="$(git log -n 5 "origin/$TARGET_BRANCH..$CI_COMMIT_SHA" --pretty=format:'- %s')"
         COMMITS="${COMMITS}
       - ...and $((COMMIT_COUNT - 10)) more commits."
       elif [ "$COMMIT_COUNT" -eq 0 ]; then
