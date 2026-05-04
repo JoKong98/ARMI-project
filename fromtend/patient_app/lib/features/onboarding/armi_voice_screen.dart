@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show min;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
@@ -12,8 +13,6 @@ import '../../theme/armi_colors.dart';
 import '../../widgets/armi_avatar_webview.dart';
 import 'armi_loading_screen.dart';
 import 'armi_result_screen.dart';
-import 'onboarding_metrics.dart';
-import 'onboarding_reveal_line.dart';
 import 'toss_page_route.dart';
 
 enum _RegistrationState {
@@ -36,6 +35,7 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
     with TickerProviderStateMixin {
   final GlobalKey<ArmiAvatarWebViewState> _avatarKey =
       GlobalKey<ArmiAvatarWebViewState>();
+
   final SpeechToText _speechToText = SpeechToText();
   final FlutterTts _flutterTts = FlutterTts();
 
@@ -60,6 +60,7 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
       vsync: this,
       duration: const Duration(milliseconds: 800),
     )..repeat(reverse: true);
+
     _pulseAnim = Tween<double>(begin: 1.0, end: 1.10).animate(
       CurvedAnimation(parent: _pulseCtrl, curve: Curves.easeInOut),
     );
@@ -68,10 +69,12 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
       vsync: this,
       duration: const Duration(milliseconds: 1300),
     );
+
     _wave2 = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1300),
     );
+
     _wave3 = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1300),
@@ -93,9 +96,11 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
 
   void _startWaves() {
     _wave1.repeat();
+
     Future.delayed(const Duration(milliseconds: 340), () {
       if (mounted) _wave2.repeat();
     });
+
     Future.delayed(const Duration(milliseconds: 680), () {
       if (mounted) _wave3.repeat();
     });
@@ -111,27 +116,32 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
     await _requestPermission();
     await _initializeSpeech();
     await _initializeTts();
+
     if (!mounted) return;
     await _speakPrompt();
   }
 
   Future<void> _requestPermission() async {
     final status = await Permission.microphone.request();
+
     if (!mounted) return;
     setState(() => _hasMicPermission = status.isGranted);
   }
 
   Future<void> _initializeSpeech() async {
     if (!_hasMicPermission) return;
+
     try {
       final available = await _speechToText.initialize(
         onStatus: _onSpeechStatus,
         onError: _onSpeechError,
         debugLogging: false,
       );
+
       if (available) {
         await _resolveLocale();
       }
+
       if (!mounted) return;
       setState(() => _speechAvailable = available);
     } catch (error) {
@@ -141,6 +151,7 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
 
   Future<void> _resolveLocale() async {
     final locales = await _speechToText.locales();
+
     for (final locale in locales) {
       final id = locale.localeId.toLowerCase();
       if (id == 'ko_kr' || id == 'ko-kr') {
@@ -148,6 +159,7 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
         return;
       }
     }
+
     final systemLocale = await _speechToText.systemLocale();
     if (systemLocale != null) {
       _localeId = systemLocale.localeId;
@@ -194,10 +206,12 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
       _showSnackBar('마이크 권한이 필요합니다.');
       return;
     }
+
     if (!_speechAvailable) {
       _showSnackBar('음성 인식을 사용할 수 없습니다.');
       return;
     }
+
     _hasProcessed = false;
     _setRegistrationState(_RegistrationState.listening);
     await _avatarKey.currentState?.setAvatarState(ArmiAvatarState.listening);
@@ -221,6 +235,7 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
     _hasProcessed = false;
     _stopWaves();
     await _speechToText.stop();
+
     if (mounted) setState(() {});
     await _speakPrompt();
   }
@@ -229,13 +244,18 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
     _stopWaves();
     _setRegistrationState(_RegistrationState.thinking);
     await _avatarKey.currentState?.setAvatarState(ArmiAvatarState.thinking);
+
     if (!mounted) return;
+
     Navigator.of(context).pushReplacement(
       TossPageRoute(
         page: ArmiLoadingScreen(
           message: '음성 정보를 확인하고 있어요',
           subMessage: '$name 님의 정보를 준비하고 있습니다.',
-          nextPageBuilder: (_) => ArmiResultScreen(success: true, name: name),
+          nextPageBuilder: (_) => ArmiResultScreen(
+            success: true,
+            name: name,
+          ),
         ),
       ),
     );
@@ -243,7 +263,8 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
 
   Future<void> _skipToNext() async {
     await _continueWithName(
-        _recognizedName.isEmpty ? '테스트 사용자' : _recognizedName);
+      _recognizedName.isEmpty ? '테스트 사용자' : _recognizedName,
+    );
   }
 
   void _setRegistrationState(_RegistrationState next) {
@@ -253,7 +274,9 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
 
   void _onSpeechStatus(String status) {
     debugPrint('Voice registration speech status: $status');
+
     if (!mounted) return;
+
     if ((status == 'done' || status == 'notListening') &&
         _recognizedName.trim().isNotEmpty &&
         !_hasProcessed) {
@@ -265,20 +288,26 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
     debugPrint(
       'Voice registration speech error: ${error.errorMsg} / permanent=${error.permanent}',
     );
+
     if (!mounted) return;
+
     if (_recognizedName.trim().isNotEmpty && !_hasProcessed) {
       unawaited(_handleRecognitionComplete(_recognizedName));
       return;
     }
+
     _stopWaves();
     _setRegistrationState(_RegistrationState.failed);
     unawaited(
-        _avatarKey.currentState?.setAvatarState(ArmiAvatarState.confused));
+      _avatarKey.currentState?.setAvatarState(ArmiAvatarState.confused),
+    );
   }
 
   void _onSpeechResult(SpeechRecognitionResult result) {
     if (!mounted) return;
+
     setState(() => _recognizedName = result.recognizedWords.trim());
+
     if (result.finalResult && result.recognizedWords.trim().isNotEmpty) {
       unawaited(_handleRecognitionComplete(result.recognizedWords.trim()));
     }
@@ -286,12 +315,16 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
 
   Future<void> _handleRecognitionComplete(String recognized) async {
     final trimmed = recognized.trim();
+
     if (trimmed.isEmpty || _hasProcessed) return;
+
     _hasProcessed = true;
     _stopWaves();
     _setRegistrationState(_RegistrationState.success);
+
     await _speechToText.stop();
     await _avatarKey.currentState?.setAvatarState(ArmiAvatarState.confirm);
+
     if (!mounted) return;
     setState(() => _recognizedName = trimmed);
   }
@@ -364,27 +397,72 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
           builder: (ctx, c) {
             final w = c.maxWidth;
             final h = c.maxHeight;
-            final metrics = OnboardingMetrics.fromHeight(h);
 
-            return Column(
+            // 웰컴 화면과 동일한 기준:
+            // 중앙 테서렉트를 메인 페이지 수준의 존재감으로 키움.
+            final avatarSize = min(w * 0.62, h * 0.88).clamp(220.0, 820.0);
+
+            // 음성 화면은 하단 마이크 UI가 있으므로 웰컴보다 살짝 위에 배치.
+            final avatarCY = h * 0.34;
+
+            final hPad = w * 0.07;
+            final headerTop = h * 0.024;
+            final headerButtonSize = h * 0.058;
+
+            final titleSize = min(h * 0.050, w * 0.035).clamp(24.0, 52.0);
+            final bodySize = min(h * 0.030, w * 0.021).clamp(16.0, 32.0);
+
+            final micAreaSize = h * 0.17;
+            final micButtonSize = h * 0.125;
+            final skipButtonH = (h * 0.072).clamp(48.0, 76.0);
+
+            return Stack(
+              clipBehavior: Clip.hardEdge,
               children: [
-                Padding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: w * 0.05,
-                    vertical: h * 0.016,
+                // ── 0. 배경 이미지 ─────────────────────────────────────
+                Positioned.fill(
+                  child: Image.asset(
+                    'assets/images/armi_onboarding_bg_blue.png',
+                    fit: BoxFit.cover,
+                    alignment: Alignment.center,
                   ),
+                ),
+
+                // ── 0-1. 가독성용 화이트 오버레이 ─────────────────────
+                Positioned.fill(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Colors.white.withValues(alpha: 0.10),
+                          Colors.white.withValues(alpha: 0.00),
+                          Colors.white.withValues(alpha: 0.34),
+                        ],
+                        stops: const [0.0, 0.48, 1.0],
+                      ),
+                    ),
+                  ),
+                ),
+
+                // ── 1. 상단 헤더 ─────────────────────────────────────
+                Positioned(
+                  top: headerTop,
+                  left: hPad,
+                  right: hPad,
                   child: Row(
                     children: [
                       _CircleButton(
                         onTap: () => Navigator.of(context).pop(),
-                        size: h * 0.062,
+                        size: headerButtonSize,
                         icon: Icons.arrow_back_ios_new_rounded,
                       ),
-                      SizedBox(width: w * 0.03),
+                      SizedBox(width: w * 0.024),
                       Text(
                         '음성 인식',
                         style: TextStyle(
-                          fontSize: h * 0.034,
+                          fontSize: h * 0.032,
                           fontWeight: FontWeight.w700,
                           color: ArmiColors.textPrimary,
                         ),
@@ -392,177 +470,218 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
                     ],
                   ),
                 ),
-                SizedBox(
-                  width: metrics.characterSize * metrics.characterScale,
-                  height: metrics.characterSize * metrics.characterScale,
+
+                // ── 2. 테서렉트 — 중앙 유지 + 메인 페이지급 크기 ─────────
+                Positioned(
+                  left: (w - avatarSize) / 2,
+                  top: avatarCY - avatarSize / 2,
+                  width: avatarSize,
+                  height: avatarSize,
                   child: ArmiAvatarWebView(
                     key: _avatarKey,
                     initialState: ArmiAvatarState.idle,
                   ),
                 ),
-                SizedBox(height: h * 0.012),
-                OnboardingRevealLine(
-                  delay: const Duration(milliseconds: 220),
-                  child: Text(
-                    _statusTitle,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: metrics.titleSize,
-                      fontWeight: FontWeight.w800,
-                      color: _isListening
-                          ? ArmiColors.primaryDeep
-                          : ArmiColors.textPrimary,
-                    ),
-                  ),
-                ),
-                SizedBox(height: h * 0.010),
-                OnboardingRevealLine(
-                  delay: const Duration(milliseconds: 420),
-                  child: Text(
-                    _statusSubtitle,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: metrics.bodySize,
-                      fontWeight: FontWeight.w500,
-                      color: _isListening
-                          ? ArmiColors.primary
-                          : ArmiColors.textSecondary,
-                    ),
-                  ),
-                ),
-                const Spacer(),
-                SizedBox(
-                  width: h * 0.19,
-                  height: h * 0.19,
-                  child: Stack(
-                    alignment: Alignment.center,
-                    clipBehavior: Clip.none,
+
+                // ── 3. 상태 텍스트 ────────────────────────────────────
+                Positioned(
+                  left: hPad,
+                  right: hPad,
+                  top: h * 0.59,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      if (_isListening) ...[
-                        _WaveRing(
-                          ctrl: _wave1,
-                          maxSize: h * 0.17,
-                          color: ArmiColors.primaryLight,
+                      Text(
+                        _statusTitle,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: titleSize,
+                          fontWeight: FontWeight.w800,
+                          color: _isListening
+                              ? ArmiColors.primaryDeep
+                              : ArmiColors.textPrimary,
+                          height: 1.12,
+                          letterSpacing: -0.8,
                         ),
-                        _WaveRing(
-                          ctrl: _wave2,
-                          maxSize: h * 0.14,
-                          color: ArmiColors.primaryLight,
-                        ),
-                        _WaveRing(
-                          ctrl: _wave3,
-                          maxSize: h * 0.11,
-                          color: ArmiColors.primaryLight,
-                        ),
-                      ],
-                      GestureDetector(
-                        onTap: _onMicTap,
-                        child: AnimatedBuilder(
-                          animation: _pulseAnim,
-                          builder: (_, child) => Transform.scale(
-                            scale: _isListening ? _pulseAnim.value : 1.0,
-                            child: child,
-                          ),
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 300),
-                            curve: Curves.easeOutCubic,
-                            width: h * 0.14,
-                            height: h * 0.14,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: _isListening
-                                  ? ArmiColors.primary
-                                  : ArmiColors.primaryTint,
-                              boxShadow: [
-                                BoxShadow(
-                                  color: ArmiColors.primary.withValues(
-                                    alpha: _isListening ? 0.40 : 0.14,
-                                  ),
-                                  blurRadius: _isListening ? 32 : 18,
-                                  spreadRadius: _isListening ? 8 : 3,
-                                ),
-                              ],
-                            ),
-                            child: Icon(
-                              _isListening
-                                  ? Icons.graphic_eq_rounded
-                                  : Icons.mic_rounded,
-                              size: h * 0.065,
-                              color: _isListening
-                                  ? Colors.white
-                                  : ArmiColors.primary,
-                            ),
-                          ),
+                      ),
+                      SizedBox(height: h * 0.010),
+                      Text(
+                        _statusSubtitle,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: bodySize,
+                          fontWeight: FontWeight.w500,
+                          color: _isListening
+                              ? ArmiColors.primary
+                              : ArmiColors.textSecondary,
+                          height: 1.32,
+                          letterSpacing: -0.2,
                         ),
                       ),
                     ],
                   ),
                 ),
-                SizedBox(height: h * 0.008),
-                AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 200),
-                  child: _isListening
-                      ? TextButton.icon(
-                          key: const ValueKey('cancel'),
-                          onPressed: _retry,
-                          icon: Icon(
-                            Icons.stop_circle_outlined,
-                            size: h * 0.034,
-                            color: ArmiColors.textMuted,
+
+                // ── 4. 하단 컨트롤 영역 ───────────────────────────────
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: Container(
+                    padding: EdgeInsets.fromLTRB(
+                      hPad,
+                      h * 0.018,
+                      hPad,
+                      h * 0.014,
+                    ),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Colors.white.withValues(alpha: 0.00),
+                          Colors.white.withValues(alpha: 0.76),
+                          Colors.white.withValues(alpha: 0.94),
+                        ],
+                        stops: const [0.0, 0.38, 1.0],
+                      ),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
+                          width: micAreaSize,
+                          height: micAreaSize,
+                          child: Stack(
+                            alignment: Alignment.center,
+                            clipBehavior: Clip.none,
+                            children: [
+                              if (_isListening) ...[
+                                _WaveRing(
+                                  ctrl: _wave1,
+                                  maxSize: h * 0.16,
+                                  color: ArmiColors.primaryLight,
+                                ),
+                                _WaveRing(
+                                  ctrl: _wave2,
+                                  maxSize: h * 0.13,
+                                  color: ArmiColors.primaryLight,
+                                ),
+                                _WaveRing(
+                                  ctrl: _wave3,
+                                  maxSize: h * 0.10,
+                                  color: ArmiColors.primaryLight,
+                                ),
+                              ],
+                              GestureDetector(
+                                onTap: _onMicTap,
+                                child: AnimatedBuilder(
+                                  animation: _pulseAnim,
+                                  builder: (_, child) {
+                                    return Transform.scale(
+                                      scale: _isListening
+                                          ? _pulseAnim.value
+                                          : 1.0,
+                                      child: child,
+                                    );
+                                  },
+                                  child: AnimatedContainer(
+                                    duration: const Duration(milliseconds: 300),
+                                    curve: Curves.easeOutCubic,
+                                    width: micButtonSize,
+                                    height: micButtonSize,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: _isListening
+                                          ? ArmiColors.primary
+                                          : ArmiColors.primaryTint,
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: ArmiColors.primary.withValues(
+                                            alpha: _isListening ? 0.40 : 0.14,
+                                          ),
+                                          blurRadius:
+                                              _isListening ? 32 : 18,
+                                          spreadRadius:
+                                              _isListening ? 8 : 3,
+                                        ),
+                                      ],
+                                    ),
+                                    child: Icon(
+                                      _isListening
+                                          ? Icons.graphic_eq_rounded
+                                          : Icons.mic_rounded,
+                                      size: h * 0.058,
+                                      color: _isListening
+                                          ? Colors.white
+                                          : ArmiColors.primary,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                          label: Text(
-                            '다시 시도',
-                            style: TextStyle(
-                              fontSize: h * 0.028,
-                              color: ArmiColors.textMuted,
+                        ),
+
+                        AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 200),
+                          child: _isListening
+                              ? TextButton.icon(
+                                  key: const ValueKey('cancel'),
+                                  onPressed: _retry,
+                                  icon: Icon(
+                                    Icons.stop_circle_outlined,
+                                    size: h * 0.030,
+                                    color: ArmiColors.textMuted,
+                                  ),
+                                  label: Text(
+                                    '다시 시도',
+                                    style: TextStyle(
+                                      fontSize: h * 0.024,
+                                      color: ArmiColors.textMuted,
+                                    ),
+                                  ),
+                                )
+                              : SizedBox(
+                                  key: const ValueKey('empty'),
+                                  height: h * 0.026,
+                                ),
+                        ),
+
+                        SizedBox(
+                          width: double.infinity,
+                          height: skipButtonH,
+                          child: OutlinedButton.icon(
+                            onPressed: _skipToNext,
+                            icon: Icon(
+                              Icons.skip_next_rounded,
+                              size: h * 0.034,
+                              color: ArmiColors.primaryDeep,
+                            ),
+                            label: Text(
+                              '다음(테스트용)',
+                              style: TextStyle(
+                                fontSize: h * 0.026,
+                                fontWeight: FontWeight.w700,
+                                color: ArmiColors.primaryDeep,
+                                letterSpacing: -0.3,
+                              ),
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              side: const BorderSide(
+                                color: ArmiColors.primaryLight,
+                                width: 2.0,
+                              ),
+                              backgroundColor:
+                                  ArmiColors.primaryTint.withValues(alpha: 0.88),
+                              shape: RoundedRectangleBorder(
+                                borderRadius:
+                                    BorderRadius.circular(skipButtonH / 2),
+                              ),
                             ),
                           ),
-                        )
-                      : SizedBox(
-                          key: const ValueKey('empty'),
-                          height: h * 0.030,
                         ),
-                ),
-                Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    w * 0.08,
-                    0,
-                    w * 0.08,
-                    h * 0.010,
-                  ),
-                  child: OnboardingRevealLine(
-                    delay: const Duration(milliseconds: 740),
-                    beginOffset: const Offset(0, 0.35),
-                    child: SizedBox(
-                      width: double.infinity,
-                      height: h * 0.085,
-                      child: OutlinedButton.icon(
-                        onPressed: _skipToNext,
-                        icon: Icon(
-                          Icons.skip_next_rounded,
-                          size: h * 0.038,
-                          color: ArmiColors.primaryDeep,
-                        ),
-                        label: Text(
-                          '다음(테스트용)',
-                          style: TextStyle(
-                            fontSize: h * 0.030,
-                            fontWeight: FontWeight.w700,
-                            color: ArmiColors.primaryDeep,
-                            letterSpacing: -0.3,
-                          ),
-                        ),
-                        style: OutlinedButton.styleFrom(
-                          side: BorderSide(
-                            color: ArmiColors.primaryLight,
-                            width: 2.0,
-                          ),
-                          backgroundColor: ArmiColors.primaryTint,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(h * 0.042),
-                          ),
-                        ),
-                      ),
+                      ],
                     ),
                   ),
                 ),
@@ -594,6 +713,7 @@ class _WaveRing extends StatelessWidget {
         final t = ctrl.value;
         final scale = 0.75 + t * 0.50;
         final opacity = (1.0 - t).clamp(0.0, 1.0);
+
         return Transform.scale(
           scale: scale,
           child: Opacity(
@@ -603,7 +723,10 @@ class _WaveRing extends StatelessWidget {
               height: maxSize,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                border: Border.all(color: color, width: 2.8),
+                border: Border.all(
+                  color: color,
+                  width: 2.8,
+                ),
               ),
             ),
           ),
@@ -632,8 +755,18 @@ class _CircleButton extends StatelessWidget {
         width: size,
         height: size,
         decoration: BoxDecoration(
-          color: ArmiColors.surfaceSoft,
+          color: Colors.white.withValues(alpha: 0.78),
           borderRadius: BorderRadius.circular(size * 0.35),
+          border: Border.all(
+            color: Colors.white.withValues(alpha: 0.9),
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: ArmiColors.primary.withValues(alpha: 0.08),
+              blurRadius: 18,
+              offset: const Offset(0, 8),
+            ),
+          ],
         ),
         child: Icon(
           icon,
