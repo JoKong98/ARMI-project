@@ -4,7 +4,6 @@ set -euo pipefail
 APP_DIR="$HOME/armi-dev/app"
 COMPOSE_DIR="$APP_DIR/Infra"
 TARGET_BRANCH="${1:-dev}"
-TARGET_BRANCH="${1:-dev}"
 ENV_FILE=".env.dev"
 BACKEND_SERVICE="backend"
 HEALTH_URL="https://k14a208.p.ssafy.io/actuator/health"
