@@ -28,7 +28,8 @@
       "Bash(JAVA_HOME=\"C:\\\\Users\\\\SSAFY\\\\.jdks\\\\temurin-21.0.10\" ./gradlew clean test)",
       "Bash(JAVA_HOME=\"C:\\\\Users\\\\SSAFY\\\\.jdks\\\\temurin-21.0.10\" ./gradlew test --tests \"com.armi.project.common.exception.GlobalExceptionHandlerTest\" --info)",
       "PowerShell(Test-Path *)",
-      "Bash(./gradlew test *)"
+      "Bash(./gradlew test *)",
+      "Bash(xargs grep *)"
     ]
   }
 }
