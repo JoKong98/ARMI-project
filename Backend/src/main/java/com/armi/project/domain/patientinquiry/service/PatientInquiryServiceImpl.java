@@ -25,6 +25,19 @@ public class PatientInquiryServiceImpl implements PatientInquiryService {
 	private final PatientInquiryRepository patientInquiryRepository;
 
 	@Override
+	@Transactional
+	public PatientInquiry createPatientInquiry(
+		Long missionId,
+		Long patientId,
+		String rawText,
+		String content,
+		InquiryCategory category
+	) {
+		PatientInquiry patientInquiry = PatientInquiry.create(missionId, patientId, rawText, content, category);
+		return patientInquiryRepository.save(patientInquiry);
+	}
+
+	@Override
 	@Transactional(readOnly = true)
 	public List<PatientInquiryListItemContext> getPatientInquiryList(
 		InquiryStatus status,

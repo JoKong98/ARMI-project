@@ -12,6 +12,24 @@ import com.armi.project.domain.patientinquiry.entity.PatientInquiry;
 public interface PatientInquiryService {
 
 	/**
+	 * Creates a patient inquiry.
+	 *
+	 * @param missionId mission ID linked to the inquiry
+	 * @param patientId patient ID linked to the inquiry
+	 * @param rawText original patient utterance
+	 * @param content staff-facing inquiry content
+	 * @param category inquiry category
+	 * @return saved patient inquiry
+	 */
+	PatientInquiry createPatientInquiry(
+		Long missionId,
+		Long patientId,
+		String rawText,
+		String content,
+		InquiryCategory category
+	);
+
+	/**
 	 * 환자 문의 목록을 조회합니다.
 	 *
 	 * @param status 문의 상태 필터

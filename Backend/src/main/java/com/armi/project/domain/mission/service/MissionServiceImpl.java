@@ -37,6 +37,26 @@ public class MissionServiceImpl implements MissionService {
 	}
 
 	@Override
+	@Transactional
+	public Mission createAgentPlanMission(Long requestId, Long sessionId, InputType inputType) {
+		return createMission(requestId, sessionId, TaskType.UNKNOWN, Intent.UNKNOWN, inputType);
+	}
+
+	@Override
+	@Transactional
+	public Mission changeStatus(Mission mission, MissionStatus status) {
+		mission.changeStatus(status);
+		return missionRepository.save(mission);
+	}
+
+	@Override
+	@Transactional
+	public Mission failMission(Mission mission, String reason) {
+		mission.fail(reason);
+		return missionRepository.save(mission);
+	}
+
+	@Override
 	@Transactional(readOnly = true)
 	public Mission getMission(Long missionId) {
 		return missionRepository.findById(missionId)
