@@ -3,17 +3,38 @@ from __future__ import annotations
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.schemas.api import AgentPlanResponse
+from app.schemas.api import AgentHealthResponse, AgentPlanResponse
 from tests.test_agent_plan_delivery import AGENT_PLAN_PATH, base_request
 
 client = TestClient(app)
+AGENT_HEALTH_PATH = "/internal/api/v1/agent/health"
 
 
 def test_health_endpoint() -> None:
     response = client.get("/health")
 
     assert response.status_code == 200
-    assert response.json() == {"status": "UP", "service": "agent", "graphReady": True}
+    body = response.json()
+    AgentHealthResponse.model_validate(body)
+    assert body["success"] is True
+    assert body["data"]["agentStatus"] == "READY"
+    assert body["data"]["ready"] is True
+    assert body["error"] is None
+
+
+def test_internal_agent_health_matches_spring_contract() -> None:
+    response = client.get(AGENT_HEALTH_PATH)
+
+    assert response.status_code == 200
+    body = response.json()
+    AgentHealthResponse.model_validate(body)
+    assert body["success"] is True
+    assert body["data"]["agentStatus"] == "READY"
+    assert body["data"]["ready"] is True
+    assert body["data"]["modelStatus"] == "READY"
+    assert body["data"]["toolClientStatus"] == "READY"
+    assert body["data"]["schemaStatus"] == "READY"
+    assert body["error"] is None
 
 
 def test_legacy_agent_plan_route_is_kept() -> None:

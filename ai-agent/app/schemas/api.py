@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 from pydantic import Field, model_validator
@@ -79,6 +80,22 @@ class LoopMeta(CamelModel):
 class ErrorDetail(CamelModel):
     code: str
     message: str
+
+
+class AgentHealthData(CamelModel):
+    agent_status: str
+    ready: bool
+    version: str
+    model_status: str
+    tool_client_status: str
+    schema_status: str
+    checked_at: datetime
+
+
+class AgentHealthResponse(CamelModel):
+    success: bool
+    data: AgentHealthData
+    error: ErrorDetail | None = None
 
 
 class AgentPlanResponseData(CamelModel):
