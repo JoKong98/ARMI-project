@@ -1,6 +1,15 @@
 package com.armi.project.common.exception;
 
+import com.armi.project.domain.chatmessage.repository.ChatMessageRepository;
 import com.armi.project.domain.bedstation.repository.BedStationRepository;
+import com.armi.project.domain.mission.repository.MissionRepository;
+import com.armi.project.domain.nursecall.repository.NurseCallRepository;
+import com.armi.project.domain.patient.repository.PatientRepository;
+import com.armi.project.domain.patientinquiry.repository.PatientInquiryRepository;
+import com.armi.project.domain.prohibiteditem.repository.ProhibitedItemRepository;
+import com.armi.project.domain.request.repository.RequestRepository;
+import com.armi.project.domain.robot.repository.RobotRepository;
+import com.armi.project.domain.session.repository.SessionRepository;
 import com.armi.project.domain.tablet.repository.TabletRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -32,6 +41,33 @@ class GlobalExceptionHandlerTest {
 
 	@MockitoBean
 	BedStationRepository bedStationRepository;
+
+	@MockitoBean
+	MissionRepository missionRepository;
+
+	@MockitoBean
+	NurseCallRepository nurseCallRepository;
+
+	@MockitoBean
+	PatientRepository patientRepository;
+
+	@MockitoBean
+	RobotRepository robotRepository;
+
+	@MockitoBean
+	SessionRepository sessionRepository;
+
+	@MockitoBean
+	ChatMessageRepository chatMessageRepository;
+
+	@MockitoBean
+	PatientInquiryRepository patientInquiryRepository;
+
+	@MockitoBean
+	RequestRepository requestRepository;
+
+	@MockitoBean
+	ProhibitedItemRepository prohibitedItemRepository;
 
 	@Autowired
 	void setUp(WebApplicationContext context) {
@@ -99,5 +135,77 @@ class GlobalExceptionHandlerTest {
 			.andExpect(status().isInternalServerError())
 			.andExpect(jsonPath("$.status").value(500))
 			.andExpect(jsonPath("$.code").value("COMMON_500"));
+	}
+
+	@Test
+	@WithMockUser
+	@DisplayName("Agent 내부 토큰 오류는 502 응답을 반환한다")
+	void agentInvalidToken_returns502() throws Exception {
+		mockMvc.perform(get("/test/handler/agent-invalid-token"))
+			.andExpect(status().isBadGateway())
+			.andExpect(jsonPath("$.status").value(502))
+			.andExpect(jsonPath("$.code").value("AGENT_CLIENT_502_INVALID_INTERNAL_TOKEN"))
+			.andExpect(jsonPath("$.message").value("Agent 내부 인증 토큰이 유효하지 않습니다."))
+			.andExpect(jsonPath("$.path").value("/test/handler/agent-invalid-token"));
+	}
+
+	@Test
+	@WithMockUser
+	@DisplayName("Agent Plan 요청 거부는 502 응답을 반환한다")
+	void agentPlanRejected_returns502() throws Exception {
+		mockMvc.perform(get("/test/handler/agent-plan-rejected"))
+			.andExpect(status().isBadGateway())
+			.andExpect(jsonPath("$.status").value(502))
+			.andExpect(jsonPath("$.code").value("AGENT_CLIENT_502_PLAN_REQUEST_FAILED"))
+			.andExpect(jsonPath("$.message").value("Agent Plan 요청이 거부되었습니다."))
+			.andExpect(jsonPath("$.path").value("/test/handler/agent-plan-rejected"));
+	}
+
+	@Test
+	@WithMockUser
+	@DisplayName("Agent 응답 스키마 오류는 502 응답을 반환한다")
+	void agentInvalidResponse_returns502() throws Exception {
+		mockMvc.perform(get("/test/handler/agent-invalid-response"))
+			.andExpect(status().isBadGateway())
+			.andExpect(jsonPath("$.status").value(502))
+			.andExpect(jsonPath("$.code").value("AGENT_CLIENT_502_INVALID_RESPONSE"))
+			.andExpect(jsonPath("$.message").value("Agent 응답 스키마가 올바르지 않습니다."))
+			.andExpect(jsonPath("$.path").value("/test/handler/agent-invalid-response"));
+	}
+
+	@Test
+	@WithMockUser
+	@DisplayName("Agent 장애는 503 응답을 반환한다")
+	void agentUnavailable_returns503() throws Exception {
+		mockMvc.perform(get("/test/handler/agent-unavailable"))
+			.andExpect(status().isServiceUnavailable())
+			.andExpect(jsonPath("$.status").value(503))
+			.andExpect(jsonPath("$.code").value("AGENT_CLIENT_503_UNAVAILABLE"))
+			.andExpect(jsonPath("$.message").value("Agent 서비스를 사용할 수 없습니다."))
+			.andExpect(jsonPath("$.path").value("/test/handler/agent-unavailable"));
+	}
+
+	@Test
+	@WithMockUser
+	@DisplayName("Agent timeout은 503 응답을 반환한다")
+	void agentTimeout_returns503() throws Exception {
+		mockMvc.perform(get("/test/handler/agent-timeout"))
+			.andExpect(status().isServiceUnavailable())
+			.andExpect(jsonPath("$.status").value(503))
+			.andExpect(jsonPath("$.code").value("AGENT_CLIENT_503_TIMEOUT"))
+			.andExpect(jsonPath("$.message").value("Agent 호출 시간이 초과되었습니다."))
+			.andExpect(jsonPath("$.path").value("/test/handler/agent-timeout"));
+	}
+
+	@Test
+	@WithMockUser
+	@DisplayName("Agent 연결 실패는 503 응답을 반환한다")
+	void agentConnectionFailed_returns503() throws Exception {
+		mockMvc.perform(get("/test/handler/agent-connection-failed"))
+			.andExpect(status().isServiceUnavailable())
+			.andExpect(jsonPath("$.status").value(503))
+			.andExpect(jsonPath("$.code").value("AGENT_CLIENT_503_CONNECTION_FAILED"))
+			.andExpect(jsonPath("$.message").value("Agent 서버에 연결할 수 없습니다."))
+			.andExpect(jsonPath("$.path").value("/test/handler/agent-connection-failed"));
 	}
 }

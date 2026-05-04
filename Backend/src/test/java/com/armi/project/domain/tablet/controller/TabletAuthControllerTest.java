@@ -1,7 +1,16 @@
 package com.armi.project.domain.tablet.controller;
 
+import com.armi.project.domain.chatmessage.repository.ChatMessageRepository;
 import com.armi.project.domain.bedstation.entity.BedStation;
 import com.armi.project.domain.bedstation.repository.BedStationRepository;
+import com.armi.project.domain.mission.repository.MissionRepository;
+import com.armi.project.domain.nursecall.repository.NurseCallRepository;
+import com.armi.project.domain.patient.repository.PatientRepository;
+import com.armi.project.domain.patientinquiry.repository.PatientInquiryRepository;
+import com.armi.project.domain.prohibiteditem.repository.ProhibitedItemRepository;
+import com.armi.project.domain.request.repository.RequestRepository;
+import com.armi.project.domain.robot.repository.RobotRepository;
+import com.armi.project.domain.session.repository.SessionRepository;
 import com.armi.project.domain.tablet.entity.Tablet;
 import com.armi.project.domain.tablet.repository.TabletRepository;
 import org.junit.jupiter.api.DisplayName;
@@ -35,6 +44,33 @@ class TabletAuthControllerTest {
 
 	@MockitoBean
 	private BedStationRepository bedStationRepository;
+
+	@MockitoBean
+	private MissionRepository missionRepository;
+
+	@MockitoBean
+	private NurseCallRepository nurseCallRepository;
+
+	@MockitoBean
+	private PatientRepository patientRepository;
+
+	@MockitoBean
+	private RobotRepository robotRepository;
+
+	@MockitoBean
+	private SessionRepository sessionRepository;
+
+	@MockitoBean
+	private ChatMessageRepository chatMessageRepository;
+
+	@MockitoBean
+	private PatientInquiryRepository patientInquiryRepository;
+
+	@MockitoBean
+	private RequestRepository requestRepository;
+
+	@MockitoBean
+	private ProhibitedItemRepository prohibitedItemRepository;
 
 	@Autowired
 	void setUp(WebApplicationContext context) {

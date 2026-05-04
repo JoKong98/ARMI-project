@@ -37,6 +37,8 @@ services:
       JWT_TABLET_EXPIRATION_SECONDS: ${JWT_TABLET_EXPIRATION_SECONDS}
       JWT_STAFF_EXPIRATION_SECONDS: ${JWT_STAFF_EXPIRATION_SECONDS}
       TABLET_SETUP_PASSWORD: ${TABLET_SETUP_PASSWORD}
+      AGENT_INTERNAL_TOKEN: ${AGENT_INTERNAL_TOKEN}
+      SWAGGER_PROD_URL: ${SWAGGER_PROD_URL}
     depends_on:
       postgres:
         condition: service_healthy
@@ -95,9 +97,9 @@ services:
     networks:
       - armi-dev-network
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      test: ["CMD", "python", "-c", "import json, urllib.request; data=json.load(urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)); raise SystemExit(0 if data.get('status') == 'UP' else 1)"]
       interval: 10s
-      timeout: 3s
+      timeout: 5s
       retries: 5
       start_period: 20s
     restart: unless-stopped

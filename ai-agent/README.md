@@ -117,8 +117,14 @@ python -m ruff check .
 
 | 이름 | 설명 | 기본값 |
 | --- | --- | --- |
-| `LLM_PROVIDER` | LLM provider 선택. MVP는 mock 사용 | `mock` |
+| `LLM_PROVIDER` | LLM provider 선택. `mock`, `ollama_gemma`, `ollama_qwen` | `mock` |
 | `LLM_API_KEY` | 실제 LLM 연동 시 사용할 API key | 없음 |
+| `OLLAMA_BASE_URL` | Ollama API base URL | `http://localhost:11434` |
+| `OLLAMA_MODEL` | Ollama에서 사용할 실제 모델명. Ollama provider 사용 시 필수 | 없음 |
+| `OLLAMA_TIMEOUT_SECONDS` | Ollama chat timeout | `30` |
+| `OLLAMA_TEMPERATURE` | Ollama generation temperature | `0.1` |
+| `OLLAMA_TOP_P` | Ollama top_p | `0.9` |
+| `OLLAMA_THINK` | Ollama think 옵션 | `false` |
 | `SPRING_BASE_URL` | Spring Runtime Tool base URL | 없음 |
 | `SPRING_API_KEY` | Spring Runtime Tool 인증 key | 없음 |
 | `SPRING_API_KEY_HEADER` | Spring 인증 헤더명. `Authorization`이면 Bearer로 전송 | `Authorization` |
@@ -138,6 +144,57 @@ export SPRING_API_KEY=your-key
 ```
 
 `SPRING_API_KEY_HEADER=X-API-Key`로 설정하면 `X-API-Key: <SPRING_API_KEY>` 형태로 전송합니다.
+
+Ollama 서버 실행 예시:
+
+```bash
+CUDA_VISIBLE_DEVICES=1 nohup ollama serve > ~/ollama.log 2>&1 &
+```
+
+Gemma4 사용:
+
+```bash
+export LLM_PROVIDER=ollama_gemma
+export OLLAMA_BASE_URL=http://localhost:11434
+export OLLAMA_MODEL=gemma4:31b-it-q4_K_M
+```
+
+Qwen3 사용:
+
+```bash
+export LLM_PROVIDER=ollama_qwen
+export OLLAMA_BASE_URL=http://localhost:11434
+export OLLAMA_MODEL=qwen3:30b-a3b-instruct-2507-q4_K_M
+export OLLAMA_TIMEOUT_SECONDS=120
+```
+
+Qwen3 30B router-only 비교:
+
+```bash
+export LLM_PROVIDER=ollama_qwen
+export OLLAMA_BASE_URL=http://localhost:11434
+export OLLAMA_MODEL='qwen3:30b-a3b-instruct-2507-q4_K_M'
+export USE_MOCK_CLIENTS=true
+export OLLAMA_TIMEOUT_SECONDS=120
+python scripts/compare_ollama_models.py
+```
+
+Qwen3 30B full Agent graph 비교:
+
+```bash
+export LLM_PROVIDER=ollama_qwen
+export OLLAMA_BASE_URL=http://localhost:11434
+export OLLAMA_MODEL='qwen3:30b-a3b-instruct-2507-q4_K_M'
+export USE_MOCK_CLIENTS=true
+export OLLAMA_TIMEOUT_SECONDS=120
+python scripts/compare_agent_graph.py
+```
+
+Mock 사용:
+
+```bash
+export LLM_PROVIDER=mock
+```
 
 ## 7. API 명세
 
@@ -321,8 +378,9 @@ Spring Action만 `actionPlan`에 포함됩니다.
 - `MockObjectPolicyClient`
   - `휴대폰`, `핸드폰`, `폰`: `ALLOWED`
   - `리모컨`: `ALLOWED`
-  - `약`, `알약`, `진통제`: `DANGEROUS`
-  - `노트북`: `matchedObject = null`
+  - `약`, `알약`, `진통제`, `수면제`: `BLOCKED`
+  - `칼`, `가위`, `유리컵`, `노트북`: `BLOCKED` 또는 `RESTRICTED`
+  - 등록되지 않은 물건: `matchedObject = null`
 - `MockWebSearchClient`
   - 정보성 요청에 대한 테스트 응답 반환
 

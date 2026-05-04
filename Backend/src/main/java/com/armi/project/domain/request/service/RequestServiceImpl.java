@@ -1,0 +1,50 @@
+package com.armi.project.domain.request.service;
+
+import java.util.Set;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.armi.project.domain.request.entity.Request;
+import com.armi.project.domain.request.entity.RequestStatus;
+import com.armi.project.domain.request.repository.RequestRepository;
+
+import lombok.RequiredArgsConstructor;
+
+@Service
+@RequiredArgsConstructor
+public class RequestServiceImpl implements RequestService {
+
+	private static final Set<RequestStatus> ACTIVE_STATUSES = Set.of(
+		RequestStatus.AI_PROCESSING,
+		RequestStatus.PARSED,
+		RequestStatus.ACTION_PLANNED
+	);
+
+	private final RequestRepository requestRepository;
+
+	@Override
+	@Transactional
+	public Request createRequest(Long sessionId, Long patientId) {
+		return requestRepository.save(Request.create(sessionId, patientId));
+	}
+
+	@Override
+	@Transactional
+	public Request changeStatus(Request request, RequestStatus status) {
+		request.changeStatus(status);
+		return requestRepository.save(request);
+	}
+
+	@Override
+	@Transactional
+	public Request failRequest(Request request) {
+		return changeStatus(request, RequestStatus.FAILED);
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public boolean hasActiveRequestByPatient(Long patientId) {
+		return requestRepository.existsByPatientIdAndRequestStatusIn(patientId, ACTIVE_STATUSES);
+	}
+}

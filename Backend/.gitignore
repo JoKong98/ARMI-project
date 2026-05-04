@@ -33,3 +33,7 @@ CLAUDE.md
 *.log
 application-local.yml
 application-local.yaml
+
+# Aiden - setting
+bin
+backend-docs

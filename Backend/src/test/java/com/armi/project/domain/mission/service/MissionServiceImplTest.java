@@ -1,0 +1,130 @@
+package com.armi.project.domain.mission.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.util.ReflectionTestUtils.setField;
+
+import java.util.Optional;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import com.armi.project.common.exception.BusinessException;
+import com.armi.project.domain.mission.entity.InputType;
+import com.armi.project.domain.mission.entity.Intent;
+import com.armi.project.domain.mission.entity.Mission;
+import com.armi.project.domain.mission.entity.MissionStatus;
+import com.armi.project.domain.mission.entity.TaskType;
+import com.armi.project.domain.mission.exception.MissionErrorCode;
+import com.armi.project.domain.mission.repository.MissionRepository;
+
+@ExtendWith(MockitoExtension.class)
+class MissionServiceImplTest {
+
+	@Mock
+	private MissionRepository missionRepository;
+
+	@InjectMocks
+	private MissionServiceImpl missionService;
+
+	@Test
+	@DisplayName("Creates mission with RECEIVED status")
+	void createMission_success() {
+		Mission mission = createMission(1L);
+
+		when(missionRepository.save(any(Mission.class))).thenReturn(mission);
+
+		Mission result = missionService.createMission(
+			7001L,
+			3001L,
+			TaskType.ROBOT_ACTION,
+			Intent.DELIVER_OBJECT,
+			InputType.VOICE
+		);
+
+		assertThat(result.getMissionId()).isEqualTo(1L);
+	}
+
+	@Test
+	@DisplayName("Creates Agent Plan mission as UNKNOWN")
+	void createAgentPlanMission_success() {
+		Mission mission = createAgentPlanMission(1L);
+
+		when(missionRepository.save(any(Mission.class))).thenReturn(mission);
+
+		Mission result = missionService.createAgentPlanMission(7001L, 3001L, InputType.VOICE);
+
+		assertThat(result.getMissionId()).isEqualTo(1L);
+		assertThat(result.getTaskType()).isEqualTo(TaskType.UNKNOWN);
+		assertThat(result.getIntent()).isEqualTo(Intent.UNKNOWN);
+		assertThat(result.getInputType()).isEqualTo(InputType.VOICE);
+		assertThat(result.getMissionStatus()).isEqualTo(MissionStatus.RECEIVED);
+	}
+
+	@Test
+	@DisplayName("Changes mission status to AI_PROCESSING")
+	void changeStatus_toAiProcessing_success() {
+		Mission mission = createAgentPlanMission(1L);
+
+		when(missionRepository.save(mission)).thenReturn(mission);
+
+		Mission result = missionService.changeStatus(mission, MissionStatus.AI_PROCESSING);
+
+		assertThat(result.getMissionStatus()).isEqualTo(MissionStatus.AI_PROCESSING);
+	}
+
+	@Test
+	@DisplayName("Fails Agent mission from AI_PROCESSING")
+	void failMission_fromAiProcessing_success() {
+		Mission mission = createAgentPlanMission(1L);
+		mission.changeStatus(MissionStatus.AI_PROCESSING);
+
+		when(missionRepository.save(mission)).thenReturn(mission);
+
+		Mission result = missionService.failMission(mission, "Agent Plan failed");
+
+		assertThat(result.getMissionStatus()).isEqualTo(MissionStatus.FAILED);
+		assertThat(result.getFailReason()).isEqualTo("Agent Plan failed");
+	}
+
+	@Test
+	@DisplayName("Gets mission by mission ID")
+	void getMission_success() {
+		Mission mission = createMission(1L);
+
+		when(missionRepository.findById(1L)).thenReturn(Optional.of(mission));
+
+		Mission result = missionService.getMission(1L);
+
+		assertThat(result.getMissionId()).isEqualTo(1L);
+	}
+
+	@Test
+	@DisplayName("Throws MISSION_NOT_FOUND when mission does not exist")
+	void getMission_notFound() {
+		when(missionRepository.findById(999L)).thenReturn(Optional.empty());
+
+		assertThatThrownBy(() -> missionService.getMission(999L))
+			.isInstanceOf(BusinessException.class)
+			.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
+				.isEqualTo(MissionErrorCode.MISSION_NOT_FOUND));
+	}
+
+	private Mission createMission(Long missionId) {
+		Mission mission = Mission.create(7001L, 3001L, TaskType.ROBOT_ACTION, Intent.DELIVER_OBJECT, InputType.VOICE);
+		setField(mission, "missionId", missionId);
+		return mission;
+	}
+
+	private Mission createAgentPlanMission(Long missionId) {
+		Mission mission = Mission.create(7001L, 3001L, TaskType.UNKNOWN, Intent.UNKNOWN, InputType.VOICE);
+		setField(mission, "missionId", missionId);
+		return mission;
+	}
+}

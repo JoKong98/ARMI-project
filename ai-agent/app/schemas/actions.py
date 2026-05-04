@@ -12,9 +12,13 @@ class RetryPolicy(CamelModel):
 
 
 class ActionPlanItem(CamelModel):
+    action_id: str
     action_type: ActionType
     action_category: ActionCategory
     execution_mode: ExecutionMode
     payload_ref: PayloadRef
-    timeout_ms: int | None = Field(default=None, ge=0)
-    retry_policy: RetryPolicy | None = None
+    required: bool
+    timeout_ms: int = Field(ge=0)
+    retry_policy: RetryPolicy
+    idempotency_key: str
+    audit_log_required: bool

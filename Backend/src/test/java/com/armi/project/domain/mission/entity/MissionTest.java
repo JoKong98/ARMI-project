@@ -1,7 +1,7 @@
 package com.armi.project.domain.mission.entity;
 
 import com.armi.project.common.exception.BusinessException;
-import com.armi.project.common.exception.MissionErrorCode;
+import com.armi.project.domain.mission.exception.MissionErrorCode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -104,6 +104,16 @@ class MissionTest {
 	void create_initialStatus_isReceived() {
 		Mission mission = createMission();
 
+		assertThat(mission.getMissionStatus()).isEqualTo(MissionStatus.RECEIVED);
+	}
+
+	@Test
+	@DisplayName("UNKNOWN 작업 유형과 UNKNOWN 의도로 Mission을 생성할 수 있다")
+	void create_unknownTaskTypeAndIntent_success() {
+		Mission mission = Mission.create(1L, 1L, TaskType.UNKNOWN, Intent.UNKNOWN, InputType.VOICE);
+
+		assertThat(mission.getTaskType()).isEqualTo(TaskType.UNKNOWN);
+		assertThat(mission.getIntent()).isEqualTo(Intent.UNKNOWN);
 		assertThat(mission.getMissionStatus()).isEqualTo(MissionStatus.RECEIVED);
 	}
 }
