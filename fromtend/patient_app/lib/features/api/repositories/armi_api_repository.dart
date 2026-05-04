@@ -1,6 +1,8 @@
 import '../models/armi_api_models.dart';
 
 abstract class ArmiApiRepository {
+  Future<TabletSetupAuthResDto> setupTabletAuth(TabletSetupAuthReqDto request);
+
   Future<ArmiHomeSnapshotDto> fetchHomeSnapshot(String tabletId);
 
   Future<CreatePatientRequestResDto> createPatientRequest({

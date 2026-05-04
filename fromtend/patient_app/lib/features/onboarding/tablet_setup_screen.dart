@@ -5,6 +5,10 @@ import 'package:flutter/material.dart';
 import '../../constants/armi_avatar_state.dart';
 import '../../theme/armi_colors.dart';
 import '../../widgets/armi_avatar_webview.dart';
+import '../api/armi_api_exception.dart';
+import '../api/armi_tablet_session_store.dart';
+import '../api/models/tablet_setup_auth_dto.dart';
+import '../api/repositories/spring_armi_api_repository.dart';
 import 'armi_welcome_screen.dart';
 import 'toss_page_route.dart';
 
@@ -67,18 +71,22 @@ class _TabletSetupScreenState extends State<TabletSetupScreen>
     super.dispose();
   }
 
+  final _repo = SpringArmiApiRepository();
+
   Future<void> _submit() async {
     final tabletId = _tabletIdCtrl.text.trim();
     final setupPassword = _setupPasswordCtrl.text.trim();
 
     if (tabletId.isEmpty || setupPassword.isEmpty) {
       await _avatarKey.currentState?.setAvatarState(ArmiAvatarState.confused);
-
       setState(() {
         _errorText = '태블릿 ID와 설치 비밀번호를 모두 입력해 주세요.';
       });
       return;
     }
+
+    // context는 async gap 이전에 캡처한다
+    final navigator = Navigator.of(context);
 
     setState(() {
       _isLoading = true;
@@ -88,32 +96,31 @@ class _TabletSetupScreenState extends State<TabletSetupScreen>
     await _avatarKey.currentState?.setAvatarState(ArmiAvatarState.thinking);
 
     try {
-      // TODO: 실제 API 연결 시 아래 delay를 태블릿 인증 API 호출로 교체
-      //
-      // POST /api/v1/tablets/auth/setup
-      // {
-      //   "tabletId": tabletId,
-      //   "setupPassword": setupPassword
-      // }
-
-      await Future<void>.delayed(const Duration(milliseconds: 900));
-
-      // 임시 테스트용 실패 조건
-      // 실제 API 연결 후에는 서버의 401/403 응답에서 catch로 떨어지게 하면 됨.
-      if (tabletId != 'TAB-001' || setupPassword != 'hospital-setup-password') {
-        throw Exception('Invalid tablet setup credentials');
-      }
-
-      if (!context.mounted) return;
-
-      Navigator.of(context).pushReplacement(
-        TossPageRoute(page: const ArmiWelcomeScreen()),
+      final result = await _repo.setupTabletAuth(
+        TabletSetupAuthReqDto(
+          tabletId: tabletId,
+          setupPassword: setupPassword,
+        ),
       );
-    } catch (e) {
-      await _avatarKey.currentState?.setAvatarState(ArmiAvatarState.confused);
+
+      ArmiTabletSessionStore.save(result);
 
       if (!mounted) return;
 
+      navigator.pushReplacement(
+        TossPageRoute(page: const ArmiWelcomeScreen()),
+      );
+    } on ArmiApiException catch (e) {
+      await _avatarKey.currentState?.setAvatarState(ArmiAvatarState.confused);
+      if (!mounted) return;
+      setState(() {
+        _errorText = e.statusCode == 0
+            ? e.message
+            : '태블릿 ID 또는 설치 비밀번호가 올바르지 않습니다.';
+      });
+    } catch (_) {
+      await _avatarKey.currentState?.setAvatarState(ArmiAvatarState.confused);
+      if (!mounted) return;
       setState(() {
         _errorText = '태블릿 ID 또는 설치 비밀번호가 올바르지 않습니다.';
       });

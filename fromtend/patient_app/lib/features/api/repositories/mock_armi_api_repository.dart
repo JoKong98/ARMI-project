@@ -31,6 +31,26 @@ class MockArmiApiRepository implements ArmiApiRepository {
   final Map<int, _MissionSeed> _missionSeeds = {};
 
   @override
+  Future<TabletSetupAuthResDto> setupTabletAuth(
+    TabletSetupAuthReqDto request,
+  ) async {
+    await Future<void>.delayed(const Duration(milliseconds: 600));
+    if (request.tabletId != _tabletId ||
+        request.setupPassword != 'hospital-setup-password') {
+      throw Exception('Invalid tablet setup credentials');
+    }
+    return TabletSetupAuthResDto(
+      tabletId: _tabletId,
+      patientId: _patientId,
+      bedStationId: _bedStationId,
+      robotId: _robotId,
+      accessToken: 'mock-access-token',
+      tokenType: 'Bearer',
+      expiresIn: 86400,
+    );
+  }
+
+  @override
   Future<ArmiHomeSnapshotDto> fetchHomeSnapshot(String tabletId) async {
     await Future<void>.delayed(const Duration(milliseconds: 400));
     return ArmiHomeSnapshotDto(
