@@ -14,15 +14,44 @@ class ContextClient(Protocol):
 
 class MockContextClient:
     async def get_recent_context(self, payload: dict[str, Any]) -> dict[str, Any]:
+        history = [
+            {
+                "speaker": "USER",
+                "text": "아까 리모컨 어디 있어?",
+                "createdAt": "2026-04-24T09:58:00+09:00",
+            }
+        ][: payload.get("contextWindowSize", 5)]
         return {
             "success": True,
-            "recentContext": [
-                {
-                    "role": "user",
-                    "text": "아까 리모컨 어디 있어?",
-                    "timestamp": "2026-04-24T09:58:00+09:00",
-                }
-            ][: payload.get("contextWindowSize", 5)],
+            "data": {
+                "requestId": payload.get("requestId"),
+                "sessionId": payload.get("sessionId"),
+                "tabletId": payload.get("tabletId"),
+                "patientId": payload.get("patientId"),
+                "conversationHistory": history,
+                "activeMission": {
+                    "hasActiveMission": False,
+                    "missionId": None,
+                    "taskType": None,
+                    "intent": None,
+                    "missionStatus": None,
+                    "requestedTarget": None,
+                },
+                "activeNurseCall": {
+                    "hasActiveNurseCall": False,
+                    "nurseCallId": None,
+                    "nurseCallStatus": None,
+                    "priority": None,
+                },
+                "tabletRuntime": {
+                    "hasActiveSession": True,
+                    "hasActiveMission": False,
+                    "hasActiveNurseCall": False,
+                    "robotId": "ROBOT-01",
+                    "bedStationId": payload.get("metadata", {}).get("bedStationId"),
+                    "updatedAt": "2026-04-24T10:30:00+09:00",
+                },
+            },
             "error": None,
         }
 

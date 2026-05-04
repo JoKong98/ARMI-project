@@ -28,6 +28,19 @@ def validate_object_policy_response(
 
     matched_object = get_matched_object(policy_response)
     if matched_object is None:
+        error = policy_response.get("error")
+        has_lookup_error = (
+            isinstance(error, dict)
+            and error.get("code")
+            and error.get("code") != "OBJECT_NOT_REGISTERED"
+        )
+        if has_lookup_error:
+            return ObjectPolicyValidationResult(
+                status=AgentStateStatus.FALLBACK,
+                validation="LOOKUP_FAILED",
+                error_code=str(error.get("code")),
+                error_message=str(error.get("message") or error.get("code")),
+            )
         return ObjectPolicyValidationResult(
             status=AgentStateStatus.FALLBACK,
             validation="NOT_REGISTERED",
@@ -35,7 +48,9 @@ def validate_object_policy_response(
             error_message="등록된 전달 가능 물품인지 확인이 필요합니다.",
         )
 
-    if matched_object.get("policy") == "DANGEROUS":
+    policy = matched_object.get("policy")
+    handover_allowed = matched_object.get("handoverAllowed")
+    if policy in {"DANGEROUS", "BLOCKED", "RESTRICTED"} or handover_allowed is False:
         return ObjectPolicyValidationResult(
             status=AgentStateStatus.POLICY_BLOCKED,
             validation="DANGEROUS",
@@ -44,7 +59,7 @@ def validate_object_policy_response(
             matched_object=matched_object,
         )
 
-    if matched_object.get("policy") == "ALLOWED":
+    if policy == "ALLOWED" and handover_allowed is not False:
         return ObjectPolicyValidationResult(
             status=AgentStateStatus.SUCCESS,
             validation="ALLOWED",
@@ -61,7 +76,16 @@ def validate_object_policy_response(
 
 
 def get_matched_object(policy_response: dict[str, Any]) -> dict[str, Any] | None:
-    return policy_response.get("matchedObject") or policy_response.get("matched_object")
+    data = get_policy_data(policy_response)
+    matched_object = data.get("matchedObject") or data.get("matched_object")
+    return matched_object if isinstance(matched_object, dict) else None
+
+
+def get_policy_data(policy_response: dict[str, Any]) -> dict[str, Any]:
+    data = policy_response.get("data")
+    if isinstance(data, dict):
+        return data
+    return policy_response
 
 
 def is_allowed(policy_response: dict[str, Any]) -> bool:
