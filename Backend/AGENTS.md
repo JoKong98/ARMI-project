@@ -106,6 +106,9 @@ Control PC, Redis runtime, WebSocket realtime 연동 작업이면 추가로 읽�
 
 - `.codex.local/12-b-runtime-controlpc-check.md`
 - `.codex.local/13-b-runtime-controlpc-implementation-order.md`
+- `.codex.local/14-spring-action-contract.md`
+- `.codex.local/15-agent-api-contract.md`
+- `.codex.local/16-controlpc-grpc-contract.md`
 
 ### REST API / Internal API / WebSocket / gRPC
 
@@ -118,6 +121,9 @@ WebSocket realtime, Redis runtime store, Control PC gRPC/protobuf 구현 작업�
 
 - `.codex.local/12-b-runtime-controlpc-check.md`
 - `.codex.local/13-b-runtime-controlpc-implementation-order.md`
+- `.codex.local/14-spring-action-contract.md`
+- `.codex.local/15-agent-api-contract.md`
+- `.codex.local/16-controlpc-grpc-contract.md`
 
 ### 서비스 범위 / MVP 판단 / 안전 정책
 
