@@ -30,7 +30,7 @@ def test_agent_plan_accepts_text_alias_for_dev_smoke_test() -> None:
             "requestId": "REQ-TEST-001",
             "sessionId": "SESSION-TEST-001",
             "patientId": "PATIENT-TEST-001",
-            "text": "hello",
+            "text": "테스트 요청",
         },
     )
 
@@ -40,6 +40,10 @@ def test_agent_plan_accepts_text_alias_for_dev_smoke_test() -> None:
     assert body["data"]["requestId"] == "REQ-TEST-001"
     assert body["data"]["sessionId"] == "SESSION-TEST-001"
     assert body["data"]["patientId"] == "PATIENT-TEST-001"
+    assert body["data"]["agentState"] == "SUCCESS"
+    assert body["data"]["taskType"] == "SMALL_TALK"
+    assert body["data"]["intent"] == "SMALL_TALK"
+    assert body["data"]["responseText"]
 
 
 def test_agent_plan_returns_contract_on_internal_error() -> None:
@@ -62,7 +66,10 @@ def test_agent_plan_returns_contract_on_internal_error() -> None:
     assert all(value is None for value in data["payload"].values())
     assert data["error"]["code"] == "AGENT_INTERNAL_ERROR"
     assert data["loopMeta"]["finalReason"] == "ERROR"
-    assert data["responseText"]
+    assert data["responseText"] == (
+        "요청을 처리하는 중 문제가 발생했어요. "
+        "잠시 후 다시 요청하시거나 의료진에게 말씀해주세요."
+    )
 
 
 class FailingGraph:

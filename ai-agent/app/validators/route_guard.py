@@ -47,7 +47,15 @@ INFO_KEYWORDS = ("날씨", "뉴스", "오늘 날짜", "날짜", "시간", "정�
 INFO_REQUEST_KEYWORDS = ("알려", "말해", "검색", "뭐야", "뭔지", "몇 시", "몇시", "며칠")
 CURRENT_TIME_KEYWORDS = ("지금 몇 시", "지금 몇시", "몇 시야", "몇시야", "현재 시간")
 CURRENT_DATE_KEYWORDS = ("오늘 날짜", "오늘 며칠", "며칠이야", "무슨 날짜")
-SMALL_TALK_KEYWORDS = ("심심해", "답답해", "이야기하자", "얘기하자", "대화하자", "말동무")
+SMALL_TALK_KEYWORDS = (
+    "심심해",
+    "답답해",
+    "이야기하자",
+    "얘기하자",
+    "대화하자",
+    "말동무",
+    "테스트 요청",
+)
 CONTEXT_REFERENCE_KEYWORDS = (
     "그거",
     "저거",

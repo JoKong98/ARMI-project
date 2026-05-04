@@ -72,7 +72,7 @@ def _internal_error_response(request_body: AgentPlanRequest) -> AgentPlanRespons
                 "confirmation_question": None,
                 "response_text": (
                     "요청을 처리하는 중 문제가 발생했어요. "
-                    "잠시 후 다시 요청하시거나 의료진에게 말씀해 주세요."
+                    "잠시 후 다시 요청하시거나 의료진에게 말씀해주세요."
                 ),
                 "action_plan": [],
                 "payload": empty_payload(),
