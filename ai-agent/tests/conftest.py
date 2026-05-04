@@ -30,7 +30,14 @@ class LocalTestClient:
     def get(self, path: str, *args: Any, **kwargs: Any) -> LocalResponse:
         del args, kwargs
         if path == "/health":
-            return LocalResponse(200, {"status": "ok", "service": "care-agent"})
+            return LocalResponse(
+                200,
+                {
+                    "status": "UP",
+                    "service": "agent",
+                    "graphReady": getattr(self.app.state, "agent_graph", None) is not None,
+                },
+            )
         return LocalResponse(404, {"detail": "Not Found"})
 
     def post(
@@ -41,12 +48,12 @@ class LocalTestClient:
         **kwargs: Any,
     ) -> LocalResponse:
         del kwargs
-        if path != "/internal/api/v1/agent/plan":
+        if path not in {"/internal/api/v1/agent/plan", "/agent/plan"}:
             return LocalResponse(404, {"detail": "Not Found"})
 
         from app.api.routes_agent import _internal_error_response
-        from app.core.state import initial_agent_state
-        from app.schemas.api import AgentPlanRequest, response_from_state
+        from app.schemas.api import AgentPlanRequest
+        from app.services.agent_plan_service import run_agent_plan
 
         try:
             request_body = AgentPlanRequest.model_validate(json or {})
@@ -54,8 +61,10 @@ class LocalTestClient:
             return LocalResponse(422, {"detail": str(exc)})
 
         try:
-            state = self.app.state.agent_graph.invoke(initial_agent_state(request_body))
-            body = response_from_state(state).model_dump(mode="json", by_alias=True)
+            body = run_agent_plan(request_body, self.app.state.agent_graph).model_dump(
+                mode="json",
+                by_alias=True,
+            )
         except Exception:
             body = _internal_error_response(request_body).model_dump(mode="json", by_alias=True)
         return LocalResponse(200, body)
