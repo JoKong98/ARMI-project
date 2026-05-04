@@ -12,9 +12,11 @@ import com.armi.project.common.security.jwt.JwtAuthenticationPrincipal;
 import com.armi.project.domain.session.dto.response.SessionMessagesResponse;
 import com.armi.project.domain.session.facade.SessionMessagesFacade;
 
+import com.armi.project.common.response.ErrorResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.ExampleObject;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -63,19 +65,23 @@ public class SessionMessagesController {
 		),
 		@io.swagger.v3.oas.annotations.responses.ApiResponse(
 			responseCode = "401",
-			description = "인증 정보 없음 또는 유효하지 않은 토큰"
+			description = "인증 정보 없음 또는 유효하지 않은 토큰",
+			content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))
 		),
 		@io.swagger.v3.oas.annotations.responses.ApiResponse(
 			responseCode = "403",
-			description = "세션 접근 권한 없음"
+			description = "세션 접근 권한 없음",
+			content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))
 		),
 		@io.swagger.v3.oas.annotations.responses.ApiResponse(
 			responseCode = "404",
-			description = "세션을 찾을 수 없음"
+			description = "세션을 찾을 수 없음",
+			content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))
 		),
 		@io.swagger.v3.oas.annotations.responses.ApiResponse(
 			responseCode = "503",
-			description = "대화 이력 조회 불가"
+			description = "대화 이력 조회 불가",
+			content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))
 		)
 	})
 	public ResponseEntity<ApiResponse<SessionMessagesResponse>> getSessionMessages(

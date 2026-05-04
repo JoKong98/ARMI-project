@@ -14,9 +14,11 @@ import com.armi.project.domain.tablet.dto.request.VoiceRegistrationCompleteReque
 import com.armi.project.domain.tablet.dto.response.VoiceRegistrationCompleteResponse;
 import com.armi.project.domain.tablet.facade.TabletVoiceRegistrationFacade;
 
+import com.armi.project.common.response.ErrorResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.ExampleObject;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -53,23 +55,28 @@ public class TabletVoiceRegistrationController {
 		),
 		@io.swagger.v3.oas.annotations.responses.ApiResponse(
 			responseCode = "400",
-			description = "voiceRegistered is false or missing"
+			description = "voiceRegistered is false or missing",
+			content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))
 		),
 		@io.swagger.v3.oas.annotations.responses.ApiResponse(
 			responseCode = "401",
-			description = "Authentication is missing or invalid"
+			description = "Authentication is missing or invalid",
+			content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))
 		),
 		@io.swagger.v3.oas.annotations.responses.ApiResponse(
 			responseCode = "403",
-			description = "Authenticated tablet does not match path tabletId"
+			description = "Authenticated tablet does not match path tabletId",
+			content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))
 		),
 		@io.swagger.v3.oas.annotations.responses.ApiResponse(
 			responseCode = "404",
-			description = "Tablet or patient mapping not found"
+			description = "Tablet or patient mapping not found",
+			content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))
 		),
 		@io.swagger.v3.oas.annotations.responses.ApiResponse(
 			responseCode = "409",
-			description = "Voice is already registered"
+			description = "Voice is already registered",
+			content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))
 		)
 	})
 	public ResponseEntity<ApiResponse<VoiceRegistrationCompleteResponse>> completeVoiceRegistration(
