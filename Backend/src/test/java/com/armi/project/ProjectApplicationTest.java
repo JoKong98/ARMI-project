@@ -1,6 +1,15 @@
 package com.armi.project;
 
+import com.armi.project.domain.chatmessage.repository.ChatMessageRepository;
 import com.armi.project.domain.bedstation.repository.BedStationRepository;
+import com.armi.project.domain.mission.repository.MissionRepository;
+import com.armi.project.domain.nursecall.repository.NurseCallRepository;
+import com.armi.project.domain.patientinquiry.repository.PatientInquiryRepository;
+import com.armi.project.domain.patient.repository.PatientRepository;
+import com.armi.project.domain.prohibiteditem.repository.ProhibitedItemRepository;
+import com.armi.project.domain.request.repository.RequestRepository;
+import com.armi.project.domain.robot.repository.RobotRepository;
+import com.armi.project.domain.session.repository.SessionRepository;
 import com.armi.project.domain.tablet.repository.TabletRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -16,6 +25,33 @@ class ProjectApplicationTest {
 
 	@MockitoBean
 	BedStationRepository bedStationRepository;
+
+	@MockitoBean
+	MissionRepository missionRepository;
+
+	@MockitoBean
+	NurseCallRepository nurseCallRepository;
+
+	@MockitoBean
+	PatientRepository patientRepository;
+
+	@MockitoBean
+	RobotRepository robotRepository;
+
+	@MockitoBean
+	SessionRepository sessionRepository;
+
+	@MockitoBean
+	ChatMessageRepository chatMessageRepository;
+
+	@MockitoBean
+	PatientInquiryRepository patientInquiryRepository;
+
+	@MockitoBean
+	RequestRepository requestRepository;
+
+	@MockitoBean
+	ProhibitedItemRepository prohibitedItemRepository;
 
 	@Test
 	void contextLoads() {

@@ -1,0 +1,79 @@
+package com.armi.project.domain.tablet.facade;
+
+import org.springframework.stereotype.Component;
+
+import com.armi.project.common.exception.BusinessException;
+import com.armi.project.common.exception.RequestErrorCode;
+import com.armi.project.common.security.jwt.JwtAuthenticationPrincipal;
+import com.armi.project.domain.bedstation.dto.response.BedStationHomeContext;
+import com.armi.project.domain.bedstation.service.BedStationService;
+import com.armi.project.domain.chatmessage.entity.ChatMessage;
+import com.armi.project.domain.chatmessage.service.ChatMessageService;
+import com.armi.project.domain.mission.service.MissionService;
+import com.armi.project.domain.patient.service.PatientService;
+import com.armi.project.domain.request.entity.Request;
+import com.armi.project.domain.request.service.RequestService;
+import com.armi.project.domain.session.entity.Session;
+import com.armi.project.domain.session.service.SessionService;
+import com.armi.project.domain.tablet.converter.TabletRequestConverter;
+import com.armi.project.domain.tablet.dto.request.PatientRequestCreateRequest;
+import com.armi.project.domain.tablet.dto.response.PatientRequestCreateResponse;
+import com.armi.project.domain.tablet.exception.TabletErrorCode;
+import com.armi.project.domain.tablet.service.TabletService;
+
+import lombok.RequiredArgsConstructor;
+
+@Component
+@RequiredArgsConstructor
+public class TabletRequestFacade {
+
+	private final TabletService tabletService;
+	private final BedStationService bedStationService;
+	private final PatientService patientService;
+	private final SessionService sessionService;
+	private final RequestService requestService;
+	private final MissionService missionService;
+	private final ChatMessageService chatMessageService;
+	private final TabletRequestConverter tabletRequestConverter;
+
+	public PatientRequestCreateResponse createRequest(
+		String tabletId,
+		PatientRequestCreateRequest request,
+		JwtAuthenticationPrincipal principal
+	) {
+		validateTabletAccess(tabletId, principal);
+
+		tabletService.getActiveTablet(tabletId);
+
+		BedStationHomeContext ctx = bedStationService.getHomeContextByTabletId(tabletId);
+
+		patientService.validateAdmittedStatus(ctx.patientId());
+
+		Session session = sessionService.getOrCreateSession(ctx.patientId(), tabletId, ctx.bedStationId());
+
+		if (requestService.hasActiveRequestByPatient(ctx.patientId())) {
+			throw new BusinessException(RequestErrorCode.REQUEST_ALREADY_IN_PROGRESS);
+		}
+
+		if (missionService.hasActiveMission(session.getSessionId())) {
+			throw new BusinessException(RequestErrorCode.MISSION_ALREADY_IN_PROGRESS);
+		}
+
+		Request newRequest = requestService.createRequest(session.getSessionId(), ctx.patientId());
+
+		ChatMessage chatMessage = chatMessageService.createUserMessage(
+			newRequest.getRequestId(),
+			session.getSessionId(),
+			ctx.patientId(),
+			request.utterance()
+		);
+
+		return tabletRequestConverter.toResponse(newRequest, session, chatMessage);
+	}
+
+	private void validateTabletAccess(String tabletId, JwtAuthenticationPrincipal principal) {
+		if (principal == null || principal.tabletId() == null || !principal.tabletId().equals(tabletId)) {
+			throw new BusinessException(TabletErrorCode.TABLET_ACCESS_DENIED);
+		}
+	}
+}

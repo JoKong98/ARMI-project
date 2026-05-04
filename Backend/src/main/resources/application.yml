@@ -19,11 +19,15 @@ server:
   forward-headers-strategy: framework
 
 app:
+  swagger:
+    local-url: http://localhost:8080
+    prod-url: ${SWAGGER_PROD_URL:}
   security:
     public-paths:
       - /error
       - /actuator/health
       - /actuator/health/**
+      - /swagger-ui.html
       - /swagger-ui/**
       - /v3/api-docs
       - /v3/api-docs/**
@@ -44,3 +48,8 @@ app:
     exposed-headers: []
     allow-credentials: true
     max-age: 3600
+  agent:
+    base-url: ${AGENT_BASE_URL:http://localhost:8000}
+    internal-token: ${AGENT_INTERNAL_TOKEN:local-internal-token}
+    connect-timeout: ${AGENT_CONNECT_TIMEOUT:2s}
+    read-timeout: ${AGENT_READ_TIMEOUT:5s}
