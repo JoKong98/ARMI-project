@@ -98,28 +98,6 @@ Bad:
 - 불필요한 로그 제거 및 메시지 포맷 개선
 ```
 
-## Jira Reference Rules
-
-Jira ticket 규칙:
-
-- `Ref. #` 접두어를 반드시 사용한다.
-- Jira issue 번호를 정확히 기재한다.
-- 본문과 한 줄 띄우고 작성한다.
-- 여러 ticket은 comma로 구분한다.
-
-Good:
-
-```text
-Ref. #S14P11A704-32, #S14P11A704-321
-```
-
-Bad:
-
-```text
-Ref. S14P11A704-32, S14P11A704-321
-#S14P11A704-32, #S14P11A704-321
-```
-
 ## PR Template
 
 ```markdown
