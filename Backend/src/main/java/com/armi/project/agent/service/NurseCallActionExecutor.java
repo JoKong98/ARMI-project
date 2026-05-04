@@ -10,8 +10,6 @@ import com.armi.project.agent.dto.response.AgentPlanResponse.PayloadRef;
 import com.armi.project.agent.dto.response.AgentPlanResponse.Urgency;
 import com.armi.project.agent.exception.AgentClientException;
 import com.armi.project.agent.exception.AgentClientFailureType;
-import com.armi.project.domain.mission.entity.Mission;
-import com.armi.project.domain.mission.service.MissionService;
 import com.armi.project.domain.nursecall.entity.NurseCall;
 import com.armi.project.domain.nursecall.entity.NurseCallPriority;
 import com.armi.project.domain.nursecall.service.NurseCallService;
@@ -22,7 +20,6 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class NurseCallActionExecutor implements AgentPlanActionExecutor {
 
-	private final MissionService missionService;
 	private final NurseCallService nurseCallService;
 
 	@Override
@@ -51,10 +48,9 @@ public class NurseCallActionExecutor implements AgentPlanActionExecutor {
 			);
 		}
 
-		Mission mission = missionService.findMissionByRequestId(payload.requestId())
-			.orElseThrow(() -> invalidResponse("TRIGGER_NURSE_CALL action mission does not exist."));
+		Long missionId = findLinkedMissionId(context);
 		NurseCall nurseCall = nurseCallService.createNurseCall(
-			mission.getMissionId(),
+			missionId,
 			payload.patientId(),
 			toPriority(payload.urgency())
 		);
@@ -103,6 +99,18 @@ public class NurseCallActionExecutor implements AgentPlanActionExecutor {
 			case HIGH -> NurseCallPriority.HIGH;
 			case NORMAL -> NurseCallPriority.NORMAL;
 		};
+	}
+
+	private Long findLinkedMissionId(AgentPlanActionExecutionContext context) {
+		// TODO: Link dependent actions by actionId when Agent payload provides an explicit source action reference.
+		String missionId = context.findLatestSuccessfulResult(ActionType.SAVE_REQUEST_MISSION)
+			.map(AgentPlanActionExecutionResult::resultRefId)
+			.orElseThrow(() -> invalidResponse("TRIGGER_NURSE_CALL action mission result does not exist."));
+		try {
+			return Long.valueOf(missionId);
+		} catch (NumberFormatException ex) {
+			throw invalidResponse("TRIGGER_NURSE_CALL action mission result is invalid.");
+		}
 	}
 
 	private void validateRequired(Object value, String fieldName) {

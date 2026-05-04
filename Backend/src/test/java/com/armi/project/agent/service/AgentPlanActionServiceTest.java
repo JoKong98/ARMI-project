@@ -1,7 +1,7 @@
 package com.armi.project.agent.service;
 
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -10,14 +10,13 @@ import static org.springframework.test.util.ReflectionTestUtils.setField;
 import java.util.List;
 import java.util.Map;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import com.armi.project.agent.dto.response.AgentPlanResponse;
 import com.armi.project.agent.dto.response.AgentPlanResponse.ActionCategory;
 import com.armi.project.agent.dto.response.AgentPlanResponse.ActionType;
 import com.armi.project.agent.dto.response.AgentPlanResponse.AgentPlanAction;
@@ -49,21 +48,17 @@ class AgentPlanActionServiceTest {
 	@Mock
 	private MissionService missionService;
 
-	private SaveRequestMissionActionExecutor saveRequestMissionActionExecutor;
-
-	private AgentPlanActionRouter agentPlanActionRouter;
-
 	private AgentPlanActionService agentPlanActionService;
 
-	@org.junit.jupiter.api.BeforeEach
+	@BeforeEach
 	void setUp() {
-		saveRequestMissionActionExecutor = new SaveRequestMissionActionExecutor(requestService, missionService);
-		agentPlanActionRouter = new AgentPlanActionRouter(List.of(saveRequestMissionActionExecutor));
-		agentPlanActionService = new AgentPlanActionService(agentPlanActionRouter);
+		SaveRequestMissionActionExecutor executor = new SaveRequestMissionActionExecutor(requestService, missionService);
+		AgentPlanActionRouter router = new AgentPlanActionRouter(List.of(executor));
+		agentPlanActionService = new AgentPlanActionService(router);
 	}
 
 	@Test
-	@DisplayName("SAVE_REQUEST_MISSION action을 requestRecordPayload 기반으로 실행한다")
+	@DisplayName("Executes SAVE_REQUEST_MISSION from requestRecordPayload")
 	void executeSaveRequestMission_success() {
 		Request request = createAiProcessingRequest();
 		AgentPlanData data = createData(
@@ -71,82 +66,58 @@ class AgentPlanActionServiceTest {
 			createRequestRecordPayload()
 		);
 
-		when(requestService.changeStatus(request, RequestStatus.PARSED)).thenAnswer(invocation -> {
-			request.changeStatus(RequestStatus.PARSED);
-			return request;
-		});
-		when(requestService.changeStatus(request, RequestStatus.ACTION_PLANNED)).thenAnswer(invocation -> {
-			request.changeStatus(RequestStatus.ACTION_PLANNED);
-			return request;
-		});
-		when(missionService.createMission(
-			7001L,
-			3001L,
-			TaskType.ROBOT_ACTION,
-			Intent.DELIVER_OBJECT,
-			InputType.VOICE
-		)).thenReturn(createMission());
+		stubMissionCreation(request);
 
 		agentPlanActionService.executeSaveRequestMission(
 			data,
 			new AgentPlanActionExecutionContext(request, InputType.VOICE)
 		);
 
-		verify(missionService).createMission(
-			7001L,
-			3001L,
-			TaskType.ROBOT_ACTION,
-			Intent.DELIVER_OBJECT,
-			InputType.VOICE
-		);
+		verifyMissionCreated();
 		verify(requestService).changeStatus(request, RequestStatus.PARSED);
 		verify(requestService).changeStatus(request, RequestStatus.ACTION_PLANNED);
 	}
 
 	@Test
-	@DisplayName("ActionPlan 전체 실행은 Router를 통해 순서대로 실행 결과를 반환한다")
+	@DisplayName("Executes all ActionPlan items and accumulates results in context")
 	void execute_routesAllActionsAndReturnsResults() {
 		Request request = createAiProcessingRequest();
+		AgentPlanActionExecutionContext context = new AgentPlanActionExecutionContext(request, InputType.VOICE);
 		AgentPlanData data = createData(
 			createSaveRequestMissionAction(PayloadRef.requestRecordPayload),
 			createRequestRecordPayload()
 		);
 
-		when(requestService.changeStatus(request, RequestStatus.PARSED)).thenAnswer(invocation -> {
-			request.changeStatus(RequestStatus.PARSED);
-			return request;
-		});
-		when(requestService.changeStatus(request, RequestStatus.ACTION_PLANNED)).thenAnswer(invocation -> {
-			request.changeStatus(RequestStatus.ACTION_PLANNED);
-			return request;
-		});
-		when(missionService.createMission(
-			7001L,
-			3001L,
-			TaskType.ROBOT_ACTION,
-			Intent.DELIVER_OBJECT,
-			InputType.VOICE
-		)).thenReturn(createMission());
+		stubMissionCreation(request);
 
-		List<AgentPlanActionExecutionResult> results = agentPlanActionService.execute(
-			data,
-			new AgentPlanActionExecutionContext(request, InputType.VOICE)
-		);
+		List<AgentPlanActionExecutionResult> results = agentPlanActionService.execute(data, context);
 
 		assertThat(results).hasSize(1);
 		assertThat(results.get(0).success()).isTrue();
 		assertThat(results.get(0).actionType()).isEqualTo(ActionType.SAVE_REQUEST_MISSION);
-		verify(missionService).createMission(
-			7001L,
-			3001L,
-			TaskType.ROBOT_ACTION,
-			Intent.DELIVER_OBJECT,
-			InputType.VOICE
-		);
+		assertThat(context.findLatestSuccessfulResult(ActionType.SAVE_REQUEST_MISSION)).contains(results.get(0));
+		verifyMissionCreated();
 	}
 
 	@Test
-	@DisplayName("SAVE_REQUEST_MISSION action이 없으면 실행하지 않는다")
+	@DisplayName("Throws AgentClientException when required action returns failure")
+	void execute_requiredActionFailure_throwsException() {
+		AgentPlanActionRouter router = new AgentPlanActionRouter(List.of(new FailureActionExecutor()));
+		AgentPlanActionService service = new AgentPlanActionService(router);
+		Request request = createAiProcessingRequest();
+		AgentPlanData data = createData(
+			createAction(ActionType.INVOKE_CONTROL_PC, PayloadRef.robotTaskPayload),
+			createRequestRecordPayload()
+		);
+
+		assertThatThrownBy(() -> service.execute(
+			data,
+			new AgentPlanActionExecutionContext(request, InputType.VOICE)
+		)).isInstanceOf(AgentClientException.class);
+	}
+
+	@Test
+	@DisplayName("Does nothing when SAVE_REQUEST_MISSION action is absent")
 	void executeSaveRequestMission_noAction_noop() {
 		Request request = createAiProcessingRequest();
 		AgentPlanData data = createData(
@@ -170,7 +141,7 @@ class AgentPlanActionServiceTest {
 	}
 
 	@Test
-	@DisplayName("SAVE_REQUEST_MISSION action의 payloadRef가 requestRecordPayload가 아니면 예외가 발생한다")
+	@DisplayName("Throws exception when SAVE_REQUEST_MISSION payloadRef is invalid")
 	void executeSaveRequestMission_invalidPayloadRef() {
 		Request request = createAiProcessingRequest();
 		AgentPlanData data = createData(
@@ -185,7 +156,7 @@ class AgentPlanActionServiceTest {
 	}
 
 	@Test
-	@DisplayName("requestRecordPayload가 없으면 예외가 발생한다")
+	@DisplayName("Throws exception when requestRecordPayload is missing")
 	void executeSaveRequestMission_missingPayload() {
 		Request request = createAiProcessingRequest();
 		AgentPlanData data = createData(
@@ -200,15 +171,15 @@ class AgentPlanActionServiceTest {
 	}
 
 	@Test
-	@DisplayName("requestRecordPayload 필수 필드가 없으면 예외가 발생한다")
+	@DisplayName("Throws exception when requestRecordPayload misses required field")
 	void executeSaveRequestMission_missingRequiredPayloadField() {
 		Request request = createAiProcessingRequest();
 		RequestRecordPayload payload = new RequestRecordPayload(
 			TaskType.ROBOT_ACTION,
 			Intent.DELIVER_OBJECT,
 			null,
-			"물 말고 주스",
-			"주스",
+			"bring water",
+			"water",
 			Urgency.NORMAL,
 			101L,
 			3001L,
@@ -226,6 +197,34 @@ class AgentPlanActionServiceTest {
 		)).isInstanceOf(AgentClientException.class);
 	}
 
+	private void stubMissionCreation(Request request) {
+		when(requestService.changeStatus(request, RequestStatus.PARSED)).thenAnswer(invocation -> {
+			request.changeStatus(RequestStatus.PARSED);
+			return request;
+		});
+		when(requestService.changeStatus(request, RequestStatus.ACTION_PLANNED)).thenAnswer(invocation -> {
+			request.changeStatus(RequestStatus.ACTION_PLANNED);
+			return request;
+		});
+		when(missionService.createMission(
+			7001L,
+			3001L,
+			TaskType.ROBOT_ACTION,
+			Intent.DELIVER_OBJECT,
+			InputType.VOICE
+		)).thenReturn(createMission());
+	}
+
+	private void verifyMissionCreated() {
+		verify(missionService).createMission(
+			7001L,
+			3001L,
+			TaskType.ROBOT_ACTION,
+			Intent.DELIVER_OBJECT,
+			InputType.VOICE
+		);
+	}
+
 	private AgentPlanData createData(AgentPlanAction action, RequestRecordPayload payload) {
 		return new AgentPlanData(
 			7001L,
@@ -237,14 +236,14 @@ class AgentPlanActionServiceTest {
 			Intent.DELIVER_OBJECT,
 			0.94,
 			Urgency.NORMAL,
-			"환자가 기존 물 요청을 주스로 변경해 달라고 요청했다.",
+			"Patient asked for water.",
 			false,
 			false,
 			null,
-			"알겠습니다. 물 대신 주스를 가져다드릴게요.",
+			"I will bring water.",
 			List.of(action),
 			new AgentPlanPayload(null, payload, null, null, null),
-			new AgentPlanLoopMeta(1, List.of(), "테스트", 10L),
+			new AgentPlanLoopMeta(1, List.of(), "done", 10L),
 			null
 		);
 	}
@@ -273,8 +272,8 @@ class AgentPlanActionServiceTest {
 			TaskType.ROBOT_ACTION,
 			Intent.DELIVER_OBJECT,
 			"DELIVER_OBJECT",
-			"물 말고 주스",
-			"주스",
+			"bring water",
+			"water",
 			Urgency.NORMAL,
 			101L,
 			3001L,
@@ -294,5 +293,32 @@ class AgentPlanActionServiceTest {
 		Mission mission = Mission.create(7001L, 3001L, TaskType.ROBOT_ACTION, Intent.DELIVER_OBJECT, InputType.VOICE);
 		setField(mission, "missionId", 9001L);
 		return mission;
+	}
+
+	private static class FailureActionExecutor implements AgentPlanActionExecutor {
+
+		@Override
+		public ActionType actionType() {
+			return ActionType.INVOKE_CONTROL_PC;
+		}
+
+		@Override
+		public PayloadRef payloadRef() {
+			return PayloadRef.robotTaskPayload;
+		}
+
+		@Override
+		public AgentPlanActionExecutionResult execute(
+			AgentPlanData data,
+			AgentPlanAction action,
+			AgentPlanActionExecutionContext context
+		) {
+			return AgentPlanActionExecutionResult.failure(
+				action.actionId(),
+				action.actionType(),
+				"CONTROL_PC_EXECUTOR_NOT_CONNECTED",
+				"Control PC executor is not connected."
+			);
+		}
 	}
 }

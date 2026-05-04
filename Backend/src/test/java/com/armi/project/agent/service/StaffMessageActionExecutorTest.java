@@ -8,7 +8,6 @@ import static org.springframework.test.util.ReflectionTestUtils.setField;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -31,9 +30,7 @@ import com.armi.project.agent.dto.response.AgentPlanResponse.Urgency;
 import com.armi.project.agent.exception.AgentClientException;
 import com.armi.project.domain.mission.entity.InputType;
 import com.armi.project.domain.mission.entity.Intent;
-import com.armi.project.domain.mission.entity.Mission;
 import com.armi.project.domain.mission.entity.TaskType;
-import com.armi.project.domain.mission.service.MissionService;
 import com.armi.project.domain.patientinquiry.entity.InquiryCategory;
 import com.armi.project.domain.patientinquiry.entity.PatientInquiry;
 import com.armi.project.domain.patientinquiry.service.PatientInquiryService;
@@ -44,32 +41,27 @@ import com.armi.project.domain.request.entity.RequestStatus;
 class StaffMessageActionExecutorTest {
 
 	@Mock
-	private MissionService missionService;
-
-	@Mock
 	private PatientInquiryService patientInquiryService;
 
 	@Test
 	@DisplayName("SAVE_STAFF_MESSAGE action creates patient inquiry from Agent payload")
 	void execute_success() {
-		StaffMessageActionExecutor executor = new StaffMessageActionExecutor(missionService, patientInquiryService);
-		Request request = createAiProcessingRequest();
-		Mission mission = createMission(5008L);
-		PatientInquiry patientInquiry = createPatientInquiry(3001L, mission.getMissionId());
+		StaffMessageActionExecutor executor = new StaffMessageActionExecutor(patientInquiryService);
+		AgentPlanActionExecutionContext context = createContextWithMissionResult();
+		PatientInquiry patientInquiry = createPatientInquiry(3001L, 5008L);
 
-		when(missionService.findMissionByRequestId(7001L)).thenReturn(Optional.of(mission));
 		when(patientInquiryService.createPatientInquiry(
 			5008L,
 			101L,
 			"I have a question.",
 			"I have a question.",
-			InquiryCategory.PATIENT_QUESTION
+			InquiryCategory.DISCOMFORT_REPORT
 		)).thenReturn(patientInquiry);
 
 		AgentPlanActionExecutionResult result = executor.execute(
-			createData(createStaffPayload("PATIENT_QUESTION", "I have a question.")),
+			createData(createStaffPayload("DISCOMFORT_REPORT", "ARM_DISCOMFORT", "I have a question.")),
 			createAction(),
-			new AgentPlanActionExecutionContext(request, InputType.VOICE)
+			context
 		);
 
 		assertThat(result.success()).isTrue();
@@ -80,36 +72,33 @@ class StaffMessageActionExecutorTest {
 			101L,
 			"I have a question.",
 			"I have a question.",
-			InquiryCategory.PATIENT_QUESTION
+			InquiryCategory.DISCOMFORT_REPORT
 		);
 	}
 
 	@Test
 	@DisplayName("SAVE_STAFF_MESSAGE action throws exception when category is invalid")
 	void execute_invalidCategory_throwsException() {
-		StaffMessageActionExecutor executor = new StaffMessageActionExecutor(missionService, patientInquiryService);
-		Request request = createAiProcessingRequest();
-		Mission mission = createMission(5008L);
-
-		when(missionService.findMissionByRequestId(7001L)).thenReturn(Optional.of(mission));
+		StaffMessageActionExecutor executor = new StaffMessageActionExecutor(patientInquiryService);
+		AgentPlanActionExecutionContext context = createContextWithMissionResult();
 
 		assertThatThrownBy(() -> executor.execute(
-			createData(createStaffPayload("UNKNOWN", "I have a question.")),
+			createData(createStaffPayload("UNKNOWN", "ARM_DISCOMFORT", "I have a question.")),
 			createAction(),
-			new AgentPlanActionExecutionContext(request, InputType.VOICE)
+			context
 		)).isInstanceOf(AgentClientException.class);
 	}
 
 	@Test
 	@DisplayName("SAVE_STAFF_MESSAGE action throws exception when payload is invalid")
 	void execute_invalidPayload_throwsException() {
-		StaffMessageActionExecutor executor = new StaffMessageActionExecutor(missionService, patientInquiryService);
-		Request request = createAiProcessingRequest();
+		StaffMessageActionExecutor executor = new StaffMessageActionExecutor(patientInquiryService);
+		AgentPlanActionExecutionContext context = createContextWithMissionResult();
 
 		assertThatThrownBy(() -> executor.execute(
-			createData(createStaffPayload("PATIENT_QUESTION", " ")),
+			createData(createStaffPayload("PATIENT_QUESTION", "ARM_DISCOMFORT", " ")),
 			createAction(),
-			new AgentPlanActionExecutionContext(request, InputType.VOICE)
+			context
 		)).isInstanceOf(AgentClientException.class);
 	}
 
@@ -151,11 +140,11 @@ class StaffMessageActionExecutorTest {
 		);
 	}
 
-	private StaffPayload createStaffPayload(String category, String content) {
+	private StaffPayload createStaffPayload(String messageType, String category, String content) {
 		return new StaffPayload(
 			TaskType.STAFF_MESSAGE,
 			Intent.SAVE_STAFF_MESSAGE,
-			category,
+			messageType,
 			category,
 			"I have a question.",
 			content,
@@ -177,10 +166,18 @@ class StaffMessageActionExecutorTest {
 		return request;
 	}
 
-	private Mission createMission(Long missionId) {
-		Mission mission = Mission.create(7001L, 3001L, TaskType.STAFF_MESSAGE, Intent.SAVE_STAFF_MESSAGE, InputType.VOICE);
-		setField(mission, "missionId", missionId);
-		return mission;
+	private AgentPlanActionExecutionContext createContextWithMissionResult() {
+		AgentPlanActionExecutionContext context = new AgentPlanActionExecutionContext(
+			createAiProcessingRequest(),
+			InputType.VOICE
+		);
+		context.addResult(AgentPlanActionExecutionResult.success(
+			"ACT-SAVE-001",
+			ActionType.SAVE_REQUEST_MISSION,
+			"5008",
+			"SAVE_REQUEST_MISSION action executed."
+		));
+		return context;
 	}
 
 	private PatientInquiry createPatientInquiry(Long patientInquiryId, Long missionId) {
@@ -189,7 +186,7 @@ class StaffMessageActionExecutorTest {
 			101L,
 			"I have a question.",
 			"I have a question.",
-			InquiryCategory.PATIENT_QUESTION
+			InquiryCategory.DISCOMFORT_REPORT
 		);
 		setField(patientInquiry, "patientInquiryId", patientInquiryId);
 		return patientInquiry;

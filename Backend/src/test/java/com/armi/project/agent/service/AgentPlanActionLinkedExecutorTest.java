@@ -7,7 +7,6 @@ import static org.springframework.test.util.ReflectionTestUtils.setField;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -29,9 +28,7 @@ import com.armi.project.agent.dto.response.AgentPlanResponse.SystemControlPayloa
 import com.armi.project.agent.dto.response.AgentPlanResponse.Urgency;
 import com.armi.project.domain.mission.entity.InputType;
 import com.armi.project.domain.mission.entity.Intent;
-import com.armi.project.domain.mission.entity.Mission;
 import com.armi.project.domain.mission.entity.TaskType;
-import com.armi.project.domain.mission.service.MissionService;
 import com.armi.project.domain.nursecall.entity.NurseCall;
 import com.armi.project.domain.nursecall.entity.NurseCallPriority;
 import com.armi.project.domain.nursecall.service.NurseCallService;
@@ -46,11 +43,9 @@ class AgentPlanActionLinkedExecutorTest {
 	@Test
 	@DisplayName("Router routes robot control, nurse call, and staff message executors")
 	void router_routesLinkedActionExecutors() {
-		MissionService missionService = mock(MissionService.class);
 		NurseCallService nurseCallService = mock(NurseCallService.class);
 		PatientInquiryService patientInquiryService = mock(PatientInquiryService.class);
 		when(nurseCallService.hasActiveNurseCall(101L)).thenReturn(false);
-		when(missionService.findMissionByRequestId(7001L)).thenReturn(Optional.of(createMission()));
 		when(nurseCallService.createNurseCall(5008L, 101L, NurseCallPriority.NORMAL))
 			.thenReturn(createNurseCall());
 		when(patientInquiryService.createPatientInquiry(
@@ -63,8 +58,8 @@ class AgentPlanActionLinkedExecutorTest {
 
 		AgentPlanActionRouter router = new AgentPlanActionRouter(List.of(
 			new RobotControlActionExecutor(),
-			new StaffMessageActionExecutor(missionService, patientInquiryService),
-			new NurseCallActionExecutor(missionService, nurseCallService)
+			new StaffMessageActionExecutor(patientInquiryService),
+			new NurseCallActionExecutor(nurseCallService)
 		));
 
 		assertThat(router.route(
@@ -199,13 +194,14 @@ class AgentPlanActionLinkedExecutorTest {
 		Request request = Request.create(3001L, 101L);
 		setField(request, "requestId", 7001L);
 		request.changeStatus(RequestStatus.AI_PROCESSING);
-		return new AgentPlanActionExecutionContext(request, InputType.VOICE);
-	}
-
-	private Mission createMission() {
-		Mission mission = Mission.create(7001L, 3001L, TaskType.NURSE_CALL, Intent.CALL_NURSE, InputType.VOICE);
-		setField(mission, "missionId", 5008L);
-		return mission;
+		AgentPlanActionExecutionContext context = new AgentPlanActionExecutionContext(request, InputType.VOICE);
+		context.addResult(AgentPlanActionExecutionResult.success(
+			"ACT-SAVE-001",
+			ActionType.SAVE_REQUEST_MISSION,
+			"5008",
+			"SAVE_REQUEST_MISSION action executed."
+		));
+		return context;
 	}
 
 	private NurseCall createNurseCall() {

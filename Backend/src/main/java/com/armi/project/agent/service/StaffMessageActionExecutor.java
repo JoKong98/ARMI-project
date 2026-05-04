@@ -9,8 +9,6 @@ import com.armi.project.agent.dto.response.AgentPlanResponse.PayloadRef;
 import com.armi.project.agent.dto.response.AgentPlanResponse.StaffPayload;
 import com.armi.project.agent.exception.AgentClientException;
 import com.armi.project.agent.exception.AgentClientFailureType;
-import com.armi.project.domain.mission.entity.Mission;
-import com.armi.project.domain.mission.service.MissionService;
 import com.armi.project.domain.patientinquiry.entity.InquiryCategory;
 import com.armi.project.domain.patientinquiry.entity.PatientInquiry;
 import com.armi.project.domain.patientinquiry.service.PatientInquiryService;
@@ -21,7 +19,6 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class StaffMessageActionExecutor implements AgentPlanActionExecutor {
 
-	private final MissionService missionService;
 	private final PatientInquiryService patientInquiryService;
 
 	@Override
@@ -41,14 +38,13 @@ public class StaffMessageActionExecutor implements AgentPlanActionExecutor {
 		AgentPlanActionExecutionContext context
 	) {
 		StaffPayload payload = validatePayload(data, action, context);
-		Mission mission = missionService.findMissionByRequestId(payload.requestId())
-			.orElseThrow(() -> invalidResponse("SAVE_STAFF_MESSAGE action mission does not exist."));
+		Long missionId = findLinkedMissionId(context);
 		PatientInquiry patientInquiry = patientInquiryService.createPatientInquiry(
-			mission.getMissionId(),
+			missionId,
 			payload.patientId(),
 			payload.rawText(),
 			payload.content(),
-			toCategory(payload.category())
+			toCategory(payload.messageType())
 		);
 
 		return AgentPlanActionExecutionResult.success(
@@ -73,7 +69,7 @@ public class StaffMessageActionExecutor implements AgentPlanActionExecutor {
 		validateRequired(payload.patientId(), "staffPayload.patientId");
 		validateRequired(payload.taskType(), "staffPayload.taskType");
 		validateRequired(payload.intent(), "staffPayload.intent");
-		validateRequired(payload.category(), "staffPayload.category");
+		validateRequired(payload.messageType(), "staffPayload.messageType");
 		validateRequired(payload.rawText(), "staffPayload.rawText");
 		validateRequired(payload.content(), "staffPayload.content");
 		validateContext(context, payload);
@@ -91,11 +87,23 @@ public class StaffMessageActionExecutor implements AgentPlanActionExecutor {
 		}
 	}
 
-	private InquiryCategory toCategory(String category) {
+	private InquiryCategory toCategory(String messageType) {
 		try {
-			return InquiryCategory.valueOf(category);
+			return InquiryCategory.valueOf(messageType);
 		} catch (IllegalArgumentException ex) {
-			throw invalidResponse("SAVE_STAFF_MESSAGE action category is invalid.");
+			throw invalidResponse("SAVE_STAFF_MESSAGE action messageType is invalid.");
+		}
+	}
+
+	private Long findLinkedMissionId(AgentPlanActionExecutionContext context) {
+		// TODO: Link dependent actions by actionId when Agent payload provides an explicit source action reference.
+		String missionId = context.findLatestSuccessfulResult(ActionType.SAVE_REQUEST_MISSION)
+			.map(AgentPlanActionExecutionResult::resultRefId)
+			.orElseThrow(() -> invalidResponse("SAVE_STAFF_MESSAGE action mission result does not exist."));
+		try {
+			return Long.valueOf(missionId);
+		} catch (NumberFormatException ex) {
+			throw invalidResponse("SAVE_STAFF_MESSAGE action mission result is invalid.");
 		}
 	}
 

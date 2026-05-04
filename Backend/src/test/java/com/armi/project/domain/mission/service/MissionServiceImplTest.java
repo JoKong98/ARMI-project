@@ -34,7 +34,7 @@ class MissionServiceImplTest {
 	private MissionServiceImpl missionService;
 
 	@Test
-	@DisplayName("새 미션을 RECEIVED 상태로 생성한다")
+	@DisplayName("Creates mission with RECEIVED status")
 	void createMission_success() {
 		Mission mission = createMission(1L);
 
@@ -52,7 +52,7 @@ class MissionServiceImplTest {
 	}
 
 	@Test
-	@DisplayName("Agent 계획용 미션을 UNKNOWN 작업 유형과 UNKNOWN 의도로 생성한다")
+	@DisplayName("Creates Agent Plan mission as UNKNOWN")
 	void createAgentPlanMission_success() {
 		Mission mission = createAgentPlanMission(1L);
 
@@ -68,7 +68,7 @@ class MissionServiceImplTest {
 	}
 
 	@Test
-	@DisplayName("미션 상태를 AI_PROCESSING으로 변경하고 저장한다")
+	@DisplayName("Changes mission status to AI_PROCESSING")
 	void changeStatus_toAiProcessing_success() {
 		Mission mission = createAgentPlanMission(1L);
 
@@ -80,21 +80,21 @@ class MissionServiceImplTest {
 	}
 
 	@Test
-	@DisplayName("Agent 실패 시 미션을 FAILED 상태로 변경하고 실패 사유를 저장한다")
+	@DisplayName("Fails Agent mission from AI_PROCESSING")
 	void failMission_fromAiProcessing_success() {
 		Mission mission = createAgentPlanMission(1L);
 		mission.changeStatus(MissionStatus.AI_PROCESSING);
 
 		when(missionRepository.save(mission)).thenReturn(mission);
 
-		Mission result = missionService.failMission(mission, "Agent Plan 호출 실패");
+		Mission result = missionService.failMission(mission, "Agent Plan failed");
 
 		assertThat(result.getMissionStatus()).isEqualTo(MissionStatus.FAILED);
-		assertThat(result.getFailReason()).isEqualTo("Agent Plan 호출 실패");
+		assertThat(result.getFailReason()).isEqualTo("Agent Plan failed");
 	}
 
 	@Test
-	@DisplayName("미션 ID 기준으로 미션을 정상 조회한다")
+	@DisplayName("Gets mission by mission ID")
 	void getMission_success() {
 		Mission mission = createMission(1L);
 
@@ -106,7 +106,7 @@ class MissionServiceImplTest {
 	}
 
 	@Test
-	@DisplayName("존재하지 않는 미션 ID이면 MISSION_NOT_FOUND 예외가 발생한다")
+	@DisplayName("Throws MISSION_NOT_FOUND when mission does not exist")
 	void getMission_notFound() {
 		when(missionRepository.findById(999L)).thenReturn(Optional.empty());
 
@@ -114,18 +114,6 @@ class MissionServiceImplTest {
 			.isInstanceOf(BusinessException.class)
 			.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 				.isEqualTo(MissionErrorCode.MISSION_NOT_FOUND));
-	}
-
-	@Test
-	@DisplayName("requestId 기준으로 미션을 조회한다")
-	void findMissionByRequestId_success() {
-		Mission mission = createMission(1L);
-
-		when(missionRepository.findByRequestId(7001L)).thenReturn(Optional.of(mission));
-
-		Optional<Mission> result = missionService.findMissionByRequestId(7001L);
-
-		assertThat(result).contains(mission);
 	}
 
 	private Mission createMission(Long missionId) {

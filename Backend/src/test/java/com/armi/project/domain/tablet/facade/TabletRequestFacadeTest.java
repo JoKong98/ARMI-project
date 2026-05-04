@@ -3,6 +3,7 @@ package com.armi.project.domain.tablet.facade;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -81,21 +82,15 @@ class TabletRequestFacadeTest {
 	private AgentPlanActionService agentPlanActionService;
 
 	@Test
-	@DisplayName("환자 요청 생성 후 Agent Plan Client를 호출한다")
+	@DisplayName("Creates patient request and calls Agent Plan")
 	void createRequest_callsAgentPlan_success() {
 		TabletRequestFacade facade = createFacade();
-		PatientRequestCreateRequest request = new PatientRequestCreateRequest(InputType.VOICE, "물 말고 주스", null);
+		PatientRequestCreateRequest request = new PatientRequestCreateRequest(InputType.VOICE, "bring juice", null);
 		Session session = createSession();
 		Request newRequest = createRequest();
-		ChatMessage chatMessage = createChatMessage(newRequest.getRequestId(), session.getSessionId());
+		ChatMessage chatMessage = createChatMessage(newRequest.getRequestId(), session.getSessionId(), "bring juice");
 
-		when(tabletService.getActiveTablet("TAB-05")).thenReturn(Tablet.create("TAB-05", "HW-TAB-05"));
-		when(bedStationService.getHomeContextByTabletId("TAB-05")).thenReturn(createHomeContext());
-		when(sessionService.getOrCreateSession(101L, "TAB-05", 12L)).thenReturn(session);
-		when(requestService.hasActiveRequestByPatient(101L)).thenReturn(false);
-		when(missionService.hasActiveMission(3001L)).thenReturn(false);
-		when(requestService.createRequest(3001L, 101L)).thenReturn(newRequest);
-		when(chatMessageService.createUserMessage(7001L, 3001L, 101L, "물 말고 주스")).thenReturn(chatMessage);
+		stubRequestCreation(session, newRequest, chatMessage, "bring juice");
 		when(requestService.changeStatus(newRequest, RequestStatus.AI_PROCESSING)).thenAnswer(invocation -> {
 			newRequest.changeStatus(RequestStatus.AI_PROCESSING);
 			return newRequest;
@@ -122,7 +117,7 @@ class TabletRequestFacadeTest {
 		assertThat(payload.sessionId()).isEqualTo(3001L);
 		assertThat(payload.tabletId()).isEqualTo("TAB-05");
 		assertThat(payload.patientId()).isEqualTo(101L);
-		assertThat(payload.utterance()).isEqualTo("물 말고 주스");
+		assertThat(payload.utterance()).isEqualTo("bring juice");
 		assertThat(payload.hasActiveMission()).isFalse();
 		assertThat(payload.hasActiveNurseCall()).isFalse();
 		assertThat(payload.activeMissionSummary()).isNull();
@@ -136,35 +131,26 @@ class TabletRequestFacadeTest {
 	}
 
 	@Test
-	@DisplayName("Agent Plan 호출 실패 시 Request를 FAILED 상태로 보존하고 예외를 전파한다")
+	@DisplayName("Agent Plan failure marks request as FAILED and propagates exception")
 	void createRequest_agentPlanFailure_marksRequestFailedAndPropagates() {
 		TabletRequestFacade facade = createFacade();
-		PatientRequestCreateRequest request = new PatientRequestCreateRequest(InputType.VOICE, "물 말고 주스", null);
+		PatientRequestCreateRequest request = new PatientRequestCreateRequest(InputType.VOICE, "bring juice", null);
 		Session session = createSession();
 		Request newRequest = createRequest();
-		ChatMessage chatMessage = createChatMessage(newRequest.getRequestId(), session.getSessionId());
+		ChatMessage chatMessage = createChatMessage(newRequest.getRequestId(), session.getSessionId(), "bring juice");
 		AgentClientException exception = new AgentClientException(
 			AgentClientFailureType.AGENT_UNAVAILABLE,
-			"Agent Plan 처리 중 Agent 장애가 발생했습니다."
+			"Agent Plan failed."
 		);
 
-		when(tabletService.getActiveTablet("TAB-05")).thenReturn(Tablet.create("TAB-05", "HW-TAB-05"));
-		when(bedStationService.getHomeContextByTabletId("TAB-05")).thenReturn(createHomeContext());
-		when(sessionService.getOrCreateSession(101L, "TAB-05", 12L)).thenReturn(session);
-		when(requestService.hasActiveRequestByPatient(101L)).thenReturn(false);
-		when(missionService.hasActiveMission(3001L)).thenReturn(false);
-		when(requestService.createRequest(3001L, 101L)).thenReturn(newRequest);
-		when(chatMessageService.createUserMessage(7001L, 3001L, 101L, "물 말고 주스")).thenReturn(chatMessage);
+		stubRequestCreation(session, newRequest, chatMessage, "bring juice");
 		when(requestService.changeStatus(newRequest, RequestStatus.AI_PROCESSING)).thenAnswer(invocation -> {
 			newRequest.changeStatus(RequestStatus.AI_PROCESSING);
 			return newRequest;
 		});
 		when(agentHealthClient.isAgentReady()).thenReturn(true);
 		when(agentPlanClient.call(any(AgentPlanRequest.class))).thenThrow(exception);
-		when(requestService.failRequest(newRequest)).thenAnswer(invocation -> {
-			newRequest.changeStatus(RequestStatus.FAILED);
-			return newRequest;
-		});
+		stubFailRequest(newRequest);
 
 		assertThatThrownBy(() -> facade.createRequest("TAB-05", request, createPrincipal("TAB-05")))
 			.isSameAs(exception);
@@ -176,26 +162,55 @@ class TabletRequestFacadeTest {
 	}
 
 	@Test
-	@DisplayName("Agent Health가 비정상이면 Request를 FAILED로 보존하고 Agent Plan 호출을 막는다")
-	void createRequest_agentHealthNotReady_marksRequestFailedAndSkipsPlanCall() {
+	@DisplayName("Agent action execution failure marks request as FAILED and propagates exception")
+	void createRequest_agentActionFailure_marksRequestFailedAndPropagates() {
 		TabletRequestFacade facade = createFacade();
-		PatientRequestCreateRequest request = new PatientRequestCreateRequest(InputType.VOICE, "물 말고 주스", null);
+		PatientRequestCreateRequest request = new PatientRequestCreateRequest(InputType.VOICE, "bring water", null);
 		Session session = createSession();
 		Request newRequest = createRequest();
-		ChatMessage chatMessage = createChatMessage(newRequest.getRequestId(), session.getSessionId());
+		ChatMessage chatMessage = createChatMessage(newRequest.getRequestId(), session.getSessionId(), "bring water");
+		AgentPlanResponse agentPlanResponse = createAgentPlanResponse();
+		AgentClientException exception = new AgentClientException(
+			AgentClientFailureType.INVALID_RESPONSE,
+			"Required Agent action failed."
+		);
 
-		when(tabletService.getActiveTablet("TAB-05")).thenReturn(Tablet.create("TAB-05", "HW-TAB-05"));
-		when(bedStationService.getHomeContextByTabletId("TAB-05")).thenReturn(createHomeContext());
-		when(sessionService.getOrCreateSession(101L, "TAB-05", 12L)).thenReturn(session);
-		when(requestService.hasActiveRequestByPatient(101L)).thenReturn(false);
-		when(missionService.hasActiveMission(3001L)).thenReturn(false);
-		when(requestService.createRequest(3001L, 101L)).thenReturn(newRequest);
-		when(chatMessageService.createUserMessage(7001L, 3001L, 101L, "물 말고 주스")).thenReturn(chatMessage);
-		when(agentHealthClient.isAgentReady()).thenReturn(false);
-		when(requestService.failRequest(newRequest)).thenAnswer(invocation -> {
-			newRequest.changeStatus(RequestStatus.FAILED);
+		stubRequestCreation(session, newRequest, chatMessage, "bring water");
+		when(requestService.changeStatus(newRequest, RequestStatus.AI_PROCESSING)).thenAnswer(invocation -> {
+			newRequest.changeStatus(RequestStatus.AI_PROCESSING);
 			return newRequest;
 		});
+		when(agentHealthClient.isAgentReady()).thenReturn(true);
+		when(agentPlanClient.call(any(AgentPlanRequest.class))).thenReturn(agentPlanResponse);
+		stubFailRequest(newRequest);
+		when(agentPlanActionService.execute(
+			eq(agentPlanResponse.data()),
+			org.mockito.ArgumentMatchers.any(AgentPlanActionExecutionContext.class)
+		)).thenThrow(exception);
+
+		assertThatThrownBy(() -> facade.createRequest("TAB-05", request, createPrincipal("TAB-05")))
+			.isSameAs(exception);
+
+		assertThat(newRequest.getRequestStatus()).isEqualTo(RequestStatus.FAILED);
+		verify(requestService).failRequest(newRequest);
+		verify(agentPlanActionService).execute(
+			eq(agentPlanResponse.data()),
+			org.mockito.ArgumentMatchers.any(AgentPlanActionExecutionContext.class)
+		);
+	}
+
+	@Test
+	@DisplayName("Agent Health is not ready marks request as FAILED and skips Agent Plan call")
+	void createRequest_agentHealthNotReady_marksRequestFailedAndSkipsPlanCall() {
+		TabletRequestFacade facade = createFacade();
+		PatientRequestCreateRequest request = new PatientRequestCreateRequest(InputType.VOICE, "bring juice", null);
+		Session session = createSession();
+		Request newRequest = createRequest();
+		ChatMessage chatMessage = createChatMessage(newRequest.getRequestId(), session.getSessionId(), "bring juice");
+
+		stubRequestCreation(session, newRequest, chatMessage, "bring juice");
+		when(agentHealthClient.isAgentReady()).thenReturn(false);
+		stubFailRequest(newRequest);
 
 		assertThatThrownBy(() -> facade.createRequest("TAB-05", request, createPrincipal("TAB-05")))
 			.isInstanceOf(AgentClientException.class)
@@ -207,6 +222,28 @@ class TabletRequestFacadeTest {
 		verify(requestService, never()).changeStatus(newRequest, RequestStatus.AI_PROCESSING);
 		verify(agentPlanClient, never()).call(any(AgentPlanRequest.class));
 		verify(agentPlanActionService, never()).execute(any(), any());
+	}
+
+	private void stubRequestCreation(
+		Session session,
+		Request newRequest,
+		ChatMessage chatMessage,
+		String utterance
+	) {
+		when(tabletService.getActiveTablet("TAB-05")).thenReturn(Tablet.create("TAB-05", "HW-TAB-05"));
+		when(bedStationService.getHomeContextByTabletId("TAB-05")).thenReturn(createHomeContext());
+		when(sessionService.getOrCreateSession(101L, "TAB-05", 12L)).thenReturn(session);
+		when(requestService.hasActiveRequestByPatient(101L)).thenReturn(false);
+		when(missionService.hasActiveMission(3001L)).thenReturn(false);
+		when(requestService.createRequest(3001L, 101L)).thenReturn(newRequest);
+		when(chatMessageService.createUserMessage(7001L, 3001L, 101L, utterance)).thenReturn(chatMessage);
+	}
+
+	private void stubFailRequest(Request newRequest) {
+		when(requestService.failRequest(newRequest)).thenAnswer(invocation -> {
+			newRequest.changeStatus(RequestStatus.FAILED);
+			return newRequest;
+		});
 	}
 
 	private TabletRequestFacade createFacade() {
@@ -241,8 +278,8 @@ class TabletRequestFacadeTest {
 		return request;
 	}
 
-	private ChatMessage createChatMessage(Long requestId, Long sessionId) {
-		ChatMessage chatMessage = ChatMessage.create(requestId, sessionId, 101L, "물 말고 주스");
+	private ChatMessage createChatMessage(Long requestId, Long sessionId, String userText) {
+		ChatMessage chatMessage = ChatMessage.create(requestId, sessionId, 101L, userText);
 		setField(chatMessage, "chatMessageId", 11001L);
 		return chatMessage;
 	}
@@ -260,14 +297,14 @@ class TabletRequestFacadeTest {
 				Intent.DELIVER_OBJECT,
 				0.94,
 				AgentPlanResponse.Urgency.NORMAL,
-				"환자가 기존 물 요청을 주스로 변경해 달라고 요청했다.",
+				"Patient asked for water.",
 				false,
 				false,
 				null,
-				"알겠습니다. 주스를 가져다드릴게요.",
+				"I will bring water.",
 				List.of(),
 				new AgentPlanResponse.AgentPlanPayload(null, null, null, null, null),
-				new AgentPlanResponse.AgentPlanLoopMeta(1, List.of(), "테스트 응답", 10L),
+				new AgentPlanResponse.AgentPlanLoopMeta(1, List.of(), "done", 10L),
 				null
 			),
 			null

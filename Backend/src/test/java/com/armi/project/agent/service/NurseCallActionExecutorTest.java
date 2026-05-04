@@ -9,7 +9,6 @@ import static org.springframework.test.util.ReflectionTestUtils.setField;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -32,9 +31,7 @@ import com.armi.project.agent.dto.response.AgentPlanResponse.Urgency;
 import com.armi.project.agent.exception.AgentClientException;
 import com.armi.project.domain.mission.entity.InputType;
 import com.armi.project.domain.mission.entity.Intent;
-import com.armi.project.domain.mission.entity.Mission;
 import com.armi.project.domain.mission.entity.TaskType;
-import com.armi.project.domain.mission.service.MissionService;
 import com.armi.project.domain.nursecall.entity.NurseCall;
 import com.armi.project.domain.nursecall.entity.NurseCallPriority;
 import com.armi.project.domain.nursecall.service.NurseCallService;
@@ -45,27 +42,22 @@ import com.armi.project.domain.request.entity.RequestStatus;
 class NurseCallActionExecutorTest {
 
 	@Mock
-	private MissionService missionService;
-
-	@Mock
 	private NurseCallService nurseCallService;
 
 	@Test
 	@DisplayName("TRIGGER_NURSE_CALL action creates nurse call from Agent payload")
 	void execute_success() {
-		NurseCallActionExecutor executor = new NurseCallActionExecutor(missionService, nurseCallService);
-		Request request = createAiProcessingRequest();
-		Mission mission = createMission(5008L);
-		NurseCall nurseCall = createNurseCall(9001L, mission.getMissionId(), 101L, NurseCallPriority.HIGH);
+		NurseCallActionExecutor executor = new NurseCallActionExecutor(nurseCallService);
+		AgentPlanActionExecutionContext context = createContextWithMissionResult();
+		NurseCall nurseCall = createNurseCall(9001L, 5008L, 101L, NurseCallPriority.HIGH);
 
 		when(nurseCallService.hasActiveNurseCall(101L)).thenReturn(false);
-		when(missionService.findMissionByRequestId(7001L)).thenReturn(Optional.of(mission));
 		when(nurseCallService.createNurseCall(5008L, 101L, NurseCallPriority.HIGH)).thenReturn(nurseCall);
 
 		AgentPlanActionExecutionResult result = executor.execute(
 			createData(createNurseCallPayload(Urgency.HIGH)),
 			createAction(),
-			new AgentPlanActionExecutionContext(request, InputType.VOICE)
+			context
 		);
 
 		assertThat(result.success()).isTrue();
@@ -77,20 +69,19 @@ class NurseCallActionExecutorTest {
 	@Test
 	@DisplayName("TRIGGER_NURSE_CALL action returns failure when active nurse call exists")
 	void execute_alreadyActive_returnsFailure() {
-		NurseCallActionExecutor executor = new NurseCallActionExecutor(missionService, nurseCallService);
-		Request request = createAiProcessingRequest();
+		NurseCallActionExecutor executor = new NurseCallActionExecutor(nurseCallService);
+		AgentPlanActionExecutionContext context = createContextWithMissionResult();
 
 		when(nurseCallService.hasActiveNurseCall(101L)).thenReturn(true);
 
 		AgentPlanActionExecutionResult result = executor.execute(
 			createData(createNurseCallPayload(Urgency.EMERGENCY)),
 			createAction(),
-			new AgentPlanActionExecutionContext(request, InputType.VOICE)
+			context
 		);
 
 		assertThat(result.success()).isFalse();
 		assertThat(result.errorCode()).isEqualTo("NURSE_CALL_ALREADY_ACTIVE");
-		verify(missionService, never()).findMissionByRequestId(7001L);
 		verify(nurseCallService, never()).createNurseCall(
 			org.mockito.ArgumentMatchers.any(),
 			org.mockito.ArgumentMatchers.any(),
@@ -101,8 +92,8 @@ class NurseCallActionExecutorTest {
 	@Test
 	@DisplayName("TRIGGER_NURSE_CALL action throws exception when payload is invalid")
 	void execute_invalidPayload_throwsException() {
-		NurseCallActionExecutor executor = new NurseCallActionExecutor(missionService, nurseCallService);
-		Request request = createAiProcessingRequest();
+		NurseCallActionExecutor executor = new NurseCallActionExecutor(nurseCallService);
+		AgentPlanActionExecutionContext context = createContextWithMissionResult();
 		NurseCallPayload payload = new NurseCallPayload(
 			TaskType.NURSE_CALL,
 			Intent.CALL_NURSE,
@@ -119,7 +110,7 @@ class NurseCallActionExecutorTest {
 		assertThatThrownBy(() -> executor.execute(
 			createData(payload),
 			createAction(),
-			new AgentPlanActionExecutionContext(request, InputType.VOICE)
+			context
 		)).isInstanceOf(AgentClientException.class);
 	}
 
@@ -183,10 +174,18 @@ class NurseCallActionExecutorTest {
 		return request;
 	}
 
-	private Mission createMission(Long missionId) {
-		Mission mission = Mission.create(7001L, 3001L, TaskType.NURSE_CALL, Intent.CALL_NURSE, InputType.VOICE);
-		setField(mission, "missionId", missionId);
-		return mission;
+	private AgentPlanActionExecutionContext createContextWithMissionResult() {
+		AgentPlanActionExecutionContext context = new AgentPlanActionExecutionContext(
+			createAiProcessingRequest(),
+			InputType.VOICE
+		);
+		context.addResult(AgentPlanActionExecutionResult.success(
+			"ACT-SAVE-001",
+			ActionType.SAVE_REQUEST_MISSION,
+			"5008",
+			"SAVE_REQUEST_MISSION action executed."
+		));
+		return context;
 	}
 
 	private NurseCall createNurseCall(
