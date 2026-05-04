@@ -2,6 +2,7 @@ package com.armi.project.domain.mission.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.util.ReflectionTestUtils.setField;
 
@@ -18,6 +19,7 @@ import com.armi.project.common.exception.BusinessException;
 import com.armi.project.domain.mission.entity.InputType;
 import com.armi.project.domain.mission.entity.Intent;
 import com.armi.project.domain.mission.entity.Mission;
+import com.armi.project.domain.mission.entity.MissionStatus;
 import com.armi.project.domain.mission.entity.TaskType;
 import com.armi.project.domain.mission.exception.MissionErrorCode;
 import com.armi.project.domain.mission.repository.MissionRepository;
@@ -32,11 +34,11 @@ class MissionServiceImplTest {
 	private MissionServiceImpl missionService;
 
 	@Test
-	@DisplayName("새 미션을 RECEIVED 상태로 생성한다")
+	@DisplayName("Creates mission with RECEIVED status")
 	void createMission_success() {
 		Mission mission = createMission(1L);
 
-		when(missionRepository.save(org.mockito.ArgumentMatchers.any(Mission.class))).thenReturn(mission);
+		when(missionRepository.save(any(Mission.class))).thenReturn(mission);
 
 		Mission result = missionService.createMission(
 			7001L,
@@ -50,7 +52,49 @@ class MissionServiceImplTest {
 	}
 
 	@Test
-	@DisplayName("미션 ID 기준으로 미션을 정상 조회한다")
+	@DisplayName("Creates Agent Plan mission as UNKNOWN")
+	void createAgentPlanMission_success() {
+		Mission mission = createAgentPlanMission(1L);
+
+		when(missionRepository.save(any(Mission.class))).thenReturn(mission);
+
+		Mission result = missionService.createAgentPlanMission(7001L, 3001L, InputType.VOICE);
+
+		assertThat(result.getMissionId()).isEqualTo(1L);
+		assertThat(result.getTaskType()).isEqualTo(TaskType.UNKNOWN);
+		assertThat(result.getIntent()).isEqualTo(Intent.UNKNOWN);
+		assertThat(result.getInputType()).isEqualTo(InputType.VOICE);
+		assertThat(result.getMissionStatus()).isEqualTo(MissionStatus.RECEIVED);
+	}
+
+	@Test
+	@DisplayName("Changes mission status to AI_PROCESSING")
+	void changeStatus_toAiProcessing_success() {
+		Mission mission = createAgentPlanMission(1L);
+
+		when(missionRepository.save(mission)).thenReturn(mission);
+
+		Mission result = missionService.changeStatus(mission, MissionStatus.AI_PROCESSING);
+
+		assertThat(result.getMissionStatus()).isEqualTo(MissionStatus.AI_PROCESSING);
+	}
+
+	@Test
+	@DisplayName("Fails Agent mission from AI_PROCESSING")
+	void failMission_fromAiProcessing_success() {
+		Mission mission = createAgentPlanMission(1L);
+		mission.changeStatus(MissionStatus.AI_PROCESSING);
+
+		when(missionRepository.save(mission)).thenReturn(mission);
+
+		Mission result = missionService.failMission(mission, "Agent Plan failed");
+
+		assertThat(result.getMissionStatus()).isEqualTo(MissionStatus.FAILED);
+		assertThat(result.getFailReason()).isEqualTo("Agent Plan failed");
+	}
+
+	@Test
+	@DisplayName("Gets mission by mission ID")
 	void getMission_success() {
 		Mission mission = createMission(1L);
 
@@ -62,7 +106,7 @@ class MissionServiceImplTest {
 	}
 
 	@Test
-	@DisplayName("존재하지 않는 미션 ID이면 MISSION_NOT_FOUND 예외가 발생한다")
+	@DisplayName("Throws MISSION_NOT_FOUND when mission does not exist")
 	void getMission_notFound() {
 		when(missionRepository.findById(999L)).thenReturn(Optional.empty());
 
@@ -74,6 +118,12 @@ class MissionServiceImplTest {
 
 	private Mission createMission(Long missionId) {
 		Mission mission = Mission.create(7001L, 3001L, TaskType.ROBOT_ACTION, Intent.DELIVER_OBJECT, InputType.VOICE);
+		setField(mission, "missionId", missionId);
+		return mission;
+	}
+
+	private Mission createAgentPlanMission(Long missionId) {
+		Mission mission = Mission.create(7001L, 3001L, TaskType.UNKNOWN, Intent.UNKNOWN, InputType.VOICE);
 		setField(mission, "missionId", missionId);
 		return mission;
 	}

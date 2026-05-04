@@ -18,7 +18,10 @@ import com.armi.project.agent.exception.AgentClientException;
 import com.armi.project.agent.exception.AgentClientFailureType;
 import com.armi.project.common.security.internalapi.InternalApiConstants;
 
+import lombok.extern.slf4j.Slf4j;
+
 @Component
+@Slf4j
 public class AgentHealthClient {
 
 	private static final String HEALTH_PATH = "/internal/api/v1/agent/health";
@@ -87,12 +90,17 @@ public class AgentHealthClient {
 					"Agent Health 응답 스키마가 올바르지 않습니다."
 				);
 			}
+			logHealthResult(response);
 			return response;
 		} catch (ResourceAccessException e) {
-			throw handleResourceAccessFailure(e);
+			AgentClientException exception = handleResourceAccessFailure(e);
+			log.warn("Agent health check failed. failureType={}, message={}", exception.getFailureType(), exception.getMessage());
+			throw exception;
 		} catch (AgentClientException e) {
+			log.warn("Agent health check failed. failureType={}, message={}", e.getFailureType(), e.getMessage());
 			throw e;
 		} catch (RestClientException e) {
+			log.warn("Agent health response parsing failed. message={}", e.getMessage());
 			throw new AgentClientException(
 				AgentClientFailureType.INVALID_RESPONSE,
 				"Agent Health 응답을 해석할 수 없습니다.",
@@ -116,6 +124,31 @@ public class AgentHealthClient {
 		return response.success()
 			&& response.data().ready()
 			&& READY_STATUS.equals(response.data().agentStatus());
+	}
+
+	private void logHealthResult(AgentHealthResponse response) {
+		AgentHealthResponse.AgentHealthData data = response.data();
+		if (isAgentReady(response)) {
+			log.info(
+				"Agent health checked. status={}, ready={}, modelStatus={}, toolClientStatus={}, schemaStatus={}",
+				data.agentStatus(),
+				data.ready(),
+				data.modelStatus(),
+				data.toolClientStatus(),
+				data.schemaStatus()
+			);
+			return;
+		}
+		log.warn(
+			"Agent health checked but not ready. success={}, status={}, ready={}, modelStatus={}, toolClientStatus={}, schemaStatus={}, errorCode={}",
+			response.success(),
+			data.agentStatus(),
+			data.ready(),
+			data.modelStatus(),
+			data.toolClientStatus(),
+			data.schemaStatus(),
+			response.error() == null ? null : response.error().code()
+		);
 	}
 
 	private AgentClientException handleResourceAccessFailure(ResourceAccessException exception) {

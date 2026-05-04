@@ -16,6 +16,7 @@ import org.springframework.web.client.RestClientException;
 import com.armi.project.agent.config.AgentProperties;
 import com.armi.project.agent.dto.request.AgentPlanRequest;
 import com.armi.project.agent.dto.response.AgentPlanResponse;
+import com.armi.project.agent.dto.response.AgentPlanResponse.AgentPlanAction;
 import com.armi.project.agent.exception.AgentClientException;
 import com.armi.project.agent.exception.AgentClientFailureType;
 import com.armi.project.common.security.internalapi.InternalApiConstants;
@@ -120,22 +121,63 @@ public class AgentPlanClient {
 				"Agent Plan 응답 스키마가 올바르지 않습니다."
 			);
 		}
-		if (response.data().agentState() == null || response.data().agentState().isBlank()) {
+		validateRequired(response.data().requestId(), "requestId");
+		validateRequired(response.data().sessionId(), "sessionId");
+		validateRequired(response.data().patientId(), "patientId");
+		validateRequired(response.data().agentState(), "agentState");
+		validateRequired(response.data().taskType(), "taskType");
+		validateRequired(response.data().intent(), "intent");
+		validateRequired(response.data().intentConfidence(), "intentConfidence");
+		validateRequired(response.data().urgency(), "urgency");
+		validateRequired(response.data().problemDefinition(), "problemDefinition");
+		validateRequired(response.data().replaceActiveRobotMission(), "replaceActiveRobotMission");
+		validateRequired(response.data().requiresConfirmation(), "requiresConfirmation");
+		validateRequired(response.data().responseText(), "responseText");
+		validateRequired(response.data().actionPlan(), "actionPlan");
+		validateRequired(response.data().payload(), "payload");
+		validateRequired(response.data().loopMeta(), "loopMeta");
+
+		for (AgentPlanAction action : response.data().actionPlan()) {
+			validateAction(action, response.data().payload());
+		}
+	}
+
+	private void validateAction(
+		AgentPlanAction action,
+		AgentPlanResponse.AgentPlanPayload payload
+	) {
+		if (action == null) {
 			throw new AgentClientException(
 				AgentClientFailureType.INVALID_RESPONSE,
-				"Agent Plan 응답에 agentState가 없습니다."
+				"Agent Plan 응답 actionPlan 항목이 올바르지 않습니다."
 			);
 		}
-		if (response.data().taskType() == null || response.data().taskType().isBlank()) {
+		validateRequired(action.actionId(), "actionPlan.actionId");
+		validateRequired(action.actionType(), "actionPlan.actionType");
+		validateRequired(action.actionCategory(), "actionPlan.actionCategory");
+		validateRequired(action.executionMode(), "actionPlan.executionMode");
+		validateRequired(action.payloadRef(), "actionPlan.payloadRef");
+		validateRequired(action.required(), "actionPlan.required");
+		validateRequired(action.timeoutMs(), "actionPlan.timeoutMs");
+		validateRequired(action.retryPolicy(), "actionPlan.retryPolicy");
+		validateRequired(action.retryPolicy().retryable(), "actionPlan.retryPolicy.retryable");
+		validateRequired(action.retryPolicy().maxRetry(), "actionPlan.retryPolicy.maxRetry");
+		validateRequired(action.idempotencyKey(), "actionPlan.idempotencyKey");
+		validateRequired(action.auditLogRequired(), "actionPlan.auditLogRequired");
+
+		if (payload.getByRef(action.payloadRef()) == null) {
 			throw new AgentClientException(
 				AgentClientFailureType.INVALID_RESPONSE,
-				"Agent Plan 응답에 taskType이 없습니다."
+				"Agent Plan 응답 actionPlan의 payloadRef에 해당하는 payload가 없습니다."
 			);
 		}
-		if (response.data().actionPlan() == null) {
+	}
+
+	private void validateRequired(Object value, String fieldName) {
+		if (value == null || value instanceof String stringValue && stringValue.isBlank()) {
 			throw new AgentClientException(
 				AgentClientFailureType.INVALID_RESPONSE,
-				"Agent Plan 응답에 actionPlan이 없습니다."
+				"Agent Plan 응답에 " + fieldName + "가 없습니다."
 			);
 		}
 	}

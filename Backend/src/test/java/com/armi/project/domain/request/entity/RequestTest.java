@@ -25,6 +25,17 @@ class RequestTest {
 	}
 
 	@Test
+	@DisplayName("정상 전이: RECEIVED → AI_PROCESSING → FAILED")
+	void changeStatus_aiProcessingToFailed_success() {
+		Request request = createRequest();
+
+		request.changeStatus(RequestStatus.AI_PROCESSING);
+		request.changeStatus(RequestStatus.FAILED);
+
+		assertThat(request.getRequestStatus()).isEqualTo(RequestStatus.FAILED);
+	}
+
+	@Test
 	@DisplayName("허용되지 않은 전이 시 BusinessException이 발생한다")
 	void changeStatus_invalidTransition_throwsBusinessException() {
 		Request request = createRequest();

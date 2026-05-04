@@ -30,6 +30,19 @@ public class RequestServiceImpl implements RequestService {
 	}
 
 	@Override
+	@Transactional
+	public Request changeStatus(Request request, RequestStatus status) {
+		request.changeStatus(status);
+		return requestRepository.save(request);
+	}
+
+	@Override
+	@Transactional
+	public Request failRequest(Request request) {
+		return changeStatus(request, RequestStatus.FAILED);
+	}
+
+	@Override
 	@Transactional(readOnly = true)
 	public boolean hasActiveRequestByPatient(Long patientId) {
 		return requestRepository.existsByPatientIdAndRequestStatusIn(patientId, ACTIVE_STATUSES);
