@@ -1,0 +1,210 @@
+package com.armi.project.domain.nursecall.facade;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.util.ReflectionTestUtils.setField;
+
+import java.util.Optional;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import com.armi.project.common.exception.BusinessException;
+import com.armi.project.common.security.jwt.JwtAuthenticationPrincipal;
+import com.armi.project.common.security.jwt.TokenType;
+import com.armi.project.domain.bedstation.dto.response.BedStationHomeContext;
+import com.armi.project.domain.bedstation.service.BedStationService;
+import com.armi.project.domain.chatmessage.service.ChatMessageService;
+import com.armi.project.domain.mission.entity.InputType;
+import com.armi.project.domain.mission.entity.Intent;
+import com.armi.project.domain.mission.entity.Mission;
+import com.armi.project.domain.mission.entity.TaskType;
+import com.armi.project.domain.mission.service.MissionService;
+import com.armi.project.domain.nursecall.converter.NurseCallConverter;
+import com.armi.project.domain.nursecall.dto.request.CreateNurseCallRequest;
+import com.armi.project.domain.nursecall.dto.response.CreateNurseCallResponse;
+import com.armi.project.domain.nursecall.entity.NurseCall;
+import com.armi.project.domain.nursecall.entity.NurseCallPriority;
+import com.armi.project.domain.nursecall.exception.NurseCallErrorCode;
+import com.armi.project.domain.nursecall.service.NurseCallService;
+import com.armi.project.domain.patient.service.PatientService;
+import com.armi.project.domain.request.entity.Request;
+import com.armi.project.domain.request.service.RequestService;
+import com.armi.project.domain.session.entity.Session;
+import com.armi.project.domain.session.service.SessionService;
+import com.armi.project.domain.tablet.service.TabletService;
+
+@ExtendWith(MockitoExtension.class)
+class NurseCallFacadeTest {
+
+	@Mock
+	private TabletService tabletService;
+
+	@Mock
+	private BedStationService bedStationService;
+
+	@Mock
+	private PatientService patientService;
+
+	@Mock
+	private SessionService sessionService;
+
+	@Mock
+	private RequestService requestService;
+
+	@Mock
+	private MissionService missionService;
+
+	@Mock
+	private NurseCallService nurseCallService;
+
+	@Mock
+	private ChatMessageService chatMessageService;
+
+	@Test
+	@DisplayName("missionId가 없으면 요청과 미션을 생성한 뒤 간호사 호출을 생성한다")
+	void createNurseCall_withoutMissionId_success() {
+		NurseCallFacade facade = createFacade();
+		Session session = createSession();
+		Request newRequest = createRequest();
+		Mission mission = createMission(5008L, newRequest.getRequestId(), session.getSessionId());
+		NurseCall nurseCall = createNurseCall(mission.getMissionId(), 101L);
+		CreateNurseCallRequest request = new CreateNurseCallRequest(null, "EMERGENCY", "화장실에 가고 싶어요.");
+
+		when(bedStationService.getHomeContextByTabletId("TAB-05")).thenReturn(createHomeContext());
+		when(sessionService.findActiveSession("TAB-05")).thenReturn(Optional.of(session));
+		when(nurseCallService.hasActiveNurseCall(101L)).thenReturn(false);
+		when(requestService.createRequest(session.getSessionId(), 101L)).thenReturn(newRequest);
+		when(missionService.createMission(
+			newRequest.getRequestId(),
+			session.getSessionId(),
+			TaskType.NURSE_CALL,
+			Intent.CALL_NURSE,
+			InputType.TOUCH
+		)).thenReturn(mission);
+		when(nurseCallService.createNurseCall(5008L, 101L, NurseCallPriority.EMERGENCY)).thenReturn(nurseCall);
+
+		CreateNurseCallResponse response = facade.createNurseCall("TAB-05", request, createPrincipal("TAB-05"));
+
+		assertThat(response.nurseCallId()).isEqualTo(9001L);
+		assertThat(response.missionId()).isEqualTo(5008L);
+		assertThat(response.requestId()).isEqualTo(7003L);
+		assertThat(response.priority()).isEqualTo("EMERGENCY");
+		assertThat(response.cancelEnabled()).isTrue();
+		verify(chatMessageService).createUserMessage(7003L, 3001L, 101L, "화장실에 가고 싶어요.");
+	}
+
+	@Test
+	@DisplayName("활성 세션이 없으면 SESSION_NOT_FOUND 예외가 발생한다")
+	void createNurseCall_sessionNotFound() {
+		NurseCallFacade facade = createFacade();
+		CreateNurseCallRequest request = new CreateNurseCallRequest(null, "NORMAL", null);
+
+		when(bedStationService.getHomeContextByTabletId("TAB-05")).thenReturn(createHomeContext());
+		when(sessionService.findActiveSession("TAB-05")).thenReturn(Optional.empty());
+
+		assertThatThrownBy(() -> facade.createNurseCall("TAB-05", request, createPrincipal("TAB-05")))
+			.isInstanceOf(BusinessException.class)
+			.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
+				.isEqualTo(NurseCallErrorCode.SESSION_NOT_FOUND));
+	}
+
+	@Test
+	@DisplayName("진행 중인 간호사 호출이 있으면 ALREADY_ACTIVE 예외가 발생한다")
+	void createNurseCall_alreadyActive() {
+		NurseCallFacade facade = createFacade();
+		CreateNurseCallRequest request = new CreateNurseCallRequest(null, "HIGH", null);
+
+		when(bedStationService.getHomeContextByTabletId("TAB-05")).thenReturn(createHomeContext());
+		when(sessionService.findActiveSession("TAB-05")).thenReturn(Optional.of(createSession()));
+		when(nurseCallService.hasActiveNurseCall(101L)).thenReturn(true);
+
+		assertThatThrownBy(() -> facade.createNurseCall("TAB-05", request, createPrincipal("TAB-05")))
+			.isInstanceOf(BusinessException.class)
+			.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
+				.isEqualTo(NurseCallErrorCode.ALREADY_ACTIVE));
+	}
+
+	@Test
+	@DisplayName("priority 값이 상태값 기준에 없으면 INVALID_PRIORITY 예외가 발생한다")
+	void createNurseCall_invalidPriority() {
+		NurseCallFacade facade = createFacade();
+		CreateNurseCallRequest request = new CreateNurseCallRequest(null, "URGENT", null);
+
+		assertThatThrownBy(() -> facade.createNurseCall("TAB-05", request, createPrincipal("TAB-05")))
+			.isInstanceOf(BusinessException.class)
+			.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
+				.isEqualTo(NurseCallErrorCode.INVALID_PRIORITY));
+		verify(bedStationService, never()).getHomeContextByTabletId(any());
+	}
+
+	@Test
+	@DisplayName("기존 missionId를 찾을 수 없으면 MISSION_NOT_FOUND 예외가 발생한다")
+	void createNurseCall_missionNotFound() {
+		NurseCallFacade facade = createFacade();
+		CreateNurseCallRequest request = new CreateNurseCallRequest(999L, "NORMAL", null);
+
+		when(bedStationService.getHomeContextByTabletId("TAB-05")).thenReturn(createHomeContext());
+		when(sessionService.findActiveSession("TAB-05")).thenReturn(Optional.of(createSession()));
+		when(nurseCallService.hasActiveNurseCall(101L)).thenReturn(false);
+		when(missionService.findMission(999L)).thenReturn(Optional.empty());
+
+		assertThatThrownBy(() -> facade.createNurseCall("TAB-05", request, createPrincipal("TAB-05")))
+			.isInstanceOf(BusinessException.class)
+			.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
+				.isEqualTo(NurseCallErrorCode.MISSION_NOT_FOUND));
+	}
+
+	private NurseCallFacade createFacade() {
+		return new NurseCallFacade(
+			tabletService,
+			bedStationService,
+			patientService,
+			sessionService,
+			requestService,
+			missionService,
+			nurseCallService,
+			chatMessageService,
+			new NurseCallConverter()
+		);
+	}
+
+	private BedStationHomeContext createHomeContext() {
+		return new BedStationHomeContext(12L, "301", "1", 101L, "ROBOT-01");
+	}
+
+	private Session createSession() {
+		Session session = Session.create(101L, "TAB-05", 12L);
+		setField(session, "sessionId", 3001L);
+		return session;
+	}
+
+	private Request createRequest() {
+		Request request = Request.create(3001L, 101L);
+		setField(request, "requestId", 7003L);
+		return request;
+	}
+
+	private Mission createMission(Long missionId, Long requestId, Long sessionId) {
+		Mission mission = Mission.create(requestId, sessionId, TaskType.NURSE_CALL, Intent.CALL_NURSE, InputType.TOUCH);
+		setField(mission, "missionId", missionId);
+		return mission;
+	}
+
+	private NurseCall createNurseCall(Long missionId, Long patientId) {
+		NurseCall nurseCall = NurseCall.create(missionId, patientId, NurseCallPriority.EMERGENCY);
+		setField(nurseCall, "nurseCallId", 9001L);
+		return nurseCall;
+	}
+
+	private JwtAuthenticationPrincipal createPrincipal(String tabletId) {
+		return new JwtAuthenticationPrincipal(tabletId, TokenType.TABLET, tabletId, 101L, 12L, null, null, null);
+	}
+}

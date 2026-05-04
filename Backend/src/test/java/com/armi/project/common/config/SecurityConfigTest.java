@@ -1,7 +1,17 @@
 package com.armi.project.common.config;
 
+import com.armi.project.domain.chatmessage.repository.ChatMessageRepository;
+import com.armi.project.common.security.internalapi.InternalApiConstants;
 import com.armi.project.common.security.jwt.JwtProvider;
 import com.armi.project.domain.bedstation.repository.BedStationRepository;
+import com.armi.project.domain.mission.repository.MissionRepository;
+import com.armi.project.domain.nursecall.repository.NurseCallRepository;
+import com.armi.project.domain.patient.repository.PatientRepository;
+import com.armi.project.domain.patientinquiry.repository.PatientInquiryRepository;
+import com.armi.project.domain.prohibiteditem.repository.ProhibitedItemRepository;
+import com.armi.project.domain.request.repository.RequestRepository;
+import com.armi.project.domain.robot.repository.RobotRepository;
+import com.armi.project.domain.session.repository.SessionRepository;
 import com.armi.project.domain.tablet.repository.TabletRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -31,6 +41,33 @@ class SecurityConfigTest {
 
 	@MockitoBean
 	BedStationRepository bedStationRepository;
+
+	@MockitoBean
+	MissionRepository missionRepository;
+
+	@MockitoBean
+	NurseCallRepository nurseCallRepository;
+
+	@MockitoBean
+	PatientRepository patientRepository;
+
+	@MockitoBean
+	RobotRepository robotRepository;
+
+	@MockitoBean
+	SessionRepository sessionRepository;
+
+	@MockitoBean
+	ChatMessageRepository chatMessageRepository;
+
+	@MockitoBean
+	PatientInquiryRepository patientInquiryRepository;
+
+	@MockitoBean
+	RequestRepository requestRepository;
+
+	@MockitoBean
+	ProhibitedItemRepository prohibitedItemRepository;
 
 	@Autowired
 	JwtProvider jwtProvider;
@@ -114,5 +151,45 @@ class SecurityConfigTest {
 			.andExpect(status().isUnauthorized())
 			.andExpect(jsonPath("$.status").value(401))
 			.andExpect(jsonPath("$.code").value("AUTH_001"));
+	}
+
+	@Test
+	@DisplayName("Agent Tool API는 내부 토큰 없이 호출 시 401 응답을 반환한다")
+	void agentToolPathWithoutInternalTokenReturnsUnauthorizedJson() throws Exception {
+		mockMvc.perform(get("/internal/api/v1/agent-tools/test"))
+			.andExpect(status().isUnauthorized())
+			.andExpect(jsonPath("$.status").value(401))
+			.andExpect(jsonPath("$.code").value("AUTH_001"));
+	}
+
+	@Test
+	@DisplayName("Agent Tool API는 잘못된 내부 토큰으로 호출 시 401 응답을 반환한다")
+	void agentToolPathWithInvalidInternalTokenReturnsUnauthorizedJson() throws Exception {
+		mockMvc.perform(get("/internal/api/v1/agent-tools/test")
+				.header(InternalApiConstants.HEADER_NAME, "invalid-internal-token"))
+			.andExpect(status().isUnauthorized())
+			.andExpect(jsonPath("$.status").value(401))
+			.andExpect(jsonPath("$.code").value("AUTH_001"));
+	}
+
+	@Test
+	@DisplayName("Agent Tool API는 JWT 인증만으로 호출 시 403 응답을 반환한다")
+	void agentToolPathWithJwtOnlyReturnsForbiddenJson() throws Exception {
+		String token = jwtProvider.issueStaffToken(1L, "staff01", "NURSE");
+
+		mockMvc.perform(get("/internal/api/v1/agent-tools/test")
+				.header("Authorization", "Bearer " + token))
+			.andExpect(status().isForbidden())
+			.andExpect(jsonPath("$.status").value(403))
+			.andExpect(jsonPath("$.code").value("AUTH_002"));
+	}
+
+	@Test
+	@DisplayName("Agent Tool API는 올바른 내부 토큰으로 호출 시 접근할 수 있다")
+	void agentToolPathWithValidInternalTokenIsAccessible() throws Exception {
+		mockMvc.perform(get("/internal/api/v1/agent-tools/test")
+				.header(InternalApiConstants.HEADER_NAME, "test-internal-token"))
+			.andExpect(status().isOk())
+			.andExpect(content().string("agent-tool"));
 	}
 }

@@ -1,6 +1,8 @@
 package com.armi.project.common.config;
 
 import com.armi.project.common.security.jwt.JwtAuthenticationFilter;
+import com.armi.project.common.security.internalapi.InternalApiAuthenticationFilter;
+import com.armi.project.common.security.internalapi.InternalApiConstants;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -24,6 +26,7 @@ public class SecurityConfig {
 	private final JsonAuthenticationEntryPoint authenticationEntryPoint;
 	private final JsonAccessDeniedHandler accessDeniedHandler;
 	private final JwtAuthenticationFilter jwtAuthenticationFilter;
+	private final InternalApiAuthenticationFilter internalApiAuthenticationFilter;
 
 	@Bean
 	public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
@@ -42,6 +45,8 @@ public class SecurityConfig {
 				if (publicPathMatchers.length > 0) {
 					auth.requestMatchers(publicPathMatchers).permitAll();
 				}
+				auth.requestMatchers(InternalApiConstants.AGENT_TOOL_PATH_PATTERN)
+					.hasRole(InternalApiConstants.ROLE_NAME);
 				auth.requestMatchers("/api/v1/staff/**").hasRole("STAFF");
 				auth.requestMatchers("/api/v1/tablets/**").hasRole("TABLET");
 				auth.anyRequest().authenticated();
@@ -50,7 +55,8 @@ public class SecurityConfig {
 				.authenticationEntryPoint(authenticationEntryPoint)
 				.accessDeniedHandler(accessDeniedHandler)
 			)
-			.addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+			.addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+			.addFilterAfter(internalApiAuthenticationFilter, JwtAuthenticationFilter.class);
 
 		return http.build();
 	}

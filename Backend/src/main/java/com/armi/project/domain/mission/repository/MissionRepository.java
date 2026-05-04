@@ -1,8 +1,20 @@
 package com.armi.project.domain.mission.repository;
 
+import java.util.Optional;
+import java.util.Set;
+
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import com.armi.project.domain.mission.entity.Mission;
+import com.armi.project.domain.mission.entity.MissionStatus;
 
 public interface MissionRepository extends JpaRepository<Mission, Long> {
+
+	boolean existsBySessionIdAndMissionStatusIn(Long sessionId, Set<MissionStatus> statuses);
+
+	Optional<Mission> findTopBySessionIdAndMissionStatusInOrderByUpdatedAtDesc(
+		Long sessionId,
+		Set<MissionStatus> statuses
+	);
+
 }

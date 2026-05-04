@@ -20,56 +20,65 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Patient {
 
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    @Column(name = "patient_id")
-    private Long patientId;
+	@Id
+	@GeneratedValue(strategy = GenerationType.IDENTITY)
+	@Column(name = "patient_id")
+	private Long patientId;
 
-    @Column(nullable = false, length = 50)
-    private String name;
+	@Column(nullable = false, length = 50)
+	private String name;
 
-    @Enumerated(EnumType.STRING)
-    @Column(name = "patient_status", nullable = false, length = 20)
-    private PatientStatus patientStatus;
+	@Column(nullable = false)
+	private Integer age;
 
-    @Column(name = "created_at", nullable = false)
-    private OffsetDateTime createdAt;
+	@Enumerated(EnumType.STRING)
+	@Column(nullable = false, length = 10)
+	private Sex sex;
 
-    @Column(name = "updated_at", nullable = false)
-    private OffsetDateTime updatedAt;
+	@Enumerated(EnumType.STRING)
+	@Column(name = "patient_status", nullable = false, length = 20)
+	private PatientStatus patientStatus;
 
-    @Column(name = "deleted_at")
-    private OffsetDateTime deletedAt;
+	@Column(name = "created_at", nullable = false)
+	private OffsetDateTime createdAt;
 
-    @Column(name = "voice_registered", nullable = false)
-    private Boolean voiceRegistered;
+	@Column(name = "updated_at", nullable = false)
+	private OffsetDateTime updatedAt;
 
-    private Patient(String name) {
-        OffsetDateTime now = OffsetDateTime.now();
+	@Column(name = "deleted_at")
+	private OffsetDateTime deletedAt;
 
-        this.name = name;
-        this.patientStatus = PatientStatus.ADMITTED;
-        this.createdAt = now;
-        this.updatedAt = now;
-        this.voiceRegistered = false;
-    }
+	@Column(name = "voice_registered", nullable = false)
+	private Boolean voiceRegistered;
 
-    public static Patient create(String name) {
-        return new Patient(name);
-    }
+	private Patient(String name, Integer age, Sex sex) {
+		OffsetDateTime now = OffsetDateTime.now();
 
-    public void discharge() {
-        this.patientStatus = PatientStatus.DISCHARGED;
-        this.updatedAt = OffsetDateTime.now();
-    }
+		this.name = name;
+		this.age = age;
+		this.sex = sex;
+		this.patientStatus = PatientStatus.ADMITTED;
+		this.createdAt = now;
+		this.updatedAt = now;
+		this.voiceRegistered = false;
+	}
 
-    public void registerVoice() {
-        this.voiceRegistered = true;
-        this.updatedAt = OffsetDateTime.now();
-    }
+	public static Patient create(String name, Integer age, Sex sex) {
+		return new Patient(name, age, sex);
+	}
 
-    public void delete() {
-        this.deletedAt = OffsetDateTime.now();
-        this.updatedAt = OffsetDateTime.now();
-    }
+	public void discharge() {
+		this.patientStatus = PatientStatus.DISCHARGED;
+		this.updatedAt = OffsetDateTime.now();
+	}
+
+	public void registerVoice() {
+		this.voiceRegistered = true;
+		this.updatedAt = OffsetDateTime.now();
+	}
+
+	public void delete() {
+		this.deletedAt = OffsetDateTime.now();
+		this.updatedAt = OffsetDateTime.now();
+	}
 }

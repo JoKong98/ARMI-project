@@ -14,7 +14,10 @@ app:
       - /error
       - /test/public
       - /swagger-ui/**
+      - /v3/api-docs
       - /v3/api-docs/**
+      - /ws
+      - /ws/**
       - /api/v1/tablets/auth/setup
   jwt:
     secret: test-secret-key-for-unit-testing-min-32bytes!!
@@ -37,3 +40,8 @@ app:
     exposed-headers: []
     allow-credentials: true
     max-age: 3600
+  agent:
+    base-url: http://localhost:8000
+    internal-token: test-internal-token
+    connect-timeout: 1s
+    read-timeout: 1s
