@@ -433,6 +433,13 @@ public interface ActionExecutor {
 - Control PC 연동은 앞으로 추가될 `ControlPcClient`를 통해 수행한다.
 - `INVOKE_CONTROL_PC` action은 `robotTaskPayload`와 `systemControlPayload`를 모두 처리할 수 있어야 한다.
 - EmergencyStop은 별도 Agent action이 아니라 `INVOKE_CONTROL_PC` action과 `systemControlPayload`로 처리한다.
+- 모든 Control PC 명령에는 missionId가 필요하다.
+- `DELIVER_OBJECT`, `RETURN_HOME`은 새 Mission을 만들고 `SAVE_REQUEST_MISSION` 성공 결과의 missionId로 Control PC를
+  호출한다.
+- `EMERGENCY_STOP`은 새 Mission을 만들지 않고 Redis runtime 또는 DB에서 현재 active missionId를 조회해 Control PC를
+  호출한다.
+- `SubmitTask success=true`는 명령 접수 성공만 의미하며, 작업 완료 여부는 Control PC event stream으로 판단한다.
+- 다음 미션 허용 여부는 개별 MissionStatus가 아니라 Redis `robot_status:{robot_id}.robot_status == IDLE` 기준으로 판단한다.
 
 ### RobotActionLog
 
