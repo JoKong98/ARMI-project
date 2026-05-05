@@ -45,6 +45,7 @@ public class SecurityConfig {
 				if (publicPathMatchers.length > 0) {
 					auth.requestMatchers(publicPathMatchers).permitAll();
 				}
+				auth.requestMatchers("/ws", "/ws/**").permitAll();
 				auth.requestMatchers(InternalApiConstants.AGENT_TOOL_PATH_PATTERN)
 					.hasRole(InternalApiConstants.ROLE_NAME);
 				auth.requestMatchers("/api/v1/staff/**").hasRole("STAFF");

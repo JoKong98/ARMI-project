@@ -691,7 +691,6 @@ StaffPatientInquiryController
 아직 없는 구조:
 
 - `realtime` package
-- WebSocket STOMP broker config
 - WebSocket publisher
 - Redis runtime store implementation
 - `controlpc` package
