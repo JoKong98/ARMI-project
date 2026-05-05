@@ -46,7 +46,7 @@ public class FakeControlPcClient implements ControlPcClient {
 			true,
 			"SUCCESS",
 			"SAFETY_STOP",
-			null,
+			"ESTOP_TRIGGERED",
 			"Fake Control PC accepted emergency stop.",
 			null,
 			null,
