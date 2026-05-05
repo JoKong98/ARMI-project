@@ -64,12 +64,12 @@ src/main/java/com/armi/project
 | `common.security.internalapi` | Agent Tool API 내부 token 인증 |
 | `common.security.jwt` | Tablet/Staff JWT 발급과 검증 |
 | `common.security.websocket` | WebSocket CONNECT JWT 검증 interceptor |
+| `controlpc` | Control PC client contract, fake client, command/result DTO |
 | `domain` | 실제 비즈니스 도메인 |
 
 아직 없는 top-level package:
 
 - `realtime`: WebSocket STOMP config, publisher, event DTO를 둘 예정
-- `controlpc`: gRPC client, proto/generated 연동, mapper를 둘 예정
 
 ## Common Package Map
 
@@ -158,7 +158,7 @@ src/main/java/com/armi/project
 | `service/SaveRequestMissionActionExecutor` | `SAVE_REQUEST_MISSION` action으로 mission 생성 및 request 상태 변경 |
 | `service/StaffMessageActionExecutor` | `SAVE_STAFF_MESSAGE` action으로 patient inquiry 생성 |
 | `service/NurseCallActionExecutor` | `TRIGGER_NURSE_CALL` action으로 nurse call 생성 |
-| `service/RobotControlActionExecutor` | `INVOKE_CONTROL_PC` action 검증 placeholder. 실제 Control PC client 연결은 아직 없음 |
+| `service/RobotControlActionExecutor` | `INVOKE_CONTROL_PC` action 검증 placeholder. `ControlPcClient` 호출 연결은 후속 작업 |
 | `service/AgentPlanActionExecutionContext` | request/inputType과 action 실행 결과를 후속 action에서 참조하기 위한 context |
 | `exception/AgentClientException` | Agent outbound client 예외 |
 | `exception/AgentClientFailureType` | Agent client failure type |
@@ -204,6 +204,27 @@ Agent DTO:
 
 - 환자 요청 생성에서 WebSocket 발행과 Redis runtime 갱신은 아직 후속 작업이다.
 - `INVOKE_CONTROL_PC` action은 현재 placeholder executor만 있으므로 실제 로봇 작업은 아직 Control PC로 전달되지 않는다.
+- `DELIVER_OBJECT`, `RETURN_HOME`은 `SAVE_REQUEST_MISSION` 결과 missionId를 사용하고,
+  `EMERGENCY_STOP`은 active missionId를 조회해 Control PC를 호출하는 정책이다.
+
+## Control PC Package Map
+
+| Package/File | 역할 |
+| --- | --- |
+| `controlpc/client/ControlPcClient` | Spring이 Control PC 호출에 사용하는 client contract |
+| `controlpc/client/FakeControlPcClient` | local/dev/test profile용 fake Control PC client |
+| `controlpc/dto/ControlTaskCommand` | `PICK_AND_DELIVER`, `RETURN_HOME` 명령 DTO |
+| `controlpc/dto/EmergencyStopCommand` | active mission 긴급 정지 명령 DTO |
+| `controlpc/dto/ControlSubmitResult` | Control PC 작업 접수/결과 응답 DTO |
+| `controlpc/dto/ControlHealthResult` | Control PC readiness 응답 DTO |
+| `controlpc/dto/ControlTaskType` | Control PC 작업 유형. 현재 `PICK_AND_DELIVER`, `RETURN_HOME` |
+| `controlpc/dto/PointCommand` | Control PC 좌표 전달 DTO |
+
+주의:
+
+- 실제 gRPC/protobuf dependency와 stub 구현은 아직 없다.
+- gRPC 구현체가 추가되어도 Agent executor는 `ControlPcClient` contract만 호출한다.
+- `SubmitTask success=true`는 명령 접수 성공이며 작업 완료는 Control PC event stream으로 판단한다.
 
 ### `domain.bedstation`
 
@@ -592,7 +613,10 @@ AgentPlanActionService
    -> payload 검증 후 CONTROL_PC_EXECUTOR_NOT_CONNECTED 실패 반환
 ```
 
-후속 action은 `AgentPlanActionExecutionContext`에 저장된 이전 성공 결과를 참조한다. 현재 `SAVE_STAFF_MESSAGE`, `TRIGGER_NURSE_CALL`은 `SAVE_REQUEST_MISSION`의 resultRefId를 missionId로 사용한다.
+후속 action은 `AgentPlanActionExecutionContext`에 저장된 이전 성공 결과를 참조한다. 현재 `SAVE_STAFF_MESSAGE`,
+`TRIGGER_NURSE_CALL`은 `SAVE_REQUEST_MISSION`의 resultRefId를 missionId로 사용한다. `INVOKE_CONTROL_PC`도
+`DELIVER_OBJECT`, `RETURN_HOME`에서는 같은 방식으로 missionId를 참조하고, `EMERGENCY_STOP`에서는 runtime/DB 기준
+active missionId를 조회해야 한다.
 
 ### Agent context tool
 
@@ -685,9 +709,7 @@ StaffPatientInquiryController
 - WebSocket event DTO/Enum
 - WebSocket publisher
 - Redis runtime store implementation
-- `controlpc` package
 - gRPC/protobuf dependency
-- Control PC client
 - Control PC stream event receiver
 - RobotActionLog service
 - `INVOKE_CONTROL_PC` action의 실제 Control PC client 연결

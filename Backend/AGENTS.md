@@ -58,6 +58,12 @@ Backend 코드를 작성하거나 수정하기 전에는 기본적으로 아래 
 - `docs/codex/04-env-variables.md`
 - `docs/codex/17-test-build-rules.md`
 
+반드시 읽는 경우:
+
+- Gradle dependency, plugin, Java/Spring Boot version, build 설정을 수정할 때
+- profile, application.yml, 환경변수, 외부 접속 설정을 확인하거나 수정할 때
+- 테스트/빌드 실패 원인을 분석할 때
+
 ---
 
 ### 코드 작성 규칙
@@ -68,6 +74,12 @@ Backend 코드를 작성하거나 수정하기 전에는 기본적으로 아래 
 - `docs/codex/02-project-structure.md`
 - `docs/codex/03-comment-convention.md`
 
+반드시 읽는 경우:
+
+- Java 클래스, 메서드, DTO, Entity, Service, Repository, Controller를 새로 만들거나 수정할 때
+- 기존 코드 스타일과 다른 구현 방식이 필요해 보일 때
+- 주석 또는 Javadoc을 추가하거나 수정할 때
+
 ---
 
 ### 패키지 / 파일 위치 결정
@@ -77,6 +89,12 @@ Backend 코드를 작성하거나 수정하기 전에는 기본적으로 아래 
 - `docs/codex/02-project-structure.md`
 - `docs/codex/07-backend-architecture.md`
 - `docs/codex/11-code-map.md`
+
+반드시 읽는 경우:
+
+- 새 파일, 새 패키지, 새 도메인, 새 adapter/client/publisher를 만들 위치를 결정할 때
+- 기존 구조에 넣을지 새 구조를 만들지 판단할 때
+- `controlpc`, `realtime`, `common.runtime`, `agent`, `domain` 경계를 판단할 때
 
 ---
 
@@ -100,6 +118,12 @@ Backend 코드를 작성하거나 수정하기 전에는 기본적으로 아래 
 
 새 구조를 만들기보다 기존 패턴 확장을 우선한다.
 
+반드시 읽는 경우:
+
+- 기존 동작을 확장하거나 수정할 때
+- 유사 기능의 구현 패턴, 테스트 방식, 예외 처리 방식을 따라야 할 때
+- 새 구조를 만들기 전 중복 구현 여부를 확인할 때
+
 ---
 
 ### 주석 / Javadoc
@@ -107,6 +131,11 @@ Backend 코드를 작성하거나 수정하기 전에는 기본적으로 아래 
 읽을 문서:
 
 - `docs/codex/03-comment-convention.md`
+
+반드시 읽는 경우:
+
+- public API, service contract, 복잡한 상태 전이, 외부 연동 경계에 주석을 추가할 때
+- 기존 주석을 수정하거나 문서화 수준을 맞출 때
 
 ---
 
@@ -117,6 +146,11 @@ Backend 코드를 작성하거나 수정하기 전에는 기본적으로 아래 
 - `docs/codex/04-env-variables.md`
 - `docs/codex/00-tech-stack.md`
 
+반드시 읽는 경우:
+
+- 환경변수 이름, 기본값, secret 처리, profile별 설정을 추가하거나 수정할 때
+- Agent, Redis, DB, Control PC, JWT 관련 설정값을 다룰 때
+
 ---
 
 ### DB / Redis / Entity / Migration
@@ -126,6 +160,12 @@ Backend 코드를 작성하거나 수정하기 전에는 기본적으로 아래 
 - `docs/codex/05-db-redis-design.md`
 - `docs/codex/06-data-enum.md`
 - `docs/codex/07-backend-architecture.md`
+
+반드시 읽는 경우:
+
+- Entity, Repository, migration, DB column/table을 추가하거나 수정할 때
+- Redis key, TTL, runtime state field, cache 갱신 기준을 정할 때
+- Mission, Request, Robot, NurseCall, PatientInquiry 상태 저장 위치를 판단할 때
 
 ---
 
@@ -139,6 +179,12 @@ Backend 코드를 작성하거나 수정하기 전에는 기본적으로 아래 
 
 - 기존 문서에 없는 enum/status/type 값을 임의로 추가하지 않는다.
 - 필요한 값이 없으면 기존 enum과 문서 기준을 먼저 비교한 뒤 수정 근거를 설명한다.
+
+반드시 읽는 경우:
+
+- Agent taskType, intent, actionType, payloadRef, urgency 값을 검증하거나 매핑할 때
+- MissionStatus, RequestStatus, RobotStatus, Robot Runtime Status, Control PC taskStatus/errorCode를 분기할 때
+- 새 enum 값을 추가해야 할지 기존 값으로 표현 가능한지 판단할 때
 
 ---
 
@@ -154,8 +200,15 @@ Backend 코드를 작성하거나 수정하기 전에는 기본적으로 아래 
 핵심 원칙:
 
 - Agent는 판단, 응답 생성, action plan, payload 생성을 담당한다.
+- Agent가 반환하는 actionPlan, payload, robotTaskPayload, systemControlPayload 구조를 확인할 때는 `docs/codex/15-agent-api-contract.md`를 먼저 확인한다.
 - Spring Boot는 DB 저장, Redis 갱신, WebSocket 발행, Control PC 호출을 담당한다.
 - Agent가 직접 DB, Redis, Control PC를 실행하는 구조를 만들지 않는다.
+
+반드시 읽는 경우:
+
+- AgentPlanClient, AgentPlanResponse, actionPlan, payload, Agent Tool API를 다룰 때
+- Spring이 Agent action을 실행하는 순서, 책임, 실패 처리를 변경할 때
+- Agent DTO와 내부 도메인/Control PC DTO 사이 매핑을 판단할 때
 
 ---
 
@@ -180,6 +233,12 @@ Backend 코드를 작성하거나 수정하기 전에는 기본적으로 아래 
 - Control PC DTO와 Agent DTO를 섞지 않는다.
 - 실제 gRPC 구현 전에는 Fake/Stub 구현으로 통합 흐름을 먼저 검증할 수 있다.
 - `PICK_AND_DELIVER`, `RETURN_HOME`, `EMERGENCY_STOP` 흐름을 구분한다.
+
+반드시 읽는 경우:
+
+- RobotControlActionExecutor, ControlPcClient, ControlTaskCommand, EmergencyStopCommand를 다룰 때
+- `INVOKE_CONTROL_PC`, `robotTaskPayload`, `systemControlPayload`를 Control PC 명령으로 변환할 때
+- missionId 획득 기준, active mission 조회, Robot Runtime Status, Control PC event 처리 기준을 판단할 때
 
 ---
 
@@ -206,6 +265,12 @@ Redis runtime / WebSocket realtime 작업이면 추가로 읽는다.
 - `docs/codex/05-db-redis-design.md`
 - `docs/codex/08-api-design.md`
 
+반드시 읽는 경우:
+
+- REST/Internal API path, request/response DTO, 공통 응답 형태를 추가하거나 변경할 때
+- WebSocket topic, event type, event payload를 설계하거나 발행 흐름을 붙일 때
+- gRPC method, command/result DTO, event stream payload를 다룰 때
+
 ---
 
 ### 서비스 범위 / MVP 판단 / 안전 정책
@@ -221,6 +286,11 @@ Redis runtime / WebSocket realtime 작업이면 추가로 읽는다.
 - 위험 물품, 불확실한 요청, 긴급 요청은 안전 정책을 우선한다.
 - MVP 범위를 벗어난 기능은 임의로 확장하지 않는다.
 
+반드시 읽는 경우:
+
+- 의료 판단, 투약, 치료 행위, 위험 물품, 긴급 요청, fallback 정책을 다룰 때
+- MVP 범위에 포함되는 기능인지 판단해야 할 때
+
 ---
 
 ### Test / Build
@@ -235,6 +305,12 @@ Redis runtime / WebSocket realtime 작업이면 추가로 읽는다.
 - 변경 범위와 관련된 테스트를 우선 실행한다.
 - 전체 테스트는 PR 전 검증 또는 명시 요청 시 실행한다.
 - 실패 로그는 전체를 출력하지 말고 실패 테스트명, 원인, 관련 stack trace 중심으로 확인한다.
+
+반드시 읽는 경우:
+
+- 테스트를 추가/수정하거나 어떤 테스트를 실행할지 결정할 때
+- Gradle compile/test/bootJar 실패를 분석할 때
+- 긴 테스트 로그를 요약하고 실패 원인을 추릴 때
 
 ---
 
@@ -252,6 +328,12 @@ Redis runtime / WebSocket realtime 작업이면 추가로 읽는다.
 - Repomix는 명시적으로 요청받은 구조 분석 작업에서만 사용한다.
 - ast-grep은 구조 기반 검색 또는 안전한 일괄 수정이 필요할 때만 사용한다.
 
+반드시 읽는 경우:
+
+- 긴 git diff, Gradle log, Docker/CI log를 확인할 때
+- 구현 파일을 열기 전 symbol/class/method를 찾아야 할 때
+- 대량 검색, 구조 기반 검색, 일괄 수정 도구를 선택할 때
+
 ---
 
 ### Git / commit / PR / review
@@ -264,6 +346,11 @@ Redis runtime / WebSocket realtime 작업이면 추가로 읽는다.
 
 - commit message, PR/MR 본문, review comment는 프로젝트 컨벤션을 따른다.
 - Jira 이슈 번호가 필요한 경우 기존 컨벤션 형식을 따른다.
+
+반드시 읽는 경우:
+
+- commit message, PR/MR 설명, review comment를 작성하거나 제안할 때
+- git diff, 변경 요약, 리뷰 관점의 위험 요소를 정리할 때
 
 ---
 

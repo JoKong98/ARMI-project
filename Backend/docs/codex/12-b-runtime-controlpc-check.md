@@ -29,18 +29,19 @@ B 담당 범위에서 이미 구현된 코드와 아직 비어 있는 연결부�
 - Agent actionPlan Router/Executor 구조
 - `SAVE_REQUEST_MISSION`, `SAVE_STAFF_MESSAGE`, `TRIGGER_NURSE_CALL` action의 도메인 연결
 - `INVOKE_CONTROL_PC` action placeholder executor
+- `controlpc.client.ControlPcClient`, `FakeControlPcClient`, Control PC command/result DTO
 
 아직 없는 것:
 
-- `controlpc` package
 - gRPC/protobuf dependency와 `src/main/proto`
-- Control PC client interface/fake
 - `realtime` package
 - WebSocket STOMP broker config
 - Realtime publisher
 - Redis runtime store implementation
 
-따라서 B의 첫 구현은 새 runtime contract를 또 만들기보다, 기존 `common.runtime.store` interface를 구현하고 비어 있는 `controlpc`, `realtime` 연결부를 추가하는 방향이 맞다. Agent action 실행 골격은 이미 있으므로 Control PC 쪽은 기존 `RobotControlActionExecutor`에 실제 client contract를 연결하는 방향으로 확장한다.
+따라서 B의 다음 구현은 새 runtime contract를 또 만들기보다, 기존 `common.runtime.store` interface와 기존
+`controlpc.client.ControlPcClient` contract를 사용해 비어 있는 실행 연결부를 채우는 방향이 맞다. Agent action
+실행 골격은 이미 있으므로 Control PC 쪽은 기존 `RobotControlActionExecutor`에 실제 client contract를 연결하는 방향으로 확장한다.
 
 ## Checked Files
 
@@ -170,21 +171,22 @@ src/main/java/com/armi/project/agent/service/RobotControlActionExecutor.java
 현재 없음:
 
 ```text
-src/main/java/com/armi/project/controlpc
 src/main/proto
 gRPC dependency
 protobuf Gradle plugin
 controlpc/grpc config
-controlpc/client/ControlPcClient
-controlpc/client/FakeControlPcClient
 ```
 
 판단:
 
 - Control PC 쪽은 기존 코드와 충돌할 패키지가 없다.
-- 처음 추가할 위치는 `com.armi.project.controlpc.client`가 적합하다.
-- 실제 gRPC stub을 바로 붙이기 전 `ControlPcClient` interface와 `FakeControlPcClient`를 먼저 두는 것이 안전하다.
+- `com.armi.project.controlpc.client`와 `com.armi.project.controlpc.dto` 기본 구조는 이미 있다.
+- 실제 gRPC stub을 붙일 때도 기존 `ControlPcClient` interface 뒤에 구현체를 둔다.
 - `RobotControlActionExecutor`는 `agent.service`에 유지하고, Control PC 세부 구현은 `controlpc.client` 뒤에 숨긴다.
+- `RobotControlActionExecutor`는 다음 missionId 정책을 따른다.
+  - `DELIVER_OBJECT`: `SAVE_REQUEST_MISSION` 결과 missionId 사용
+  - `RETURN_HOME`: `SAVE_REQUEST_MISSION` 결과 missionId 사용
+  - `EMERGENCY_STOP`: 새 Mission 없이 현재 active missionId 조회
 
 ## Configuration Check
 
@@ -230,9 +232,9 @@ websocket topic 관련 app 설정
 
 ## Recommended Next Implementation Order
 
-1. `controlpc/client/ControlPcClient.java`
-2. `controlpc/client/FakeControlPcClient.java`
-3. 기존 `RobotControlActionExecutor`에서 `ControlPcClient` 호출
+1. 기존 `RobotControlActionExecutor`에서 `ControlPcClient` 호출
+2. Mission `READY` / `IN_PROGRESS` 전이와 action transaction boundary 정리
+3. Redis robot runtime status와 active mission 조회 구현
 4. `realtime/publisher/RealtimePublisher.java`
 5. `realtime/publisher/LoggingRealtimePublisher.java`
 6. `common.runtime` 기존 store interface의 fake 또는 Redis 구현체
@@ -278,11 +280,18 @@ src/main/java/com/armi/project/common/runtime/redis
 
 현재 상태 기준 B의 목표는 완성 구현보다 연결 지점 확보다.
 
-바로 진행할 최소 skeleton:
+이미 준비된 Control PC skeleton:
 
 ```text
 controlpc/client/ControlPcClient.java
 controlpc/client/FakeControlPcClient.java
+controlpc/dto/ControlTaskCommand.java
+controlpc/dto/EmergencyStopCommand.java
+```
+
+다음으로 진행할 최소 skeleton:
+
+```text
 realtime/publisher/RealtimePublisher.java
 realtime/publisher/LoggingRealtimePublisher.java
 ```
