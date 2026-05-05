@@ -41,13 +41,13 @@ class CreateNurseCallResDto {
 
   factory CreateNurseCallResDto.fromJson(Map<String, dynamic> json) {
     return CreateNurseCallResDto(
-      nurseCallId: json['nurseCallId'] as int,
-      missionId: json['missionId'] as int,
-      requestId: json['requestId'] as int,
-      sessionId: json['sessionId'] as int,
-      nurseCallStatus: json['nurseCallStatus'] as String,
-      priority: json['priority'] as String,
-      createdAt: json['createdAt'] as String,
+      nurseCallId: json['nurseCallId'] as int? ?? 0,
+      missionId: json['missionId'] as int? ?? 0,
+      requestId: json['requestId'] as int? ?? 0,
+      sessionId: json['sessionId'] as int? ?? 0,
+      nurseCallStatus: json['nurseCallStatus'] as String? ?? '',
+      priority: json['priority'] as String? ?? 'NORMAL',
+      createdAt: json['createdAt'] as String? ?? '',
       cancelEnabled: json['cancelEnabled'] as bool? ?? false,
     );
   }

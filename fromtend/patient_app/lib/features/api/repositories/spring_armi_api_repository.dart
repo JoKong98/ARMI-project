@@ -407,7 +407,11 @@ class SpringArmiApiRepository implements ArmiApiRepository {
   Future<CreateNurseCallResDto> createNurseCall({
     required String tabletId,
     required CreateNurseCallReqDto request,
-  }) {
-    throw UnimplementedError('createNurseCall is not implemented yet.');
+  }) async {
+    final data = await _postData(
+      ArmiApiConfig.nurseCallsPath(tabletId),
+      request.toJson(),
+    );
+    return CreateNurseCallResDto.fromJson(data);
   }
 }

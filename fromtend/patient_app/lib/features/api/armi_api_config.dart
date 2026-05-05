@@ -21,4 +21,7 @@ class ArmiApiConfig {
 
   static String patientRequestsPath(String tabletId) =>
       '/api/v1/tablets/$tabletId/requests';
+
+  static String nurseCallsPath(String tabletId) =>
+      '/api/v1/tablets/$tabletId/nurse-calls';
 }

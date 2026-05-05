@@ -273,23 +273,34 @@ class _ArmiHomeScreenState extends State<ArmiHomeScreen> {
   void _openRetry() => _setScreen(ArmiFlowScreen.retry);
 
   Future<void> _openEmergency() async {
+    debugPrint('[NURSE CALL] tapped');
     setState(() {
       _isBusy = true;
       _screenError = null;
     });
 
     final tabletId = ArmiTabletSessionStore.tabletId;
-    if (tabletId == null || tabletId.isEmpty) {
-      debugPrint('[PATIENT REQUEST] missing tablet session');
+    final token = ArmiTabletSessionStore.accessToken;
+    if (tabletId == null || tabletId.isEmpty || token == null || token.isEmpty) {
+      debugPrint('[NURSE CALL] missing tablet session');
       setState(() => _isBusy = false);
       return;
     }
 
+    const priority = 'EMERGENCY';
+    const requestText = '긴급 도움이 필요합니다';
+    debugPrint('[NURSE CALL] tabletId=$tabletId');
+    debugPrint('[NURSE CALL] priority=$priority');
+    debugPrint('[NURSE CALL] requestText=$requestText');
+
     try {
-      final response = await _mockService.createNurseCall(
+      final response = await _springRepo.createNurseCall(
         tabletId: tabletId,
-        priority: 'HIGH',
-        requestText: '도움이 필요해요.',
+        request: CreateNurseCallReqDto(
+          priority: priority,
+          missionId: null,
+          requestText: requestText,
+        ),
       );
       if (!mounted) return;
       setState(() {
@@ -298,7 +309,7 @@ class _ArmiHomeScreenState extends State<ArmiHomeScreen> {
         _isBusy = false;
       });
     } catch (error) {
-      debugPrint('Nurse call flow failed: $error');
+      debugPrint('[NURSE CALL] failed: $error');
       if (!mounted) return;
       setState(() {
         _isBusy = false;
