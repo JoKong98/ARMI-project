@@ -92,7 +92,7 @@ class SpringArmiApiRepository implements ArmiApiRepository {
 
   // ── 공통 GET helper ──────────────────────────────────────────────
 
-  Future<Map<String, dynamic>> _getData(String path) async {
+  Future<dynamic> _getData(String path) async {
     final token = ArmiTabletSessionStore.accessToken;
 
     if (token == null || token.isEmpty) {
@@ -154,12 +154,13 @@ class SpringArmiApiRepository implements ArmiApiRepository {
     }
 
     if (response.statusCode == 200 && body['success'] == true) {
-      return body['data'] as Map<String, dynamic>;
+      return body['data'];
     }
 
     throw ArmiApiException(
       statusCode: response.statusCode,
-      message: body['message'] as String? ?? '요청에 실패했습니다.',
+      message: body['message'] as String? ?? '??? ??????.',
+      code: body['code'] as String?,
     );
   }
 
@@ -168,7 +169,7 @@ class SpringArmiApiRepository implements ArmiApiRepository {
   @override
   Future<ArmiHomeSnapshotDto> fetchHomeSnapshot(String tabletId) async {
     final data = await _getData(ArmiApiConfig.homePath(tabletId));
-    final snapshot = ArmiHomeSnapshotDto.fromJson(data);
+    final snapshot = ArmiHomeSnapshotDto.fromJson(data as Map<String, dynamic>);
 
     ArmiTabletSessionStore.saveHomeSnapshot(snapshot);
 
@@ -388,7 +389,7 @@ class SpringArmiApiRepository implements ArmiApiRepository {
   @override
   Future<RequestStatusResDto> fetchRequestStatus(int requestId) async {
     final data = await _getData(ArmiApiConfig.requestStatusPath(requestId));
-    return RequestStatusResDto.fromJson(data);
+    return RequestStatusResDto.fromJson(data as Map<String, dynamic>);
   }
 
   @override
@@ -397,13 +398,43 @@ class SpringArmiApiRepository implements ArmiApiRepository {
     int stepIndex = 0,
   }) async {
     final data = await _getData(ArmiApiConfig.missionStatePath(missionId));
-    return MissionStateResDto.fromJson(data);
+    return MissionStateResDto.fromJson(data as Map<String, dynamic>);
   }
 
   @override
   Future<SessionMessagesResDto> fetchSessionMessages(int sessionId) async {
     final data = await _getData(ArmiApiConfig.sessionMessagesPath(sessionId));
-    return SessionMessagesResDto.fromJson(data);
+    return SessionMessagesResDto.fromJson(data as Map<String, dynamic>);
+  }
+
+  @override
+  Future<List<StaffNurseCallDto>> fetchStaffNurseCalls({
+    String? status,
+  }) async {
+    // TODO: status query parameter? ??? ?? ?? ? ??
+    final data = await _getData(ArmiApiConfig.staffNurseCallsPath);
+
+    if (data is List) {
+      return data
+          .whereType<Map>()
+          .map(
+            (item) =>
+                StaffNurseCallDto.fromJson(Map<String, dynamic>.from(item)),
+          )
+          .toList();
+    }
+
+    if (data is Map<String, dynamic> && data['content'] is List) {
+      return (data['content'] as List)
+          .whereType<Map>()
+          .map(
+            (item) =>
+                StaffNurseCallDto.fromJson(Map<String, dynamic>.from(item)),
+          )
+          .toList();
+    }
+
+    return const [];
   }
 
   @override

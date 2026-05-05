@@ -239,6 +239,13 @@ class MockArmiApiRepository implements ArmiApiRepository {
   }
 
   @override
+  Future<List<StaffNurseCallDto>> fetchStaffNurseCalls({
+    String? status,
+  }) async {
+    return const [];
+  }
+
+  @override
   Future<VoiceRegistrationCompleteResDto> completeVoiceRegistration({
     required String tabletId,
     required VoiceRegistrationCompleteReqDto request,

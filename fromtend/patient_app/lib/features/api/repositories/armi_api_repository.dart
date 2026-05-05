@@ -19,6 +19,10 @@ abstract class ArmiApiRepository {
 
   Future<SessionMessagesResDto> fetchSessionMessages(int sessionId);
 
+  Future<List<StaffNurseCallDto>> fetchStaffNurseCalls({
+    String? status,
+  });
+
   Future<VoiceRegistrationCompleteResDto> completeVoiceRegistration({
     required String tabletId,
     required VoiceRegistrationCompleteReqDto request,
