@@ -180,13 +180,29 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
     _addMessage(text, isUser: true);
 
     try {
-      await _springRepo.createPatientRequest(
+      final created = await _springRepo.createPatientRequest(
         tabletId: ArmiTabletSessionStore.tabletId ?? '',
         request: CreatePatientRequestReqDto(
           inputType: 'TEXT',
           utterance: text,
         ),
       );
+      debugPrint('[PATIENT REQUEST] created requestId=${created.requestId}');
+      debugPrint('[PATIENT REQUEST] created sessionId=${created.sessionId}');
+
+      if (created.requestId > 0) {
+        try {
+          final status =
+              await _springRepo.fetchRequestStatus(created.requestId);
+          debugPrint('[REQUEST STATUS] requestId=${status.requestId}');
+          debugPrint('[REQUEST STATUS] status=${status.requestStatus}');
+          debugPrint(
+            '[REQUEST STATUS] derivedMissions=${status.derivedMissions.length}',
+          );
+        } catch (e) {
+          debugPrint('[REQUEST STATUS] fetch failed: $e');
+        }
+      }
     } catch (e) {
       debugPrint('createPatientRequest failed: $e');
       if (!mounted) return;
@@ -230,13 +246,29 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
     _addMessage(trimmed, isUser: true);
 
     try {
-      await _springRepo.createPatientRequest(
+      final created = await _springRepo.createPatientRequest(
         tabletId: ArmiTabletSessionStore.tabletId ?? '',
         request: CreatePatientRequestReqDto(
           inputType: 'VOICE',
           utterance: trimmed,
         ),
       );
+      debugPrint('[PATIENT REQUEST] created requestId=${created.requestId}');
+      debugPrint('[PATIENT REQUEST] created sessionId=${created.sessionId}');
+
+      if (created.requestId > 0) {
+        try {
+          final status =
+              await _springRepo.fetchRequestStatus(created.requestId);
+          debugPrint('[REQUEST STATUS] requestId=${status.requestId}');
+          debugPrint('[REQUEST STATUS] status=${status.requestStatus}');
+          debugPrint(
+            '[REQUEST STATUS] derivedMissions=${status.derivedMissions.length}',
+          );
+        } catch (e) {
+          debugPrint('[REQUEST STATUS] fetch failed: $e');
+        }
+      }
     } catch (e) {
       debugPrint('createPatientRequest failed: $e');
       if (!mounted) return;

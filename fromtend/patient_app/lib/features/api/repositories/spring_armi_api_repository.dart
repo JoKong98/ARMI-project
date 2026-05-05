@@ -386,8 +386,9 @@ class SpringArmiApiRepository implements ArmiApiRepository {
   // ── 미구현 메서드: 이후 단계에서 구현 ───────────────────────────
 
   @override
-  Future<RequestStatusResDto> fetchRequestStatus(int requestId) {
-    throw UnimplementedError('fetchRequestStatus is not implemented yet.');
+  Future<RequestStatusResDto> fetchRequestStatus(int requestId) async {
+    final data = await _getData(ArmiApiConfig.requestStatusPath(requestId));
+    return RequestStatusResDto.fromJson(data);
   }
 
   @override

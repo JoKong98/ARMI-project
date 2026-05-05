@@ -35,10 +35,10 @@ class RequestStatusResDto {
 
   factory RequestStatusResDto.fromJson(Map<String, dynamic> json) {
     return RequestStatusResDto(
-      requestId: json['requestId'] as int,
-      sessionId: json['sessionId'] as int,
-      patientId: json['patientId'] as int,
-      requestStatus: json['requestStatus'] as String,
+      requestId: json['requestId'] as int? ?? 0,
+      sessionId: json['sessionId'] as int? ?? 0,
+      patientId: json['patientId'] as int? ?? 0,
+      requestStatus: json['requestStatus'] as String? ?? '',
       latestUserText: json['latestUserText'] as String? ?? '',
       latestResponseText: json['latestResponseText'] as String?,
       derivedMissions: (json['derivedMissions'] as List<dynamic>? ?? const [])
@@ -50,8 +50,8 @@ class RequestStatusResDto {
       inquiryStatus: json['inquiryStatus'] as String?,
       errorCode: json['errorCode'] as String?,
       failReason: json['failReason'] as String?,
-      createdAt: json['createdAt'] as String,
-      updatedAt: json['updatedAt'] as String,
+      createdAt: json['createdAt'] as String? ?? '',
+      updatedAt: json['updatedAt'] as String? ?? '',
     );
   }
 
@@ -91,10 +91,10 @@ class DerivedMissionDto {
 
   factory DerivedMissionDto.fromJson(Map<String, dynamic> json) {
     return DerivedMissionDto(
-      missionId: json['missionId'] as int,
-      taskType: json['taskType'] as String,
-      intent: json['intent'] as String,
-      missionStatus: json['missionStatus'] as String,
+      missionId: json['missionId'] as int? ?? 0,
+      taskType: json['taskType'] as String? ?? '',
+      intent: json['intent'] as String? ?? '',
+      missionStatus: json['missionStatus'] as String? ?? '',
     );
   }
 

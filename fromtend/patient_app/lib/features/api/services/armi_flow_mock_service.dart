@@ -93,6 +93,10 @@ class ArmiFlowMockService {
     );
   }
 
+  Future<RequestStatusResDto> loadRequestStatus(int requestId) {
+    return _repository.fetchRequestStatus(requestId);
+  }
+
   Future<MissionStateResDto> loadMissionState({
     required int missionId,
     required int stepIndex,
