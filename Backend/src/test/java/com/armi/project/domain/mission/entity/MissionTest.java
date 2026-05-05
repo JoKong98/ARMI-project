@@ -116,4 +116,32 @@ class MissionTest {
 		assertThat(mission.getIntent()).isEqualTo(Intent.UNKNOWN);
 		assertThat(mission.getMissionStatus()).isEqualTo(MissionStatus.RECEIVED);
 	}
+
+	@Test
+	@DisplayName("READY 상태에서 cancel() 호출 시 CANCELED로 전이되고 failReason이 저장된다")
+	void cancel_fromReadyState_setsCanceledWithReason() {
+		Mission mission = createMission();
+		mission.changeStatus(MissionStatus.AI_PROCESSING);
+		mission.changeStatus(MissionStatus.READY);
+
+		mission.cancel("사용자 취소");
+
+		assertThat(mission.getMissionStatus()).isEqualTo(MissionStatus.CANCELED);
+		assertThat(mission.getFailReason()).isEqualTo("사용자 취소");
+	}
+
+	@Test
+	@DisplayName("종료 상태에서 cancel() 호출 시 BusinessException이 발생한다")
+	void cancel_fromTerminal_throwsBusinessException() {
+		Mission mission = createMission();
+		mission.changeStatus(MissionStatus.AI_PROCESSING);
+		mission.changeStatus(MissionStatus.READY);
+		mission.changeStatus(MissionStatus.IN_PROGRESS);
+		mission.changeStatus(MissionStatus.COMPLETED);
+
+		assertThatThrownBy(() -> mission.cancel("취소 시도"))
+			.isInstanceOf(BusinessException.class)
+			.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+				.isEqualTo(MissionErrorCode.INVALID_STATUS_TRANSITION));
+	}
 }

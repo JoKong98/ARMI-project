@@ -116,6 +116,50 @@ class MissionServiceImplTest {
 				.isEqualTo(MissionErrorCode.MISSION_NOT_FOUND));
 	}
 
+	@Test
+	@DisplayName("markReady transitions mission from RECEIVED to READY via AI_PROCESSING")
+	void markReady_success() {
+		Mission mission = createMission(1L);
+
+		when(missionRepository.findById(1L)).thenReturn(Optional.of(mission));
+		when(missionRepository.save(mission)).thenReturn(mission);
+
+		Mission result = missionService.markReady(1L);
+
+		assertThat(result.getMissionStatus()).isEqualTo(MissionStatus.READY);
+	}
+
+	@Test
+	@DisplayName("markInProgress transitions mission from READY to IN_PROGRESS")
+	void markInProgress_success() {
+		Mission mission = createMission(1L);
+		mission.changeStatus(MissionStatus.AI_PROCESSING);
+		mission.changeStatus(MissionStatus.READY);
+
+		when(missionRepository.findById(1L)).thenReturn(Optional.of(mission));
+		when(missionRepository.save(mission)).thenReturn(mission);
+
+		Mission result = missionService.markInProgress(1L);
+
+		assertThat(result.getMissionStatus()).isEqualTo(MissionStatus.IN_PROGRESS);
+	}
+
+	@Test
+	@DisplayName("cancelMission transitions mission to CANCELED and saves failReason")
+	void cancelMission_success() {
+		Mission mission = createMission(1L);
+		mission.changeStatus(MissionStatus.AI_PROCESSING);
+		mission.changeStatus(MissionStatus.READY);
+
+		when(missionRepository.findById(1L)).thenReturn(Optional.of(mission));
+		when(missionRepository.save(mission)).thenReturn(mission);
+
+		Mission result = missionService.cancelMission(1L, "취소 사유");
+
+		assertThat(result.getMissionStatus()).isEqualTo(MissionStatus.CANCELED);
+		assertThat(result.getFailReason()).isEqualTo("취소 사유");
+	}
+
 	private Mission createMission(Long missionId) {
 		Mission mission = Mission.create(7001L, 3001L, TaskType.ROBOT_ACTION, Intent.DELIVER_OBJECT, InputType.VOICE);
 		setField(mission, "missionId", missionId);
