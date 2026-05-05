@@ -219,8 +219,38 @@ class _ArmiHomeScreenState extends State<ArmiHomeScreen> {
           debugPrint(
             '[REQUEST STATUS] derivedMissions=${status.derivedMissions.length}',
           );
+
+          if (status.derivedMissions.isNotEmpty) {
+            final missionId = status.derivedMissions.first.missionId;
+            try {
+              final missionState =
+                  await _springRepo.fetchMissionState(missionId);
+              debugPrint('[MISSION STATE] missionId=${missionState.missionId}');
+              debugPrint('[MISSION STATE] status=${missionState.missionStatus}');
+              debugPrint('[MISSION STATE] progress=${missionState.taskStatus}');
+              debugPrint('[MISSION STATE] message=${missionState.message}');
+            } catch (e) {
+              debugPrint('[MISSION STATE] fetch failed: $e');
+            }
+          }
         } catch (e) {
           debugPrint('[REQUEST STATUS] fetch failed: $e');
+        }
+      }
+
+      if (created.sessionId > 0) {
+        try {
+          final sessionMessages =
+              await _springRepo.fetchSessionMessages(created.sessionId);
+          debugPrint('[SESSION MESSAGES] sessionId=${sessionMessages.sessionId}');
+          debugPrint('[SESSION MESSAGES] count=${sessionMessages.chatMessages.length}');
+          for (final message in sessionMessages.chatMessages) {
+            debugPrint(
+              '[SESSION MESSAGES] speaker=${message.speaker} text=${message.text}',
+            );
+          }
+        } catch (e) {
+          debugPrint('[SESSION MESSAGES] fetch failed: $e');
         }
       }
 
@@ -378,8 +408,38 @@ class _ArmiHomeScreenState extends State<ArmiHomeScreen> {
           debugPrint(
             '[REQUEST STATUS] derivedMissions=${status.derivedMissions.length}',
           );
+
+          if (status.derivedMissions.isNotEmpty) {
+            final missionId = status.derivedMissions.first.missionId;
+            try {
+              final missionState =
+                  await _springRepo.fetchMissionState(missionId);
+              debugPrint('[MISSION STATE] missionId=${missionState.missionId}');
+              debugPrint('[MISSION STATE] status=${missionState.missionStatus}');
+              debugPrint('[MISSION STATE] progress=${missionState.taskStatus}');
+              debugPrint('[MISSION STATE] message=${missionState.message}');
+            } catch (e) {
+              debugPrint('[MISSION STATE] fetch failed: $e');
+            }
+          }
         } catch (e) {
           debugPrint('[REQUEST STATUS] fetch failed: $e');
+        }
+      }
+
+      if (created.sessionId > 0) {
+        try {
+          final sessionMessages =
+              await _springRepo.fetchSessionMessages(created.sessionId);
+          debugPrint('[SESSION MESSAGES] sessionId=${sessionMessages.sessionId}');
+          debugPrint('[SESSION MESSAGES] count=${sessionMessages.chatMessages.length}');
+          for (final message in sessionMessages.chatMessages) {
+            debugPrint(
+              '[SESSION MESSAGES] speaker=${message.speaker} text=${message.text}',
+            );
+          }
+        } catch (e) {
+          debugPrint('[SESSION MESSAGES] fetch failed: $e');
         }
       }
 

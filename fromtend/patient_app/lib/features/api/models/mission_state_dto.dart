@@ -49,17 +49,17 @@ class MissionStateResDto {
 
   factory MissionStateResDto.fromJson(Map<String, dynamic> json) {
     return MissionStateResDto(
-      missionId: json['missionId'] as int,
-      requestId: json['requestId'] as int,
-      sessionId: json['sessionId'] as int,
-      patientId: json['patientId'] as int,
-      tabletId: json['tabletId'] as String,
-      bedStationId: json['bedStationId'] as int,
+      missionId: json['missionId'] as int? ?? 0,
+      requestId: json['requestId'] as int? ?? 0,
+      sessionId: json['sessionId'] as int? ?? 0,
+      patientId: json['patientId'] as int? ?? 0,
+      tabletId: json['tabletId'] as String? ?? '',
+      bedStationId: json['bedStationId'] as int? ?? 0,
       robotId: json['robotId'] as String?,
-      taskType: json['taskType'] as String,
-      intent: json['intent'] as String,
-      missionStatus: json['missionStatus'] as String,
-      taskStatus: json['taskStatus'] as String,
+      taskType: json['taskType'] as String? ?? '',
+      intent: json['intent'] as String? ?? '',
+      missionStatus: json['missionStatus'] as String? ?? '',
+      taskStatus: json['taskStatus'] as String? ?? '',
       requestedTarget: json['requestedTarget'] as String?,
       currentStep: json['currentStep'] as String? ?? 'RECEIVED',
       progressPercent: json['progressPercent'] as int? ?? 0,
@@ -119,8 +119,8 @@ class MissionStepDto {
 
   factory MissionStepDto.fromJson(Map<String, dynamic> json) {
     return MissionStepDto(
-      code: json['code'] as String,
-      label: json['label'] as String,
+      code: json['code'] as String? ?? '',
+      label: json['label'] as String? ?? '',
       done: json['done'] as bool? ?? false,
       active: json['active'] as bool? ?? false,
     );

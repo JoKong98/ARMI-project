@@ -395,13 +395,15 @@ class SpringArmiApiRepository implements ArmiApiRepository {
   Future<MissionStateResDto> fetchMissionState(
     int missionId, {
     int stepIndex = 0,
-  }) {
-    throw UnimplementedError('fetchMissionState is not implemented yet.');
+  }) async {
+    final data = await _getData(ArmiApiConfig.missionStatePath(missionId));
+    return MissionStateResDto.fromJson(data);
   }
 
   @override
-  Future<SessionMessagesResDto> fetchSessionMessages(int sessionId) {
-    throw UnimplementedError('fetchSessionMessages is not implemented yet.');
+  Future<SessionMessagesResDto> fetchSessionMessages(int sessionId) async {
+    final data = await _getData(ArmiApiConfig.sessionMessagesPath(sessionId));
+    return SessionMessagesResDto.fromJson(data);
   }
 
   @override
