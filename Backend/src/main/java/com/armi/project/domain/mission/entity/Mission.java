@@ -95,4 +95,13 @@ public class Mission {
 		this.failReason = reason;
 		this.updatedAt = OffsetDateTime.now();
 	}
+
+	public void cancel(String failReason) {
+		if (!this.missionStatus.canTransitionTo(MissionStatus.CANCELED)) {
+			throw new BusinessException(MissionErrorCode.INVALID_STATUS_TRANSITION);
+		}
+		this.missionStatus = MissionStatus.CANCELED;
+		this.failReason = failReason;
+		this.updatedAt = OffsetDateTime.now();
+	}
 }

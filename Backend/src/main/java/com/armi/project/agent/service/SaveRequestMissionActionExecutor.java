@@ -53,6 +53,7 @@ public class SaveRequestMissionActionExecutor implements AgentPlanActionExecutor
 			payload.intent(),
 			context.inputType()
 		);
+		missionService.markReady(mission.getMissionId());
 		requestService.changeStatus(context.request(), RequestStatus.PARSED);
 		requestService.changeStatus(context.request(), RequestStatus.ACTION_PLANNED);
 

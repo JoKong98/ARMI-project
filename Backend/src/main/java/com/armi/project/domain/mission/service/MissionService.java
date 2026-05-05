@@ -67,6 +67,37 @@ public interface MissionService {
 	Optional<Mission> findMission(Long missionId);
 
 	/**
+	 * 미션을 RECEIVED → AI_PROCESSING → READY 순서로 전이합니다.
+	 *
+	 * @param missionId 상태를 전이할 미션 ID
+	 * @return 저장된 Mission 엔티티
+	 * @throws BusinessException 미션을 찾을 수 없는 경우
+	 * @throws BusinessException 허용되지 않은 상태 전이인 경우
+	 */
+	Mission markReady(Long missionId);
+
+	/**
+	 * 미션을 IN_PROGRESS 상태로 전이합니다.
+	 *
+	 * @param missionId 상태를 전이할 미션 ID
+	 * @return 저장된 Mission 엔티티
+	 * @throws BusinessException 미션을 찾을 수 없는 경우
+	 * @throws BusinessException 허용되지 않은 상태 전이인 경우
+	 */
+	Mission markInProgress(Long missionId);
+
+	/**
+	 * 미션을 CANCELED 상태로 전이하고 취소 사유를 저장합니다.
+	 *
+	 * @param missionId 취소할 미션 ID
+	 * @param failReason 취소 사유
+	 * @return 저장된 Mission 엔티티
+	 * @throws BusinessException 미션을 찾을 수 없는 경우
+	 * @throws BusinessException 허용되지 않은 상태 전이인 경우
+	 */
+	Mission cancelMission(Long missionId, String failReason);
+
+	/**
 	 * 세션 ID 기준으로 처리 중인 미션 존재 여부를 확인합니다.
 	 *
 	 * @param sessionId 확인할 세션 ID
