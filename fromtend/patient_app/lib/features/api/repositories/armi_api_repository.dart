@@ -23,6 +23,11 @@ abstract class ArmiApiRepository {
     String? status,
   });
 
+  Future<StaffNurseCallDto> updateStaffNurseCallStatus({
+    required int nurseCallId,
+    required NurseCallStatus nurseCallStatus,
+  });
+
   Future<VoiceRegistrationCompleteResDto> completeVoiceRegistration({
     required String tabletId,
     required VoiceRegistrationCompleteReqDto request,

@@ -1,3 +1,54 @@
+enum NurseCallStatus {
+  pending,
+  inProgress,
+  resolved,
+  canceled,
+}
+
+extension NurseCallStatusApiValue on NurseCallStatus {
+  String get apiValue {
+    switch (this) {
+      case NurseCallStatus.pending:
+        return 'PENDING';
+      case NurseCallStatus.inProgress:
+        return 'IN_PROGRESS';
+      case NurseCallStatus.resolved:
+        return 'RESOLVED';
+      case NurseCallStatus.canceled:
+        return 'CANCELED';
+    }
+  }
+}
+
+NurseCallStatus? nurseCallStatusFromApiValue(String? value) {
+  switch (value) {
+    case 'PENDING':
+      return NurseCallStatus.pending;
+    case 'IN_PROGRESS':
+      return NurseCallStatus.inProgress;
+    case 'RESOLVED':
+      return NurseCallStatus.resolved;
+    case 'CANCELED':
+      return NurseCallStatus.canceled;
+    default:
+      return null;
+  }
+}
+
+class UpdateNurseCallStatusReqDto {
+  const UpdateNurseCallStatusReqDto({
+    required this.nurseCallStatus,
+  });
+
+  final NurseCallStatus nurseCallStatus;
+
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      'nurseCallStatus': nurseCallStatus.apiValue,
+    };
+  }
+}
+
 class StaffNurseCallDto {
   const StaffNurseCallDto({
     required this.nurseCallId,

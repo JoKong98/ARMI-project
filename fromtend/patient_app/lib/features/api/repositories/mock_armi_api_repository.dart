@@ -246,6 +246,27 @@ class MockArmiApiRepository implements ArmiApiRepository {
   }
 
   @override
+  Future<StaffNurseCallDto> updateStaffNurseCallStatus({
+    required int nurseCallId,
+    required NurseCallStatus nurseCallStatus,
+  }) async {
+    return StaffNurseCallDto(
+      nurseCallId: nurseCallId,
+      nurseCallStatus: nurseCallStatus.apiValue,
+      priority: 'EMERGENCY',
+      patientId: _patientId,
+      roomCode: '301',
+      bedNumber: '1',
+      requestText: '긴급 도움이 필요합니다',
+      missionId: 1,
+      requestId: 1,
+      sessionId: _sessionId,
+      cancelEnabled: nurseCallStatus == NurseCallStatus.pending ||
+          nurseCallStatus == NurseCallStatus.inProgress,
+    );
+  }
+
+  @override
   Future<VoiceRegistrationCompleteResDto> completeVoiceRegistration({
     required String tabletId,
     required VoiceRegistrationCompleteReqDto request,

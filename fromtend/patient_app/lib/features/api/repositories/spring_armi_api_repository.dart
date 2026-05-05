@@ -438,6 +438,29 @@ class SpringArmiApiRepository implements ArmiApiRepository {
   }
 
   @override
+  Future<StaffNurseCallDto> updateStaffNurseCallStatus({
+    required int nurseCallId,
+    required NurseCallStatus nurseCallStatus,
+  }) async {
+    final data = await _patchData(
+      '/api/v1/staff/nurse-calls/$nurseCallId/status',
+      UpdateNurseCallStatusReqDto(
+        nurseCallStatus: nurseCallStatus,
+      ).toJson(),
+    );
+
+    if (data.isNotEmpty) {
+      return StaffNurseCallDto.fromJson(data);
+    }
+
+    // TODO: 백엔드 응답 data 구조가 비어 있을 수 있는지 확인 필요
+    return StaffNurseCallDto(
+      nurseCallId: nurseCallId,
+      nurseCallStatus: nurseCallStatus.apiValue,
+    );
+  }
+
+  @override
   Future<CreateNurseCallResDto> createNurseCall({
     required String tabletId,
     required CreateNurseCallReqDto request,
