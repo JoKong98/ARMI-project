@@ -257,6 +257,7 @@ class SpringArmiApiRepository implements ArmiApiRepository {
     throw ArmiApiException(
       statusCode: response.statusCode,
       message: body['message'] as String? ?? '요청에 실패했습니다.',
+      code: body['code'] as String?,
     );
   }
 

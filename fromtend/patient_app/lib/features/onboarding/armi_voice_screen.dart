@@ -216,11 +216,22 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
         request: const VoiceRegistrationCompleteReqDto(voiceRegistered: true),
       );
     } on ArmiApiException catch (e) {
-      debugPrint('[VOICE REGISTRATION] API ERROR ${e.statusCode} ${e.message}');
-      _showSnackBar('음성 등록 정보를 저장하지 못했습니다. 다시 시도해 주세요.');
-      await _avatarKey.currentState?.setAvatarState(ArmiAvatarState.confused);
-      _setRegistrationState(_RegistrationState.failed);
-      return;
+      debugPrint('[VOICE REGISTRATION] API ERROR ${e.statusCode} code=${e.code} ${e.message}');
+      // 409 + ALREADY_REGISTERED: 이미 등록 완료 상태이므로 성공으로 간주
+      final upperCode = (e.code ?? '').toUpperCase();
+      final upperMessage = e.message.toUpperCase();
+      final isAlreadyRegistered = e.statusCode == 409 &&
+          (upperCode.contains('ALREADY_REGISTERED') ||
+           upperMessage.contains('ALREADY_REGISTERED') ||
+           upperMessage.contains('ALREADY REGISTERED'));
+      if (isAlreadyRegistered) {
+        debugPrint('[VOICE REGISTRATION] ALREADY REGISTERED — treating as success');
+      } else {
+        _showSnackBar('음성 등록 정보를 저장하지 못했습니다. 다시 시도해 주세요.');
+        await _avatarKey.currentState?.setAvatarState(ArmiAvatarState.confused);
+        _setRegistrationState(_RegistrationState.failed);
+        return;
+      }
     } catch (e) {
       debugPrint('[VOICE REGISTRATION] UNKNOWN ERROR $e');
       _showSnackBar('음성 등록 정보를 저장하지 못했습니다. 다시 시도해 주세요.');
