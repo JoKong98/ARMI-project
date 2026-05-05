@@ -28,14 +28,15 @@ export default function Header({ requests, activeTab, onTabChange }: Props) {
     return () => clearInterval(id);
   }, []);
 
-  const emergency   = requests.filter(r => r.priority === 'EMERGENCY' && r.status !== 'RESOLVED').length;
+  const emergency = requests.filter(
+    r => r.priority === 'EMERGENCY' && r.status !== 'RESOLVED',
+  ).length;
   const unconfirmed = requests.filter(r => r.status === 'PENDING').length;
-  const responding  = requests.filter(r => r.status === 'IN_PROGRESS').length;
-  const completed   = requests.filter(r => r.status === 'RESOLVED').length;
+  const responding = requests.filter(r => r.status === 'IN_PROGRESS').length;
+  const completed = requests.filter(r => r.status === 'RESOLVED').length;
 
   return (
     <header className="bg-white border-b border-slate-200 px-6 py-3 flex items-center gap-6 select-none">
-      {/* Logo */}
       <div className="flex items-center gap-2 mr-2">
         <div className="w-10 h-10 rounded-lg bg-emerald-600 flex items-center justify-center">
           <span className="text-white text-base font-bold leading-none">A</span>
@@ -46,7 +47,6 @@ export default function Header({ requests, activeTab, onTabChange }: Props) {
         </div>
       </div>
 
-      {/* Tabs */}
       <nav className="flex items-center gap-1 bg-slate-100 rounded-lg p-1">
         <button
           onClick={() => onTabChange('queue')}
@@ -66,22 +66,19 @@ export default function Header({ requests, activeTab, onTabChange }: Props) {
               : 'text-slate-500 hover:text-slate-700'
           }`}
         >
-          회진 전 메모
+          회진 메모
         </button>
       </nav>
 
-      {/* Summary counters */}
       <div className="flex items-center gap-3 ml-2">
-        <Counter label="긴급 호출" value={emergency}   color="text-red-600"     dot="bg-red-500" />
-        <Counter label="미응답"   value={unconfirmed} color="text-slate-700"   dot="bg-slate-400" />
-        <Counter label="응답 중"  value={responding}  color="text-amber-600"   dot="bg-amber-400" />
-        <Counter label="완료"    value={completed}   color="text-emerald-600" dot="bg-emerald-500" />
+        <Counter label="긴급 호출" value={emergency} color="text-red-600" dot="bg-red-500" />
+        <Counter label="미응답" value={unconfirmed} color="text-slate-700" dot="bg-slate-400" />
+        <Counter label="응답 중" value={responding} color="text-amber-600" dot="bg-amber-400" />
+        <Counter label="완료" value={completed} color="text-emerald-600" dot="bg-emerald-500" />
       </div>
 
-      {/* Spacer */}
       <div className="flex-1" />
 
-      {/* Clock */}
       <div className="text-right">
         <p className="text-2xl font-bold text-slate-800 leading-tight tabular-nums">{formatTime(now)}</p>
         <p className="text-sm text-slate-400 leading-tight">{formatDate(now)}</p>
@@ -90,7 +87,17 @@ export default function Header({ requests, activeTab, onTabChange }: Props) {
   );
 }
 
-function Counter({ label, value, color, dot }: { label: string; value: number; color: string; dot: string }) {
+function Counter({
+  label,
+  value,
+  color,
+  dot,
+}: {
+  label: string;
+  value: number;
+  color: string;
+  dot: string;
+}) {
   return (
     <div className="flex items-center gap-1.5 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg">
       <span className={`w-2.5 h-2.5 rounded-full flex-shrink-0 ${dot}`} />
