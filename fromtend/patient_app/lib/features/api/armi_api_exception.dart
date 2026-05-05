@@ -8,7 +8,7 @@ class ArmiApiException implements Exception {
   final int statusCode;
   final String message;
 
-  /// 서버가 응답 본문에 내려주는 오류 코드.
+  /// 서버가 응답 본문으로 내려주는 오류 코드.
   /// 예: 'PATIENT_409_VOICE_ALREADY_REGISTERED'
   final String? code;
 

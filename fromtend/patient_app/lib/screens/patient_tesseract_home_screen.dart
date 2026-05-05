@@ -3,6 +3,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../constants/armi_avatar_state.dart';
+import '../features/api/armi_api_exception.dart';
+import '../features/api/armi_tablet_session_store.dart';
+import '../features/api/models/armi_api_models.dart';
+import '../features/api/repositories/spring_armi_api_repository.dart';
+import '../features/voice/armi_voice_engine.dart';
+import '../features/voice/native_android_voice_engine.dart';
 import '../theme/armi_colors.dart';
 import '../widgets/armi_avatar_webview.dart';
 import '../widgets/armi_hud_background.dart';
@@ -17,12 +23,16 @@ class _QuickAction {
   const _QuickAction({
     required this.label,
     required this.icon,
+    required this.apiCode,
+    required this.utterance,
     required this.confirmText,
     required this.hintText,
   });
 
   final String label;
   final IconData icon;
+  final String apiCode;
+  final String utterance;
   final String confirmText;
   final String hintText;
 }
@@ -80,6 +90,8 @@ class PatientTesseractHomeScreen extends StatefulWidget {
 class _PatientTesseractHomeScreenState
     extends State<PatientTesseractHomeScreen>
     with SingleTickerProviderStateMixin {
+  final SpringArmiApiRepository _repository = SpringArmiApiRepository();
+  final ArmiVoiceEngine _voiceEngine = NativeAndroidVoiceEngine();
   final GlobalKey<ArmiAvatarWebViewState> _avatarKey =
       GlobalKey<ArmiAvatarWebViewState>();
   final TextEditingController _textController = TextEditingController();
@@ -92,30 +104,40 @@ class _PatientTesseractHomeScreenState
     _QuickAction(
       label: '물',
       icon: Icons.water_drop_rounded,
+      apiCode: 'WATER',
+      utterance: '물 좀 가져다줘',
       confirmText: '물을 가져다드릴까요?',
       hintText: '물을 준비하고 전달해드릴게요.',
     ),
     _QuickAction(
-      label: '휴대폰',
+      label: '핸드폰',
       icon: Icons.smartphone_rounded,
-      confirmText: '휴대폰을 가져다드릴까요?',
-      hintText: '휴대폰 위치를 확인하고 있어요.',
+      apiCode: 'PHONE',
+      utterance: '핸드폰 좀 가져다줘',
+      confirmText: '핸드폰을 가져다드릴까요?',
+      hintText: '핸드폰 위치를 확인하고 있어요.',
     ),
     _QuickAction(
-      label: '티슈',
+      label: '휴지',
       icon: Icons.inventory_2_rounded,
-      confirmText: '티슈를 가져다드릴까요?',
-      hintText: '티슈를 준비하고 있어요.',
+      apiCode: 'TISSUE',
+      utterance: '휴지 좀 가져다줘',
+      confirmText: '휴지를 가져다드릴까요?',
+      hintText: '휴지를 준비하고 있어요.',
     ),
     _QuickAction(
-      label: '수건',
-      icon: Icons.layers_rounded,
-      confirmText: '수건을 준비해드릴까요?',
-      hintText: '수건을 전달할 준비를 하고 있어요.',
+      label: '화장실',
+      icon: Icons.wc_rounded,
+      apiCode: 'TOILET',
+      utterance: '화장실 가고 싶어요. 도와주세요',
+      confirmText: '화장실 이동 도움을 요청할까요?',
+      hintText: '도움을 요청하고 있어요.',
     ),
     _QuickAction(
       label: '직접입력',
       icon: Icons.edit_outlined,
+      apiCode: 'TEXT',
+      utterance: '',
       confirmText: '필요한 내용을 입력해 주세요.',
       hintText: '상세한 요청을 직접 입력할 수 있어요.',
     ),
@@ -127,7 +149,7 @@ class _PatientTesseractHomeScreenState
   String _avatarState = ArmiAvatarState.idle;
   String _statusTitle = '무엇을 도와드릴까요?';
   String _statusSubtitle = '필요한 항목을 선택하거나 말씀해 주세요.';
-  Timer? _flowTimer;
+  bool _isBusy = false;
 
   // ── Lifecycle ──────────────────────────────────────────────────────────────
   @override
@@ -141,10 +163,10 @@ class _PatientTesseractHomeScreenState
 
   @override
   void dispose() {
-    _flowTimer?.cancel();
     _hudController.dispose();
     _textController.dispose();
     _textFocusNode.dispose();
+    unawaited(_voiceEngine.dispose());
     super.dispose();
   }
 
@@ -197,8 +219,53 @@ class _PatientTesseractHomeScreenState
     await _setAvatarState(avatarState);
   }
 
+  bool _hasTabletSession() {
+    return ArmiTabletSessionStore.hasSession &&
+        (ArmiTabletSessionStore.tabletId?.isNotEmpty ?? false);
+  }
+
+  bool _isCompletedStatus(String value) {
+    final upper = value.toUpperCase();
+    return upper.contains('COMPLETED') ||
+        upper.contains('DONE') ||
+        upper.contains('SUCCESS') ||
+        upper.contains('FINISHED');
+  }
+
+  bool _isFailedStatus(String value) {
+    final upper = value.toUpperCase();
+    return upper.contains('FAILED') ||
+        upper.contains('ERROR') ||
+        upper.contains('CANCELED') ||
+        upper.contains('CANCELLED');
+  }
+
+  bool _isAgentUnavailable(Object error) {
+    return error is ArmiApiException &&
+        (error.statusCode == 503 ||
+            error.code == 'AGENT_CLIENT_503_UNAVAILABLE');
+  }
+
+  String _missionDisplayMessage(
+    MissionStateResDto missionState, {
+    _QuickAction? action,
+  }) {
+    final message = missionState.message.trim();
+    if (message.isNotEmpty) {
+      return message;
+    }
+    if (action?.apiCode == 'TOILET') {
+      return '도움을 요청하고 있어요.';
+    }
+    if (action?.apiCode == 'WATER' ||
+        action?.apiCode == 'PHONE' ||
+        action?.apiCode == 'TISSUE') {
+      return '필요한 물건을 찾고 있어요.';
+    }
+    return '잠시만 기다려 주세요.';
+  }
+
   Future<void> _resetHome() async {
-    _flowTimer?.cancel();
     _selectedAction = null;
     _textController.clear();
     _textFocusNode.unfocus();
@@ -211,43 +278,53 @@ class _PatientTesseractHomeScreenState
   }
 
   Future<void> _startVoiceFlow() async {
-    _flowTimer?.cancel();
-    await _switchState(
-      avatarState: ArmiAvatarState.listening,
-      title: '듣고 있어요',
-      subtitle: '천천히 말씀해 주세요.',
-      panelMode: _PanelMode.voice,
-    );
-    await Future.delayed(const Duration(milliseconds: 1100));
-    if (!mounted || _panelMode != _PanelMode.voice) return;
+    if (_isBusy) return;
+    _isBusy = true;
+    try {
+      await _switchState(
+        avatarState: ArmiAvatarState.listening,
+        title: '듣고 있어요',
+        subtitle: '천천히 말씀해 주세요.',
+        panelMode: _PanelMode.voice,
+      );
 
-    await _switchState(
-      avatarState: ArmiAvatarState.thinking,
-      title: '요청을 분석하고 있어요',
-      subtitle: '필요한 동작을 준비하고 있어요.',
-    );
-    await Future.delayed(const Duration(milliseconds: 1100));
-    if (!mounted || _panelMode != _PanelMode.voice) return;
+      try {
+        await _voiceEngine.initialize();
+      } catch (error, stackTrace) {
+        debugPrint('[VOICE REQUEST] initialize failed: $error');
+        debugPrintStack(stackTrace: stackTrace);
+      }
 
-    await _switchState(
-      avatarState: ArmiAvatarState.speaking,
-      title: '답변드릴게요',
-      subtitle: '요청 내용을 확인했어요.',
-    );
-    await Future.delayed(const Duration(milliseconds: 1100));
-    if (!mounted || _panelMode != _PanelMode.voice) return;
+      final recognizedText = await _voiceEngine.listenOnce(
+        localeId: 'ko-KR',
+        listenFor: const Duration(seconds: 8),
+      );
 
-    await _switchState(
-      avatarState: ArmiAvatarState.confirm,
-      title: '요청이 완료되었어요',
-      subtitle: '기본 화면으로 돌아갈게요.',
-    );
-    _flowTimer = Timer(const Duration(milliseconds: 1200), _resetHome);
+      if (recognizedText == null || recognizedText.trim().isEmpty) {
+        await _switchState(
+          avatarState: ArmiAvatarState.confused,
+          title: '음성을 이해하지 못했어요.',
+          subtitle: '다시 한 번 말씀해 주세요.',
+          panelMode: _PanelMode.voice,
+        );
+        return;
+      }
+
+      debugPrint('[VOICE REQUEST] recognized=$recognizedText');
+      await _handleRequestFlow(
+        inputType: 'VOICE',
+        utterance: recognizedText.trim(),
+        quickActionCode: null,
+        thinkingTitle: '요청을 이해했어요.',
+        thinkingSubtitle: '요청을 전달하고 있어요.',
+      );
+    } finally {
+      _isBusy = false;
+    }
   }
 
   Future<void> _openAction(_QuickAction action) async {
-    _flowTimer?.cancel();
-    if (action.label == '직접입력') {
+    if (action.apiCode == 'TEXT') {
       await _openDirectInput();
       return;
     }
@@ -261,43 +338,26 @@ class _PatientTesseractHomeScreenState
   }
 
   Future<void> _runQuickActionFlow() async {
+    if (_isBusy) return;
     final action = _selectedAction;
     if (action == null) return;
-
-    await _switchState(
-      avatarState: ArmiAvatarState.thinking,
-      title: '${action.label} 요청을 확인하고 있어요',
-      subtitle: '작업 순서를 정리하고 있어요.',
-    );
-    await Future.delayed(const Duration(milliseconds: 900));
-    if (!mounted || _panelMode != _PanelMode.quickConfirm) return;
-
-    await _switchState(
-      avatarState: ArmiAvatarState.moving,
-      title: '로봇팔이 이동하고 있어요',
-      subtitle: action.hintText,
-    );
-    await Future.delayed(const Duration(milliseconds: 1400));
-    if (!mounted || _panelMode != _PanelMode.quickConfirm) return;
-
-    await _switchState(
-      avatarState: ArmiAvatarState.grabbing,
-      title: '물건을 집고 있어요',
-      subtitle: '안전하게 준비하고 있어요.',
-    );
-    await Future.delayed(const Duration(milliseconds: 1400));
-    if (!mounted || _panelMode != _PanelMode.quickConfirm) return;
-
-    await _switchState(
-      avatarState: ArmiAvatarState.confirm,
-      title: '요청이 완료되었어요',
-      subtitle: '${action.label}을 곧 전달해드릴게요.',
-    );
-    _flowTimer = Timer(const Duration(milliseconds: 1200), _resetHome);
+    _isBusy = true;
+    try {
+      debugPrint('[UI FLOW] quick request tapped, stay on current screen');
+      await _handleRequestFlow(
+        inputType: 'VOICE',
+        utterance: action.utterance,
+        quickActionCode: action.apiCode,
+        thinkingTitle: '요청을 확인하고 있어요.',
+        thinkingSubtitle: '잠시만 기다려 주세요.',
+        action: action,
+      );
+    } finally {
+      _isBusy = false;
+    }
   }
 
   Future<void> _openDirectInput() async {
-    _flowTimer?.cancel();
     _textController.clear();
     await _switchState(
       avatarState: ArmiAvatarState.idle,
@@ -311,6 +371,7 @@ class _PatientTesseractHomeScreenState
   }
 
   Future<void> _submitDirectInput() async {
+    if (_isBusy) return;
     final text = _textController.text.trim();
     if (text.isEmpty) {
       await _switchState(
@@ -323,43 +384,213 @@ class _PatientTesseractHomeScreenState
 
     final isSearch =
         text.contains('날씨') || text.contains('뉴스') || text.contains('정보');
-    await _switchState(
-      avatarState:
-          isSearch ? ArmiAvatarState.searching : ArmiAvatarState.thinking,
-      title: isSearch ? '정보를 조회하고 있어요' : '요청을 분석하고 있어요',
-      subtitle: isSearch ? '필요한 정보를 찾는 중이에요.' : '입력한 요청을 정리하고 있어요.',
-    );
-    await Future.delayed(const Duration(milliseconds: 1200));
-    if (!mounted || _panelMode != _PanelMode.directInput) return;
-
-    await _switchState(
-      avatarState: ArmiAvatarState.speaking,
-      title: '답변드릴게요',
-      subtitle: '입력하신 내용을 확인했어요.',
-    );
-    await Future.delayed(const Duration(milliseconds: 1100));
-    if (!mounted || _panelMode != _PanelMode.directInput) return;
-
-    await _switchState(
-      avatarState: ArmiAvatarState.confirm,
-      title: '요청이 완료되었어요',
-      subtitle: '처리 결과를 전달해드릴게요.',
-    );
-    _flowTimer = Timer(const Duration(milliseconds: 1200), _resetHome);
+    _isBusy = true;
+    try {
+      await _handleRequestFlow(
+        inputType: 'TEXT',
+        utterance: text,
+        quickActionCode: null,
+        thinkingTitle: isSearch ? '정보를 조회하고 있어요.' : '입력한 요청을 확인하고 있어요.',
+        thinkingSubtitle: isSearch ? '필요한 정보를 찾고 있어요.' : '잠시만 기다려 주세요.',
+      );
+    } finally {
+      _isBusy = false;
+    }
   }
 
   Future<void> _triggerEmergency() async {
-    _flowTimer?.cancel();
-    await _switchState(
-      avatarState: ArmiAvatarState.alert,
-      title: '간호사를 호출하고 있어요',
-      subtitle: '잠시만 기다려 주세요.',
-      panelMode: _PanelMode.emergency,
-    );
+    if (_isBusy) return;
+    _isBusy = true;
+    debugPrint('[UI FLOW] nurse call started');
+    try {
+      await _switchState(
+        avatarState: ArmiAvatarState.thinking,
+        title: '긴급 호출을 전송하고 있어요.',
+        subtitle: '잠시만 기다려 주세요.',
+        panelMode: _PanelMode.emergency,
+      );
+
+      if (!_hasTabletSession()) {
+        await _switchState(
+          avatarState: ArmiAvatarState.confused,
+          title: '기기 연결이 필요해요.',
+          subtitle: '태블릿 연결 상태를 먼저 확인해 주세요.',
+        );
+        return;
+      }
+
+      await _repository.createNurseCall(
+        tabletId: ArmiTabletSessionStore.tabletId!,
+        request: const CreateNurseCallReqDto(
+          priority: 'EMERGENCY',
+          missionId: null,
+          requestText: '긴급 도움이 필요합니다',
+        ),
+      );
+      debugPrint('[UI FLOW] nurse call created');
+      await _switchState(
+        avatarState: ArmiAvatarState.confirm,
+        title: '간호사 호출을 보냈어요.',
+        subtitle: '곧 도움을 받을 수 있도록 전달했어요.',
+      );
+    } catch (error, stackTrace) {
+      debugPrint('[UI FLOW] nurse call failed: $error');
+      debugPrintStack(stackTrace: stackTrace);
+      if (_isAgentUnavailable(error)) {
+        debugPrint('[UI FLOW] agent unavailable, do not move to progress');
+        await _switchState(
+          avatarState: ArmiAvatarState.confused,
+          title: '요청 처리 서버가 아직 준비되지 않았어요.',
+          subtitle: '잠시 후 다시 시도해 주세요.',
+        );
+        return;
+      }
+      await _switchState(
+        avatarState: ArmiAvatarState.confused,
+        title: '간호사 호출을 보내지 못했어요.',
+        subtitle: '가까운 보호자나 의료진에게 알려 주세요.',
+      );
+    } finally {
+      _isBusy = false;
+    }
   }
 
   // ── White card surface ─────────────────────────────────────────────────────
   /// 패널 공통 컨테이너 — 흰색 솔리드 카드 스타일
+  Future<void> _handleRequestFlow({
+    required String inputType,
+    required String utterance,
+    required String? quickActionCode,
+    required String thinkingTitle,
+    required String thinkingSubtitle,
+    _QuickAction? action,
+  }) async {
+    if (!_hasTabletSession()) {
+      await _switchState(
+        avatarState: ArmiAvatarState.confused,
+        title: '기기 연결이 필요해요.',
+        subtitle: '태블릿 연결 상태를 먼저 확인해 주세요.',
+      );
+      return;
+    }
+
+    await _switchState(
+      avatarState: ArmiAvatarState.thinking,
+      title: thinkingTitle,
+      subtitle: thinkingSubtitle,
+    );
+
+    try {
+      final created = await _repository.createPatientRequest(
+        tabletId: ArmiTabletSessionStore.tabletId!,
+        request: CreatePatientRequestReqDto(
+          inputType: inputType,
+          utterance: utterance,
+          quickActionCode: quickActionCode,
+        ),
+      );
+      debugPrint('[UI FLOW] request created only, not completed');
+
+      await _switchState(
+        avatarState: ArmiAvatarState.confirm,
+        title: '요청을 접수했어요.',
+        subtitle: '처리 상태를 확인하고 있어요.',
+      );
+
+      final status = await _repository.fetchRequestStatus(created.requestId);
+      debugPrint('[UI FLOW] request status loaded');
+
+      if (_isCompletedStatus(status.requestStatus)) {
+        debugPrint('[UI FLOW] completed status confirmed');
+        await _switchState(
+          avatarState: ArmiAvatarState.confirm,
+          title: '요청이 완료됐어요.',
+          subtitle: '도움이 되었길 바라요.',
+        );
+        return;
+      }
+
+      if (_isFailedStatus(status.requestStatus)) {
+        debugPrint('[UI FLOW] failed status confirmed');
+        await _switchState(
+          avatarState: ArmiAvatarState.confused,
+          title: '요청을 처리하지 못했어요.',
+          subtitle: '다시 한 번 요청해 주세요.',
+        );
+        return;
+      }
+
+      if (status.derivedMissions.isNotEmpty) {
+        final mission = await _repository.fetchMissionState(
+          status.derivedMissions.first.missionId,
+        );
+        debugPrint('[UI FLOW] mission state loaded');
+
+        if (_isCompletedStatus(mission.missionStatus) ||
+            _isCompletedStatus(mission.taskStatus)) {
+          debugPrint('[UI FLOW] completed status confirmed');
+          await _switchState(
+            avatarState: ArmiAvatarState.confirm,
+            title: '요청이 완료됐어요.',
+            subtitle: '도움이 되었길 바라요.',
+          );
+          return;
+        }
+
+        if (_isFailedStatus(mission.missionStatus) ||
+            _isFailedStatus(mission.taskStatus)) {
+          debugPrint('[UI FLOW] failed status confirmed');
+          await _switchState(
+            avatarState: ArmiAvatarState.confused,
+            title: '요청을 처리하지 못했어요.',
+            subtitle: '다시 한 번 요청해 주세요.',
+          );
+          return;
+        }
+
+        final missionAvatarState = switch (mission.taskStatus.toUpperCase()) {
+          final value when value.contains('GRAB') => ArmiAvatarState.grabbing,
+          final value when value.contains('MOVE') => ArmiAvatarState.moving,
+          final value when value.contains('SEARCH') => ArmiAvatarState.searching,
+          final value when value.contains('SPEAK') => ArmiAvatarState.speaking,
+          _ => ArmiAvatarState.thinking,
+        };
+
+        await _switchState(
+          avatarState: missionAvatarState,
+          title: '요청을 처리하고 있어요.',
+          subtitle: _missionDisplayMessage(mission, action: action),
+        );
+        return;
+      }
+
+      await _switchState(
+        avatarState: ArmiAvatarState.thinking,
+        title: '요청을 처리하고 있어요.',
+        subtitle: '잠시만 기다려 주세요.',
+      );
+    } catch (error, stackTrace) {
+      debugPrint('[UI FLOW] request failed: $error');
+      debugPrintStack(stackTrace: stackTrace);
+
+      if (_isAgentUnavailable(error)) {
+        debugPrint('[UI FLOW] agent unavailable, stay on current state');
+        await _switchState(
+          avatarState: ArmiAvatarState.confused,
+          title: '요청 처리 서버가 아직 준비되지 않았어요.',
+          subtitle: '잠시 후 다시 시도해 주세요.',
+        );
+        return;
+      }
+
+      await _switchState(
+        avatarState: ArmiAvatarState.confused,
+        title: '요청을 처리하지 못했어요.',
+        subtitle: '다시 한 번 요청해 주세요.',
+      );
+    }
+  }
+
   Widget _whiteSurface({
     required Widget child,
     double radius = 32,

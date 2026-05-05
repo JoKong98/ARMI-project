@@ -4,8 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../../theme/armi_colors.dart';
+import '../api/armi_api_exception.dart';
 import '../api/armi_tablet_session_store.dart';
 import '../api/models/create_patient_request_dto.dart';
+import '../api/models/mission_state_dto.dart';
+import '../api/models/session_messages_dto.dart';
 import '../api/repositories/spring_armi_api_repository.dart';
 import '../home/models/assistant_ui_state.dart';
 import '../home/widgets/adaptive_ai_core.dart';
@@ -41,6 +44,8 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
   double _soundLevel = 0.0;
   int _messageIdCounter = 0;
   AssistantUiState _assistantState = AssistantUiState.idle;
+  String _statusTitle = '무엇이 필요하세요?';
+  String _statusSubtitle = 'ARMI가 기다리고 있어요.';
 
   @override
   void initState() {
@@ -60,8 +65,13 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
   Future<void> _initializeVoiceFeatures() async {
     await _requestMicrophonePermission();
     await _voiceEngine.initialize();
-
     if (!mounted) return;
+
+    _updateVoiceStatus(
+      avatarState: AssistantUiState.idle,
+      title: '무엇이 필요하세요?',
+      subtitle: 'ARMI가 기다리고 있어요.',
+    );
 
     if (widget.startWithTextInput) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -74,6 +84,66 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
       if (!mounted) return;
       unawaited(_startListening());
     });
+  }
+
+  void _updateVoiceStatus({
+    required AssistantUiState avatarState,
+    required String title,
+    String? subtitle,
+  }) {
+    if (!mounted) return;
+    setState(() {
+      _assistantState = avatarState;
+      _statusTitle = title;
+      _statusSubtitle = subtitle ?? '';
+    });
+  }
+
+  bool _isCompletedStatus(String value) {
+    final upper = value.toUpperCase();
+    return upper.contains('COMPLETED') ||
+        upper.contains('DONE') ||
+        upper.contains('SUCCESS') ||
+        upper.contains('FINISHED');
+  }
+
+  bool _isFailedStatus(String value) {
+    final upper = value.toUpperCase();
+    return upper.contains('FAILED') ||
+        upper.contains('ERROR') ||
+        upper.contains('CANCELED');
+  }
+
+  bool _isAgentUnavailable(Object error) {
+    return error is ArmiApiException &&
+        (error.statusCode == 503 ||
+            error.code == 'AGENT_CLIENT_503_UNAVAILABLE');
+  }
+
+  String _missionDisplayMessage(MissionStateResDto missionState) {
+    if (missionState.message.trim().isNotEmpty) {
+      return missionState.message;
+    }
+    if (missionState.taskType.toUpperCase().contains('ITEM') ||
+        missionState.intent.toUpperCase().contains('ITEM') ||
+        (missionState.requestedTarget?.trim().isNotEmpty ?? false)) {
+      return '필요한 물건을 준비하고 있어요.';
+    }
+    return '요청을 처리하고 있어요.';
+  }
+
+  String? _latestAssistantMessage(SessionMessagesResDto sessionMessages) {
+    for (final message in sessionMessages.chatMessages.reversed) {
+      final speaker = message.speaker.toUpperCase();
+      if ((speaker.contains('ARMI') ||
+              speaker.contains('ASSISTANT') ||
+              speaker.contains('SYSTEM') ||
+              speaker.contains('AI')) &&
+          message.text.trim().isNotEmpty) {
+        return message.text.trim();
+      }
+    }
+    return null;
   }
 
   Future<void> _openInitialTextComposer() async {
@@ -126,9 +196,13 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
       _isListening = true;
       _isSpeaking = false;
       _showTextComposer = false;
-      _assistantState = AssistantUiState.listening;
       _soundLevel = 0.0;
     });
+    _updateVoiceStatus(
+      avatarState: AssistantUiState.listening,
+      title: '듣고 있어요.',
+      subtitle: '천천히 말씀해 주세요.',
+    );
 
     final text = await _voiceEngine.listenOnce(
       localeId: 'ko-KR',
@@ -143,13 +217,12 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
 
     if (text != null && text.trim().isNotEmpty) {
       await _processRecognizedText(text.trim());
-    } else {
-      if (!mounted) return;
-      setState(() {
-        if (!_isProcessing && !_isSpeaking) {
-          _assistantState = AssistantUiState.idle;
-        }
-      });
+    } else if (mounted && !_isProcessing && !_isSpeaking) {
+      _updateVoiceStatus(
+        avatarState: AssistantUiState.idle,
+        title: '무엇이 필요하세요?',
+        subtitle: 'ARMI가 기다리고 있어요.',
+      );
     }
   }
 
@@ -160,6 +233,11 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
       _isListening = false;
       _soundLevel = 0.0;
     });
+    _updateVoiceStatus(
+      avatarState: AssistantUiState.idle,
+      title: '무엇이 필요하세요?',
+      subtitle: 'ARMI가 기다리고 있어요.',
+    );
   }
 
   Future<void> _submitDirectInput() async {
@@ -174,8 +252,12 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
       _isListening = false;
       _isProcessing = true;
       _soundLevel = 0.0;
-      _assistantState = AssistantUiState.thinking;
     });
+    _updateVoiceStatus(
+      avatarState: AssistantUiState.thinking,
+      title: '입력한 요청을 확인하고 있어요.',
+      subtitle: '잠시만 기다려 주세요.',
+    );
 
     _addMessage(text, isUser: true);
 
@@ -189,69 +271,51 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
       );
       debugPrint('[PATIENT REQUEST] created requestId=${created.requestId}');
       debugPrint('[PATIENT REQUEST] created sessionId=${created.sessionId}');
+      _updateVoiceStatus(
+        avatarState: AssistantUiState.yes,
+        title: '요청을 전달했어요.',
+        subtitle: '이제 처리 상태를 확인할게요.',
+      );
 
-      if (created.requestId > 0) {
-        try {
-          final status =
-              await _springRepo.fetchRequestStatus(created.requestId);
-          debugPrint('[REQUEST STATUS] requestId=${status.requestId}');
-          debugPrint('[REQUEST STATUS] status=${status.requestStatus}');
-          debugPrint(
-            '[REQUEST STATUS] derivedMissions=${status.derivedMissions.length}',
-          );
-
-          if (status.derivedMissions.isNotEmpty) {
-            final missionId = status.derivedMissions.first.missionId;
-            try {
-              final missionState =
-                  await _springRepo.fetchMissionState(missionId);
-              debugPrint('[MISSION STATE] missionId=${missionState.missionId}');
-              debugPrint('[MISSION STATE] status=${missionState.missionStatus}');
-              debugPrint('[MISSION STATE] progress=${missionState.taskStatus}');
-              debugPrint('[MISSION STATE] message=${missionState.message}');
-            } catch (e) {
-              debugPrint('[MISSION STATE] fetch failed: $e');
-            }
-          }
-        } catch (e) {
-          debugPrint('[REQUEST STATUS] fetch failed: $e');
-        }
-      }
-
-      if (created.sessionId > 0) {
-        try {
-          final sessionMessages =
-              await _springRepo.fetchSessionMessages(created.sessionId);
-          debugPrint('[SESSION MESSAGES] sessionId=${sessionMessages.sessionId}');
-          debugPrint('[SESSION MESSAGES] count=${sessionMessages.chatMessages.length}');
-          for (final message in sessionMessages.chatMessages) {
-            debugPrint(
-              '[SESSION MESSAGES] speaker=${message.speaker} text=${message.text}',
-            );
-          }
-        } catch (e) {
-          debugPrint('[SESSION MESSAGES] fetch failed: $e');
-        }
-      }
-    } catch (e) {
-      debugPrint('createPatientRequest failed: $e');
+      await _loadRequestFollowUps(
+        createdRequestId: created.requestId,
+        createdSessionId: created.sessionId,
+        isVoiceRequest: false,
+      );
+    } catch (error) {
+      debugPrint('createPatientRequest failed: $error');
       if (!mounted) return;
-      _showToast('요청을 전달하지 못했어요. 다시 시도해 주세요.');
+      if (_isAgentUnavailable(error)) {
+        _updateVoiceStatus(
+          avatarState: AssistantUiState.no,
+          title: '요청 처리 서버가 아직 준비되지 않았어요.',
+          subtitle: '잠시 후 다시 시도해 주세요.',
+        );
+      } else {
+        _updateVoiceStatus(
+          avatarState: AssistantUiState.no,
+          title: '요청을 전달하지 못했어요.',
+          subtitle: '잠시 후 다시 시도해 주세요.',
+        );
+      }
       setState(() {
         _isProcessing = false;
-        _assistantState = AssistantUiState.idle;
       });
+      _showToast('요청을 전달하지 못했어요.');
       return;
     }
 
     if (!mounted) return;
-
     const response = '요청을 전달했어요.';
     _addMessage(response, isUser: false);
     setState(() {
       _isProcessing = false;
-      _assistantState = AssistantUiState.jump;
     });
+    _updateVoiceStatus(
+      avatarState: AssistantUiState.yes,
+      title: '요청을 전달했어요.',
+      subtitle: '답변드릴게요.',
+    );
 
     await Future<void>.delayed(const Duration(milliseconds: 750));
     if (!mounted) return;
@@ -269,9 +333,13 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
         _isListening = false;
         _isProcessing = true;
         _soundLevel = 0.0;
-        _assistantState = AssistantUiState.thinking;
       });
     }
+    _updateVoiceStatus(
+      avatarState: AssistantUiState.thinking,
+      title: '요청을 이해했어요.',
+      subtitle: '요청을 전달하고 있어요.',
+    );
 
     _addMessage(trimmed, isUser: true);
 
@@ -285,69 +353,51 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
       );
       debugPrint('[PATIENT REQUEST] created requestId=${created.requestId}');
       debugPrint('[PATIENT REQUEST] created sessionId=${created.sessionId}');
+      _updateVoiceStatus(
+        avatarState: AssistantUiState.yes,
+        title: '요청을 전달했어요.',
+        subtitle: '이제 처리 상태를 확인할게요.',
+      );
 
-      if (created.requestId > 0) {
-        try {
-          final status =
-              await _springRepo.fetchRequestStatus(created.requestId);
-          debugPrint('[REQUEST STATUS] requestId=${status.requestId}');
-          debugPrint('[REQUEST STATUS] status=${status.requestStatus}');
-          debugPrint(
-            '[REQUEST STATUS] derivedMissions=${status.derivedMissions.length}',
-          );
-
-          if (status.derivedMissions.isNotEmpty) {
-            final missionId = status.derivedMissions.first.missionId;
-            try {
-              final missionState =
-                  await _springRepo.fetchMissionState(missionId);
-              debugPrint('[MISSION STATE] missionId=${missionState.missionId}');
-              debugPrint('[MISSION STATE] status=${missionState.missionStatus}');
-              debugPrint('[MISSION STATE] progress=${missionState.taskStatus}');
-              debugPrint('[MISSION STATE] message=${missionState.message}');
-            } catch (e) {
-              debugPrint('[MISSION STATE] fetch failed: $e');
-            }
-          }
-        } catch (e) {
-          debugPrint('[REQUEST STATUS] fetch failed: $e');
-        }
-      }
-
-      if (created.sessionId > 0) {
-        try {
-          final sessionMessages =
-              await _springRepo.fetchSessionMessages(created.sessionId);
-          debugPrint('[SESSION MESSAGES] sessionId=${sessionMessages.sessionId}');
-          debugPrint('[SESSION MESSAGES] count=${sessionMessages.chatMessages.length}');
-          for (final message in sessionMessages.chatMessages) {
-            debugPrint(
-              '[SESSION MESSAGES] speaker=${message.speaker} text=${message.text}',
-            );
-          }
-        } catch (e) {
-          debugPrint('[SESSION MESSAGES] fetch failed: $e');
-        }
-      }
-    } catch (e) {
-      debugPrint('createPatientRequest failed: $e');
+      await _loadRequestFollowUps(
+        createdRequestId: created.requestId,
+        createdSessionId: created.sessionId,
+        isVoiceRequest: true,
+      );
+    } catch (error) {
+      debugPrint('createPatientRequest failed: $error');
       if (!mounted) return;
-      _showToast('요청을 전달하지 못했어요. 다시 시도해 주세요.');
+      if (_isAgentUnavailable(error)) {
+        _updateVoiceStatus(
+          avatarState: AssistantUiState.no,
+          title: '요청 처리 서버가 아직 준비되지 않았어요.',
+          subtitle: '잠시 후 다시 시도해 주세요.',
+        );
+      } else {
+        _updateVoiceStatus(
+          avatarState: AssistantUiState.no,
+          title: '요청을 전달하지 못했어요.',
+          subtitle: '잠시 후 다시 시도해 주세요.',
+        );
+      }
       setState(() {
         _isProcessing = false;
-        _assistantState = AssistantUiState.idle;
       });
+      _showToast('요청을 전달하지 못했어요.');
       return;
     }
 
     if (!mounted) return;
-
     const response = '요청을 전달했어요.';
     _addMessage(response, isUser: false);
     setState(() {
       _isProcessing = false;
-      _assistantState = AssistantUiState.jump;
     });
+    _updateVoiceStatus(
+      avatarState: AssistantUiState.yes,
+      title: '요청을 전달했어요.',
+      subtitle: '답변드릴게요.',
+    );
 
     await Future<void>.delayed(const Duration(milliseconds: 750));
     if (!mounted) return;
@@ -356,11 +406,112 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
     Navigator.of(context).pop();
   }
 
+  Future<void> _loadRequestFollowUps({
+    required int createdRequestId,
+    required int createdSessionId,
+    required bool isVoiceRequest,
+  }) async {
+    if (createdRequestId > 0) {
+      try {
+        _updateVoiceStatus(
+          avatarState: AssistantUiState.thinking,
+          title: isVoiceRequest ? '요청을 전달하고 있어요.' : '요청을 전달했어요.',
+          subtitle: '처리 상태를 확인하고 있어요.',
+        );
+        final status = await _springRepo.fetchRequestStatus(createdRequestId);
+        debugPrint('[REQUEST STATUS] requestId=${status.requestId}');
+        debugPrint('[REQUEST STATUS] status=${status.requestStatus}');
+        debugPrint(
+          '[REQUEST STATUS] derivedMissions=${status.derivedMissions.length}',
+        );
+
+        if (_isCompletedStatus(status.requestStatus)) {
+          _updateVoiceStatus(
+            avatarState: AssistantUiState.yes,
+            title: '요청이 완료됐어요.',
+            subtitle: '도움이 되었길 바라요.',
+          );
+        } else if (_isFailedStatus(status.requestStatus)) {
+          _updateVoiceStatus(
+            avatarState: AssistantUiState.no,
+            title: '요청을 전달하지 못했어요.',
+            subtitle: '잠시 후 다시 시도해 주세요.',
+          );
+        } else if (status.derivedMissions.isNotEmpty) {
+          final missionId = status.derivedMissions.first.missionId;
+          try {
+            final missionState = await _springRepo.fetchMissionState(missionId);
+            debugPrint('[MISSION STATE] missionId=${missionState.missionId}');
+            debugPrint('[MISSION STATE] status=${missionState.missionStatus}');
+            debugPrint('[MISSION STATE] progress=${missionState.taskStatus}');
+            debugPrint('[MISSION STATE] message=${missionState.message}');
+
+            if (_isCompletedStatus(missionState.missionStatus) ||
+                _isCompletedStatus(missionState.taskStatus)) {
+              _updateVoiceStatus(
+                avatarState: AssistantUiState.yes,
+                title: '요청이 완료됐어요.',
+                subtitle: '도움이 되었길 바라요.',
+              );
+            } else if (_isFailedStatus(missionState.missionStatus) ||
+                _isFailedStatus(missionState.taskStatus)) {
+              _updateVoiceStatus(
+                avatarState: AssistantUiState.no,
+                title: '요청을 전달하지 못했어요.',
+                subtitle: '잠시 후 다시 시도해 주세요.',
+              );
+            } else {
+              _updateVoiceStatus(
+                avatarState: AssistantUiState.thinking,
+                title: _missionDisplayMessage(missionState),
+                subtitle: '필요한 도움을 준비하고 있어요.',
+              );
+            }
+          } catch (error) {
+            debugPrint('[MISSION STATE] fetch failed: $error');
+          }
+        }
+      } catch (error) {
+        debugPrint('[REQUEST STATUS] fetch failed: $error');
+      }
+    }
+
+    if (createdSessionId > 0) {
+      try {
+        final sessionMessages =
+            await _springRepo.fetchSessionMessages(createdSessionId);
+        debugPrint('[SESSION MESSAGES] sessionId=${sessionMessages.sessionId}');
+        debugPrint(
+          '[SESSION MESSAGES] count=${sessionMessages.chatMessages.length}',
+        );
+        for (final message in sessionMessages.chatMessages) {
+          debugPrint(
+            '[SESSION MESSAGES] speaker=${message.speaker} text=${message.text}',
+          );
+        }
+        final latestAssistant = _latestAssistantMessage(sessionMessages);
+        if (latestAssistant != null && latestAssistant.isNotEmpty) {
+          _updateVoiceStatus(
+            avatarState: _assistantState,
+            title: _statusTitle,
+            subtitle: latestAssistant,
+          );
+        }
+      } catch (error) {
+        debugPrint('[SESSION MESSAGES] fetch failed: $error');
+      }
+    }
+  }
+
   Future<void> _speakResponse(String text) async {
     if (!mounted) return;
+    _updateVoiceStatus(
+      avatarState: AssistantUiState.speaking,
+      title: '답변드릴게요.',
+      subtitle: text,
+    );
     setState(() {
       _isSpeaking = true;
-      _assistantState = AssistantUiState.speaking;
     });
     try {
       await _voiceEngine.speak(text);
@@ -370,10 +521,14 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
     if (!mounted) return;
     setState(() {
       _isSpeaking = false;
-      if (!_isListening && !_isProcessing) {
-        _assistantState = AssistantUiState.idle;
-      }
     });
+    if (!_isListening && !_isProcessing) {
+      _updateVoiceStatus(
+        avatarState: AssistantUiState.idle,
+        title: '무엇이 필요하세요?',
+        subtitle: 'ARMI가 기다리고 있어요.',
+      );
+    }
   }
 
   void _addMessage(String text, {required bool isUser}) {
@@ -410,10 +565,14 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
       _showTextComposer = true;
       _isListening = false;
       _soundLevel = 0.0;
-      if (!_isProcessing && !_isSpeaking) {
-        _assistantState = AssistantUiState.idle;
-      }
     });
+    if (!_isProcessing && !_isSpeaking) {
+      _updateVoiceStatus(
+        avatarState: AssistantUiState.idle,
+        title: '무엇이 필요하세요?',
+        subtitle: 'ARMI가 기다리고 있어요.',
+      );
+    }
     unawaited(_voiceEngine.stop());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -438,7 +597,7 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
   }
 
   Future<void> _showNurseCallToast() async {
-    _showToast('');
+    _showToast('간호사 호출을 준비 중입니다.');
   }
 
   @override
@@ -468,6 +627,8 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
               children: [
                 _Header(
                   compact: compact,
+                  title: _statusTitle,
+                  subtitle: _statusSubtitle,
                   onHomeTap: () => Navigator.of(context).pop(),
                   onNurseCallTap: _showNurseCallToast,
                 ),
@@ -507,27 +668,27 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
                   duration: const Duration(milliseconds: 220),
                   curve: Curves.easeOutCubic,
                   child: _showTextComposer
-                        ? Padding(
-                            padding: EdgeInsets.only(top: compact ? 14 : 18),
-                            child: AnimatedSlide(
-                              duration: const Duration(milliseconds: 320),
-                              curve: Curves.easeOutCubic,
-                              offset: _showTextComposer
-                                  ? Offset.zero
-                                  : const Offset(0, 0.16),
-                              child: AnimatedOpacity(
-                                duration: const Duration(milliseconds: 220),
-                                opacity: _showTextComposer ? 1 : 0,
-                                child: _InlineComposer(
-                                  compact: compact,
-                                  controller: _textController,
-                                  focusNode: _textFocusNode,
-                                  onCancel: _goHome,
-                                  onSubmit: _submitDirectInput,
-                                ),
+                      ? Padding(
+                          padding: EdgeInsets.only(top: compact ? 14 : 18),
+                          child: AnimatedSlide(
+                            duration: const Duration(milliseconds: 320),
+                            curve: Curves.easeOutCubic,
+                            offset: _showTextComposer
+                                ? Offset.zero
+                                : const Offset(0, 0.16),
+                            child: AnimatedOpacity(
+                              duration: const Duration(milliseconds: 220),
+                              opacity: _showTextComposer ? 1 : 0,
+                              child: _InlineComposer(
+                                compact: compact,
+                                controller: _textController,
+                                focusNode: _textFocusNode,
+                                onCancel: _goHome,
+                                onSubmit: _submitDirectInput,
                               ),
                             ),
-                          )
+                          ),
+                        )
                       : const SizedBox.shrink(),
                 ),
                 SizedBox(height: compact ? 14 : 18),
@@ -610,27 +771,30 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
       ),
     );
   }
-
 }
 
 class _Header extends StatelessWidget {
   const _Header({
     required this.compact,
+    required this.title,
+    required this.subtitle,
     required this.onHomeTap,
     required this.onNurseCallTap,
   });
 
   final bool compact;
+  final String title;
+  final String subtitle;
   final VoidCallback onHomeTap;
   final VoidCallback onNurseCallTap;
 
   @override
   Widget build(BuildContext context) {
-    final title = Column(
+    final titleWidget = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          '',
+          title,
           style: TextStyle(
             fontSize: compact ? 17 : 24,
             fontWeight: FontWeight.w800,
@@ -650,12 +814,16 @@ class _Header extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 6),
-            Text(
-              '',
-              style: TextStyle(
-                fontSize: compact ? 12 : 14,
-                fontWeight: FontWeight.w600,
-                color: ArmiColors.textSecondary,
+            Flexible(
+              child: Text(
+                subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: compact ? 12 : 14,
+                  fontWeight: FontWeight.w600,
+                  color: ArmiColors.textSecondary,
+                ),
               ),
             ),
           ],
@@ -681,10 +849,10 @@ class _Header extends StatelessWidget {
             ),
           ],
         ),
-        child: Row(
+        child: const Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(
+            Icon(
               Icons.notifications_active_rounded,
               color: Colors.white,
             ),
@@ -697,7 +865,7 @@ class _Header extends StatelessWidget {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          title,
+          titleWidget,
           const SizedBox(height: 12),
           Align(
             alignment: Alignment.centerRight,
@@ -709,8 +877,8 @@ class _Header extends StatelessWidget {
 
     return Row(
       children: [
-        title,
-        const Spacer(),
+        Expanded(child: titleWidget),
+        const SizedBox(width: 16),
         nurseButton,
       ],
     );
@@ -731,12 +899,7 @@ class _ConversationList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (messages.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: compact ? 24 : 40),
-          child: const SizedBox.shrink(),
-        ),
-      );
+      return const Center(child: SizedBox.shrink());
     }
 
     return ListView.builder(
@@ -1000,7 +1163,7 @@ class _ChatBubble extends StatelessWidget {
         ? (message.createdAt.hour == 12 ? 12 : message.createdAt.hour - 12)
         : (message.createdAt.hour == 0 ? 12 : message.createdAt.hour);
     final minute = message.createdAt.minute.toString().padLeft(2, '0');
-    return '$hour:$minute';
+    return '${message.isUser ? '사용자' : 'ARMI'} · $hour:$minute';
   }
 }
 
