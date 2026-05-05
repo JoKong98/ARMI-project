@@ -56,6 +56,14 @@ def build_action_plan(state: dict[str, Any]) -> list[dict[str, Any]]:
             state,
             [
                 _action(
+                    action_type=ActionType.SAVE_REQUEST_MISSION,
+                    category=ActionCategory.SAVE,
+                    execution_mode=ExecutionMode.SYNC,
+                    payload_ref=PayloadRef.REQUEST_RECORD_PAYLOAD,
+                    timeout_ms=3000,
+                    retry_policy={"retryable": True, "max_retry": 1},
+                ),
+                _action(
                     action_type=ActionType.INVOKE_CONTROL_PC,
                     category=ActionCategory.COMMAND,
                     execution_mode=ExecutionMode.ASYNC,

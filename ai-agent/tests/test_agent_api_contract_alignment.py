@@ -31,6 +31,8 @@ def test_fast_path_deliver_object_action_plan_contract() -> None:
     request_payload = data["payload"]["requestRecordPayload"]
     assert robot_payload["taskType"] == "ROBOT_ACTION"
     assert robot_payload["intent"] == "DELIVER_OBJECT"
+    assert robot_payload["handoverTargetLocation"] == "PATIENT_REACHABLE_AREA"
+    assert "missionId" not in robot_payload
     assert request_payload["originalUtterance"] == "휴대폰 좀 줘"
     assert request_payload["missionType"] == "DELIVER_OBJECT"
 
@@ -127,6 +129,8 @@ def test_emergency_stop_contract() -> None:
     assert stop_action["timeoutMs"] == 1000
     assert stop_action["retryPolicy"]["retryable"] is False
     assert system_control_payload["controlType"] == "EMERGENCY_STOP"
+    assert system_control_payload["urgency"] == "EMERGENCY"
+    assert "missionId" not in system_control_payload
 
 
 def test_stop_keyword_inside_small_talk_is_not_emergency_stop() -> None:

@@ -46,13 +46,14 @@ def _base_payload(state: dict[str, Any]) -> dict[str, Any]:
 def _with_delivery_payloads(state: dict[str, Any]) -> dict[str, Any | None]:
     payloads = empty_payload()
     target_object = state.get("entities", {}).get("target_object")
+    handover_target_location = _handover_target_location(state)
     payloads["robot_task_payload"] = {
         **_base_payload(state),
         "task_type": TaskType.ROBOT_ACTION.value,
         "intent": Intent.DELIVER_OBJECT.value,
         "target_object": target_object,
         "target_location_hint": None,
-        "handover_target_location": "PATIENT_REACHABLE_AREA",
+        "handover_target_location": handover_target_location,
         "urgency": _urgency(state),
         "metadata": state.get("metadata", {}),
     }
@@ -78,6 +79,16 @@ def _with_return_home_payload(state: dict[str, Any]) -> dict[str, Any | None]:
         "target_object": None,
         "target_location_hint": None,
         "handover_target_location": None,
+        "urgency": _urgency(state),
+        "metadata": state.get("metadata", {}),
+    }
+    payloads["request_record_payload"] = {
+        **_base_payload(state),
+        "task_type": state.get("task_type", TaskType.ROBOT_ACTION.value),
+        "intent": Intent.RETURN_HOME.value,
+        "mission_type": Intent.RETURN_HOME.value,
+        "original_utterance": state["utterance"],
+        "normalized_target_object": None,
         "urgency": _urgency(state),
         "metadata": state.get("metadata", {}),
     }
@@ -141,6 +152,13 @@ def _urgency(state: dict[str, Any]) -> str:
         return state_urgency
     urgency = state.get("entities", {}).get("urgency")
     return urgency if isinstance(urgency, str) and urgency else "NORMAL"
+
+
+def _handover_target_location(state: dict[str, Any]) -> str:
+    location = state.get("entities", {}).get("handover_target_location")
+    if isinstance(location, str) and location.strip():
+        return location.strip()
+    return "PATIENT_REACHABLE_AREA"
 
 
 def _classify_staff_message(text: str) -> str:

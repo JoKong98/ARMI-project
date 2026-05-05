@@ -376,7 +376,9 @@ class MockLLMClient:
     def _required_actions(intent: str) -> list[ActionType]:
         if intent == Intent.DELIVER_OBJECT.value:
             return [ActionType.SAVE_REQUEST_MISSION, ActionType.INVOKE_CONTROL_PC]
-        if intent in {Intent.RETURN_HOME.value, Intent.EMERGENCY_STOP.value}:
+        if intent == Intent.RETURN_HOME.value:
+            return [ActionType.SAVE_REQUEST_MISSION, ActionType.INVOKE_CONTROL_PC]
+        if intent == Intent.EMERGENCY_STOP.value:
             return [ActionType.INVOKE_CONTROL_PC]
         if intent == Intent.SAVE_STAFF_MESSAGE.value:
             return [ActionType.SAVE_STAFF_MESSAGE]
@@ -418,7 +420,7 @@ class MockLLMClient:
                 problem_definition="환자가 로봇 복귀를 요청했다.",
                 entities={"system_command": "RETURN_HOME"},
                 required_tools=[],
-                required_actions=[ActionType.INVOKE_CONTROL_PC],
+                required_actions=[ActionType.SAVE_REQUEST_MISSION, ActionType.INVOKE_CONTROL_PC],
                 reason="return-home command",
             )
         if "간호사" in text or "호출벨" in text:

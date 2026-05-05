@@ -278,8 +278,23 @@ def _success_criteria(state: dict[str, Any]) -> list[str]:
         return [
             "Object policy is ALLOWED.",
             "requestRecordPayload and robotTaskPayload are present.",
+            "robotTaskPayload.handoverTargetLocation is present.",
             "actionPlan contains SAVE_REQUEST_MISSION and INVOKE_CONTROL_PC only.",
             "response does not claim robot execution completed.",
+        ]
+    if intent == Intent.RETURN_HOME.value:
+        return [
+            "requestRecordPayload and robotTaskPayload are present.",
+            "actionPlan contains SAVE_REQUEST_MISSION and INVOKE_CONTROL_PC only.",
+            "robotTaskPayload does not include missionId.",
+            "response does not claim robot execution completed.",
+        ]
+    if intent == Intent.EMERGENCY_STOP.value:
+        return [
+            "systemControlPayload is present.",
+            "systemControlPayload controlType is EMERGENCY_STOP and urgency is EMERGENCY.",
+            "actionPlan contains INVOKE_CONTROL_PC only.",
+            "systemControlPayload does not include missionId.",
         ]
     if intent == Intent.CALL_NURSE.value:
         return [

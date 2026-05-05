@@ -58,6 +58,7 @@ def test_agent_plan_response_matches_spring_wrapper_contract() -> None:
     robot_payload = data["payload"]["robotTaskPayload"]
     request_payload = data["payload"]["requestRecordPayload"]
     assert robot_payload["requestId"] == 7001
+    assert robot_payload["handoverTargetLocation"] == "PATIENT_REACHABLE_AREA"
     assert robot_payload["targetObject"] == "휴대폰"
     assert "missionId" not in robot_payload
     assert "policyInfo" not in robot_payload
