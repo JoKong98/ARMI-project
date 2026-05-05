@@ -1,8 +1,10 @@
 ﻿import 'dart:async';
 import 'package:flutter/material.dart';
 
+import '../api/armi_tablet_session_store.dart';
 import '../api/models/armi_api_models.dart';
 import '../api/repositories/mock_armi_api_repository.dart';
+import '../api/repositories/spring_armi_api_repository.dart';
 import '../api/services/armi_flow_mock_service.dart';
 import '../voice/armi_voice_page.dart';
 import '../../theme/armi_colors.dart';
@@ -36,7 +38,7 @@ class ArmiHomeScreen extends StatefulWidget {
 }
 
 class _ArmiHomeScreenState extends State<ArmiHomeScreen> {
-  static const _tabletId = 'TAB-05';
+  final SpringArmiApiRepository _springRepo = SpringArmiApiRepository();
 
   final ArmiFlowMockService _mockService = ArmiFlowMockService(
     repository: MockArmiApiRepository(),
@@ -82,7 +84,7 @@ class _ArmiHomeScreenState extends State<ArmiHomeScreen> {
       QuickRequest.water,
       QuickRequest.phone,
       QuickRequest.tissue,
-      QuickRequest.towel,
+      QuickRequest.toilet,
     ];
   }
 
@@ -98,8 +100,17 @@ class _ArmiHomeScreenState extends State<ArmiHomeScreen> {
       _isInitializing = true;
       _screenError = null;
     });
+
+    final tabletId = ArmiTabletSessionStore.tabletId;
+    final token = ArmiTabletSessionStore.accessToken;
+    if (tabletId == null || tabletId.isEmpty || token == null || token.isEmpty) {
+      debugPrint('[HOME] missing tablet session');
+      setState(() => _isInitializing = false);
+      return;
+    }
+
     try {
-      final snapshot = await _mockService.loadHome(_tabletId);
+      final snapshot = await _springRepo.fetchHomeSnapshot(tabletId);
       if (!mounted) return;
       setState(() {
         _homeSnapshot = snapshot;
@@ -175,31 +186,33 @@ class _ArmiHomeScreenState extends State<ArmiHomeScreen> {
       _screenError = null;
     });
 
+    final tabletId = ArmiTabletSessionStore.tabletId;
+    final token = ArmiTabletSessionStore.accessToken;
+    if (tabletId == null || tabletId.isEmpty || token == null || token.isEmpty) {
+      debugPrint('[PATIENT REQUEST] missing tablet session');
+      setState(() {
+        _isBusy = false;
+        _screenError = '세션 정보가 없습니다. 다시 시작해 주세요.';
+        _screen = ArmiFlowScreen.retry;
+      });
+      return;
+    }
+
     try {
-      final result = await _mockService.submitQuickRequest(
-        tabletId: _tabletId,
-        request: req,
+      await _springRepo.createPatientRequest(
+        tabletId: tabletId,
+        request: CreatePatientRequestReqDto(
+          inputType: 'VOICE',
+          utterance: req.utterance.isEmpty ? null : req.utterance,
+          quickActionCode: req.apiCode,
+        ),
       );
       if (!mounted) return;
-      if (result.missionState == null) {
-        setState(() {
-          _isBusy = false;
-          _requestStatus = result.requestStatus;
-          _sessionMessages = result.sessionMessages;
-          _screen = ArmiFlowScreen.directInput;
-        });
-        return;
-      }
       setState(() {
         _request = req;
-        _requestStatus = result.requestStatus;
-        _sessionMessages = result.sessionMessages;
-        _missionState = result.missionState;
-        _progressStep = 0;
-        _screen = ArmiFlowScreen.progress;
         _isBusy = false;
       });
-      _scheduleNextProgressStep(result.missionState!.missionId);
+      _openCompleted();
     } catch (error) {
       debugPrint('Quick request flow failed: $error');
       if (!mounted) return;
@@ -264,9 +277,17 @@ class _ArmiHomeScreenState extends State<ArmiHomeScreen> {
       _isBusy = true;
       _screenError = null;
     });
+
+    final tabletId = ArmiTabletSessionStore.tabletId;
+    if (tabletId == null || tabletId.isEmpty) {
+      debugPrint('[PATIENT REQUEST] missing tablet session');
+      setState(() => _isBusy = false);
+      return;
+    }
+
     try {
       final response = await _mockService.createNurseCall(
-        tabletId: _tabletId,
+        tabletId: tabletId,
         priority: 'HIGH',
         requestText: '도움이 필요해요.',
       );
@@ -296,19 +317,34 @@ class _ArmiHomeScreenState extends State<ArmiHomeScreen> {
       _isBusy = true;
       _screenError = null;
     });
+
+    final tabletId = ArmiTabletSessionStore.tabletId;
+    final token = ArmiTabletSessionStore.accessToken;
+    if (tabletId == null || tabletId.isEmpty || token == null || token.isEmpty) {
+      debugPrint('[PATIENT REQUEST] missing tablet session');
+      setState(() {
+        _isBusy = false;
+        _screenError = '세션 정보가 없습니다. 다시 시작해 주세요.';
+        _screen = ArmiFlowScreen.retry;
+      });
+      return;
+    }
+
     try {
-      final result = await _mockService.submitDirectInput(
-        tabletId: _tabletId,
-        text: text,
+      await _springRepo.createPatientRequest(
+        tabletId: tabletId,
+        request: CreatePatientRequestReqDto(
+          inputType: 'TEXT',
+          utterance: text,
+        ),
       );
       if (!mounted) return;
       setState(() {
         _request = QuickRequest.directInput;
-        _requestStatus = result.requestStatus;
-        _sessionMessages = result.sessionMessages;
         _isBusy = false;
       });
       _noteController.clear();
+      _openCompleted();
     } catch (error) {
       debugPrint('Direct input flow failed: $error');
       if (!mounted) return;

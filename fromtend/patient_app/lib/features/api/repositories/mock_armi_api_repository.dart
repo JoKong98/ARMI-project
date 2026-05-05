@@ -67,7 +67,7 @@ class MockArmiApiRepository implements ArmiApiRepository {
         ArmiQuickActionDto(code: 'WATER', label: '물'),
         ArmiQuickActionDto(code: 'PHONE', label: '휴대폰'),
         ArmiQuickActionDto(code: 'TISSUE', label: '티슈'),
-        ArmiQuickActionDto(code: 'TOWEL', label: '수건'),
+        ArmiQuickActionDto(code: 'TOILET', label: '화장실'),
       ],
     );
   }
@@ -310,14 +310,14 @@ class MockArmiApiRepository implements ArmiApiRepository {
             stepLabels: ['요청 확인', '티슈 준비 중', '전달 완료'],
             progressMessage: 'ARMI가 {step} 단계를 진행하고 있어요.',
           );
-        case 'TOWEL':
+        case 'TOILET':
           return const _NormalizedRequest(
-            userText: '수건 가져다줘',
-            responseText: '네, 수건을 가져다드릴게요.',
-            targetLabel: '수건',
+            userText: '화장실 가고 싶어요. 도와주세요',
+            responseText: '네, 화장실 이동을 도와드릴게요.',
+            targetLabel: '화장실',
             needsMission: true,
             intent: 'DELIVER_OBJECT',
-            stepLabels: ['요청 확인', '수건 준비 중', '전달 완료'],
+            stepLabels: ['요청 확인', '이동 준비 중', '도움 완료'],
             progressMessage: 'ARMI가 {step} 단계를 진행하고 있어요.',
           );
       }

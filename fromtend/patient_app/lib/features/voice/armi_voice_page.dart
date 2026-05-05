@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../../theme/armi_colors.dart';
-import '../ai/services/armi_local_ai_service.dart';
+import '../api/armi_tablet_session_store.dart';
+import '../api/models/create_patient_request_dto.dart';
+import '../api/repositories/spring_armi_api_repository.dart';
 import '../home/models/assistant_ui_state.dart';
 import '../home/widgets/adaptive_ai_core.dart';
 import 'armi_voice_engine.dart';
@@ -24,7 +26,7 @@ class ArmiVoicePage extends StatefulWidget {
 
 class _ArmiVoicePageState extends State<ArmiVoicePage> {
   final ArmiVoiceEngine _voiceEngine = NativeAndroidVoiceEngine();
-  final ArmiLocalAiService _localAiService = ArmiLocalAiService();
+  final SpringArmiApiRepository _springRepo = SpringArmiApiRepository();
   final ScrollController _scrollController = ScrollController();
   final TextEditingController _textController = TextEditingController();
   final FocusNode _textFocusNode = FocusNode();
@@ -49,7 +51,6 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
   @override
   void dispose() {
     unawaited(_voiceEngine.dispose());
-    _localAiService.dispose();
     _scrollController.dispose();
     _textController.dispose();
     _textFocusNode.dispose();
@@ -177,9 +178,29 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
     });
 
     _addMessage(text, isUser: true);
-    final response = await _buildReply(text);
+
+    try {
+      await _springRepo.createPatientRequest(
+        tabletId: ArmiTabletSessionStore.tabletId ?? '',
+        request: CreatePatientRequestReqDto(
+          inputType: 'TEXT',
+          utterance: text,
+        ),
+      );
+    } catch (e) {
+      debugPrint('createPatientRequest failed: $e');
+      if (!mounted) return;
+      _showToast('요청을 전달하지 못했어요. 다시 시도해 주세요.');
+      setState(() {
+        _isProcessing = false;
+        _assistantState = AssistantUiState.idle;
+      });
+      return;
+    }
+
     if (!mounted) return;
 
+    const response = '요청을 전달했어요.';
     _addMessage(response, isUser: false);
     setState(() {
       _isProcessing = false;
@@ -189,6 +210,8 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
     await Future<void>.delayed(const Duration(milliseconds: 750));
     if (!mounted) return;
     await _speakResponse(response);
+    if (!mounted) return;
+    Navigator.of(context).pop();
   }
 
   Future<void> _processRecognizedText(String text) async {
@@ -206,9 +229,28 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
 
     _addMessage(trimmed, isUser: true);
 
-    final response = await _buildReply(trimmed);
+    try {
+      await _springRepo.createPatientRequest(
+        tabletId: ArmiTabletSessionStore.tabletId ?? '',
+        request: CreatePatientRequestReqDto(
+          inputType: 'VOICE',
+          utterance: trimmed,
+        ),
+      );
+    } catch (e) {
+      debugPrint('createPatientRequest failed: $e');
+      if (!mounted) return;
+      _showToast('요청을 전달하지 못했어요. 다시 시도해 주세요.');
+      setState(() {
+        _isProcessing = false;
+        _assistantState = AssistantUiState.idle;
+      });
+      return;
+    }
+
     if (!mounted) return;
 
+    const response = '요청을 전달했어요.';
     _addMessage(response, isUser: false);
     setState(() {
       _isProcessing = false;
@@ -218,11 +260,8 @@ class _ArmiVoicePageState extends State<ArmiVoicePage> {
     await Future<void>.delayed(const Duration(milliseconds: 750));
     if (!mounted) return;
     await _speakResponse(response);
-  }
-
-  Future<String> _buildReply(String text) async {
-    final analysis = await _localAiService.analyzePatientRequest(text);
-    return analysis.replyText;
+    if (!mounted) return;
+    Navigator.of(context).pop();
   }
 
   Future<void> _speakResponse(String text) async {

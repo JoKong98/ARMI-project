@@ -18,4 +18,7 @@ class ArmiApiConfig {
 
   static String voiceRegistrationPath(String tabletId) =>
       '/api/v1/tablets/$tabletId/voice-registration';
+
+  static String patientRequestsPath(String tabletId) =>
+      '/api/v1/tablets/$tabletId/requests';
 }

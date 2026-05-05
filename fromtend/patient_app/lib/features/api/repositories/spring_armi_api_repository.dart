@@ -40,7 +40,7 @@ class SpringArmiApiRepository implements ArmiApiRepository {
           .post(
             uri,
             headers: {
-              'Content-Type': 'application/json',
+              'Content-Type': 'application/json; charset=UTF-8',
             },
             body: jsonEncode(request.toJson()),
           )
@@ -209,7 +209,7 @@ class SpringArmiApiRepository implements ArmiApiRepository {
           .patch(
             uri,
             headers: {
-              'Content-Type': 'application/json',
+              'Content-Type': 'application/json; charset=UTF-8',
               'Authorization': '$tokenType $token',
             },
             body: jsonEncode(payload),
@@ -284,15 +284,106 @@ class SpringArmiApiRepository implements ArmiApiRepository {
     return result;
   }
 
-  // ── 미구현 메서드: 이후 단계에서 구현 ───────────────────────────
+  // ── 공통 POST helper ─────────────────────────────────────────────
+
+  Future<Map<String, dynamic>> _postData(
+    String path,
+    Map<String, dynamic> payload,
+  ) async {
+    final token = ArmiTabletSessionStore.accessToken;
+
+    if (token == null || token.isEmpty) {
+      debugPrint('[ARMI POST] NO TOKEN');
+      throw const ArmiApiException(
+        statusCode: 401,
+        message: '인증 정보가 없습니다. 다시 설치 인증을 진행해 주세요.',
+      );
+    }
+
+    final tokenType = ArmiTabletSessionStore.tokenType ?? 'Bearer';
+
+    final base = ArmiApiConfig.baseUrl.endsWith('/')
+        ? ArmiApiConfig.baseUrl.substring(0, ArmiApiConfig.baseUrl.length - 1)
+        : ArmiApiConfig.baseUrl;
+
+    final uri = Uri.parse('$base$path');
+
+    debugPrint('[ARMI POST] POST $uri');
+    debugPrint('[ARMI POST] BODY ${jsonEncode(payload)}');
+    debugPrint('[ARMI POST] AUTH HEADER EXISTS=${token.isNotEmpty}');
+
+    final http.Response response;
+    try {
+      response = await _client
+          .post(
+            uri,
+            headers: {
+              'Content-Type': 'application/json; charset=UTF-8',
+              'Authorization': '$tokenType $token',
+            },
+            body: jsonEncode(payload),
+          )
+          .timeout(ArmiApiConfig.receiveTimeout);
+    } catch (e) {
+      debugPrint('[ARMI POST] NETWORK ERROR: $e');
+      throw const ArmiApiException(
+        statusCode: 0,
+        message: '서버에 연결할 수 없습니다. 네트워크 상태를 확인해 주세요.',
+      );
+    }
+
+    final responseText = utf8.decode(response.bodyBytes);
+
+    debugPrint('[ARMI POST] STATUS ${response.statusCode}');
+    debugPrint('[ARMI POST] RESPONSE $responseText');
+
+    final Map<String, dynamic> body;
+    try {
+      body = responseText.isEmpty
+          ? <String, dynamic>{}
+          : jsonDecode(responseText) as Map<String, dynamic>;
+    } catch (e) {
+      debugPrint('[ARMI POST] JSON PARSE ERROR: $e');
+      throw ArmiApiException(
+        statusCode: response.statusCode,
+        message: response.statusCode >= 500
+            ? '서버가 일시적으로 응답하지 않습니다.'
+            : '서버 응답을 파싱할 수 없습니다.',
+      );
+    }
+
+    if (response.statusCode >= 200 &&
+        response.statusCode < 300 &&
+        body['success'] == true) {
+      final data = body['data'];
+      if (data is Map<String, dynamic>) {
+        return data;
+      }
+      return <String, dynamic>{};
+    }
+
+    throw ArmiApiException(
+      statusCode: response.statusCode,
+      message: body['message'] as String? ?? '요청에 실패했습니다.',
+      code: body['code'] as String?,
+    );
+  }
+
+  // ── 환자 요청 생성 ──────────────────────────────────────────────
 
   @override
   Future<CreatePatientRequestResDto> createPatientRequest({
     required String tabletId,
     required CreatePatientRequestReqDto request,
-  }) {
-    throw UnimplementedError('createPatientRequest is not implemented yet.');
+  }) async {
+    final data = await _postData(
+      ArmiApiConfig.patientRequestsPath(tabletId),
+      request.toJson(),
+    );
+    return CreatePatientRequestResDto.fromJson(data);
   }
+
+  // ── 미구현 메서드: 이후 단계에서 구현 ───────────────────────────
 
   @override
   Future<RequestStatusResDto> fetchRequestStatus(int requestId) {

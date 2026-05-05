@@ -13,6 +13,33 @@ class ArmiFlowMockService {
     return _repository.fetchHomeSnapshot(tabletId);
   }
 
+  Future<CreatePatientRequestResDto> submitQuickRequestOnly({
+    required String tabletId,
+    required QuickRequest request,
+  }) {
+    return _repository.createPatientRequest(
+      tabletId: tabletId,
+      request: CreatePatientRequestReqDto(
+        inputType: 'QUICK_BUTTON',
+        utterance: request.utterance.isEmpty ? null : request.utterance,
+        quickActionCode: request.apiCode,
+      ),
+    );
+  }
+
+  Future<CreatePatientRequestResDto> submitDirectInputOnly({
+    required String tabletId,
+    required String text,
+  }) {
+    return _repository.createPatientRequest(
+      tabletId: tabletId,
+      request: CreatePatientRequestReqDto(
+        inputType: 'TEXT',
+        utterance: text,
+      ),
+    );
+  }
+
   Future<ArmiMissionFlowResult> submitQuickRequest({
     required String tabletId,
     required QuickRequest request,
@@ -21,6 +48,7 @@ class ArmiFlowMockService {
       tabletId: tabletId,
       request: CreatePatientRequestReqDto(
         inputType: 'QUICK_BUTTON',
+        utterance: request.utterance.isEmpty ? null : request.utterance,
         quickActionCode: request.apiCode,
       ),
     );

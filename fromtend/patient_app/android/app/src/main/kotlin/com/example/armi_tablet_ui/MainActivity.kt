@@ -72,7 +72,11 @@ class MainActivity : FlutterActivity() {
     private fun initializeTts() {
         tts = TextToSpeech(this) { status ->
             if (status == TextToSpeech.SUCCESS) {
-                val setResult = tts?.setLanguage(Locale.KOREA)
+                val koreanLocale = Locale.forLanguageTag("ko-KR")
+                val availability = tts?.isLanguageAvailable(koreanLocale)
+                Log.d(TAG, "TTS ko-KR availability=$availability")
+                val setResult = tts?.setLanguage(koreanLocale)
+                Log.d(TAG, "TTS setLanguage result=$setResult")
                 if (setResult == TextToSpeech.LANG_MISSING_DATA ||
                     setResult == TextToSpeech.LANG_NOT_SUPPORTED
                 ) {
@@ -155,19 +159,17 @@ class MainActivity : FlutterActivity() {
         pendingListenResult = result
         latestPartialText = null
 
-        // Locale 파싱: "ko-KR" → Locale("ko", "KR")
-        val normalizedId = localeId.replace('-', '_')
-        val parts = normalizedId.split('_')
-        val locale = if (parts.size >= 2) Locale(parts[0], parts[1]) else Locale(parts[0])
+        // Normalize: 언더스코어 → 하이픈, IETF language tag 형식 보장 (ko-KR)
+        val normalizedLocale = localeId.replace('_', '-')
+        Log.d(TAG, "listenOnce localeId=$normalizedLocale")
 
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(
-                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
-            )
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale.toString())
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, normalizedLocale)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, normalizedLocale)
+            putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, normalizedLocale)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
         }
 
         // listenForMs 후 강제 종료 (final result가 오지 않을 경우 대비)
@@ -213,9 +215,11 @@ class MainActivity : FlutterActivity() {
             override fun onResults(results: Bundle?) {
                 val matches = results
                     ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                val text = matches?.firstOrNull()
-                Log.d(TAG, "onResults: $text")
-                completePending(text ?: latestPartialText)
+                Log.d(TAG, "recognition results=$matches")
+                val selected = matches?.firstOrNull { containsKorean(it) }
+                    ?: matches?.firstOrNull()
+                Log.d(TAG, "selected result=$selected")
+                completePending(selected ?: latestPartialText)
             }
 
             override fun onPartialResults(partialResults: Bundle?) {
@@ -232,7 +236,11 @@ class MainActivity : FlutterActivity() {
         })
 
         recognizer.startListening(intent)
-        Log.d(TAG, "SpeechRecognizer.startListening() called (locale=$locale, timeout=${listenForMs}ms)")
+        Log.d(TAG, "SpeechRecognizer.startListening() called (locale=$normalizedLocale, timeout=${listenForMs}ms)")
+    }
+
+    private fun containsKorean(text: String): Boolean {
+        return text.any { it in '가'..'힣' || it in 'ㄱ'..'ㆎ' }
     }
 
     // ── 중단 / 해제 ──────────────────────────────────────────────

@@ -35,11 +35,11 @@ class CreatePatientRequestResDto {
 
   factory CreatePatientRequestResDto.fromJson(Map<String, dynamic> json) {
     return CreatePatientRequestResDto(
-      requestId: json['requestId'] as int,
-      sessionId: json['sessionId'] as int,
-      chatMessageId: json['chatMessageId'] as int,
-      requestStatus: json['requestStatus'] as String,
-      acceptedAt: json['acceptedAt'] as String,
+      requestId: json['requestId'] as int? ?? 0,
+      sessionId: json['sessionId'] as int? ?? 0,
+      chatMessageId: json['chatMessageId'] as int? ?? 0,
+      requestStatus: json['requestStatus'] as String? ?? '',
+      acceptedAt: json['acceptedAt'] as String? ?? '',
     );
   }
 

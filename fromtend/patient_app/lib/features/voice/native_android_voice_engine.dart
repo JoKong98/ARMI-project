@@ -39,8 +39,9 @@ class NativeAndroidVoiceEngine implements ArmiVoiceEngine {
       debugPrint('[NativeAndroidVoiceEngine] non-Android: listenOnce skipped');
       return null;
     }
+    final normalizedLocale = localeId.replaceAll('_', '-');
     final result = await _channel.invokeMethod<String>('listenOnce', {
-      'localeId': localeId,
+      'localeId': normalizedLocale,
       'listenForMs': listenFor.inMilliseconds,
     });
     return result;
