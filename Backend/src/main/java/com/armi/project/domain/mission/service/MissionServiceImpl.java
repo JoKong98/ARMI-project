@@ -57,6 +57,13 @@ public class MissionServiceImpl implements MissionService {
 	}
 
 	@Override
+	@Transactional
+	public Mission cancelMission(Mission mission, String reason) {
+		mission.cancel(reason);
+		return missionRepository.save(mission);
+	}
+
+	@Override
 	@Transactional(readOnly = true)
 	public Mission getMission(Long missionId) {
 		return missionRepository.findById(missionId)
@@ -92,6 +99,15 @@ public class MissionServiceImpl implements MissionService {
 		Mission mission = getMission(missionId);
 		mission.cancel(failReason);
 		return missionRepository.save(mission);
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public Optional<Mission> findLatestInProgressMission(Long sessionId) {
+		return missionRepository.findTopBySessionIdAndMissionStatusOrderByUpdatedAtDesc(
+			sessionId,
+			MissionStatus.IN_PROGRESS
+		);
 	}
 
 	@Override
