@@ -269,7 +269,7 @@ class AgentPlanActionLinkedExecutorTest {
 				101L,
 				3001L,
 				7001L,
-				Map.of("deviceId", "ROBOT-01")
+				Map.of("deviceId", "ROBOT-01", "tabletId", "TAB-05")
 			)
 		);
 	}
