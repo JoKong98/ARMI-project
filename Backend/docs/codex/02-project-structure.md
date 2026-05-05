@@ -100,7 +100,7 @@ com.armi.project
 - Agent action plan router와 executor를 추가할 때도 `agent` 아래에 둔다.
 - Redis/runtime 상태 모델과 store interface는 현재 `common/runtime` 아래에 둔다.
 - Redis 구현체를 추가할 때는 `common/runtime` 아래 구현 패키지를 만들거나, 기존 구조와 충돌하지 않는 범위에서 위치를 먼저 합의한다.
-- WebSocket event, publisher, STOMP 설정은 `realtime` 아래에 둔다.
+- WebSocket event DTO/enum 계약은 `common.websocket` 아래에 두고, publisher/STOMP 설정은 `realtime` 아래에 둔다.
 - Control PC gRPC client, proto/generated 연동, mapper는 `controlpc` 아래에 둔다.
 - 새 파일을 만들기 전에 같은 도메인 또는 유사 도메인의 기존 파일 위치와 이름을 먼저 확인한다.
 
@@ -111,10 +111,10 @@ REST API DTO, WebSocket event DTO, 내부 서비스 model은 억지로 하나로
 기본 분리:
 
 ```text
-api dto       -> REST Request/Response DTO
-realtime.event -> WebSocket Event DTO
+api dto             -> REST Request/Response DTO
+common.websocket    -> WebSocket event contract DTO/enum
 common.runtime.model -> Redis/runtime state model
-domain model   -> 내부 command/result model
+domain model        -> 내부 command/result model
 ```
 
 공유해야 하는 것은 DTO class가 아니라 enum과 내부 command/result model이다.
