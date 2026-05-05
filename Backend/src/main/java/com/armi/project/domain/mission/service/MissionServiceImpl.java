@@ -70,6 +70,31 @@ public class MissionServiceImpl implements MissionService {
 	}
 
 	@Override
+	@Transactional
+	public Mission markReady(Long missionId) {
+		Mission mission = getMission(missionId);
+		mission.changeStatus(MissionStatus.AI_PROCESSING);
+		mission.changeStatus(MissionStatus.READY);
+		return missionRepository.save(mission);
+	}
+
+	@Override
+	@Transactional
+	public Mission markInProgress(Long missionId) {
+		Mission mission = getMission(missionId);
+		mission.changeStatus(MissionStatus.IN_PROGRESS);
+		return missionRepository.save(mission);
+	}
+
+	@Override
+	@Transactional
+	public Mission cancelMission(Long missionId, String failReason) {
+		Mission mission = getMission(missionId);
+		mission.cancel(failReason);
+		return missionRepository.save(mission);
+	}
+
+	@Override
 	@Transactional(readOnly = true)
 	public boolean hasActiveMission(Long sessionId) {
 		return missionRepository.existsBySessionIdAndMissionStatusIn(sessionId, ACTIVE_STATUSES);
