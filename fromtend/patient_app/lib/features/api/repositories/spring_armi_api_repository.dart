@@ -461,6 +461,26 @@ class SpringArmiApiRepository implements ArmiApiRepository {
   }
 
   @override
+  Future<void> emergencyStopRobot({
+    String? robotId,
+  }) async {
+    final resolvedRobotId = robotId ?? ArmiTabletSessionStore.robotId;
+
+    if (resolvedRobotId == null || resolvedRobotId.isEmpty) {
+      throw const ArmiApiException(
+        statusCode: 400,
+        code: 'ROBOT_ID_REQUIRED',
+        message: 'Robot ID is required for emergency stop.',
+      );
+    }
+
+    await _postData(
+      '/api/v1/robots/$resolvedRobotId/emergency-stop',
+      const <String, dynamic>{},
+    );
+  }
+
+  @override
   Future<CreateNurseCallResDto> createNurseCall({
     required String tabletId,
     required CreateNurseCallReqDto request,

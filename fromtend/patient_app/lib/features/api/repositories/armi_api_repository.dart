@@ -28,6 +28,10 @@ abstract class ArmiApiRepository {
     required NurseCallStatus nurseCallStatus,
   });
 
+  Future<void> emergencyStopRobot({
+    String? robotId,
+  });
+
   Future<VoiceRegistrationCompleteResDto> completeVoiceRegistration({
     required String tabletId,
     required VoiceRegistrationCompleteReqDto request,

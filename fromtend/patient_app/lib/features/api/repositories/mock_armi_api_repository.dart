@@ -1,5 +1,7 @@
 import '../../ai/models/patient_ai_analysis.dart';
 import '../../ai/services/armi_local_ai_service.dart';
+import '../armi_api_exception.dart';
+import '../armi_tablet_session_store.dart';
 import '../models/armi_api_models.dart';
 import 'armi_api_repository.dart';
 
@@ -264,6 +266,23 @@ class MockArmiApiRepository implements ArmiApiRepository {
       cancelEnabled: nurseCallStatus == NurseCallStatus.pending ||
           nurseCallStatus == NurseCallStatus.inProgress,
     );
+  }
+
+  @override
+  Future<void> emergencyStopRobot({
+    String? robotId,
+  }) async {
+    final resolvedRobotId = robotId ?? ArmiTabletSessionStore.robotId ?? 'ROB-001';
+
+    if (resolvedRobotId.isEmpty) {
+      throw const ArmiApiException(
+        statusCode: 400,
+        code: 'ROBOT_ID_REQUIRED',
+        message: 'Robot ID is required for emergency stop.',
+      );
+    }
+
+    return;
   }
 
   @override
