@@ -4,6 +4,7 @@ import java.time.OffsetDateTime;
 
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.armi.project.common.exception.BusinessException;
 import com.armi.project.common.runtime.model.UpdateMissionRuntimeStateCommand;
@@ -43,6 +44,7 @@ public class MissionCancelFacade {
 	private final ObjectProvider<TabletRuntimeStateStore> tabletRuntimeStateStoreProvider;
 	private final ObjectProvider<RealtimePublisher> realtimePublisherProvider;
 
+	@Transactional
 	public CancelMissionResponse cancel(
 		Long missionId,
 		CancelMissionRequest request,
@@ -110,7 +112,7 @@ public class MissionCancelFacade {
 			mission.getIntent(),
 			MissionStatus.CANCELED,
 			null,
-			CANCEL_MESSAGE,
+			null,
 			null,
 			null,
 			null,
