@@ -1,0 +1,1626 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../constants/armi_avatar_state.dart';
+import '../features/api/armi_api_exception.dart';
+import '../features/api/armi_tablet_session_store.dart';
+import '../features/api/models/armi_api_models.dart';
+import '../features/api/repositories/spring_armi_api_repository.dart';
+import '../features/voice/armi_voice_engine.dart';
+import '../features/voice/native_android_voice_engine.dart';
+import '../theme/armi_colors.dart';
+import '../widgets/armi_avatar_webview.dart';
+import '../widgets/armi_hud_background.dart';
+
+// ────────────────────────────────────────────────────────────────────────────
+// Enums & data models
+// ────────────────────────────────────────────────────────────────────────────
+
+enum _PanelMode { actions, voice, quickConfirm, directInput, emergency }
+
+class _QuickAction {
+  const _QuickAction({
+    required this.label,
+    required this.icon,
+    required this.apiCode,
+    required this.utterance,
+    required this.confirmText,
+    required this.hintText,
+  });
+
+  final String label;
+  final IconData icon;
+  final String apiCode;
+  final String utterance;
+  final String confirmText;
+  final String hintText;
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Rail shape clipper — chamfered vertical panel
+// 오른쪽 상단·하단 모서리가 사선으로 잘린 세로 패널 외형
+// ────────────────────────────────────────────────────────────────────────────
+
+class _RailClipper extends CustomClipper<Path> {
+  const _RailClipper({this.chamfer = 22.0, this.cornerRadius = 10.0});
+
+  /// 오른쪽 상단·하단 사선 컷팅 크기 (px)
+  final double chamfer;
+
+  /// 왼쪽 상단·하단 둥근 모서리 반지름 (px)
+  final double cornerRadius;
+
+  @override
+  Path getClip(Size size) {
+    final w = size.width;
+    final h = size.height;
+    final c = chamfer;
+    final r = cornerRadius;
+    return Path()
+      ..moveTo(r, 0)
+      ..lineTo(w - c, 0)                            // 상단 → 우상 chamfer 시작
+      ..lineTo(w, c)                                // 우상 사선 컷팅
+      ..lineTo(w, h - c)                            // 우측 → 우하 chamfer 시작
+      ..lineTo(w - c, h)                            // 우하 사선 컷팅
+      ..lineTo(r, h)                                // 하단
+      ..quadraticBezierTo(0, h, 0, h - r)           // 좌하 곡선
+      ..lineTo(0, r)                                // 좌측
+      ..quadraticBezierTo(0, 0, r, 0)               // 좌상 곡선
+      ..close();
+  }
+
+  @override
+  bool shouldReclip(_RailClipper old) =>
+      old.chamfer != chamfer || old.cornerRadius != cornerRadius;
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Widget
+// ────────────────────────────────────────────────────────────────────────────
+
+class PatientTesseractHomeScreen extends StatefulWidget {
+  const PatientTesseractHomeScreen({super.key});
+
+  @override
+  State<PatientTesseractHomeScreen> createState() =>
+      _PatientTesseractHomeScreenState();
+}
+
+class _PatientTesseractHomeScreenState
+    extends State<PatientTesseractHomeScreen>
+    with SingleTickerProviderStateMixin {
+  final SpringArmiApiRepository _repository = SpringArmiApiRepository();
+  final ArmiVoiceEngine _voiceEngine = NativeAndroidVoiceEngine();
+  final GlobalKey<ArmiAvatarWebViewState> _avatarKey =
+      GlobalKey<ArmiAvatarWebViewState>();
+  final TextEditingController _textController = TextEditingController();
+  final FocusNode _textFocusNode = FocusNode();
+
+  late final AnimationController _hudController;
+
+  // ── Quick action definitions ───────────────────────────────────────────────
+  final List<_QuickAction> _actions = const [
+    _QuickAction(
+      label: '물',
+      icon: Icons.water_drop_rounded,
+      apiCode: 'WATER',
+      utterance: '물 좀 가져다줘',
+      confirmText: '물을 가져다드릴까요?',
+      hintText: '물을 준비하고 전달해드릴게요.',
+    ),
+    _QuickAction(
+      label: '핸드폰',
+      icon: Icons.smartphone_rounded,
+      apiCode: 'PHONE',
+      utterance: '핸드폰 좀 가져다줘',
+      confirmText: '핸드폰을 가져다드릴까요?',
+      hintText: '핸드폰 위치를 확인하고 있어요.',
+    ),
+    _QuickAction(
+      label: '휴지',
+      icon: Icons.inventory_2_rounded,
+      apiCode: 'TISSUE',
+      utterance: '휴지 좀 가져다줘',
+      confirmText: '휴지를 가져다드릴까요?',
+      hintText: '휴지를 준비하고 있어요.',
+    ),
+    _QuickAction(
+      label: '화장실',
+      icon: Icons.wc_rounded,
+      apiCode: 'TOILET',
+      utterance: '화장실 가고 싶어요. 도와주세요',
+      confirmText: '화장실 이동 도움을 요청할까요?',
+      hintText: '도움을 요청하고 있어요.',
+    ),
+    _QuickAction(
+      label: '직접입력',
+      icon: Icons.edit_outlined,
+      apiCode: 'TEXT',
+      utterance: '',
+      confirmText: '필요한 내용을 입력해 주세요.',
+      hintText: '상세한 요청을 직접 입력할 수 있어요.',
+    ),
+  ];
+
+  // ── State ──────────────────────────────────────────────────────────────────
+  _PanelMode _panelMode = _PanelMode.actions;
+  _QuickAction? _selectedAction;
+  String _avatarState = ArmiAvatarState.idle;
+  String _statusTitle = '무엇을 도와드릴까요?';
+  String _statusSubtitle = '필요한 항목을 선택하거나 말씀해 주세요.';
+  bool _isBusy = false;
+
+  // ── Lifecycle ──────────────────────────────────────────────────────────────
+  @override
+  void initState() {
+    super.initState();
+    _hudController = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 18),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _hudController.dispose();
+    _textController.dispose();
+    _textFocusNode.dispose();
+    unawaited(_voiceEngine.dispose());
+    super.dispose();
+  }
+
+  // ── Accent color ───────────────────────────────────────────────────────────
+  Color _accentForState(String state) {
+    switch (state) {
+      case ArmiAvatarState.listening:
+        return const Color(0xFFC09166);
+      case ArmiAvatarState.thinking:
+        return const Color(0xFF7B71E8);
+      case ArmiAvatarState.speaking:
+        return const Color(0xFF3F82FF);
+      case ArmiAvatarState.searching:
+        return const Color(0xFF215FE0);
+      case ArmiAvatarState.moving:
+        return const Color(0xFFD38E51);
+      case ArmiAvatarState.grabbing:
+        return const Color(0xFF37AE89);
+      case ArmiAvatarState.alert:
+        return const Color(0xFFD65C5C);
+      case ArmiAvatarState.confirm:
+        return const Color(0xFF44B08F);
+      case ArmiAvatarState.confused:
+        return const Color(0xFFB68D57);
+      case ArmiAvatarState.idle:
+      default:
+        return const Color(0xFF78B6FF);
+    }
+  }
+
+  // ── State management ───────────────────────────────────────────────────────
+  Future<void> _setAvatarState(String state) async {
+    _avatarState = state;
+    await _avatarKey.currentState?.setAvatarState(state);
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _switchState({
+    required String avatarState,
+    required String title,
+    required String subtitle,
+    _PanelMode? panelMode,
+  }) async {
+    if (!mounted) return;
+    setState(() {
+      _statusTitle = title;
+      _statusSubtitle = subtitle;
+      if (panelMode != null) _panelMode = panelMode;
+    });
+    await _setAvatarState(avatarState);
+  }
+
+  bool _hasTabletSession() {
+    return ArmiTabletSessionStore.hasSession &&
+        (ArmiTabletSessionStore.tabletId?.isNotEmpty ?? false);
+  }
+
+  bool _isCompletedStatus(String value) {
+    final upper = value.toUpperCase();
+    return upper.contains('COMPLETED') ||
+        upper.contains('DONE') ||
+        upper.contains('SUCCESS') ||
+        upper.contains('FINISHED');
+  }
+
+  bool _isFailedStatus(String value) {
+    final upper = value.toUpperCase();
+    return upper.contains('FAILED') ||
+        upper.contains('ERROR') ||
+        upper.contains('CANCELED') ||
+        upper.contains('CANCELLED');
+  }
+
+  bool _isAgentUnavailable(Object error) {
+    return error is ArmiApiException &&
+        (error.statusCode == 503 ||
+            error.code == 'AGENT_CLIENT_503_UNAVAILABLE');
+  }
+
+  String _missionDisplayMessage(
+    MissionStateResDto missionState, {
+    _QuickAction? action,
+  }) {
+    final message = missionState.message.trim();
+    if (message.isNotEmpty) {
+      return message;
+    }
+    if (action?.apiCode == 'TOILET') {
+      return '도움을 요청하고 있어요.';
+    }
+    if (action?.apiCode == 'WATER' ||
+        action?.apiCode == 'PHONE' ||
+        action?.apiCode == 'TISSUE') {
+      return '필요한 물건을 찾고 있어요.';
+    }
+    return '잠시만 기다려 주세요.';
+  }
+
+  Future<void> _resetHome() async {
+    _selectedAction = null;
+    _textController.clear();
+    _textFocusNode.unfocus();
+    await _switchState(
+      avatarState: ArmiAvatarState.idle,
+      title: '무엇을 도와드릴까요?',
+      subtitle: '필요한 항목을 선택하거나 말씀해 주세요.',
+      panelMode: _PanelMode.actions,
+    );
+  }
+
+  Future<void> _startVoiceFlow() async {
+    if (_isBusy) return;
+    _isBusy = true;
+    try {
+      await _switchState(
+        avatarState: ArmiAvatarState.listening,
+        title: '듣고 있어요',
+        subtitle: '천천히 말씀해 주세요.',
+        panelMode: _PanelMode.voice,
+      );
+
+      try {
+        await _voiceEngine.initialize();
+      } catch (error, stackTrace) {
+        debugPrint('[VOICE REQUEST] initialize failed: $error');
+        debugPrintStack(stackTrace: stackTrace);
+      }
+
+      final recognizedText = await _voiceEngine.listenOnce(
+        localeId: 'ko-KR',
+        listenFor: const Duration(seconds: 8),
+      );
+
+      if (recognizedText == null || recognizedText.trim().isEmpty) {
+        await _switchState(
+          avatarState: ArmiAvatarState.confused,
+          title: '음성을 이해하지 못했어요.',
+          subtitle: '다시 한 번 말씀해 주세요.',
+          panelMode: _PanelMode.voice,
+        );
+        return;
+      }
+
+      debugPrint('[VOICE REQUEST] recognized=$recognizedText');
+      await _handleRequestFlow(
+        inputType: 'VOICE',
+        utterance: recognizedText.trim(),
+        quickActionCode: null,
+        thinkingTitle: '요청을 이해했어요.',
+        thinkingSubtitle: '요청을 전달하고 있어요.',
+      );
+    } finally {
+      _isBusy = false;
+    }
+  }
+
+  Future<void> _openAction(_QuickAction action) async {
+    if (action.apiCode == 'TEXT') {
+      await _openDirectInput();
+      return;
+    }
+    _selectedAction = action;
+    await _switchState(
+      avatarState: ArmiAvatarState.confirm,
+      title: '${action.label} 요청',
+      subtitle: action.confirmText,
+      panelMode: _PanelMode.quickConfirm,
+    );
+  }
+
+  Future<void> _runQuickActionFlow() async {
+    if (_isBusy) return;
+    final action = _selectedAction;
+    if (action == null) return;
+    _isBusy = true;
+    try {
+      debugPrint('[UI FLOW] quick request tapped, stay on current screen');
+      await _handleRequestFlow(
+        inputType: 'VOICE',
+        utterance: action.utterance,
+        quickActionCode: action.apiCode,
+        thinkingTitle: '요청을 확인하고 있어요.',
+        thinkingSubtitle: '잠시만 기다려 주세요.',
+        action: action,
+      );
+    } finally {
+      _isBusy = false;
+    }
+  }
+
+  Future<void> _openDirectInput() async {
+    _textController.clear();
+    await _switchState(
+      avatarState: ArmiAvatarState.idle,
+      title: '직접 입력',
+      subtitle: '필요한 내용을 입력해 주세요.',
+      panelMode: _PanelMode.directInput,
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _textFocusNode.requestFocus();
+    });
+  }
+
+  Future<void> _submitDirectInput() async {
+    if (_isBusy) return;
+    final text = _textController.text.trim();
+    if (text.isEmpty) {
+      await _switchState(
+        avatarState: ArmiAvatarState.confused,
+        title: '입력이 필요해요',
+        subtitle: '요청 내용을 다시 입력해 주세요.',
+      );
+      return;
+    }
+
+    final isSearch =
+        text.contains('날씨') || text.contains('뉴스') || text.contains('정보');
+    _isBusy = true;
+    try {
+      await _handleRequestFlow(
+        inputType: 'TEXT',
+        utterance: text,
+        quickActionCode: null,
+        thinkingTitle: isSearch ? '정보를 조회하고 있어요.' : '입력한 요청을 확인하고 있어요.',
+        thinkingSubtitle: isSearch ? '필요한 정보를 찾고 있어요.' : '잠시만 기다려 주세요.',
+      );
+    } finally {
+      _isBusy = false;
+    }
+  }
+
+  Future<void> _triggerEmergency() async {
+    if (_isBusy) return;
+    _isBusy = true;
+    debugPrint('[UI FLOW] nurse call started');
+    try {
+      await _switchState(
+        avatarState: ArmiAvatarState.thinking,
+        title: '긴급 호출을 전송하고 있어요.',
+        subtitle: '잠시만 기다려 주세요.',
+        panelMode: _PanelMode.emergency,
+      );
+
+      if (!_hasTabletSession()) {
+        await _switchState(
+          avatarState: ArmiAvatarState.confused,
+          title: '기기 연결이 필요해요.',
+          subtitle: '태블릿 연결 상태를 먼저 확인해 주세요.',
+        );
+        return;
+      }
+
+      await _repository.createNurseCall(
+        tabletId: ArmiTabletSessionStore.tabletId!,
+        request: const CreateNurseCallReqDto(
+          priority: 'EMERGENCY',
+          missionId: null,
+          requestText: '긴급 도움이 필요합니다',
+        ),
+      );
+      debugPrint('[UI FLOW] nurse call created');
+      await _switchState(
+        avatarState: ArmiAvatarState.confirm,
+        title: '간호사 호출을 보냈어요.',
+        subtitle: '곧 도움을 받을 수 있도록 전달했어요.',
+      );
+    } catch (error, stackTrace) {
+      debugPrint('[UI FLOW] nurse call failed: $error');
+      debugPrintStack(stackTrace: stackTrace);
+      if (_isAgentUnavailable(error)) {
+        debugPrint('[UI FLOW] agent unavailable, do not move to progress');
+        await _switchState(
+          avatarState: ArmiAvatarState.confused,
+          title: '요청 처리 서버가 아직 준비되지 않았어요.',
+          subtitle: '잠시 후 다시 시도해 주세요.',
+        );
+        return;
+      }
+      await _switchState(
+        avatarState: ArmiAvatarState.confused,
+        title: '간호사 호출을 보내지 못했어요.',
+        subtitle: '가까운 보호자나 의료진에게 알려 주세요.',
+      );
+    } finally {
+      _isBusy = false;
+    }
+  }
+
+  // ── White card surface ─────────────────────────────────────────────────────
+  /// 패널 공통 컨테이너 — 흰색 솔리드 카드 스타일
+  Future<void> _handleRequestFlow({
+    required String inputType,
+    required String utterance,
+    required String? quickActionCode,
+    required String thinkingTitle,
+    required String thinkingSubtitle,
+    _QuickAction? action,
+  }) async {
+    if (!_hasTabletSession()) {
+      await _switchState(
+        avatarState: ArmiAvatarState.confused,
+        title: '기기 연결이 필요해요.',
+        subtitle: '태블릿 연결 상태를 먼저 확인해 주세요.',
+      );
+      return;
+    }
+
+    await _switchState(
+      avatarState: ArmiAvatarState.thinking,
+      title: thinkingTitle,
+      subtitle: thinkingSubtitle,
+    );
+
+    try {
+      final created = await _repository.createPatientRequest(
+        tabletId: ArmiTabletSessionStore.tabletId!,
+        request: CreatePatientRequestReqDto(
+          inputType: inputType,
+          utterance: utterance,
+          quickActionCode: quickActionCode,
+        ),
+      );
+      debugPrint('[UI FLOW] request created only, not completed');
+
+      await _switchState(
+        avatarState: ArmiAvatarState.confirm,
+        title: '요청을 접수했어요.',
+        subtitle: '처리 상태를 확인하고 있어요.',
+      );
+
+      final status = await _repository.fetchRequestStatus(created.requestId);
+      debugPrint('[UI FLOW] request status loaded');
+
+      if (_isCompletedStatus(status.requestStatus)) {
+        debugPrint('[UI FLOW] completed status confirmed');
+        await _switchState(
+          avatarState: ArmiAvatarState.confirm,
+          title: '요청이 완료됐어요.',
+          subtitle: '도움이 되었길 바라요.',
+        );
+        return;
+      }
+
+      if (_isFailedStatus(status.requestStatus)) {
+        debugPrint('[UI FLOW] failed status confirmed');
+        await _switchState(
+          avatarState: ArmiAvatarState.confused,
+          title: '요청을 처리하지 못했어요.',
+          subtitle: '다시 한 번 요청해 주세요.',
+        );
+        return;
+      }
+
+      if (status.derivedMissions.isNotEmpty) {
+        final mission = await _repository.fetchMissionState(
+          status.derivedMissions.first.missionId,
+        );
+        debugPrint('[UI FLOW] mission state loaded');
+
+        if (_isCompletedStatus(mission.missionStatus) ||
+            _isCompletedStatus(mission.taskStatus)) {
+          debugPrint('[UI FLOW] completed status confirmed');
+          await _switchState(
+            avatarState: ArmiAvatarState.confirm,
+            title: '요청이 완료됐어요.',
+            subtitle: '도움이 되었길 바라요.',
+          );
+          return;
+        }
+
+        if (_isFailedStatus(mission.missionStatus) ||
+            _isFailedStatus(mission.taskStatus)) {
+          debugPrint('[UI FLOW] failed status confirmed');
+          await _switchState(
+            avatarState: ArmiAvatarState.confused,
+            title: '요청을 처리하지 못했어요.',
+            subtitle: '다시 한 번 요청해 주세요.',
+          );
+          return;
+        }
+
+        final missionAvatarState = switch (mission.taskStatus.toUpperCase()) {
+          final value when value.contains('GRAB') => ArmiAvatarState.grabbing,
+          final value when value.contains('MOVE') => ArmiAvatarState.moving,
+          final value when value.contains('SEARCH') => ArmiAvatarState.searching,
+          final value when value.contains('SPEAK') => ArmiAvatarState.speaking,
+          _ => ArmiAvatarState.thinking,
+        };
+
+        await _switchState(
+          avatarState: missionAvatarState,
+          title: '요청을 처리하고 있어요.',
+          subtitle: _missionDisplayMessage(mission, action: action),
+        );
+        return;
+      }
+
+      await _switchState(
+        avatarState: ArmiAvatarState.thinking,
+        title: '요청을 처리하고 있어요.',
+        subtitle: '잠시만 기다려 주세요.',
+      );
+    } catch (error, stackTrace) {
+      debugPrint('[UI FLOW] request failed: $error');
+      debugPrintStack(stackTrace: stackTrace);
+
+      if (_isAgentUnavailable(error)) {
+        debugPrint('[UI FLOW] agent unavailable, stay on current state');
+        await _switchState(
+          avatarState: ArmiAvatarState.confused,
+          title: '요청 처리 서버가 아직 준비되지 않았어요.',
+          subtitle: '잠시 후 다시 시도해 주세요.',
+        );
+        return;
+      }
+
+      await _switchState(
+        avatarState: ArmiAvatarState.confused,
+        title: '요청을 처리하지 못했어요.',
+        subtitle: '다시 한 번 요청해 주세요.',
+      );
+    }
+  }
+
+  Widget _whiteSurface({
+    required Widget child,
+    double radius = 32,
+    EdgeInsets padding = const EdgeInsets.all(28),
+  }) {
+    final br = BorderRadius.circular(radius);
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: br,
+        color: Colors.white.withValues(alpha: 0.96),
+        border: Border.all(color: const Color(0xFFDDEAF8), width: 1.25),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x0F000000),
+            blurRadius: 24,
+            offset: Offset(0, 10),
+          ),
+          BoxShadow(
+            color: Color(0x10446EAA),
+            blurRadius: 42,
+            offset: Offset(0, 22),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: br,
+        child: Padding(
+          padding: padding,
+          child: child,
+        ),
+      ),
+    );
+  }
+
+  // ── Left navigation rail ───────────────────────────────────────────────────
+  /// 사선 컷팅된 흰색 세로 rail 패널 (CustomClipper 사용)
+  Widget _leftNavigationRail({
+    required double railWidth,
+    required double railHeight,
+    required double iconBtnSize,
+    required Color accent,
+  }) {
+    return ClipPath(
+      clipper: _RailClipper(
+        chamfer: (railWidth * 0.22).clamp(18.0, 28.0),
+        cornerRadius: 10.0,
+      ),
+      child: Container(
+        width: railWidth,
+        height: railHeight,
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          boxShadow: [
+            BoxShadow(
+              color: Color(0x12000000),
+              blurRadius: 22,
+              offset: Offset(4, 8),
+            ),
+            BoxShadow(
+              color: Color(0x144C8EDB),
+              blurRadius: 34,
+              offset: Offset(8, 18),
+            ),
+          ],
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            for (int i = 0; i < _actions.length; i++) ...[
+              _railIconButton(
+                action: _actions[i],
+                isActive: (_panelMode == _PanelMode.quickConfirm &&
+                        _selectedAction == _actions[i]) ||
+                    (_panelMode == _PanelMode.directInput &&
+                        _actions[i].label == '직접입력'),
+                btnSize: iconBtnSize,
+                accent: accent,
+              ),
+              if (i < _actions.length - 1) ...[
+                SizedBox(height: (iconBtnSize * 0.14).clamp(10.0, 14.0)),
+                Center(
+                  child: Container(
+                    width: railWidth * 0.45,
+                    height: 1.2,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFD0DCE8),
+                      borderRadius: BorderRadius.circular(1),
+                    ),
+                  ),
+                ),
+                SizedBox(height: (iconBtnSize * 0.14).clamp(10.0, 14.0)),
+              ],
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _railIconButton({
+    required _QuickAction action,
+    required bool isActive,
+    required double btnSize,
+    required Color accent,
+  }) {
+    return GestureDetector(
+      onTap: () => _openAction(action),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOutCubic,
+        width: btnSize,
+        height: btnSize,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          // 활성: accent 연한 배경 / 비활성: 투명 (border 없음)
+          color: isActive
+              ? accent.withValues(alpha: 0.13)
+              : Colors.transparent,
+          boxShadow: isActive
+              ? [
+                  BoxShadow(
+                    color: accent.withValues(alpha: 0.24),
+                    blurRadius: 16,
+                    spreadRadius: -2,
+                    offset: const Offset(0, 4),
+                  ),
+                ]
+              : null,
+        ),
+        child: Icon(
+          action.icon,
+          size: btnSize * 0.52,
+          // 활성: accent 색상 / 비활성: 차분한 슬레이트 블루
+          color: isActive ? accent : const Color(0xFF5C6E86),
+        ),
+      ),
+    );
+  }
+
+  // ── Panel label ────────────────────────────────────────────────────────────
+
+  Widget _panelLabel(String text, double labelSize) {
+    return Text(
+      text,
+      style: TextStyle(
+        fontSize: labelSize,
+        fontWeight: FontWeight.w700,
+        color: ArmiColors.clinicalBlue.withValues(alpha: 0.60),
+        letterSpacing: 0.8,
+      ),
+    );
+  }
+
+  // ── Decision buttons ───────────────────────────────────────────────────────
+
+  Widget _decisionButtons({
+    required String leftLabel,
+    required VoidCallback onLeft,
+    required String rightLabel,
+    required VoidCallback onRight,
+    required double buttonHeight,
+    required double buttonTextSize,
+    required Color accent,
+  }) {
+    return Row(
+      children: [
+        Expanded(
+          child: SizedBox(
+            height: buttonHeight,
+            child: OutlinedButton(
+              onPressed: onLeft,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: ArmiColors.textSecondary,
+                side: const BorderSide(color: Color(0xFFD6E2F0), width: 1.4),
+                backgroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(22),
+                ),
+                elevation: 0,
+              ),
+              child: Text(
+                leftLabel,
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: buttonTextSize,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: SizedBox(
+            height: buttonHeight,
+            child: FilledButton(
+              onPressed: onRight,
+              style: FilledButton.styleFrom(
+                backgroundColor: accent,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(22),
+                ),
+              ),
+              child: Text(
+                rightLabel,
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: buttonTextSize,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ── Left dynamic panel ─────────────────────────────────────────────────────
+
+  Widget _buildLeftPanel({
+    required double titleSize,
+    required double bodySize,
+    required double labelSize,
+    required double buttonTextSize,
+    required double buttonHeight,
+    required Color accent,
+  }) {
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 320),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      transitionBuilder: (child, animation) => FadeTransition(
+        opacity: animation,
+        child: SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(0.0, 0.04),
+            end: Offset.zero,
+          ).animate(animation),
+          child: child,
+        ),
+      ),
+      child: KeyedSubtree(
+        key: ValueKey(_panelMode),
+        child: _panelContent(
+          titleSize: titleSize,
+          bodySize: bodySize,
+          labelSize: labelSize,
+          buttonTextSize: buttonTextSize,
+          buttonHeight: buttonHeight,
+          accent: accent,
+        ),
+      ),
+    );
+  }
+
+  Widget _panelContent({
+    required double titleSize,
+    required double bodySize,
+    required double labelSize,
+    required double buttonTextSize,
+    required double buttonHeight,
+    required Color accent,
+  }) {
+    switch (_panelMode) {
+      case _PanelMode.actions:
+        return _idlePanel(
+          titleSize: titleSize,
+          bodySize: bodySize,
+          labelSize: labelSize,
+          buttonTextSize: buttonTextSize,
+          buttonHeight: buttonHeight,
+          accent: accent,
+        );
+      case _PanelMode.quickConfirm:
+        return _confirmPanel(
+          titleSize: titleSize,
+          bodySize: bodySize,
+          labelSize: labelSize,
+          buttonTextSize: buttonTextSize,
+          buttonHeight: buttonHeight,
+          accent: accent,
+        );
+      case _PanelMode.voice:
+        return _voicePanel(
+          titleSize: titleSize,
+          bodySize: bodySize,
+          labelSize: labelSize,
+          buttonTextSize: buttonTextSize,
+          buttonHeight: buttonHeight,
+          accent: accent,
+        );
+      case _PanelMode.directInput:
+        return _directInputPanel(
+          titleSize: titleSize,
+          bodySize: bodySize,
+          labelSize: labelSize,
+          buttonTextSize: buttonTextSize,
+          buttonHeight: buttonHeight,
+          accent: accent,
+        );
+      case _PanelMode.emergency:
+        return _emergencyPanel(
+          titleSize: titleSize,
+          bodySize: bodySize,
+          labelSize: labelSize,
+          buttonTextSize: buttonTextSize,
+          buttonHeight: buttonHeight,
+          accent: accent,
+        );
+    }
+  }
+
+  // ── Panel: idle (actions) ──────────────────────────────────────────────────
+
+  Widget _idlePanel({
+    required double titleSize,
+    required double bodySize,
+    required double labelSize,
+    required double buttonTextSize,
+    required double buttonHeight,
+    required Color accent,
+  }) {
+    return _whiteSurface(
+      radius: 30,
+      padding: const EdgeInsets.fromLTRB(28, 26, 28, 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _panelLabel('대기 중', labelSize),
+          const SizedBox(height: 10),
+          Text(
+            '무엇이 필요하세요?',
+            style: TextStyle(
+              fontSize: titleSize,
+              fontWeight: FontWeight.w900,
+              height: 1.12,
+              color: ArmiColors.textPrimary,
+              letterSpacing: -0.6,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            '왼쪽 버튼을 눌러\n필요한 항목을 요청하세요.',
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: bodySize,
+              fontWeight: FontWeight.w600,
+              height: 1.45,
+              color: ArmiColors.textSecondary,
+            ),
+          ),
+          const Spacer(),
+          SizedBox(
+            height: buttonHeight,
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: _startVoiceFlow,
+              icon: Icon(Icons.mic_rounded, size: buttonTextSize + 2),
+              label: Text(
+                '음성으로 요청',
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: buttonTextSize,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: accent,
+                side: BorderSide(
+                  color: accent.withValues(alpha: 0.50),
+                  width: 1.4,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(22),
+                ),
+                backgroundColor: accent.withValues(alpha: 0.06),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ── Panel: quick confirm ───────────────────────────────────────────────────
+
+  Widget _confirmPanel({
+    required double titleSize,
+    required double bodySize,
+    required double labelSize,
+    required double buttonTextSize,
+    required double buttonHeight,
+    required Color accent,
+  }) {
+    if (_selectedAction == null) return const SizedBox.shrink();
+    return _whiteSurface(
+      radius: 30,
+      padding: const EdgeInsets.fromLTRB(28, 26, 28, 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _panelLabel('요청 확인', labelSize),
+          const SizedBox(height: 10),
+          Text(
+            _statusTitle,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: titleSize,
+              fontWeight: FontWeight.w900,
+              height: 1.12,
+              color: ArmiColors.textPrimary,
+              letterSpacing: -0.6,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            _statusSubtitle,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: bodySize,
+              fontWeight: FontWeight.w600,
+              height: 1.45,
+              color: ArmiColors.textSecondary,
+            ),
+          ),
+          const Spacer(),
+          _decisionButtons(
+            leftLabel: '아니요',
+            onLeft: _resetHome,
+            rightLabel: '전달하기',
+            onRight: _runQuickActionFlow,
+            buttonHeight: buttonHeight,
+            buttonTextSize: buttonTextSize,
+            accent: accent,
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ── Panel: voice ───────────────────────────────────────────────────────────
+
+  Widget _voicePanel({
+    required double titleSize,
+    required double bodySize,
+    required double labelSize,
+    required double buttonTextSize,
+    required double buttonHeight,
+    required Color accent,
+  }) {
+    return _whiteSurface(
+      radius: 30,
+      padding: const EdgeInsets.fromLTRB(28, 26, 28, 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _panelLabel('음성 요청', labelSize),
+          const SizedBox(height: 10),
+          Text(
+            _statusTitle,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: titleSize,
+              fontWeight: FontWeight.w900,
+              height: 1.12,
+              color: ArmiColors.textPrimary,
+              letterSpacing: -0.6,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            _statusSubtitle,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: bodySize,
+              fontWeight: FontWeight.w600,
+              height: 1.45,
+              color: ArmiColors.textSecondary,
+            ),
+          ),
+          const Spacer(),
+          _decisionButtons(
+            leftLabel: '닫기',
+            onLeft: _resetHome,
+            rightLabel: '중지',
+            onRight: _resetHome,
+            buttonHeight: buttonHeight,
+            buttonTextSize: buttonTextSize,
+            accent: accent,
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ── Panel: direct input ────────────────────────────────────────────────────
+
+  Widget _directInputPanel({
+    required double titleSize,
+    required double bodySize,
+    required double labelSize,
+    required double buttonTextSize,
+    required double buttonHeight,
+    required Color accent,
+  }) {
+    return _whiteSurface(
+      radius: 30,
+      padding: const EdgeInsets.fromLTRB(28, 26, 28, 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _panelLabel('직접 입력', labelSize),
+          const SizedBox(height: 14),
+          Expanded(
+            child: TextField(
+              controller: _textController,
+              focusNode: _textFocusNode,
+              expands: true,
+              minLines: null,
+              maxLines: null,
+              style: TextStyle(
+                fontSize: bodySize,
+                fontWeight: FontWeight.w600,
+                color: ArmiColors.textPrimary,
+              ),
+              decoration: InputDecoration(
+                hintText: '필요한 내용을 입력해 주세요.',
+                hintStyle: TextStyle(
+                  fontSize: bodySize - 2,
+                  color: ArmiColors.textMuted,
+                ),
+                filled: true,
+                fillColor: const Color(0xFFF0F5FB),
+                contentPadding: const EdgeInsets.all(18),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(20),
+                  borderSide: const BorderSide(color: Color(0xFFD6E2F0)),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(20),
+                  borderSide: const BorderSide(color: Color(0xFFD6E2F0)),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(20),
+                  borderSide: BorderSide(color: accent, width: 1.4),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          _decisionButtons(
+            leftLabel: '홈',
+            onLeft: _resetHome,
+            rightLabel: '전달하기',
+            onRight: _submitDirectInput,
+            buttonHeight: buttonHeight,
+            buttonTextSize: buttonTextSize,
+            accent: accent,
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ── Panel: emergency ───────────────────────────────────────────────────────
+
+  Widget _emergencyPanel({
+    required double titleSize,
+    required double bodySize,
+    required double labelSize,
+    required double buttonTextSize,
+    required double buttonHeight,
+    required Color accent,
+  }) {
+    return _whiteSurface(
+      radius: 30,
+      padding: const EdgeInsets.fromLTRB(28, 26, 28, 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _panelLabel('긴급 호출', labelSize),
+          const SizedBox(height: 10),
+          Text(
+            _statusTitle,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: titleSize,
+              fontWeight: FontWeight.w900,
+              height: 1.12,
+              color: ArmiColors.textPrimary,
+              letterSpacing: -0.6,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            _statusSubtitle,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: bodySize,
+              fontWeight: FontWeight.w600,
+              height: 1.45,
+              color: ArmiColors.textSecondary,
+            ),
+          ),
+          const Spacer(),
+          _decisionButtons(
+            leftLabel: '닫기',
+            onLeft: _resetHome,
+            rightLabel: '확인',
+            onRight: _resetHome,
+            buttonHeight: buttonHeight,
+            buttonTextSize: buttonTextSize,
+            accent: accent,
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ── Emergency button ───────────────────────────────────────────────────────
+  /// 우상단 빨간 솔리드 긴급 호출 버튼
+  Widget _buildEmergencyButton({
+    required double width,
+    required double height,
+    required double textSize,
+  }) {
+    return GestureDetector(
+      onTap: _triggerEmergency,
+      child: Container(
+        width: width,
+        height: height,
+        decoration: BoxDecoration(
+          color: const Color(0xFFE53935),
+          borderRadius: BorderRadius.circular(30),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x55E53935),
+              blurRadius: 20,
+              spreadRadius: -4,
+              offset: Offset(0, 8),
+            ),
+          ],
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.notifications_active_rounded,
+              color: Colors.white,
+              size: textSize + 4,
+            ),
+            const SizedBox(width: 10),
+            Text(
+              '긴급 호출',
+              style: TextStyle(
+                fontSize: textSize,
+                fontWeight: FontWeight.w800,
+                color: Colors.white,
+                letterSpacing: -0.2,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ── Build ──────────────────────────────────────────────────────────────────
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = _accentForState(_avatarState);
+
+    return Scaffold(
+      backgroundColor: Colors.white,
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final width = constraints.maxWidth;
+            final height = constraints.maxHeight;
+
+            // ── Outer card padding ──────────────────────────────────────────
+            final hPad = (width * 0.022).clamp(20.0, 38.0);
+            final vPad = (height * 0.026).clamp(20.0, 34.0);
+            final contentWidth = width - hPad * 2;
+            final contentHeight = height - vPad * 2;
+
+            // ── Rail ────────────────────────────────────────────────────────
+            // railLeft   : 화면 좌측 끝에서 약간 띄움 (8px)
+            // railWidth  : 사선 컷팅 세로 버튼 패널 너비
+            // railTop    : 상단 header 영역 아래 시작 위치
+            // railHeight : 패널 높이
+            const railLeft = 8.0;
+            final railWidth = (contentWidth * 0.075).clamp(84.0, 112.0);
+            // railTop:
+            // - 기존 0.10 / 70~100은 ARMI + 연결됨 pill과 너무 가까워 겹침이 생김
+            // - 0.145 / 106~136으로 내려서 상단 헤더와 안정적으로 분리
+            final railTop = (contentHeight * 0.145).clamp(106.0, 136.0);
+            final railHeight = (contentHeight * 0.74).clamp(500.0, 670.0);
+
+            // ── Gap between rail / panel / avatar area ──────────────────────
+            final gap = (contentWidth * 0.016).clamp(16.0, 24.0);
+
+            // ── Left panel ──────────────────────────────────────────────────
+            // leftPanelLeft   : railLeft + rail 너비 + gap
+            // leftPanelWidth  : 흰색 카드 패널 너비 (1.5× 체감 확대)
+            // leftPanelHeight : railTop 기준 약간 위에서 시작, 독자 높이
+            final leftPanelLeft = railLeft + railWidth + gap;
+            final leftPanelWidth = (contentWidth * 0.34).clamp(400.0, 540.0);
+            // leftPanelTop / leftPanelHeight:
+            // - panel은 rail과 같은 시작선으로 맞춤
+            // - 면적은 기존 대비 크게 유지하되, 상단 헤더와 겹치지 않게 railTop 기준 배치
+            final leftPanelTop = railTop;
+            final leftPanelHeight = (contentHeight * 0.74).clamp(500.0, 690.0);
+
+            // ── Main (avatar) area ──────────────────────────────────────────
+            // mainAreaLeft  : 패널 우측 끝 + gap
+            // mainAreaRight : 오른쪽 여백 제외한 끝
+            // mainAreaWidth : 아바타가 배치되는 가로 폭
+            final mainAreaLeft = leftPanelLeft + leftPanelWidth + gap;
+            final mainAreaRight =
+                contentWidth - (contentWidth * 0.03).clamp(28.0, 44.0);
+            final mainAreaWidth = mainAreaRight - mainAreaLeft;
+
+            // ── Avatar: fixed in right area ─────────────────────────────────
+            // avatarSize    : 아바타 WebView 정사각형 크기
+            // avatarCenterX : main area 내 아바타 가로 중심 (0.56 — 약간 오른쪽)
+            // avatarCenterY : 세로 중심 (contentHeight × 0.49)
+            final avatarSize = (mainAreaWidth * 1.09).clamp(676.0, 1118.0);
+            final avatarCenterX = mainAreaLeft + mainAreaWidth * 0.56;
+            final avatarCenterY = contentHeight * 0.49;
+            final avatarLeft = avatarCenterX - avatarSize / 2;
+            final avatarTop = avatarCenterY - avatarSize / 2;
+
+            // ── HUD ring center — fraction of contentWidth ──────────────────
+            // rings / halos / platform 이 아바타 중심을 따르도록 전달
+            final hudCxf = avatarCenterX / contentWidth;
+
+            // ── Emergency button ─────────────────────────────────────────────
+            // 우상단 빨간 솔리드 긴급 호출 버튼 크기
+            final emergencyBtnWidth =
+                (contentWidth * 0.16).clamp(200.0, 250.0);
+            final emergencyBtnHeight =
+                (contentHeight * 0.085).clamp(70.0, 88.0);
+
+            // ── Text sizes ──────────────────────────────────────────────────
+            final titleSize = (width * 0.028).clamp(34.0, 44.0);
+            final bodySize = (width * 0.017).clamp(22.0, 28.0);
+            final labelSize = (width * 0.013).clamp(16.0, 20.0);
+            final buttonTextSize = (width * 0.018).clamp(20.0, 26.0);
+            final buttonHeight = (contentHeight * 0.082).clamp(68.0, 82.0);
+
+            // ── Rail icon button size ────────────────────────────────────────
+            // iconBtnSize : 각 아이콘 버튼 지름 (원형)
+            // iconBtnSize:
+            // - 좌측 rail 버튼은 아이콘만 남기고 크게 보이게 함
+            // - rail 내부 overflow 방지를 위해 68~84 범위로 제한
+            final iconBtnSize = (railWidth * 0.84).clamp(68.0, 84.0);
+
+            // ── ARMI logo font size ──────────────────────────────────────────
+            final logoSize = (width * 0.028).clamp(34.0, 42.0);
+
+            // ── Connection pill height ───────────────────────────────────────
+            final connectionPillHeight =
+                (contentHeight * 0.055).clamp(38.0, 46.0);
+
+            return Padding(
+              padding: EdgeInsets.fromLTRB(hPad, vPad, hPad, vPad),
+              child: Container(
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(36),
+                  boxShadow: [
+                    BoxShadow(
+                      color: accent.withValues(alpha: 0.05),
+                      blurRadius: 32,
+                      offset: const Offset(0, 16),
+                    ),
+                  ],
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(36),
+                  child: Stack(
+                    children: [
+                      // ── 1. Full-screen HUD background ───────────────────
+                      // ArmiHudBackground 자체 애니메이션; accent + ring 중심만 전달
+                      Positioned.fill(
+                        child: ArmiHudBackground(
+                          accent: accent,
+                          animationValue: _hudController.value,
+                          centerXFactor: hudCxf,
+                          // x 양수 → 배경 이미지 오른쪽, y 양수 → 아래
+                          // backgroundOffset:
+                          // - x: contentWidth 비율 기반. 양수면 배경/HUD 이미지가 오른쪽으로 이동
+                          // - y: contentHeight 비율 기반. 양수면 아래로 이동
+                          // - 하드코딩 290px 대신 태블릿 크기에 맞는 적응형 값 사용
+                          backgroundOffset: Offset(
+                            contentWidth * 0.02,
+                            contentHeight * 0.015,
+                          ),
+                          // backgroundScale: 배경 이미지 확대율
+                          backgroundScale: 1.10,
+                        ),
+                      ),
+
+                      // ── 2a. Blue linear gradient ambience ───────────────
+                      // 왼쪽 배경 보정:
+                      // - 회색 veil 금지
+                      // - 레퍼런스처럼 왼쪽에서 파란 공기감이 들어오고 중앙으로 갈수록 사라짐
+                      // - 불투명 색(0xFF...)을 쓰면 회색 커튼처럼 보이므로 alpha가 있는 blue만 사용
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: DecoratedBox(
+                            decoration: const BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.centerRight,
+                                colors: [
+                                  Color(0x99D7E9FF), // left: visible soft blue
+                                  Color(0x70C5DCFF), // left-mid: blue ambience
+                                  Color(0x38DCEBFF), // mid: fade
+                                  Color(0x12F3F9FF), // center: almost gone
+                                  Colors.transparent,
+                                ],
+                                stops: [0.0, 0.18, 0.34, 0.48, 0.62],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+
+                      // ── 2b. Blue radial glow — left panel 영역 ──────────
+                      // 패널 뒤쪽에만 국소적인 파란 glow를 추가해 왼쪽 잘림/단절감을 완화
+                      Positioned(
+                        left: -contentWidth * 0.06,
+                        top: contentHeight * 0.04,
+                        width: contentWidth * 0.50,
+                        height: contentHeight * 0.92,
+                        child: IgnorePointer(
+                          child: DecoratedBox(
+                            decoration: const BoxDecoration(
+                              gradient: RadialGradient(
+                                center: Alignment(-0.72, -0.10),
+                                radius: 1.05,
+                                colors: [
+                                  Color(0x88BFD9FF),
+                                  Color(0x44D7E9FF),
+                                  Color(0x12F1F7FF),
+                                  Colors.transparent,
+                                ],
+                                stops: [0.0, 0.34, 0.62, 1.0],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+
+                      // ── 3. Tesseract avatar — fixed, never moves ─────────
+                      Positioned(
+                        left: avatarLeft,
+                        top: avatarTop,
+                        width: avatarSize,
+                        height: avatarSize,
+                        child: ArmiAvatarWebView(
+                          key: _avatarKey,
+                          initialState: _avatarState,
+                        ),
+                      ),
+
+                      // ── 4. Left navigation rail ──────────────────────────
+                      // 사선 컷팅 흰색 세로 패널, 화면 좌측 가장자리에서 8px 띄움
+                      Positioned(
+                        left: railLeft,
+                        top: railTop,
+                        width: railWidth,
+                        height: railHeight,
+                        child: _leftNavigationRail(
+                          railWidth: railWidth,
+                          railHeight: railHeight,
+                          iconBtnSize: iconBtnSize,
+                          accent: accent,
+                        ),
+                      ),
+
+                      // ── 5. Left dynamic panel ────────────────────────────
+                      // 상태별 전환 패널 (흰색 카드); 아바타/HUD는 영향 없음
+                      Positioned(
+                        left: leftPanelLeft,
+                        top: leftPanelTop,
+                        width: leftPanelWidth,
+                        height: leftPanelHeight,
+                        child: _buildLeftPanel(
+                          titleSize: titleSize,
+                          bodySize: bodySize,
+                          labelSize: labelSize,
+                          buttonTextSize: buttonTextSize,
+                          buttonHeight: buttonHeight,
+                          accent: accent,
+                        ),
+                      ),
+
+                      // ── 6. ARMI logo — top-left ──────────────────────────
+                      Positioned(
+                        // ARMI + 연결됨 pill:
+                        // 연결됨은 로고 아래가 아니라 오른쪽에 Row로 배치됨
+                        left: 28,
+                        top: 26,
+                        child: _HeaderLeft(
+                          logoSize: logoSize,
+                          pillHeight: connectionPillHeight,
+                        ),
+                      ),
+
+                      // ── 7. Emergency button — top-right ─────────────────
+                      // 빨간 솔리드 긴급 호출 버튼 (glow shadow 포함)
+                      Positioned(
+                        top: 28,
+                        right: 34,
+                        child: _buildEmergencyButton(
+                          width: emergencyBtnWidth,
+                          height: emergencyBtnHeight,
+                          textSize: buttonTextSize,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Header (ARMI logo + connection pill)
+// ────────────────────────────────────────────────────────────────────────────
+
+class _HeaderLeft extends StatelessWidget {
+  const _HeaderLeft({
+    required this.logoSize,
+    required this.pillHeight,
+  });
+
+  /// ARMI 로고 폰트 크기 — responsive: (width × 0.028).clamp(34, 42)
+  final double logoSize;
+
+  /// 연결됨 pill 높이 — responsive: (contentHeight × 0.055).clamp(38, 46)
+  final double pillHeight;
+
+  @override
+  Widget build(BuildContext context) {
+    // pill 내부 텍스트 크기: pillHeight 기준으로 비례
+    final pillTextSize = (pillHeight * 0.40).clamp(14.0, 19.0);
+    final pillIconSize = (pillHeight * 0.28).clamp(10.0, 14.0);
+    final pillHPad = (pillHeight * 0.38).clamp(12.0, 18.0);
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // ARMI 로고
+        Text(
+          'ARMI',
+          style: TextStyle(
+            fontSize: logoSize,
+            fontWeight: FontWeight.w900,
+            color: ArmiColors.clinicalBlue,
+            letterSpacing: -0.8,
+          ),
+        ),
+        const SizedBox(width: 16),
+        // 연결됨 status pill — 로고 오른쪽에 가로 배치
+        Container(
+          height: pillHeight,
+          padding: EdgeInsets.symmetric(horizontal: pillHPad),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.92),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: const Color(0xFFD8E8F8),
+              width: 1.0,
+            ),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x10000000),
+                blurRadius: 10,
+                offset: Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.circle,
+                size: pillIconSize,
+                color: const Color(0xFF18AE66),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '연결됨',
+                style: TextStyle(
+                  fontSize: pillTextSize,
+                  fontWeight: FontWeight.w700,
+                  color: ArmiColors.textPrimary,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
