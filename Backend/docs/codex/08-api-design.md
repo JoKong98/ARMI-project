@@ -202,10 +202,9 @@ Internal API 원칙:
 
 현재 코드 기준 구현 상태:
 
-- 구현됨: 환자 홈 조회, 음성 등록 완료, 환자 요청 생성 기본 저장, 간호사 호출 생성, 세션 메시지 조회, 미션 상태 조회, 의료진 호출/문의 API, Agent Tool API
+- 구현됨: 환자 홈 조회, 음성 등록 완료, 환자 요청 생성 기본 저장, 로봇 긴급 정지, 간호사 호출 생성, 세션 메시지 조회, 미션 상태 조회, 의료진 호출/문의 API, Agent Tool API
 - 구현됨: `AgentPlanClient`, `AgentHealthClient`
 - 미구현: 요청 상태 조회 `GET /api/v1/requests/{requestId}`
-- 미구현: 로봇 긴급 정지 `POST /api/v1/tablets/{tabletId}/emergency-stop`
 - 미구현: WebSocket broker/publisher/event DTO
 - 미구현: Control PC gRPC dependency/client/stream 수신
 - 부분 구현: 환자 요청 생성 API는 현재 request와 chat message 저장까지만 수행한다. Agent Plan 호출과 actionPlan 실행은 후속 작업이다.

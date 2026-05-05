@@ -324,6 +324,10 @@ Redis runtime / WebSocket realtime 작업이면 추가로 읽는다.
 
 - 구현 파일을 열기 전에 Serena MCP로 관련 symbol/class/method를 먼저 찾는다.
 - `git diff`, test log, docker output처럼 긴 출력은 RTK 사용을 우선한다.
+- 특히 `git diff`, `git diff --cached`, `./gradlew test`, `./gradlew bootJar`, `docker compose logs`는 plain command보다 `rtk` prefix를 먼저 고려한다.
+- 긴 출력은 전체 원문을 바로 읽지 말고 RTK 요약으로 핵심 변경점, 실패 원인, 위험 구간부터 확인한다.
+- 예시: `rtk git diff --cached`, `rtk ./gradlew test`, `rtk docker compose logs backend`
+- 세부 기준은 `docs/codex/18-tool-usage-rules.md`를 따른다.
 - 파일 검색은 `rg`, 파일 탐색은 `fd`, JSON 확인은 `jq`를 우선한다.
 - Repomix는 명시적으로 요청받은 구조 분석 작업에서만 사용한다.
 - ast-grep은 구조 기반 검색 또는 안전한 일괄 수정이 필요할 때만 사용한다.
@@ -340,7 +344,7 @@ Redis runtime / WebSocket realtime 작업이면 추가로 읽는다.
 
 읽을 문서:
 
-- `docs/codex/10-git-pr-review.md`
+- `docs/codex/10-git-pr-commit-review.md`
 
 규칙:
 

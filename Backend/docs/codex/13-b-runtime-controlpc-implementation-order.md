@@ -25,7 +25,8 @@ Backend/docs/codex/12-b-runtime-controlpc-check.md
 - Agent actionPlan Router/Executor 구조는 이미 존재한다.
 - `RobotControlActionExecutor`는 `INVOKE_CONTROL_PC` action placeholder로 이미 존재한다.
 - `controlpc.client.ControlPcClient`, `FakeControlPcClient`, Control PC command/result DTO는 이미 존재한다.
-- `realtime`, Redis store 구현체, gRPC/protobuf 설정은 아직 없다.
+- `realtime`, gRPC/protobuf 설정은 아직 없다.
+- `common.runtime.redis` Redis store 구현체는 추가되었다.
 
 ## Implementation Order
 
@@ -39,7 +40,7 @@ Backend/docs/codex/12-b-runtime-controlpc-check.md
 5. S14P31A208-276 [BE - Feat] WebSocket Publisher 공통 컴포넌트 구현
 6. S14P31A208-274 [BE - Feat] WebSocket STOMP 연결 및 Broker 설정 구현
 
-7. [신규] [BE - Feat] Redis Runtime State Store 구현
+7. [완료] [BE - Feat] Redis Runtime State Store 구현
 
 8. S14P31A208-277 [BE - Feat] 태블릿 채널 발행 유틸 구현
 9. S14P31A208-278 [BE - Feat] 미션 채널 발행 유틸 구현
