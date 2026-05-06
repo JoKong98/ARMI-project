@@ -168,18 +168,20 @@ class _ArmiHudBackgroundState extends State<ArmiHudBackground>
             // this.backgroundScale = 1.0
             // this.backgroundOffset = Offset.zero
             // -----------------------------------------------------------------
-            Transform.translate(
-              offset: widget.backgroundOffset,
-              child: Transform.scale(
-                scale: widget.backgroundScale,
-                child: Image.asset(
-                  widget.assetPath,
-                  fit: widget.fit,
-                  alignment: widget.alignment,
-                  filterQuality: FilterQuality.high,
-                  errorBuilder: (context, error, stackTrace) {
-                    return const ColoredBox(color: Colors.white);
-                  },
+            RepaintBoundary(
+              child: Transform.translate(
+                offset: widget.backgroundOffset,
+                child: Transform.scale(
+                  scale: widget.backgroundScale,
+                  child: Image.asset(
+                    widget.assetPath,
+                    fit: widget.fit,
+                    alignment: widget.alignment,
+                    filterQuality: FilterQuality.high,
+                    errorBuilder: (context, error, stackTrace) {
+                      return const ColoredBox(color: Colors.white);
+                    },
+                  ),
                 ),
               ),
             ),
@@ -203,21 +205,23 @@ class _ArmiHudBackgroundState extends State<ArmiHudBackground>
             ),
 
             // 4) Animated overlay.
-            AnimatedBuilder(
-              animation: _controller,
-              builder: (context, _) {
-                return Opacity(
-                  opacity: widget.overlayOpacity.clamp(0.0, 1.0),
-                  child: CustomPaint(
-                    painter: _ArmiHudOverlayPainter(
-                      accent: resolved,
-                      animationValue: _controller.value,
-                      beamOffsetXFactor: widget.beamOffsetXFactor,
-                      centerXFactor: widget.centerXFactor,
+            RepaintBoundary(
+              child: AnimatedBuilder(
+                animation: _controller,
+                builder: (context, _) {
+                  return Opacity(
+                    opacity: widget.overlayOpacity.clamp(0.0, 1.0),
+                    child: CustomPaint(
+                      painter: _ArmiHudOverlayPainter(
+                        accent: resolved,
+                        animationValue: _controller.value,
+                        beamOffsetXFactor: widget.beamOffsetXFactor,
+                        centerXFactor: widget.centerXFactor,
+                      ),
                     ),
-                  ),
-                );
-              },
+                  );
+                },
+              ),
             ),
           ],
         );

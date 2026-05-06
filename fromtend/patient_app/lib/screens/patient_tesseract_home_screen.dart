@@ -218,7 +218,6 @@ class _PatientTesseractHomeScreenState
   Future<void> _setAvatarState(String state) async {
     _avatarState = state;
     await _avatarKey.currentState?.setAvatarState(state);
-    if (mounted) setState(() {});
   }
 
   Future<void> _switchState({
@@ -228,11 +227,19 @@ class _PatientTesseractHomeScreenState
     _PanelMode? panelMode,
   }) async {
     if (!mounted) return;
-    setState(() {
-      _statusTitle = title;
-      _statusSubtitle = subtitle;
-      if (panelMode != null) _panelMode = panelMode;
-    });
+    final nextPanelMode = panelMode ?? _panelMode;
+    final shouldRebuild = _statusTitle != title ||
+        _statusSubtitle != subtitle ||
+        _panelMode != nextPanelMode;
+    if (shouldRebuild) {
+      setState(() {
+        _statusTitle = title;
+        _statusSubtitle = subtitle;
+        _panelMode = nextPanelMode;
+      });
+    } else if (panelMode != null) {
+      _panelMode = nextPanelMode;
+    }
     await _setAvatarState(avatarState);
   }
 
@@ -1701,7 +1708,8 @@ class _PatientTesseractHomeScreenState
                       // ── 1. Full-screen HUD background ───────────────────
                       // ArmiHudBackground 자체 애니메이션; accent + ring 중심만 전달
                       Positioned.fill(
-                        child: AnimatedSlide(
+                        child: RepaintBoundary(
+                          child: AnimatedSlide(
                           duration: const Duration(milliseconds: 680),
                           curve: Curves.easeOutCubic,
                           offset: stageOffset,
@@ -1721,6 +1729,7 @@ class _PatientTesseractHomeScreenState
                           // backgroundScale: 배경 이미지 확대율
                             backgroundScale: 1.35,
                           ),
+                          ),
                         ),
                       ),
 
@@ -1729,52 +1738,9 @@ class _PatientTesseractHomeScreenState
                       // - 회색 veil 금지
                       // - 레퍼런스처럼 왼쪽에서 파란 공기감이 들어오고 중앙으로 갈수록 사라짐
                       // - 불투명 색(0xFF...)을 쓰면 회색 커튼처럼 보이므로 alpha가 있는 blue만 사용
-                      Positioned.fill(
-                        child: IgnorePointer(
-                          child: DecoratedBox(
-                            decoration: const BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topLeft,
-                                end: Alignment.centerRight,
-                                colors: [
-                                  Colors.transparent,
-                                  Colors.transparent,
-                                  Colors.transparent,
-                                  Colors.transparent,
-                                  Colors.transparent,
-                                ],
-                                stops: [0.0, 0.18, 0.34, 0.48, 0.62],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
 
                       // ── 2b. Blue radial glow — left panel 영역 ──────────
                       // 패널 뒤쪽에만 국소적인 파란 glow를 추가해 왼쪽 잘림/단절감을 완화
-                      Positioned(
-                        left: -contentWidth * 0.06,
-                        top: contentHeight * 0.04,
-                        width: contentWidth * 0.50,
-                        height: contentHeight * 0.92,
-                        child: IgnorePointer(
-                          child: DecoratedBox(
-                            decoration: const BoxDecoration(
-                              gradient: RadialGradient(
-                                center: Alignment(-0.72, -0.10),
-                                radius: 1.05,
-                                colors: [
-                                  Colors.transparent,
-                                  Colors.transparent,
-                                  Colors.transparent,
-                                  Colors.transparent,
-                                ],
-                                stops: [0.0, 0.34, 0.62, 1.0],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
 
                       // ── 3. Tesseract avatar — fixed, never moves ─────────
                       AnimatedPositioned(
@@ -1788,9 +1754,11 @@ class _PatientTesseractHomeScreenState
                             : avatarTop,
                         width: avatarSize,
                         height: avatarSize,
-                        child: ArmiAvatarWebView(
-                          key: _avatarKey,
-                          initialState: _avatarState,
+                        child: RepaintBoundary(
+                          child: ArmiAvatarWebView(
+                            key: _avatarKey,
+                            initialState: _avatarState,
+                          ),
                         ),
                       ),
 
@@ -1878,21 +1846,23 @@ class _PatientTesseractHomeScreenState
                         ),
                       ),
                       if (_isConversationMode)
-                        ArmiConversationSheet(
-                          controller: _conversationSheetController,
-                          messages: _conversationMessages,
-                          onClose: _isBusy
-                              ? () {}
-                              : () {
-                                  unawaited(_exitConversationMode());
-                                },
-                          onExtentChanged: _onConversationSheetDragChanged,
-                          showDirectInputComposer: showDirectInputComposer,
-                          inputController: _textController,
-                          inputFocusNode: _textFocusNode,
-                          onSubmitDirectInput: () {
-                            unawaited(_submitDirectInput());
-                          },
+                        RepaintBoundary(
+                          child: ArmiConversationSheet(
+                            controller: _conversationSheetController,
+                            messages: _conversationMessages,
+                            onClose: _isBusy
+                                ? () {}
+                                : () {
+                                    unawaited(_exitConversationMode());
+                                  },
+                            onExtentChanged: _onConversationSheetDragChanged,
+                            showDirectInputComposer: showDirectInputComposer,
+                            inputController: _textController,
+                            inputFocusNode: _textFocusNode,
+                            onSubmitDirectInput: () {
+                              unawaited(_submitDirectInput());
+                            },
+                          ),
                         ),
                     ],
                   ),

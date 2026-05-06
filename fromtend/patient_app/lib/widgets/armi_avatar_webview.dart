@@ -131,10 +131,12 @@ class ArmiAvatarWebViewState extends State<ArmiAvatarWebView> {
       );
     }
 
-    return IgnorePointer(
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(28),
-        child: WebViewWidget(controller: _controller!),
+    return RepaintBoundary(
+      child: IgnorePointer(
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(28),
+          child: WebViewWidget(controller: _controller!),
+        ),
       ),
     );
   }
