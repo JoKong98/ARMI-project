@@ -205,6 +205,6 @@ class NurseCallFacadeTest {
 	}
 
 	private JwtAuthenticationPrincipal createPrincipal(String tabletId) {
-		return new JwtAuthenticationPrincipal(tabletId, TokenType.TABLET, tabletId, 101L, 12L, null, null, null);
+		return new JwtAuthenticationPrincipal(tabletId, TokenType.TABLET, tabletId, 101L, 12L, null, null, null, null);
 	}
 }

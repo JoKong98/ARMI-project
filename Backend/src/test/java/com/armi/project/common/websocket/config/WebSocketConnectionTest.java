@@ -1,5 +1,6 @@
 package com.armi.project.common.websocket.config;
 
+import com.armi.project.common.security.refresh.StaffRefreshTokenStore;
 import com.armi.project.domain.bedstation.repository.BedStationRepository;
 import com.armi.project.domain.chatmessage.repository.ChatMessageRepository;
 import com.armi.project.domain.mission.repository.MissionRepository;
@@ -11,6 +12,7 @@ import com.armi.project.domain.request.repository.RequestRepository;
 import com.armi.project.domain.robot.repository.RobotRepository;
 import com.armi.project.domain.session.repository.SessionRepository;
 import com.armi.project.domain.tablet.repository.TabletRepository;
+import com.armi.project.domain.staff.repository.StaffRepository;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -65,6 +67,12 @@ class WebSocketConnectionTest {
 
 	@MockitoBean
 	ProhibitedItemRepository prohibitedItemRepository;
+
+	@MockitoBean
+	StaffRepository staffRepository;
+
+	@MockitoBean
+	StaffRefreshTokenStore staffRefreshTokenStore;
 
 	@Test
 	@DisplayName("/ws endpoint로 STOMP CONNECT가 성공한다")

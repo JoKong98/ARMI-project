@@ -76,6 +76,7 @@ class StaffPatientInquiryFacadeTest {
 			12L,
 			null,
 			null,
+			null,
 			null
 		);
 
@@ -192,7 +193,8 @@ class StaffPatientInquiryFacadeTest {
 			null,
 			1L,
 			"staff01",
-			"NURSE"
+			"NURSE",
+			null
 		);
 	}
 }
