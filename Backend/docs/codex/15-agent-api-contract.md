@@ -93,6 +93,13 @@ Spring Boot가 환자의 최신 발화와 최소 식별 정보를 FastAPI Agent�
 | 추가 문맥 필요 시 | Agent가 `/internal/api/v1/agent-tools/context` 호출 |
 | 물품 정책 필요 시 | Agent가 `/internal/api/v1/agent-tools/object-policy` 호출 |
 
+Mission ID 기준:
+
+- Agent Plan Request 최상위에는 `missionId`를 포함하지 않는다.
+- Agent payload에도 `missionId`를 포함하지 않는다.
+- `DELIVER_OBJECT`, `RETURN_HOME`의 Control PC 호출 missionId는 Spring이 `SAVE_REQUEST_MISSION` 실행 결과에서 얻는다.
+- `EMERGENCY_STOP`의 Control PC 호출 missionId는 Spring이 현재 active mission 조회로 얻는다.
+
 ### Response Body
 
 ```json
@@ -268,12 +275,25 @@ Spring Boot가 환자의 최신 발화와 최소 식별 정보를 FastAPI Agent�
 | `intent` | String | O | `DELIVER_OBJECT`, `RETURN_HOME` |
 | `targetObject` | String/null | 조건부 | 요청 물품명. `RETURN_HOME`이면 null 가능 |
 | `targetLocationHint` | String/null | X | 물품 위치 힌트 |
-| `handoverTargetLocation` | String/null | X | 로봇 전달 위치 |
+| `handoverTargetLocation` | String/null | 조건부 | 로봇 전달 위치. `DELIVER_OBJECT`이면 Control PC `delivery_zone`으로 사용하므로 필수 |
 | `urgency` | String | O | `NORMAL`, `HIGH`, `EMERGENCY` |
 | `patientId` | Long | O | 환자 식별값 |
 | `sessionId` | Long | O | 세션 식별값 |
 | `requestId` | Long | O | 요청 식별값 |
 | `metadata` | Object | X | 보조 메타데이터 |
+
+`robotTaskPayload`는 missionId를 포함하지 않는다. `DELIVER_OBJECT`, `RETURN_HOME` 모두 Spring이
+`SAVE_REQUEST_MISSION` 성공 결과의 `resultRefId`를 missionId로 사용한다.
+
+검증 기준:
+
+- `DELIVER_OBJECT`: `taskType=ROBOT_ACTION`, `intent=DELIVER_OBJECT`, `targetObject`,
+  `handoverTargetLocation`, `requestId`, `sessionId`, `patientId` 필수
+- `RETURN_HOME`: `taskType=ROBOT_ACTION`, `intent=RETURN_HOME`, `requestId`, `sessionId`, `patientId` 필수
+- `taskType=DELIVER_OBJECT`, `taskType=RETURN_HOME` 같은 legacy payload는 계약 불일치로 실패 처리
+
+`RETURN_HOME`은 새 Mission으로 관리한다. 복귀 Mission은 물품 전달이 아니므로 `targetObject`,
+`handoverTargetLocation`을 요구하지 않는다.
 
 ### requestRecordPayload
 
@@ -367,12 +387,23 @@ Spring Boot가 환자의 최신 발화와 최소 식별 정보를 FastAPI Agent�
 }
 ```
 
+`systemControlPayload`는 missionId를 포함하지 않는다. `EMERGENCY_STOP`은 새 Mission을 만들지 않고 Spring이
+현재 active mission을 조회해 `EmergencyStopCommand.missionId`로 사용한다.
+
+검증 기준:
+
+- `taskType=SYSTEM_CONTROL`
+- `intent=EMERGENCY_STOP`
+- `controlType=EMERGENCY_STOP`
+- `urgency=EMERGENCY`
+- `requestId`, `sessionId`, `patientId` 필수
+
 ## 요청 유형별 처리 기준
 
 | 요청 유형 | taskType | intent | actionPlan | payloadRef |
 | --- | --- | --- | --- | --- |
 | 물품 전달 | `ROBOT_ACTION` | `DELIVER_OBJECT` | `SAVE_REQUEST_MISSION`, `INVOKE_CONTROL_PC` | `requestRecordPayload`, `robotTaskPayload` |
-| 로봇 복귀 | `ROBOT_ACTION` | `RETURN_HOME` | `INVOKE_CONTROL_PC` | `robotTaskPayload` |
+| 로봇 복귀 | `ROBOT_ACTION` | `RETURN_HOME` | `SAVE_REQUEST_MISSION`, `INVOKE_CONTROL_PC` | `requestRecordPayload`, `robotTaskPayload` |
 | 정보 요청 | `INFO_REQUEST` | `INFO_REQUEST` | 빈 배열 | 전체 null |
 | 일반 대화 | `SMALL_TALK` | `SMALL_TALK` | 빈 배열 | 전체 null |
 | 의료진 전달 | `STAFF_MESSAGE` | `SAVE_STAFF_MESSAGE` | `SAVE_STAFF_MESSAGE` | `staffPayload` |
@@ -380,6 +411,29 @@ Spring Boot가 환자의 최신 발화와 최소 식별 정보를 FastAPI Agent�
 | 긴급 정지 | `SYSTEM_CONTROL` | `EMERGENCY_STOP` | `INVOKE_CONTROL_PC` | `systemControlPayload` |
 | Fallback | `FALLBACK` | `UNKNOWN` | 빈 배열 | 전체 null |
 | 정책 차단 | `FALLBACK` | `UNKNOWN` | 빈 배열 | 전체 null |
+
+Control PC 호출 missionId 기준:
+
+| intent | missionId 기준 |
+| --- | --- |
+| `DELIVER_OBJECT` | `SAVE_REQUEST_MISSION` 결과의 `resultRefId` |
+| `RETURN_HOME` | `SAVE_REQUEST_MISSION` 결과의 `resultRefId` |
+| `EMERGENCY_STOP` | Spring이 조회한 현재 active missionId |
+
+`EMERGENCY_STOP`은 새 작업 생성이 아니라 현재 수행 중인 작업 중단 명령이므로 `SAVE_REQUEST_MISSION`을 요구하지 않는다.
+Agent는 `EMERGENCY_STOP`에 대해 `missionId`를 내려주지 않는다. Spring은 active missionId를 조회해
+Control PC에 긴급정지 명령을 전송하고, 성공 시 기존 active Mission을 `CANCELED`로 변경한다. 중단 사유는
+`failReason=EMERGENCY_STOP_REQUESTED`로 저장한다.
+
+공통 기준:
+
+> EMERGENCY_STOP은 새 Mission을 생성하지 않는다.
+>
+> EMERGENCY_STOP은 현재 수행 중인 active Mission을 중단하는 제어 이벤트이며, Spring은 active missionId를 조회해 Control PC에 긴급정지 명령을 전송한다.
+>
+> 긴급정지 성공 시 기존 Mission은 `CANCELED`로 변경하고, 중단 사유는 `failReason`에 기록한다.
+>
+> 로봇 런타임 상태는 `STOPPED`로 변경하며, 이후 RETURN_HOME이 완료되어 `IDLE`이 되기 전까지 다음 로봇 미션은 허용하지 않는다.
 
 ## 상태값 기준
 

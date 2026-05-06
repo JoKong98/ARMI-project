@@ -70,6 +70,41 @@ API 표기 기준:
 | --- | --- | --- | --- | --- |
 | 8 | 미션 실시간 상태 조회 | GET | `/api/v1/missions/{missionId}/state` | P0 |
 
+### Robot Emergency Stop API
+
+Endpoint: `POST /api/v1/tablets/{tabletId}/emergency-stop`
+
+정책:
+
+- 새 Mission 생성 API가 아니다.
+- 태블릿 기준 현재 연결 로봇과 active mission을 찾는다.
+- Spring은 active missionId를 조회해 Control PC에 `EmergencyStopCommand`를 전송한다.
+- 긴급정지 접수 성공 시 기존 Mission을 `CANCELED`로 변경한다.
+- 긴급정지 사유는 `failReason=EMERGENCY_STOP_REQUESTED`로 저장한다.
+- Robot runtime은 `robotStatus=STOPPED`로 변경한다.
+- 이후 `RETURN_HOME`이 완료되어 `IDLE`이 되기 전까지 다음 로봇 미션은 허용하지 않는다.
+
+처리 결과 기준:
+
+| 항목 | 값 |
+| --- | --- |
+| DB `missions.mission_status` | `CANCELED` |
+| DB/API `failReason` | `EMERGENCY_STOP_REQUESTED` |
+| Redis/Control PC `taskStatus` | `SAFETY_STOP` |
+| Redis/Control PC `errorCode` | `ESTOP_TRIGGERED` |
+| Robot runtime `robotStatus` | `STOPPED` |
+
+### Mission Realtime State
+
+긴급정지된 Mission의 상태 조회 응답은 아래 기준을 따른다.
+
+| 필드 | 값 |
+| --- | --- |
+| `missionStatus` | `CANCELED` |
+| `taskStatus` | `SAFETY_STOP` |
+| `errorCode` | `ESTOP_TRIGGERED` |
+| `failReason` | `EMERGENCY_STOP_REQUESTED` |
+
 ### Staff Nurse Call API
 
 | No | API | Method | Endpoint | Priority |
@@ -167,10 +202,9 @@ Internal API 원칙:
 
 현재 코드 기준 구현 상태:
 
-- 구현됨: 환자 홈 조회, 음성 등록 완료, 환자 요청 생성 기본 저장, 간호사 호출 생성, 세션 메시지 조회, 미션 상태 조회, 의료진 호출/문의 API, Agent Tool API
+- 구현됨: 환자 홈 조회, 음성 등록 완료, 환자 요청 생성 기본 저장, 로봇 긴급 정지, 간호사 호출 생성, 세션 메시지 조회, 미션 상태 조회, 의료진 호출/문의 API, Agent Tool API
 - 구현됨: `AgentPlanClient`, `AgentHealthClient`
 - 미구현: 요청 상태 조회 `GET /api/v1/requests/{requestId}`
-- 미구현: 로봇 긴급 정지 `POST /api/v1/tablets/{tabletId}/emergency-stop`
 - 미구현: WebSocket broker/publisher/event DTO
 - 미구현: Control PC gRPC dependency/client/stream 수신
 - 부분 구현: 환자 요청 생성 API는 현재 request와 chat message 저장까지만 수행한다. Agent Plan 호출과 actionPlan 실행은 후속 작업이다.
@@ -197,7 +231,7 @@ Channel: `/topic/tablets/{tabletId}`
 | `MISSION_PROGRESS` | 미션 진행 상태 변경 | `missionId`, `currentStep`, `progressPercent`, `statusMessage` |
 | `MISSION_COMPLETED` | 미션 완료 | `missionId`, `missionStatus`, `statusMessage` |
 | `MISSION_FAILED` | 미션 실패 | `missionId`, `errorCode`, `failReason`, `statusMessage` |
-| `SAFETY_STOP` | 긴급 정지 발생 | `robotId`, `missionId`, `statusMessage` |
+| `SAFETY_STOP` | 긴급 정지 발생 | `robotId`, `missionId`, `taskStatus`, `errorCode`, `failReason`, `statusMessage` |
 | `NURSE_CALL_CREATED` | 간호사 호출 생성 | `nurseCallId`, `patientId`, `nurseCallStatus` |
 | `NURSE_CALL_STATUS_CHANGED` | 호출 상태 변경 | `nurseCallId`, `nurseCallStatus`, `statusMessage` |
 | `INQUIRY_SAVED` | 의료진 문의 저장 완료 | `patientInquiryId`, `inquiryStatus`, `statusMessage` |
@@ -212,7 +246,7 @@ Channel: `/topic/missions/{missionId}`
 | `MISSION_PROGRESS` | Control PC 상태 이벤트 수신 | `missionId`, `taskStatus`, `currentStep`, `progressPercent`, `statusMessage` |
 | `MISSION_COMPLETED` | Control PC 작업 완료 | `missionId`, `taskStatus`, `result`, `statusMessage` |
 | `MISSION_FAILED` | Control PC 작업 실패 | `missionId`, `taskStatus`, `errorCode`, `failReason` |
-| `SAFETY_STOP` | 긴급 정지 발생 | `missionId`, `robotId`, `statusMessage` |
+| `SAFETY_STOP` | 긴급 정지 발생 | `missionId`, `robotId`, `taskStatus`, `errorCode`, `failReason`, `statusMessage` |
 
 ### Staff Nurse Call Events
 

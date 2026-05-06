@@ -152,6 +152,8 @@ TTL: 없음
 - 홈 화면 시작점은 `tablet_runtime:{tablet_id}`다.
 - `station_id` 대신 `bed_station_id`를 사용한다.
 - `call_id` 대신 `nurse_call_id`를 사용한다.
+- 긴급정지 후에도 active mission은 기존 missionId 기준으로 유지하거나 화면 정책에 따라 stopped mission으로 표시한다.
+- 다음 로봇 미션은 `robot_status:{robot_id}.robot_status == IDLE`이 될 때까지 제한한다.
 
 ### `mission_state:{mission_id}`
 
@@ -188,6 +190,9 @@ TTL: 진행 중 없음, 완료 후 10~30분 유지 권장
 
 - `missions`는 대표 상태 저장용이다.
 - 진행률, 현재 단계, 제어 PC 이벤트 상태는 `mission_state:{mission_id}`에서 관리한다.
+- 긴급정지 시 기존 missionId 기준으로 갱신한다.
+- 긴급정지 최종 기준은 `mission_status=CANCELED`, `task_status=SAFETY_STOP`,
+  `error_code=ESTOP_TRIGGERED`, `fail_reason=EMERGENCY_STOP_REQUESTED`이다.
 
 ### `control_request_map:{control_request_id}`
 
@@ -294,7 +299,7 @@ TTL: 세션 종료 후 10분
 
 ### `robot_status:{robot_id}`
 
-용도: 최근 로봇 상태 캐시
+용도: 최근 로봇 상태 캐시와 다음 미션 수락 가능 여부 판단
 
 자료구조: Hash
 
@@ -312,6 +317,14 @@ TTL: 5분
 주의:
 
 - 최근 로봇 상태는 자주 바뀌므로 DB보다 Redis 캐시가 적합하다.
+- `robot_status` 값은 `docs/codex/06-data-enum.md`의 Robot Runtime Status를 따른다.
+- 다음 미션 허용 여부는 DB `robots.robot_status`가 아니라 Redis `robot_status:{robot_id}.robot_status == IDLE`
+  여부로 판단한다.
+- `current_mission_id`는 현재 Control PC가 수행 중이거나 정지 대상이 되는 active mission ID다.
+- `EMERGENCY_STOP`은 새 Mission을 만들지 않고 `robot_status:{robot_id}.current_mission_id`를 우선 사용한다.
+- Redis에 active mission ID가 없으면 tablet runtime 또는 DB `missions`의 `IN_PROGRESS` 상태를 fallback으로 조회한다.
+- 긴급정지 시 `robot_status=STOPPED`, `current_mission_id=active missionId`,
+  `last_task_status=SAFETY_STOP`, `last_error_code=ESTOP_TRIGGERED`로 갱신한다.
 
 ### `request_runtime:{request_id}`
 
@@ -423,7 +436,27 @@ Redis에 저장할 데이터:
 2. 필요 시 DB에 `chat_messages`를 저장한다.
 3. `tablet_runtime:{tablet_id}`를 갱신한다.
 4. `mission_state:{mission_id}`를 생성한다.
-5. 제어 작업이면 `control_request_map:{control_request_id}` 생성 후 gRPC를 호출한다.
+5. `DELIVER_OBJECT`, `RETURN_HOME` 제어 작업이면 Mission을 실행 준비 상태로 만든 뒤 Control PC 호출 직전에
+   `IN_PROGRESS`로 변경한다.
+6. 제어 작업이면 `control_request_map:{control_request_id}` 생성 후 gRPC를 호출한다.
+7. `robot_status:{robot_id}.robot_status`를 작업 유형에 따라 `BUSY` 또는 `RETURNING_HOME`으로 변경하고
+   `current_mission_id`를 기록한다.
+
+### 긴급 정지 요청 시
+
+1. 새 Mission을 만들지 않는다.
+2. `robot_status:{robot_id}.current_mission_id` 또는 `tablet_runtime:{tablet_id}.mission_id`를 우선 조회한다.
+3. Redis에 active mission ID가 없으면 DB `missions`에서 현재 `IN_PROGRESS` mission을 조회한다.
+4. active mission ID를 찾지 못하면 Control PC 호출 없이 실패 처리한다.
+5. active mission ID를 찾으면 `EmergencyStopCommand.missionId`로 사용해 Control PC를 호출한다.
+6. Control PC 긴급정지 접수 성공 시 active Mission의 `mission_status`를 `CANCELED`로 변경한다.
+7. active Mission의 `fail_reason`에 `EMERGENCY_STOP_REQUESTED`를 저장한다.
+8. `mission_state:{mission_id}`는 `mission_status=CANCELED`, `task_status=SAFETY_STOP`,
+   `error_code=ESTOP_TRIGGERED`, `fail_reason=EMERGENCY_STOP_REQUESTED`로 갱신한다.
+9. `robot_status:{robot_id}`는 `robot_status=STOPPED`, `current_mission_id=active missionId`,
+   `last_task_status=SAFETY_STOP`, `last_error_code=ESTOP_TRIGGERED`로 갱신한다.
+10. `tablet_runtime:{tablet_id}`는 기존 missionId 기준 active/stopped mission 표시 정책을 유지한다.
+11. 이후 `RETURN_HOME`이 완료되어 `robot_status=IDLE`이 되기 전까지 다음 로봇 미션을 제한한다.
 
 ### Control PC 이벤트 수신 시
 
@@ -431,7 +464,11 @@ Redis에 저장할 데이터:
 2. 대응되는 `mission_id`를 획득한다.
 3. `mission_state:{mission_id}`의 `task_status`, `current_step`, `progress_percent`, `message`, `error_code`, `retry_count`를 갱신한다.
 4. 필요 시 `tablet_runtime:{tablet_id}`의 `mission_id`, `has_active_mission`을 갱신한다.
-5. 필요 시 `robot_status:{robot_id}`의 `current_mission_id`, `last_task_status`, `last_error_code`, `last_seen_at`을 갱신한다.
+5. 필요 시 `robot_status:{robot_id}`의 `robot_status`, `current_mission_id`, `last_task_status`, `last_error_code`,
+   `last_seen_at`을 갱신한다.
+6. `task_status=COMPLETED`이면 `robot_status=IDLE`, `current_mission_id=null`로 갱신한다.
+7. `task_status=FAILED`, `CANCELED`, `HW_ERROR`이면 상황에 따라 `robot_status=STOPPED` 또는 `ERROR`로 갱신한다.
+8. `task_status=SAFETY_STOP`이면 `robot_status=STOPPED`로 갱신하고 `current_mission_id`는 active missionId로 유지한다.
 
 ### 작업 완료/실패 시
 
@@ -439,7 +476,11 @@ Redis에 저장할 데이터:
 2. DB `robot_action_logs`에 `robot_action_log_id` 기준 로그를 저장한다.
 3. `mission_state:{mission_id}`에 최종 상태를 반영한다.
 4. `tablet_runtime:{tablet_id}`에서 `has_active_mission=false`로 갱신한다.
-5. `control_request_map:{control_request_id}`는 짧은 TTL로 전환한다.
+5. `robot_status:{robot_id}.robot_status`를 다음 작업 가능 여부에 맞게 갱신한다. 정상 완료 또는 복귀 완료면
+   `IDLE`로 둔다.
+6. 정상 완료 또는 일반 실패면 `robot_status:{robot_id}.current_mission_id`를 비운다.
+7. 긴급정지된 Mission은 복귀 제어와 화면 표시를 위해 `current_mission_id`를 유지할 수 있다.
+8. `control_request_map:{control_request_id}`는 짧은 TTL로 전환한다.
 
 ### 간호사 호출 생성 시
 
