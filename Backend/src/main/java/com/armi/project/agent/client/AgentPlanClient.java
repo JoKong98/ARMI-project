@@ -31,7 +31,7 @@ public class AgentPlanClient {
 	public AgentPlanClient(AgentProperties agentProperties, RestClient.Builder restClientBuilder) {
 		validateProperties(agentProperties);
 		RestClient.Builder builder = restClientBuilder.baseUrl(agentProperties.baseUrl());
-		builder.defaultHeader(InternalApiConstants.HEADER_NAME, agentProperties.internalToken());
+		builder.defaultHeader(InternalApiConstants.HEADER_NAME, agentProperties.outboundToken());
 		if (agentProperties.connectTimeout() != null && agentProperties.readTimeout() != null) {
 			SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
 			requestFactory.setConnectTimeout(agentProperties.connectTimeout());
@@ -106,7 +106,7 @@ public class AgentPlanClient {
 				"Agent baseUrl 설정이 필요합니다."
 			);
 		}
-		if (agentProperties.internalToken() == null || agentProperties.internalToken().isBlank()) {
+		if (agentProperties.outboundToken() == null || agentProperties.outboundToken().isBlank()) {
 			throw new AgentClientException(
 				AgentClientFailureType.INVALID_INTERNAL_TOKEN,
 				"Agent 내부 인증 토큰 설정이 필요합니다."

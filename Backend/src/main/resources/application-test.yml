@@ -45,6 +45,7 @@ app:
     max-age: 3600
   agent:
     base-url: http://localhost:8000
-    internal-token: test-internal-token
+    outbound-token: test-outbound-token
+    inbound-token: test-inbound-token
     connect-timeout: 1s
     read-timeout: 1s
