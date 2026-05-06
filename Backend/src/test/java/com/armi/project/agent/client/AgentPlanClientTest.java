@@ -42,6 +42,7 @@ class AgentPlanClientTest {
 		AgentProperties agentProperties = new AgentProperties(
 			"http://agent.test",
 			"internal-token",
+			"internal-token",
 			null,
 			null
 		);
