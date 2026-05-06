@@ -90,7 +90,8 @@ def plan_agent(request_body: AgentPlanRequest, request: Request) -> AgentPlanRes
         graph = getattr(request.app.state, "agent_graph", None)
         if graph is None:
             raise RuntimeError("Agent graph is not initialized.")
-        return run_agent_plan(request_body, graph)
+        dependencies = getattr(request.app.state, "agent_dependencies", None)
+        return run_agent_plan(request_body, graph, dependencies)
     except Exception:
         return _internal_error_response(request_body)
 

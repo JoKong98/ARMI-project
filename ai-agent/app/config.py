@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from app.clients.context_client import ContextClient, HttpContextClient, MockContextClient
 from app.clients.llm_client import LLMClient, get_llm_client
@@ -10,7 +11,15 @@ from app.clients.object_policy_client import (
     MockObjectPolicyClient,
     ObjectPolicyClient,
 )
-from app.clients.web_search_client import MockWebSearchClient, WebSearchClient
+from app.clients.web_search_client import (
+    BraveWebSearchClient,
+    CachingWebSearchClient,
+    GoogleCustomSearchClient,
+    MockWebSearchClient,
+    TavilyWebSearchClient,
+    WebSearchClient,
+)
+from app.services.conversation_memory import InMemoryConversationStore
 
 NODE_LLM_POLICY = {
     "router": {
@@ -59,6 +68,69 @@ class Settings:
     )
     web_search_timeout_seconds: float = field(
         default_factory=lambda: _env_float("WEB_SEARCH_TIMEOUT_SECONDS", 3.0)
+    )
+    web_search_provider: str = field(
+        default_factory=lambda: os.getenv("WEB_SEARCH_PROVIDER", "auto")
+    )
+    web_search_api_key: str | None = field(
+        default_factory=lambda: os.getenv("WEB_SEARCH_API_KEY")
+    )
+    tavily_api_key: str | None = field(default_factory=lambda: os.getenv("TAVILY_API_KEY"))
+    brave_search_api_key: str | None = field(
+        default_factory=lambda: os.getenv("BRAVE_SEARCH_API_KEY")
+    )
+    google_search_api_key: str | None = field(
+        default_factory=lambda: os.getenv("GOOGLE_SEARCH_API_KEY")
+    )
+    google_search_engine_id: str | None = field(
+        default_factory=lambda: os.getenv("GOOGLE_SEARCH_ENGINE_ID")
+        or os.getenv("GOOGLE_CSE_ID")
+    )
+    web_search_max_results: int = field(
+        default_factory=lambda: _env_int("WEB_SEARCH_MAX_RESULTS", 5)
+    )
+    web_search_depth: str = field(
+        default_factory=lambda: os.getenv("WEB_SEARCH_DEPTH", "basic")
+    )
+    web_search_country: str | None = field(
+        default_factory=lambda: os.getenv("WEB_SEARCH_COUNTRY", "south korea")
+    )
+    web_search_topic: str = field(default_factory=lambda: os.getenv("WEB_SEARCH_TOPIC", "general"))
+    web_search_time_range: str | None = field(
+        default_factory=lambda: os.getenv("WEB_SEARCH_TIME_RANGE")
+    )
+    web_search_include_domains: list[str] = field(
+        default_factory=lambda: _env_csv("WEB_SEARCH_INCLUDE_DOMAINS")
+    )
+    web_search_news_include_domains: list[str] = field(
+        default_factory=lambda: _env_csv("WEB_SEARCH_NEWS_INCLUDE_DOMAINS")
+    )
+    web_search_exclude_domains: list[str] = field(
+        default_factory=lambda: _env_csv("WEB_SEARCH_EXCLUDE_DOMAINS")
+    )
+    brave_search_country: str = field(
+        default_factory=lambda: os.getenv("BRAVE_SEARCH_COUNTRY", "KR")
+    )
+    web_search_language: str = field(
+        default_factory=lambda: os.getenv("WEB_SEARCH_LANGUAGE", "ko")
+    )
+    google_language_restrict: str | None = field(
+        default_factory=lambda: os.getenv("GOOGLE_SEARCH_LANGUAGE_RESTRICT")
+    )
+    web_search_cache_ttl_seconds: float = field(
+        default_factory=lambda: _env_float("WEB_SEARCH_CACHE_TTL_SECONDS", 60.0)
+    )
+    info_answer_polish_enabled: bool = field(
+        default_factory=lambda: _env_bool("INFO_ANSWER_POLISH_ENABLED", True)
+    )
+    agent_session_memory_enabled: bool = field(
+        default_factory=lambda: _env_bool(
+            "AGENT_SESSION_MEMORY_ENABLED",
+            not _env_bool("USE_MOCK_CLIENTS", False),
+        )
+    )
+    agent_session_memory_max_messages: int = field(
+        default_factory=lambda: _env_int("AGENT_SESSION_MEMORY_MAX_MESSAGES", 20)
     )
     llm_timeout_seconds: float = field(
         default_factory=lambda: _env_float("LLM_TIMEOUT_SECONDS", 5.0)
@@ -111,6 +183,7 @@ class AgentDependencies:
     response_client: LLMClient | None = None
     info_answer_client: LLMClient | None = None
     reference_resolution_client: LLMClient | None = None
+    conversation_store: InMemoryConversationStore | None = None
 
 
 def build_dependencies(settings: Settings | None = None) -> AgentDependencies:
@@ -132,7 +205,7 @@ def build_dependencies(settings: Settings | None = None) -> AgentDependencies:
         settings,
         model_override=settings.reference_model or settings.reasoning_model,
     )
-    web_search_client: WebSearchClient = MockWebSearchClient()
+    web_search_client = _build_web_search_client(settings)
 
     if settings.use_mock_clients or not settings.spring_base_url:
         context_client: ContextClient = MockContextClient()
@@ -161,6 +234,78 @@ def build_dependencies(settings: Settings | None = None) -> AgentDependencies:
         response_client=response_client,
         info_answer_client=info_answer_client,
         reference_resolution_client=reference_resolution_client,
+        conversation_store=(
+            InMemoryConversationStore(
+                max_messages_per_session=settings.agent_session_memory_max_messages
+            )
+            if settings.agent_session_memory_enabled
+            else None
+        ),
+    )
+
+
+def _build_web_search_client(settings: Settings) -> WebSearchClient:
+    provider = settings.web_search_provider.strip().lower()
+    if settings.use_mock_clients or provider == "mock":
+        return MockWebSearchClient()
+
+    selected = provider
+    if selected == "auto":
+        if settings.tavily_api_key or settings.web_search_api_key:
+            selected = "tavily"
+        elif settings.brave_search_api_key:
+            selected = "brave"
+        elif settings.google_search_api_key and settings.google_search_engine_id:
+            selected = "google"
+        else:
+            return MockWebSearchClient()
+
+    if selected == "tavily":
+        api_key = settings.tavily_api_key or settings.web_search_api_key
+        if not api_key:
+            return MockWebSearchClient()
+        client: WebSearchClient = TavilyWebSearchClient(
+            api_key=api_key,
+            timeout_seconds=settings.web_search_timeout_seconds,
+            max_results=settings.web_search_max_results,
+            search_depth=settings.web_search_depth,
+            country=settings.web_search_country,
+            topic=settings.web_search_topic,
+            time_range=settings.web_search_time_range,
+            include_domains=settings.web_search_include_domains,
+            news_include_domains=settings.web_search_news_include_domains,
+            exclude_domains=settings.web_search_exclude_domains,
+        )
+    elif selected == "brave":
+        api_key = settings.brave_search_api_key or settings.web_search_api_key
+        if not api_key:
+            return MockWebSearchClient()
+        client = BraveWebSearchClient(
+            api_key=api_key,
+            timeout_seconds=settings.web_search_timeout_seconds,
+            max_results=settings.web_search_max_results,
+            country=settings.brave_search_country,
+            search_lang=settings.web_search_language,
+        )
+    elif selected == "google":
+        api_key = settings.google_search_api_key or settings.web_search_api_key
+        if not api_key or not settings.google_search_engine_id:
+            return MockWebSearchClient()
+        client = GoogleCustomSearchClient(
+            api_key=api_key,
+            search_engine_id=settings.google_search_engine_id,
+            timeout_seconds=settings.web_search_timeout_seconds,
+            max_results=settings.web_search_max_results,
+            language_restrict=settings.google_language_restrict,
+        )
+    else:
+        return MockWebSearchClient()
+
+    if settings.web_search_cache_ttl_seconds <= 0:
+        return client
+    return CachingWebSearchClient(
+        client,
+        ttl_seconds=settings.web_search_cache_ttl_seconds,
     )
 
 
@@ -183,3 +328,28 @@ def _env_int(name: str, default: int) -> int:
     if raw_value is None:
         return default
     return int(raw_value)
+
+
+def _env_csv(name: str) -> list[str]:
+    raw_value = os.getenv(name)
+    if raw_value is None:
+        return []
+    return [item.strip() for item in raw_value.split(",") if item.strip()]
+
+
+def _load_local_env() -> None:
+    env_path = Path(__file__).resolve().parents[1] / ".env"
+    if not env_path.exists():
+        return
+    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+        if key and key not in os.environ:
+            os.environ[key] = value
+
+
+_load_local_env()

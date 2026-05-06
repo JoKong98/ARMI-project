@@ -6,7 +6,10 @@ import sys
 from datetime import UTC, datetime
 from typing import Any
 
-os.environ.setdefault("USE_MOCK_CLIENTS", "true")
+os.environ["LLM_PROVIDER"] = "mock"
+os.environ["USE_MOCK_CLIENTS"] = "true"
+os.environ["WEB_SEARCH_PROVIDER"] = "mock"
+os.environ["INFO_ANSWER_POLISH_ENABLED"] = "true"
 
 if sys.platform == "win32":
     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
@@ -87,10 +90,11 @@ class LocalTestClient:
             return LocalResponse(422, {"detail": str(exc)})
 
         try:
-            body = run_agent_plan(request_body, self.app.state.agent_graph).model_dump(
-                mode="json",
-                by_alias=True,
-            )
+            body = run_agent_plan(
+                request_body,
+                self.app.state.agent_graph,
+                getattr(self.app.state, "agent_dependencies", None),
+            ).model_dump(mode="json", by_alias=True)
         except Exception:
             body = _internal_error_response(request_body).model_dump(mode="json", by_alias=True)
         return LocalResponse(200, body)
