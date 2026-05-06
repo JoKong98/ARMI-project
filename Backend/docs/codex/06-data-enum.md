@@ -43,8 +43,34 @@ Codex는 enum 추가/수정, 상태 분기 로직 작성 전에 이 문서를 �
 
 ### Robot Status
 
+`robots.robot_status` 기준의 물리 리소스 등록/운영 상태다.
+
 - `ACTIVE`: 정상 사용 가능
 - `MAINTENANCE`: 점검 중
+
+주의:
+
+- 이 enum은 DB `robots` 테이블의 기준 상태다.
+- 로봇이 현재 다음 미션을 받을 수 있는지는 Redis runtime `robot_status:{robot_id}.robot_status` 기준으로 판단한다.
+
+### Robot Runtime Status
+
+Redis `robot_status:{robot_id}.robot_status` 기준의 로봇 실행 가능 상태다.
+
+- `IDLE`: 다음 미션 수락 가능
+- `BUSY`: 작업 수행 중
+- `RETURNING_HOME`: 원위치 복귀 중
+- `STOPPED`: 긴급 정지됨
+- `ERROR`: 오류 상태
+
+다음 미션 허용 기준:
+
+- `robot_status:{robot_id}.robot_status == IDLE`
+
+주의:
+
+- DB `domain.robot.entity.RobotStatus`의 `ACTIVE`, `MAINTENANCE`와 섞지 않는다.
+- `ACTIVE`는 로봇이 운영 가능한 장비라는 뜻이고, `IDLE`은 현재 작업을 받을 수 있는 런타임 상태라는 뜻이다.
 
 ### Bed Station Status
 
@@ -132,6 +158,15 @@ Intent와 Task Type 연결:
 - `CANCELED`: 취소
 - `FALLBACK`: fallback 처리
 - `POLICY_BLOCKED`: 정책상 차단
+
+긴급정지 운영 기준:
+
+- MissionStatus에는 별도 `SAFETY_STOP`을 추가하지 않는다.
+- 긴급정지로 중단된 Mission은 `CANCELED`를 사용한다.
+- 긴급정지 사유는 `missions.fail_reason=EMERGENCY_STOP_REQUESTED`로 관리한다.
+- DB 대표 상태인 `missions.mission_status`와 Control PC 세부 상태인 `taskStatus`는 분리한다.
+- 최종 기준은 DB `missions.mission_status=CANCELED`, DB `missions.fail_reason=EMERGENCY_STOP_REQUESTED`,
+  Redis/Control PC event `taskStatus=SAFETY_STOP`, Robot runtime `robotStatus=STOPPED`이다.
 
 ## NurseCall Enums
 
@@ -372,6 +407,18 @@ Backend가 Agent 응답을 받은 뒤 성공, fallback, 정책 차단, 오류 �
 - `HW_ERROR`
 - `ESTOP_TRIGGERED`
 - `USER_CONFIRMATION_REQUIRED`
+
+### Mission Fail Reason
+
+`missions.fail_reason`, Redis `mission_state.fail_reason`, API `failReason` 기준:
+
+- `EMERGENCY_STOP_REQUESTED`: 환자 또는 운영자가 긴급정지를 요청해 active Mission을 중단함
+
+운영 기준:
+
+- 긴급정지 시 새 MissionStatus를 만들지 않고 `CANCELED`와 `EMERGENCY_STOP_REQUESTED` 조합으로 표현한다.
+- Control PC 이벤트의 `taskStatus=SAFETY_STOP`은 유지할 수 있다.
+- `SAFETY_STOP`은 Control PC/Redis runtime의 세부 작업 상태이며 DB MissionStatus가 아니다.
 
 ## Status Handling Rules
 

@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.util.ReflectionTestUtils.setField;
 
 import java.util.List;
+import java.util.Optional;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -26,6 +27,11 @@ import com.armi.project.agent.exception.AgentClientException;
 import com.armi.project.agent.exception.AgentClientFailureType;
 import com.armi.project.agent.service.AgentPlanActionExecutionContext;
 import com.armi.project.agent.service.AgentPlanActionService;
+import com.armi.project.common.exception.BusinessException;
+import com.armi.project.common.exception.RequestErrorCode;
+import com.armi.project.controlpc.service.RobotControlDispatchService;
+import com.armi.project.controlpc.dto.EmergencyStopDispatchCommand;
+import com.armi.project.controlpc.dto.RobotControlDispatchResult;
 import com.armi.project.common.security.jwt.JwtAuthenticationPrincipal;
 import com.armi.project.common.security.jwt.TokenType;
 import com.armi.project.domain.bedstation.dto.response.BedStationHomeContext;
@@ -44,6 +50,7 @@ import com.armi.project.domain.session.entity.Session;
 import com.armi.project.domain.session.service.SessionService;
 import com.armi.project.domain.tablet.converter.TabletRequestConverter;
 import com.armi.project.domain.tablet.dto.request.PatientRequestCreateRequest;
+import com.armi.project.domain.tablet.dto.response.EmergencyStopResponse;
 import com.armi.project.domain.tablet.dto.response.PatientRequestCreateResponse;
 import com.armi.project.domain.tablet.entity.Tablet;
 import com.armi.project.domain.tablet.service.TabletService;
@@ -80,6 +87,9 @@ class TabletRequestFacadeTest {
 
 	@Mock
 	private AgentPlanActionService agentPlanActionService;
+
+	@Mock
+	private RobotControlDispatchService robotControlDispatchService;
 
 	@Test
 	@DisplayName("Creates patient request and calls Agent Plan")
@@ -224,6 +234,70 @@ class TabletRequestFacadeTest {
 		verify(agentPlanActionService, never()).execute(any(), any());
 	}
 
+	@Test
+	@DisplayName("Emergency stop returns stopped mission response")
+	void emergencyStop_success() {
+		TabletRequestFacade facade = createFacade();
+		Session session = createSession();
+		stubEmergencyStopContext(session);
+		when(robotControlDispatchService.emergencyStop(any(EmergencyStopDispatchCommand.class)))
+			.thenReturn(RobotControlDispatchResult.success(5008L, new com.armi.project.controlpc.dto.ControlSubmitResult(
+				true,
+				"SUCCESS",
+				RobotControlDispatchService.SAFETY_STOP_TASK_STATUS,
+				RobotControlDispatchService.EMERGENCY_STOP_ERROR_CODE,
+				"accepted",
+				null,
+				null,
+				null,
+				null,
+				0,
+				0L
+			)));
+
+		EmergencyStopResponse response = facade.emergencyStop("TAB-05", createPrincipal("TAB-05"));
+
+		ArgumentCaptor<EmergencyStopDispatchCommand> captor =
+			ArgumentCaptor.forClass(EmergencyStopDispatchCommand.class);
+		assertThat(response.missionId()).isEqualTo(5008L);
+		assertThat(response.robotId()).isEqualTo("ROBOT-01");
+		assertThat(response.missionStatus()).isEqualTo("CANCELED");
+		assertThat(response.taskStatus()).isEqualTo(RobotControlDispatchService.SAFETY_STOP_TASK_STATUS);
+		assertThat(response.errorCode()).isEqualTo(RobotControlDispatchService.EMERGENCY_STOP_ERROR_CODE);
+		assertThat(response.failReason()).isEqualTo(RobotControlDispatchService.EMERGENCY_STOP_FAIL_REASON);
+		verify(robotControlDispatchService).emergencyStop(captor.capture());
+		assertThat(captor.getValue().tabletId()).isEqualTo("TAB-05");
+		assertThat(captor.getValue().robotId()).isEqualTo("ROBOT-01");
+		assertThat(captor.getValue().sessionId()).isEqualTo(3001L);
+	}
+
+	@Test
+	@DisplayName("Emergency stop maps missing active mission to RequestErrorCode")
+	void emergencyStop_activeMissionNotFound_mapsErrorCode() {
+		assertEmergencyStopFailureMapping(
+			RobotControlDispatchService.ACTIVE_MISSION_NOT_FOUND_ERROR_CODE,
+			RequestErrorCode.ACTIVE_MISSION_NOT_FOUND
+		);
+	}
+
+	@Test
+	@DisplayName("Emergency stop maps missing robot id to RequestErrorCode")
+	void emergencyStop_robotIdNotFound_mapsErrorCode() {
+		assertEmergencyStopFailureMapping(
+			RobotControlDispatchService.ROBOT_ID_NOT_FOUND_ERROR_CODE,
+			RequestErrorCode.ROBOT_ID_NOT_FOUND
+		);
+	}
+
+	@Test
+	@DisplayName("Emergency stop maps Control PC failure to RequestErrorCode")
+	void emergencyStop_controlPcFailure_mapsErrorCode() {
+		assertEmergencyStopFailureMapping(
+			RobotControlDispatchService.CONTROL_PC_CLIENT_EXCEPTION_ERROR_CODE,
+			RequestErrorCode.CONTROL_PC_REQUEST_FAILED
+		);
+	}
+
 	private void stubRequestCreation(
 		Session session,
 		Request newRequest,
@@ -237,6 +311,23 @@ class TabletRequestFacadeTest {
 		when(missionService.hasActiveMission(3001L)).thenReturn(false);
 		when(requestService.createRequest(3001L, 101L)).thenReturn(newRequest);
 		when(chatMessageService.createUserMessage(7001L, 3001L, 101L, utterance)).thenReturn(chatMessage);
+	}
+
+	private void stubEmergencyStopContext(Session session) {
+		when(tabletService.getActiveTablet("TAB-05")).thenReturn(Tablet.create("TAB-05", "HW-TAB-05"));
+		when(bedStationService.getHomeContextByTabletId("TAB-05")).thenReturn(createHomeContext());
+		when(sessionService.findActiveSession("TAB-05")).thenReturn(Optional.ofNullable(session));
+	}
+
+	private void assertEmergencyStopFailureMapping(String dispatchErrorCode, RequestErrorCode expectedErrorCode) {
+		TabletRequestFacade facade = createFacade();
+		stubEmergencyStopContext(createSession());
+		when(robotControlDispatchService.emergencyStop(any(EmergencyStopDispatchCommand.class)))
+			.thenReturn(RobotControlDispatchResult.failure(null, dispatchErrorCode, "failed"));
+
+		assertThatThrownBy(() -> facade.emergencyStop("TAB-05", createPrincipal("TAB-05")))
+			.isInstanceOf(BusinessException.class)
+			.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode()).isEqualTo(expectedErrorCode));
 	}
 
 	private void stubFailRequest(Request newRequest) {
@@ -258,7 +349,8 @@ class TabletRequestFacadeTest {
 			new TabletRequestConverter(),
 			agentHealthClient,
 			agentPlanClient,
-			agentPlanActionService
+			agentPlanActionService,
+			robotControlDispatchService
 		);
 	}
 

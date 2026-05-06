@@ -167,7 +167,6 @@ Agent는 Spring이 실행할 계획만 생성한다. DB 저장, Redis 갱신, �
   "patientId": "number",
   "sessionId": "number",
   "requestId": "number",
-  "missionId": "number|null",
   "metadata": {
     "bedStationId": "number|null",
     "roomCode": "string|null",
@@ -176,6 +175,18 @@ Agent는 Spring이 실행할 계획만 생성한다. DB 저장, Redis 갱신, �
   }
 }
 ```
+
+`robotTaskPayload`에는 `missionId`를 넣지 않는다. Spring은 `DELIVER_OBJECT`, `RETURN_HOME` 실행 시 앞선
+`SAVE_REQUEST_MISSION` 성공 결과의 `resultRefId`를 missionId로 사용한다.
+
+검증 기준:
+
+- `taskType=ROBOT_ACTION`, `intent=DELIVER_OBJECT`이면 `targetObject`, `handoverTargetLocation`,
+  `requestId`, `sessionId`, `patientId`가 필수다.
+- `taskType=ROBOT_ACTION`, `intent=RETURN_HOME`이면 `requestId`, `sessionId`, `patientId`가 필수다.
+  `targetObject`, `handoverTargetLocation`은 없어도 된다.
+- `taskType=DELIVER_OBJECT`, `taskType=RETURN_HOME`처럼 intent 값을 taskType에 넣은 legacy payload는 계약
+  불일치로 실패 처리한다.
 
 ### input json schema: systemControlPayload
 
@@ -198,6 +209,17 @@ Agent는 Spring이 실행할 계획만 생성한다. DB 저장, Redis 갱신, �
   }
 }
 ```
+
+`systemControlPayload`에는 `missionId`를 넣지 않는다. Spring은 `EMERGENCY_STOP` 실행 시 새 Mission을 만들지 않고
+현재 로봇이 수행 중인 active missionId를 조회해 사용한다.
+
+검증 기준:
+
+- `taskType=SYSTEM_CONTROL`
+- `intent=EMERGENCY_STOP`
+- `controlType=EMERGENCY_STOP`
+- `urgency=EMERGENCY`
+- `requestId`, `sessionId`, `patientId` 필수
 
 ### output json schema
 
@@ -222,6 +244,53 @@ Spring은 Agent DTO를 Control PC DTO로 직접 재사용하지 않는다.
 | `systemControlPayload` | `taskType=SYSTEM_CONTROL`, `intent=EMERGENCY_STOP`, `controlType=EMERGENCY_STOP` | `EmergencyStopCommand` |
 
 `robotTaskPayload.taskType`은 항상 `ROBOT_ACTION`이다. `DELIVER_OBJECT`, `RETURN_HOME`은 `robotTaskPayload.intent`에 들어온다. Agent가 `taskType=DELIVER_OBJECT` 또는 `taskType=RETURN_HOME`을 보내면 최신 계약 불일치로 본다.
+
+### missionId 획득 기준
+
+| intent | missionId 기준 | actionPlan |
+| --- | --- | --- |
+| `DELIVER_OBJECT` | 새 Mission 생성 결과 | `SAVE_REQUEST_MISSION` -> `INVOKE_CONTROL_PC` |
+| `RETURN_HOME` | 새 Mission 생성 결과 | `SAVE_REQUEST_MISSION` -> `INVOKE_CONTROL_PC` |
+| `EMERGENCY_STOP` | 현재 active mission 조회 | `INVOKE_CONTROL_PC` |
+
+`DELIVER_OBJECT`, `RETURN_HOME`은 새 로봇 작업이므로 `SAVE_REQUEST_MISSION`으로 Mission을 만들고, 그 결과
+`resultRefId`를 Control PC command의 missionId로 사용한다.
+
+`EMERGENCY_STOP`은 새 작업이 아니라 현재 작업 중단 명령이다. Spring은 다음 순서로 active missionId를 찾는다.
+
+1. Redis `robot_status:{robot_id}` 또는 `tablet_runtime:{tablet_id}`의 active mission 정보
+2. DB `missions`에서 현재 실행 중인 `IN_PROGRESS` mission
+3. 없으면 `ACTIVE_MISSION_NOT_FOUND` 실패 처리
+
+### EMERGENCY_STOP 실행 정책
+
+`EMERGENCY_STOP`은 새 Mission을 생성하지 않는다.
+
+1. 태블릿 기준 현재 연결 로봇을 찾는다.
+2. Redis `robot_status:{robot_id}.current_mission_id` 또는 `tablet_runtime:{tablet_id}.mission_id`를 조회한다.
+3. Redis에 active mission이 없으면 DB `missions`에서 현재 `IN_PROGRESS` mission을 조회한다.
+4. active mission이 없으면 Control PC 호출 없이 실패 처리한다.
+5. active missionId로 `EmergencyStopCommand`를 만들고 Control PC에 전송한다.
+6. 긴급정지 접수 성공 시 기존 Mission을 `CANCELED`로 변경한다.
+7. 기존 Mission의 `failReason`은 `EMERGENCY_STOP_REQUESTED`로 저장한다.
+8. Redis robot runtime 상태를 `STOPPED`로 변경한다.
+9. `robot_action_logs`에 `action_type=EMERGENCY_STOP`과 Control PC 결과를 기록한다.
+10. 이후 `RETURN_HOME`이 완료되어 `robot_status=IDLE`이 되기 전까지 다음 로봇 미션은 허용하지 않는다.
+
+### 완료 판단 기준
+
+`SubmitTask` 또는 `EmergencyStop` 응답의 `success=true`는 명령 접수 성공만 의미한다. 로봇 작업 완료는
+`StreamTaskEvents`의 terminal task status로 판단한다.
+
+Control PC 완료 이벤트 처리 기준:
+
+- `task_status=COMPLETED`: `missions.mission_status=COMPLETED`, runtime robot status `IDLE`
+- `task_status=FAILED`, `HW_ERROR`: `missions.mission_status=FAILED`, runtime robot status `ERROR` 또는 `STOPPED`
+- `task_status=CANCELED`: `missions.mission_status=CANCELED`, runtime robot status `STOPPED`
+- `task_status=SAFETY_STOP`: `missions.mission_status=CANCELED`,
+  `missions.fail_reason=EMERGENCY_STOP_REQUESTED`, runtime robot status `STOPPED`
+- 완료 또는 일반 실패 후 `robot_status:{robot_id}.current_mission_id`는 비운다.
+- `SAFETY_STOP`은 중단된 active mission 표시와 복귀 제어를 위해 `current_mission_id`를 유지할 수 있다.
 
 ### timeout 기준
 
