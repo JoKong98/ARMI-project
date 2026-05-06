@@ -560,14 +560,9 @@ class _SetupTextField extends StatelessWidget {
             icon,
             color: ArmiColors.primary,
           ),
-          labelText: label,
-          hintText: hintText,
-          labelStyle: const TextStyle(
-            color: ArmiColors.textSecondary,
-            fontWeight: FontWeight.w600,
-          ),
-          hintStyle: const TextStyle(
-            color: ArmiColors.textMuted,
+          hintText: label,
+          hintStyle: TextStyle(
+            color: ArmiColors.textMuted.withValues(alpha: 0.45),
             fontWeight: FontWeight.w500,
           ),
         ),

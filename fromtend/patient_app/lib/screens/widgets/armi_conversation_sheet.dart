@@ -413,9 +413,13 @@ class _ArmiConversationSheetState extends State<ArmiConversationSheet> {
     );
   }
 
+  static DateTime _toKst(DateTime time) =>
+      time.toUtc().add(const Duration(hours: 9));
+
   static String _formatTime(DateTime time) {
-    final hour = time.hour.toString().padLeft(2, '0');
-    final minute = time.minute.toString().padLeft(2, '0');
+    final kst = _toKst(time);
+    final hour = kst.hour.toString().padLeft(2, '0');
+    final minute = kst.minute.toString().padLeft(2, '0');
     return '$hour:$minute';
   }
 }
