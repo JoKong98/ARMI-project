@@ -19,7 +19,7 @@ public enum MissionStatus {
 	private final Set<MissionStatus> nextStates = new HashSet<>();
 
 	static {
-		RECEIVED.nextStates.addAll(List.of(AI_PROCESSING, FAILED, CANCELED, POLICY_BLOCKED));
+		RECEIVED.nextStates.addAll(List.of(AI_PROCESSING, READY, FAILED, CANCELED, POLICY_BLOCKED));
 		AI_PROCESSING.nextStates.addAll(List.of(READY, FAILED, CANCELED, FALLBACK, POLICY_BLOCKED));
 		READY.nextStates.addAll(List.of(IN_PROGRESS, FAILED, CANCELED, POLICY_BLOCKED));
 		IN_PROGRESS.nextStates.addAll(List.of(COMPLETED, FAILED, CANCELED, FALLBACK));
