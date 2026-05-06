@@ -44,13 +44,13 @@ class ArmiConversationSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
-      duration: const Duration(milliseconds: 320),
+      duration: const Duration(milliseconds: 640),
       curve: Curves.easeOutCubic,
       builder: (context, progress, child) {
         return Opacity(
           opacity: progress,
           child: Transform.translate(
-            offset: Offset(0, (1 - progress) * 36),
+            offset: Offset(0, (1 - progress) * 72),
             child: child,
           ),
         );
@@ -64,13 +64,13 @@ class ArmiConversationSheet extends StatelessWidget {
           controller: controller,
           initialChildSize: 0.20,
           minChildSize: 0.18,
-          maxChildSize: 0.60,
+          maxChildSize: 0.96,
           snap: true,
-          snapSizes: const [0.20, 0.60],
+          snapSizes: const [0.20, 0.96],
           builder: (context, scrollController) {
             final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
             final horizontalInset =
-                (MediaQuery.sizeOf(context).width * 0.05).clamp(34.0, 72.0);
+                (MediaQuery.sizeOf(context).width * 0.10).clamp(52.0, 120.0);
             return Padding(
               padding: EdgeInsets.fromLTRB(
                 horizontalInset,
@@ -85,12 +85,12 @@ class ArmiConversationSheet extends StatelessWidget {
                   filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.38),
+                      color: Colors.white.withValues(alpha: 0.05),
                       borderRadius: const BorderRadius.vertical(
                         top: Radius.circular(28),
                       ),
                       border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.62),
+                        color: Colors.white.withValues(alpha: 0.84),
                       ),
                       boxShadow: const [
                         BoxShadow(
@@ -105,7 +105,7 @@ class ArmiConversationSheet extends StatelessWidget {
                     slivers: [
                       SliverToBoxAdapter(
                         child: Padding(
-                          padding: const EdgeInsets.fromLTRB(18, 12, 14, 10),
+                          padding: const EdgeInsets.fromLTRB(18, 6, 14, 10),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -121,8 +121,9 @@ class ArmiConversationSheet extends StatelessWidget {
                                   ),
                                 ),
                               ),
-                              const SizedBox(height: 14),
+                              const SizedBox(height: 8),
                               Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   const Expanded(
                                     child: Column(
@@ -132,7 +133,7 @@ class ArmiConversationSheet extends StatelessWidget {
                                         Text(
                                           '대화 모드',
                                           style: TextStyle(
-                                            fontSize: 18,
+                                            fontSize: 33,
                                             fontWeight: FontWeight.w800,
                                             color: ArmiColors.textPrimary,
                                           ),
@@ -141,7 +142,7 @@ class ArmiConversationSheet extends StatelessWidget {
                                         Text(
                                           'ARMI와 나눈 대화를 텍스트로 확인할 수 있어요.',
                                           style: TextStyle(
-                                            fontSize: 12,
+                                            fontSize: 22,
                                             fontWeight: FontWeight.w600,
                                             color: ArmiColors.textSecondary,
                                           ),
@@ -149,11 +150,21 @@ class ArmiConversationSheet extends StatelessWidget {
                                       ],
                                     ),
                                   ),
-                                  IconButton(
+                                  Transform.translate(
+                                    offset: const Offset(0, -10),
+                                    child: IconButton(
+                                    padding: EdgeInsets.zero,
+                                    constraints: const BoxConstraints(
+                                      minWidth: 44,
+                                      minHeight: 44,
+                                    ),
+                                    iconSize: 48,
+                                    splashRadius: 30,
                                     onPressed: onClose,
                                     icon: const Icon(Icons.close_rounded),
                                     color: ArmiColors.textSecondary,
                                     tooltip: '대화 모드 닫기',
+                                  ),
                                   ),
                                 ],
                               ),
@@ -168,7 +179,7 @@ class ArmiConversationSheet extends StatelessWidget {
                             child: Text(
                               '대화를 시작하면 여기에서 텍스트로 확인할 수 있어요.',
                               style: TextStyle(
-                                fontSize: 14,
+                                fontSize: 26,
                                 fontWeight: FontWeight.w600,
                                 color: ArmiColors.textSecondary,
                               ),
@@ -224,7 +235,7 @@ class ArmiConversationSheet extends StatelessWidget {
                                         Text(
                                           message.isUser ? '환자' : 'ARMI',
                                           style: TextStyle(
-                                            fontSize: 11,
+                                            fontSize: 19,
                                             fontWeight: FontWeight.w700,
                                             color: message.isUser
                                                 ? Colors.white70
@@ -235,7 +246,7 @@ class ArmiConversationSheet extends StatelessWidget {
                                         Text(
                                           message.text,
                                           style: TextStyle(
-                                            fontSize: 15,
+                                            fontSize: 27,
                                             fontWeight: FontWeight.w600,
                                             height: 1.42,
                                             color: message.isUser
@@ -247,7 +258,7 @@ class ArmiConversationSheet extends StatelessWidget {
                                         Text(
                                           _formatTime(message.createdAt),
                                           style: TextStyle(
-                                            fontSize: 11,
+                                            fontSize: 19,
                                             fontWeight: FontWeight.w600,
                                             color: message.isUser
                                                 ? Colors.white70
@@ -297,8 +308,12 @@ class ArmiConversationSheet extends StatelessWidget {
                                                 TextInputAction.send,
                                             onSubmitted: (_) =>
                                                 onSubmitDirectInput(),
-                                            decoration: const InputDecoration(
+                                            decoration: InputDecoration(
                                               hintText: '필요한 내용을 직접 입력해 주세요.',
+                                              hintStyle: const TextStyle(
+                                                fontSize: 22,
+                                                fontWeight: FontWeight.w600,
+                                              ),
                                               border: InputBorder.none,
                                               contentPadding:
                                                   EdgeInsets.symmetric(
@@ -323,7 +338,7 @@ class ArmiConversationSheet extends StatelessWidget {
                                         child: const Text(
                                           '전송',
                                           style: TextStyle(
-                                            fontSize: 15,
+                                            fontSize: 22,
                                             fontWeight: FontWeight.w800,
                                           ),
                                         ),

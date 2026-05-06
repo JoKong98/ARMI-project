@@ -161,6 +161,7 @@ class _PatientTesseractHomeScreenState
   bool _isWakeWordHandling = false;
   bool _isConversationMode = false;
   bool _isEnteringConversationMode = false;
+  bool _isConversationSheetSnapping = false;
   _ConversationPanelState _conversationPanelState =
       _ConversationPanelState.collapsed;
   final List<ArmiConversationMessage> _conversationMessages = [];
@@ -306,7 +307,7 @@ class _PatientTesseractHomeScreenState
     }
 
     if (animated) {
-      await Future<void>.delayed(const Duration(milliseconds: 220));
+      await Future<void>.delayed(const Duration(milliseconds: 440));
     }
 
     _isEnteringConversationMode = false;
@@ -318,7 +319,7 @@ class _PatientTesseractHomeScreenState
     if (_conversationSheetController.isAttached) {
       await _conversationSheetController.animateTo(
         0.26,
-        duration: const Duration(milliseconds: 260),
+        duration: const Duration(milliseconds: 520),
         curve: Curves.easeOutCubic,
       );
     }
@@ -331,7 +332,7 @@ class _PatientTesseractHomeScreenState
     }
 
     if (animated) {
-      await Future<void>.delayed(const Duration(milliseconds: 220));
+      await Future<void>.delayed(const Duration(milliseconds: 440));
     }
 
     await _resetHome();
@@ -359,7 +360,59 @@ class _PatientTesseractHomeScreenState
     await _openDirectInput();
   }
 
+  Future<void> _handleRailAction(_QuickAction action) async {
+    if (_isConversationMode) {
+      await _exitConversationMode(animated: false);
+    }
+    await _openAction(action);
+  }
+
   void _onConversationSheetDragChanged(double extent) {
+    if (_isConversationSheetSnapping ||
+        !_conversationSheetController.isAttached) {
+      return;
+    }
+
+    if (_conversationPanelState == _ConversationPanelState.collapsed &&
+        extent > 0.28) {
+      _isConversationSheetSnapping = true;
+      setState(() {
+        _conversationPanelState = _ConversationPanelState.expanded;
+      });
+      unawaited(
+        _conversationSheetController
+            .animateTo(
+              0.96,
+              duration: const Duration(milliseconds: 260),
+              curve: Curves.easeOutCubic,
+            )
+            .whenComplete(() {
+              _isConversationSheetSnapping = false;
+            }),
+      );
+      return;
+    }
+
+    if (_conversationPanelState == _ConversationPanelState.expanded &&
+        extent < 0.88) {
+      _isConversationSheetSnapping = true;
+      setState(() {
+        _conversationPanelState = _ConversationPanelState.collapsed;
+      });
+      unawaited(
+        _conversationSheetController
+            .animateTo(
+              0.20,
+              duration: const Duration(milliseconds: 260),
+              curve: Curves.easeOutCubic,
+            )
+            .whenComplete(() {
+              _isConversationSheetSnapping = false;
+            }),
+      );
+      return;
+    }
+
     final nextState = extent >= 0.5
         ? _ConversationPanelState.expanded
         : _ConversationPanelState.collapsed;
@@ -555,7 +608,7 @@ class _PatientTesseractHomeScreenState
     if (_conversationSheetController.isAttached) {
       await _conversationSheetController.animateTo(
         0.34,
-        duration: const Duration(milliseconds: 260),
+        duration: const Duration(milliseconds: 520),
         curve: Curves.easeOutCubic,
       );
     }
@@ -925,7 +978,7 @@ class _PatientTesseractHomeScreenState
     required Color accent,
   }) {
     return GestureDetector(
-      onTap: () => _openAction(action),
+      onTap: () => unawaited(_handleRailAction(action)),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
         curve: Curves.easeOutCubic,
@@ -1054,7 +1107,7 @@ class _PatientTesseractHomeScreenState
     required Color accent,
   }) {
     return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 320),
+      duration: const Duration(milliseconds: 640),
       switchInCurve: Curves.easeOutCubic,
       switchOutCurve: Curves.easeInCubic,
       transitionBuilder: (child, animation) => FadeTransition(
@@ -1637,11 +1690,19 @@ class _PatientTesseractHomeScreenState
                   borderRadius: BorderRadius.circular(36),
                   child: Stack(
                     children: [
+                      Positioned.fill(
+                        child: Image.asset(
+                          'assets/images/armi_hud_background.png',
+                          fit: BoxFit.cover,
+                          alignment: Alignment.center,
+                          filterQuality: FilterQuality.high,
+                        ),
+                      ),
                       // ── 1. Full-screen HUD background ───────────────────
                       // ArmiHudBackground 자체 애니메이션; accent + ring 중심만 전달
                       Positioned.fill(
                         child: AnimatedSlide(
-                          duration: const Duration(milliseconds: 340),
+                          duration: const Duration(milliseconds: 680),
                           curve: Curves.easeOutCubic,
                           offset: stageOffset,
                           child: ArmiHudBackground(
@@ -1717,7 +1778,7 @@ class _PatientTesseractHomeScreenState
 
                       // ── 3. Tesseract avatar — fixed, never moves ─────────
                       AnimatedPositioned(
-                        duration: const Duration(milliseconds: 340),
+                        duration: const Duration(milliseconds: 680),
                         curve: Curves.easeOutCubic,
                         left: _isConversationMode
                             ? conversationAvatarLeft
@@ -1741,11 +1802,11 @@ class _PatientTesseractHomeScreenState
                         width: railWidth,
                         height: railHeight,
                         child: AnimatedSlide(
-                          duration: const Duration(milliseconds: 340),
+                          duration: const Duration(milliseconds: 680),
                           curve: Curves.easeOutCubic,
                           offset: foregroundOffset,
                           child: AnimatedOpacity(
-                            duration: const Duration(milliseconds: 260),
+                            duration: const Duration(milliseconds: 520),
                             opacity: railOpacity,
                             child: _leftNavigationRail(
                               railWidth: railWidth,
@@ -1765,15 +1826,15 @@ class _PatientTesseractHomeScreenState
                         width: leftPanelWidth,
                         height: leftPanelHeight,
                         child: AnimatedSlide(
-                          duration: const Duration(milliseconds: 340),
+                          duration: const Duration(milliseconds: 680),
                           curve: Curves.easeOutCubic,
                           offset: cardOffset,
                           child: AnimatedScale(
-                            duration: const Duration(milliseconds: 340),
+                            duration: const Duration(milliseconds: 680),
                             curve: Curves.easeOutCubic,
                             scale: cardScale,
                             child: AnimatedOpacity(
-                              duration: const Duration(milliseconds: 260),
+                              duration: const Duration(milliseconds: 520),
                               opacity: cardOpacity,
                               child: _buildLeftPanel(
                                 titleSize: titleSize,
@@ -1795,7 +1856,7 @@ class _PatientTesseractHomeScreenState
                         left: 28,
                         top: 26,
                         child: AnimatedSlide(
-                          duration: const Duration(milliseconds: 340),
+                          duration: const Duration(milliseconds: 680),
                           curve: Curves.easeOutCubic,
                           offset: foregroundOffset,
                           child: _HeaderLeft(
