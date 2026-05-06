@@ -20,6 +20,8 @@
 
 Spring Boot가 환자의 최신 발화와 최소 식별 정보를 FastAPI Agent에 전달하면, Agent는 발화를 분석하여 환자 응답 문구와 Spring Boot가 실행할 `actionPlan`, `payload`를 반환한다. 본 API는 실행 API가 아니라 계획 생성 API다.
 
+Agent는 직접 DB 저장, Mission 생성, 간호사 호출 생성, Control PC gRPC 호출, Redis 갱신, WebSocket 이벤트 발행을 수행하지 않는다. 실제 실행은 Spring Boot가 담당한다.
+
 | 구분 | 책임 |
 | --- | --- |
 | Agent | 발화 분석, 의도 분류, 응답 생성, `actionPlan` / `payload` 생성 |
@@ -75,6 +77,11 @@ Spring Boot가 환자의 최신 발화와 최소 식별 정보를 FastAPI Agent�
 | `utterance` | String | 조건부 | `VOICE`, `TEXT`, `TOUCH`일 때 필수 |
 | `quickActionCode` | String | 조건부 | `inputType=QUICK_BUTTON`일 때 필수 |
 | `metadata` | Object | X | 병상, 병실, 디바이스 등 보조 정보 |
+| `metadata.bedStationId` | Long | X | 병상 스테이션 식별값. DB `bed_stations.bed_station_id` |
+| `metadata.roomCode` | String | X | 병실 코드 |
+| `metadata.bedNumber` | String | X | 병상 번호 |
+| `metadata.deviceId` | String | X | 요청 발생 디바이스 식별값 |
+| `metadata.requestedAt` | String(DateTime) | X | 요청 발생 시각 |
 
 ### Request 작성 기준
 
@@ -206,6 +213,41 @@ Mission ID 기준:
 }
 ```
 
+### Response Field
+
+| 필드 | 타입 | 필수 | 설명 |
+| --- | --- | --- | --- |
+| `success` | Boolean | O | API 처리 성공 여부 |
+| `data` | Object | O | Agent plan 결과 본문 |
+| `data.requestId` | Long | O | 요청 식별값 |
+| `data.traceId` | String | X | Agent 호출 추적용 ID |
+| `data.sessionId` | Long | O | 세션 식별값 |
+| `data.patientId` | Long | O | 환자 식별값 |
+| `data.agentState` | String | O | Agent 처리 상태. `SUCCESS`, `FALLBACK`, `POLICY_BLOCKED`, `ERROR`, `PARTIAL_SUCCESS` |
+| `data.taskType` | String | O | Spring 실행 분기 기준 |
+| `data.intent` | String | O | 세부 의도 |
+| `data.intentConfidence` | Number | O | 의도 판단 신뢰도 |
+| `data.urgency` | String | O | 긴급도. `NORMAL`, `HIGH`, `EMERGENCY` |
+| `data.problemDefinition` | String | O | Agent가 정의한 요청 의미 |
+| `data.replaceActiveRobotMission` | Boolean | O | 활성 로봇 Mission 대체 필요 여부 |
+| `data.requiresConfirmation` | Boolean | O | 사용자 확인 필요 여부 |
+| `data.confirmationQuestion` | String/null | X | 사용자 확인이 필요할 때 표시할 질문 |
+| `data.responseText` | String | O | 환자에게 전달할 응답 문구 |
+| `data.actionPlan` | Array | O | Spring이 실행할 action 목록. 실행할 action이 없으면 빈 배열 |
+| `data.payload` | Object | O | action 실행에 필요한 payload 묶음 |
+| `data.payload.robotTaskPayload` | Object/null | X | 로봇 작업 요청 payload |
+| `data.payload.requestRecordPayload` | Object/null | X | request/mission 저장 payload |
+| `data.payload.staffPayload` | Object/null | X | 의료진 전달사항 저장 payload |
+| `data.payload.nurseCallPayload` | Object/null | X | 간호사 호출 payload |
+| `data.payload.systemControlPayload` | Object/null | X | 긴급 정지 등 시스템 제어 payload |
+| `data.loopMeta` | Object | O | Agent 처리 메타정보 |
+| `data.loopMeta.loopCount` | Number | O | Agent 내부 처리 loop 횟수 |
+| `data.loopMeta.usedTools` | Array | O | Agent가 사용한 Tool 목록 |
+| `data.loopMeta.finalReason` | String | O | 최종 판단 이유 |
+| `data.loopMeta.elapsedMs` | Number | O | Agent 처리 소요 시간 |
+| `data.error` | Object/null | X | Agent 처리 중 발생한 오류 정보 |
+| `error` | Object/null | X | API 자체 오류 정보 |
+
 ## ActionPlan Schema
 
 ```json
@@ -225,6 +267,23 @@ Mission ID 기준:
   "auditLogRequired": true
 }
 ```
+
+### ActionPlan Field
+
+| 필드 | 타입 | 필수 | 설명 |
+| --- | --- | --- | --- |
+| `actionId` | String | O | action 식별자 |
+| `actionType` | String | O | Spring이 실행할 action |
+| `actionCategory` | String | O | `COMMAND`, `SAVE`, `EVENT` |
+| `executionMode` | String | O | `SYNC`, `ASYNC` |
+| `payloadRef` | String | O | 참조할 payload key |
+| `required` | Boolean | O | 필수 실행 여부 |
+| `timeoutMs` | Number | O | 실행 timeout |
+| `retryPolicy` | Object | O | 재시도 정책 |
+| `retryPolicy.retryable` | Boolean | O | 재시도 가능 여부 |
+| `retryPolicy.maxRetry` | Number | O | 최대 재시도 횟수 |
+| `idempotencyKey` | String | O | 중복 실행 방지 key |
+| `auditLogRequired` | Boolean | O | 감사 로그 필요 여부 |
 
 ### actionType
 
@@ -317,6 +376,19 @@ Mission ID 기준:
 }
 ```
 
+| 필드 | 타입 | 필수 | 설명 |
+| --- | --- | --- | --- |
+| `taskType` | String | O | 요청 유형. 로봇 작업이면 `ROBOT_ACTION` |
+| `intent` | String | O | 세부 의도. `DELIVER_OBJECT`, `RETURN_HOME` 등 |
+| `missionType` | String/null | 조건부 | 생성할 Mission 유형. 로봇 Mission 생성 시 필수 |
+| `originalUtterance` | String | O | 환자 원문 발화 |
+| `normalizedTargetObject` | String/null | 조건부 | 정규화된 요청 물품명. `DELIVER_OBJECT`이면 필수 |
+| `urgency` | String | O | 긴급도 |
+| `patientId` | Long | O | 환자 식별값 |
+| `sessionId` | Long | O | 세션 식별값 |
+| `requestId` | Long | O | 요청 식별값 |
+| `metadata` | Object | X | 보조 메타데이터 |
+
 ### staffPayload
 
 ```json
@@ -343,6 +415,23 @@ Mission ID 기준:
 }
 ```
 
+| 필드 | 타입 | 필수 | 설명 |
+| --- | --- | --- | --- |
+| `taskType` | String | O | 항상 `STAFF_MESSAGE` |
+| `intent` | String | O | 항상 `SAVE_STAFF_MESSAGE` |
+| `messageType` | String | O | 의료진 전달 메시지 유형 |
+| `category` | String | X | 세부 분류 |
+| `rawText` | String | O | 원문 발화 |
+| `content` | String | O | 의료진에게 전달할 정리된 내용 |
+| `bodyPart` | String/null | X | 신체 부위 관련 문의일 경우 부위 |
+| `urgency` | String | O | 긴급도 |
+| `originalUtterance` | String | O | 환자 원문 발화 |
+| `targetRole` | String | O | 전달 대상 역할 |
+| `patientId` | Long | O | 환자 식별값 |
+| `sessionId` | Long | O | 세션 식별값 |
+| `requestId` | Long | O | 요청 식별값 |
+| `metadata` | Object | X | 보조 메타데이터 |
+
 ### nurseCallPayload
 
 ```json
@@ -365,6 +454,19 @@ Mission ID 기준:
 }
 ```
 
+| 필드 | 타입 | 필수 | 설명 |
+| --- | --- | --- | --- |
+| `taskType` | String | O | 항상 `NURSE_CALL` |
+| `intent` | String | O | 항상 `CALL_NURSE` |
+| `callType` | String | O | 호출 유형 |
+| `reason` | String | O | 호출 사유 |
+| `urgency` | String | O | 긴급도 |
+| `originalUtterance` | String | O | 환자 원문 발화 |
+| `patientId` | Long | O | 환자 식별값 |
+| `sessionId` | Long | O | 세션 식별값 |
+| `requestId` | Long | O | 요청 식별값 |
+| `metadata` | Object | X | 보조 메타데이터 |
+
 ### systemControlPayload
 
 ```json
@@ -386,6 +488,19 @@ Mission ID 기준:
   }
 }
 ```
+
+| 필드 | 타입 | 필수 | 설명 |
+| --- | --- | --- | --- |
+| `taskType` | String | O | 항상 `SYSTEM_CONTROL` |
+| `intent` | String | O | 항상 `EMERGENCY_STOP` |
+| `controlType` | String | O | 항상 `EMERGENCY_STOP` |
+| `reason` | String | O | 긴급 정지 사유 |
+| `urgency` | String | O | 항상 `EMERGENCY` |
+| `originalUtterance` | String | O | 환자 원문 발화 |
+| `patientId` | Long | O | 환자 식별값 |
+| `sessionId` | Long | O | 세션 식별값 |
+| `requestId` | Long | O | 요청 식별값 |
+| `metadata` | Object | X | 보조 메타데이터 |
 
 `systemControlPayload`는 missionId를 포함하지 않는다. `EMERGENCY_STOP`은 새 Mission을 만들지 않고 Spring이
 현재 active mission을 조회해 `EmergencyStopCommand.missionId`로 사용한다.
@@ -472,18 +587,60 @@ Control PC에 긴급정지 명령을 전송하고, 성공 시 기존 active Miss
 | `SAVE_STAFF_MESSAGE` | 의료진 전달 메시지 저장 |
 | `UNKNOWN` | 의도 불명 |
 
+## API 1 에러 코드
+
+| Status | Code | Message |
+| --- | --- | --- |
+| 400 | `INVALID_PLAN_REQUEST` | Agent plan 요청 형식이 올바르지 않습니다. |
+| 400 | `EMPTY_UTTERANCE` | 분석할 사용자 발화가 비어 있습니다. |
+| 401 | `INVALID_INTERNAL_TOKEN` | 내부 인증 토큰이 유효하지 않습니다. |
+| 409 | `INVALID_REQUEST_CONTEXT` | 요청 문맥과 세션/환자 정보가 일치하지 않습니다. |
+| 409 | `ACTIVE_MISSION_CONFLICT` | 현재 활성 Mission과 새 요청이 충돌합니다. |
+| 422 | `LOW_INTENT_CONFIDENCE` | 의도 판단 신뢰도가 기준보다 낮습니다. |
+| 422 | `PLAN_GENERATION_FAILED` | 계획 생성에 실패했습니다. |
+| 422 | `PAYLOAD_BUILD_FAILED` | Spring 실행용 payload 생성에 실패했습니다. |
+| 422 | `UNSUPPORTED_INPUT_TYPE` | 지원하지 않는 입력 유형입니다. |
+| 422 | `POLICY_BLOCKED` | 서비스 정책상 수행할 수 없습니다. |
+| 503 | `AGENT_UNAVAILABLE` | Agent 서비스를 사용할 수 없습니다. |
+| 504 | `AGENT_TIMEOUT` | Agent 응답 시간이 초과되었습니다. |
+
 ## API 2. Agent Context Tool 조회
+
+### 기본 정보
 
 | 항목 | 내용 |
 | --- | --- |
+| API 명 | Agent 문맥 조회 Tool |
+| CQRS Type | Query |
+| Request Type | `@RequestBody`, Internal Header |
 | HTTP Method | `POST` |
 | End Point | `/internal/api/v1/agent-tools/context` |
+| Request DTO | `AgentContextToolReqDto` |
+| Response DTO | `AgentContextToolResDto` |
 | 호출 주체 | FastAPI Agent |
 | 처리 주체 | Spring Boot |
 | 처리 방식 | 동기 처리 |
 | 외부 노출 여부 | 외부 클라이언트에 노출하지 않음 |
 
 Agent가 발화 분석 중 이전 대화 이력, 활성 Mission, 활성 간호사 호출, 태블릿 런타임 상태가 필요하다고 판단한 경우 Spring Boot에 문맥 정보를 조회하는 read-only Tool API다. Runtime Tool은 `actionPlan`에 포함하지 않는다.
+
+Spring Boot는 Tool 사용 여부를 판단하지 않는다. Agent가 요청한 옵션에 맞춰 조회 가능한 문맥 데이터를 반환한다.
+
+현재 처리 중인 최신 발화는 `/internal/api/v1/agent/plan` Request로 이미 전달되므로, 본 API는 이미 저장된 이전 대화/상태 조회용이다.
+
+### Headers
+
+```json
+{
+  "X-Internal-Token": "{internal_token}",
+  "Content-Type": "application/json"
+}
+```
+
+| Header | 필수 | 설명 |
+| --- | --- | --- |
+| `X-Internal-Token` | O | Spring Boot와 FastAPI Agent 간 내부 인증 토큰 |
+| `Content-Type` | O | `application/json` |
 
 ### Request Body
 
@@ -501,6 +658,20 @@ Agent가 발화 분석 중 이전 대화 이력, 활성 Mission, 활성 간호�
 }
 ```
 
+### Request Field
+
+| 필드 | 타입 | 필수 | 설명 |
+| --- | --- | --- | --- |
+| `requestId` | Long | O | 현재 처리 중인 요청 식별값 |
+| `sessionId` | Long | O | 현재 대화 세션 식별값 |
+| `tabletId` | String | O | 요청 발생 태블릿 식별값 |
+| `patientId` | Long | O | 환자 식별값 |
+| `contextWindowSize` | Integer | X | 조회할 최근 대화 개수. 기본값 5, 최대 10 권장 |
+| `includeConversationHistory` | Boolean | X | 최근 대화 이력 포함 여부 |
+| `includeActiveMission` | Boolean | X | 활성 Mission 요약 포함 여부 |
+| `includeActiveNurseCall` | Boolean | X | 활성 간호사 호출 정보 포함 여부 |
+| `includeTabletRuntime` | Boolean | X | 태블릿 런타임 상태 포함 여부 |
+
 ### Response Body
 
 ```json
@@ -516,6 +687,11 @@ Agent가 발화 분석 중 이전 대화 이력, 활성 Mission, 활성 간호�
         "speaker": "USER",
         "text": "물 좀 가져다줘",
         "createdAt": "2026-04-24T10:29:10+09:00"
+      },
+      {
+        "speaker": "AI",
+        "text": "네, 물을 가져다드릴게요.",
+        "createdAt": "2026-04-24T10:29:12+09:00"
       }
     ],
     "activeMission": {
@@ -545,18 +721,124 @@ Agent가 발화 분석 중 이전 대화 이력, 활성 Mission, 활성 간호�
 }
 ```
 
+### Response Field
+
+| 필드 | 타입 | 설명 |
+| --- | --- | --- |
+| `success` | Boolean | 조회 성공 여부 |
+| `data.requestId` | Long | 요청 식별값 |
+| `data.sessionId` | Long | 세션 식별값 |
+| `data.tabletId` | String | 태블릿 식별값 |
+| `data.patientId` | Long | 환자 식별값 |
+| `data.conversationHistory` | Array | 최근 완료된 대화 이력 |
+| `data.conversationHistory[].speaker` | String | 발화 주체. `USER`, `AI` |
+| `data.conversationHistory[].text` | String | 대화 내용 |
+| `data.conversationHistory[].createdAt` | String(DateTime) | 대화 시각 |
+| `data.activeMission` | Object | 활성 Mission 요약 |
+| `data.activeMission.hasActiveMission` | Boolean | 활성 Mission 존재 여부 |
+| `data.activeMission.missionId` | Long/null | 활성 Mission 식별값 |
+| `data.activeMission.taskType` | String/null | Mission 작업 유형 |
+| `data.activeMission.intent` | String/null | Mission 의도 |
+| `data.activeMission.missionStatus` | String/null | Mission 상태 |
+| `data.activeMission.requestedTarget` | String/null | 요청 대상 |
+| `data.activeNurseCall` | Object | 활성 간호사 호출 요약 |
+| `data.activeNurseCall.hasActiveNurseCall` | Boolean | 활성 간호사 호출 존재 여부 |
+| `data.activeNurseCall.nurseCallId` | Long/null | 활성 간호사 호출 식별값 |
+| `data.activeNurseCall.nurseCallStatus` | String/null | 간호사 호출 상태 |
+| `data.activeNurseCall.priority` | String/null | 호출 우선순위 |
+| `data.tabletRuntime` | Object | 태블릿 런타임 상태 |
+| `data.tabletRuntime.hasActiveSession` | Boolean | 활성 세션 존재 여부 |
+| `data.tabletRuntime.hasActiveMission` | Boolean | 활성 Mission 존재 여부 |
+| `data.tabletRuntime.hasActiveNurseCall` | Boolean | 활성 간호사 호출 존재 여부 |
+| `data.tabletRuntime.robotId` | String/null | 연결 로봇 식별값 |
+| `data.tabletRuntime.bedStationId` | Long/null | 병상 스테이션 식별값 |
+| `data.tabletRuntime.updatedAt` | String(DateTime) | 런타임 상태 갱신 시각 |
+| `error` | Object/null | 오류 정보 |
+
+### 상태값 기준
+
+#### speaker
+
+| 값 | 설명 |
+| --- | --- |
+| `USER` | 환자 발화 |
+| `AI` | Agent 응답 |
+
+#### missionStatus
+
+| 값 | 설명 |
+| --- | --- |
+| `READY` | Mission 실행 준비 |
+| `IN_PROGRESS` | Mission 진행 중 |
+| `COMPLETED` | Mission 완료 |
+| `FAILED` | Mission 실패 |
+| `CANCELED` | Mission 취소 |
+| `FALLBACK` | 대체 응답 처리 |
+| `POLICY_BLOCKED` | 정책상 차단 |
+
+#### nurseCallStatus
+
+| 값 | 설명 |
+| --- | --- |
+| `PENDING` | 호출 접수 |
+| `IN_PROGRESS` | 의료진 확인 또는 처리 중 |
+| `RESOLVED` | 처리 완료 |
+| `CANCELED` | 호출 취소 |
+
+### 에러 코드
+
+| Status | Code | Message |
+| --- | --- | --- |
+| 400 | `INVALID_CONTEXT_TOOL_REQUEST` | 문맥 조회 요청 형식이 올바르지 않습니다. |
+| 401 | `INVALID_INTERNAL_TOKEN` | 내부 인증 토큰이 유효하지 않습니다. |
+| 403 | `CONTEXT_ACCESS_DENIED` | 해당 세션 또는 환자 문맥에 접근할 수 없습니다. |
+| 404 | `SESSION_NOT_FOUND` | 세션을 찾을 수 없습니다. |
+| 404 | `PATIENT_NOT_FOUND` | 환자를 찾을 수 없습니다. |
+| 503 | `CONTEXT_UNAVAILABLE` | 문맥 정보를 조회할 수 없습니다. |
+
 ## API 3. Agent Object Policy Tool 조회
+
+### 기본 정보
 
 | 항목 | 내용 |
 | --- | --- |
+| API 명 | Agent 물품 정책 조회 Tool |
+| CQRS Type | Query |
+| Request Type | `@RequestBody`, Internal Header |
 | HTTP Method | `POST` |
 | End Point | `/internal/api/v1/agent-tools/object-policy` |
+| Request DTO | `AgentObjectPolicyToolReqDto` |
+| Response DTO | `AgentObjectPolicyToolResDto` |
 | 호출 주체 | FastAPI Agent |
 | 처리 주체 | Spring Boot |
 | 처리 방식 | 동기 처리 |
 | 외부 노출 여부 | 외부 클라이언트에 노출하지 않음 |
 
 Agent가 물품 전달 요청을 분석하는 과정에서 후보 물품이 로봇 전달 가능 대상인지 확인하기 위해 Spring Boot에 물품 정책을 조회하는 read-only Tool API다.
+
+Spring Boot는 Agent가 전달한 후보 물품명을 기준으로 허용 물품, 제한 물품, 차단 물품 여부를 조회해 반환한다.
+
+최종 의도 판단, 응답 문구 생성, `actionPlan` 생성 여부는 Agent가 결정한다.
+
+| 구분 | 책임 |
+| --- | --- |
+| Agent | 후보 물품 추출, Tool 호출 여부 판단, 최종 응답/계획 생성 |
+| Spring Boot | 물품 정책 조회 및 결과 반환 |
+| DB/정책 저장소 | 허용 물품, 제한 물품, 위험 물품, 별칭 정보 관리 |
+
+### Headers
+
+```json
+{
+  "X-Internal-Token": "{internal_token}",
+  "Content-Type": "application/json"
+}
+```
+
+| Header | 필수 | 설명 |
+| --- | --- | --- |
+| `X-Internal-Token` | O | Spring Boot와 FastAPI Agent 간 내부 인증 토큰 |
+| `Content-Type` | O | `application/json` |
 
 ### Request Body
 
@@ -574,6 +856,30 @@ Agent가 물품 전달 요청을 분석하는 과정에서 후보 물품이 로�
   }
 }
 ```
+
+### Request Field
+
+| 필드 | 타입 | 필수 | 설명 |
+| --- | --- | --- | --- |
+| `requestId` | Long | O | 현재 처리 중인 요청 식별값 |
+| `sessionId` | Long | O | 현재 대화 세션 식별값 |
+| `tabletId` | String | O | 요청 발생 태블릿 식별값 |
+| `patientId` | Long | O | 환자 식별값 |
+| `candidateObject` | String | O | Agent가 발화에서 추출한 후보 물품명 |
+| `metadata` | Object | X | 병상/병실 등 보조 정보 |
+| `metadata.bedStationId` | Long | X | 병상 스테이션 식별값 |
+| `metadata.roomCode` | String | X | 병실 코드 |
+| `metadata.bedNumber` | String | X | 병상 번호 |
+
+### Request 작성 기준
+
+| 항목 | 기준 |
+| --- | --- |
+| `candidateObject` | 비어 있으면 안 됨 |
+| `requestId` | 현재 Agent가 처리 중인 요청 ID |
+| `sessionId`, `tabletId`, `patientId` | 요청 문맥 검증용 |
+| `metadata` | 정책 조회 보조 정보로 사용 가능 |
+| Tool 사용 여부 | Agent 내부 판단. Spring Boot는 판단하지 않음 |
 
 ### Response Body: 허용 물품
 
@@ -599,6 +905,30 @@ Agent가 물품 전달 요청을 분석하는 과정에서 후보 물품이 로�
 }
 ```
 
+### Response Body: 차단 물품
+
+```json
+{
+  "success": true,
+  "data": {
+    "requestId": 7002,
+    "policyVersion": "OBJ-POLICY-v1",
+    "candidateObject": "약",
+    "matchedObject": {
+      "objectId": "OBJ-999",
+      "displayName": "약",
+      "matchedAlias": "약",
+      "category": "MEDICATION",
+      "policy": "BLOCKED",
+      "handoverAllowed": false,
+      "maxWeightGram": null,
+      "blockReason": "MEDICATION_DELIVERY_NOT_ALLOWED"
+    }
+  },
+  "error": null
+}
+```
+
 ### Response Body: 미등록 물품
 
 ```json
@@ -617,7 +947,28 @@ Agent가 물품 전달 요청을 분석하는 과정에서 후보 물품이 로�
 }
 ```
 
-### policy
+### Response Field
+
+| 필드 | 타입 | 설명 |
+| --- | --- | --- |
+| `success` | Boolean | 조회 성공 여부 |
+| `data.requestId` | Long | 요청 식별값 |
+| `data.policyVersion` | String | 물품 정책 버전 |
+| `data.candidateObject` | String | Agent가 전달한 후보 물품명 |
+| `data.matchedObject` | Object/null | 매칭된 물품 정보 |
+| `data.matchedObject.objectId` | String | 물품 정책 식별값 |
+| `data.matchedObject.displayName` | String | 표준 물품명 |
+| `data.matchedObject.matchedAlias` | String | 매칭된 별칭 |
+| `data.matchedObject.category` | String | 물품 카테고리 |
+| `data.matchedObject.policy` | String | 물품 정책 결과 |
+| `data.matchedObject.handoverAllowed` | Boolean | 로봇 전달 허용 여부 |
+| `data.matchedObject.maxWeightGram` | Integer/null | 허용 최대 무게 |
+| `data.matchedObject.blockReason` | String/null | 차단 사유 |
+| `error` | Object/null | 오류 정보 |
+
+### 상태값 기준
+
+#### policy
 
 | 값 | 설명 |
 | --- | --- |
@@ -626,19 +977,35 @@ Agent가 물품 전달 요청을 분석하는 과정에서 후보 물품이 로�
 | `RESTRICTED` | 조건부 제한 |
 | `UNKNOWN` | 판단 불가 또는 미등록 |
 
-## 에러 코드
+#### category
+
+| 값 | 설명 |
+| --- | --- |
+| `PERSONAL_ITEM` | 개인 물품 |
+| `DAILY_ITEM` | 일상 물품 |
+| `FOOD_OR_DRINK` | 음식/음료 |
+| `MEDICATION` | 약품 |
+| `SHARP_OBJECT` | 날카로운 물품 |
+| `HEAVY_OBJECT` | 무거운 물품 |
+| `UNKNOWN` | 미분류 |
+
+#### blockReason
+
+| 값 | 설명 |
+| --- | --- |
+| `MEDICATION_DELIVERY_NOT_ALLOWED` | 약품 전달 불가 |
+| `SHARP_OBJECT_NOT_ALLOWED` | 날카로운 물품 전달 불가 |
+| `WEIGHT_LIMIT_EXCEEDED` | 허용 무게 초과 |
+| `OBJECT_NOT_REGISTERED` | 등록되지 않은 물품 |
+| `HANDOVER_NOT_ALLOWED` | 로봇 전달 조건 불충족 |
+
+### 에러 코드
 
 | Status | Code | Message |
 | --- | --- | --- |
-| 400 | `INVALID_PLAN_REQUEST` | Agent plan 요청 형식이 올바르지 않습니다. |
-| 400 | `EMPTY_UTTERANCE` | 분석할 사용자 발화가 비어 있습니다. |
+| 400 | `INVALID_OBJECT_POLICY_REQUEST` | 물품 정책 조회 요청 형식이 올바르지 않습니다. |
+| 400 | `EMPTY_CANDIDATE_OBJECT` | 후보 물품명이 비어 있습니다. |
 | 401 | `INVALID_INTERNAL_TOKEN` | 내부 인증 토큰이 유효하지 않습니다. |
-| 409 | `INVALID_REQUEST_CONTEXT` | 요청 문맥과 세션/환자 정보가 일치하지 않습니다. |
-| 409 | `ACTIVE_MISSION_CONFLICT` | 현재 활성 Mission과 새 요청이 충돌합니다. |
-| 422 | `LOW_INTENT_CONFIDENCE` | 의도 판단 신뢰도가 기준보다 낮습니다. |
-| 422 | `PLAN_GENERATION_FAILED` | 계획 생성에 실패했습니다. |
-| 422 | `PAYLOAD_BUILD_FAILED` | Spring 실행용 payload 생성에 실패했습니다. |
-| 422 | `UNSUPPORTED_INPUT_TYPE` | 지원하지 않는 입력 유형입니다. |
-| 422 | `POLICY_BLOCKED` | 서비스 정책상 수행할 수 없습니다. |
-| 503 | `AGENT_UNAVAILABLE` | Agent 서비스를 사용할 수 없습니다. |
-| 504 | `AGENT_TIMEOUT` | Agent 응답 시간이 초과되었습니다. |
+| 403 | `OBJECT_POLICY_ACCESS_DENIED` | 물품 정책 조회 권한이 없습니다. |
+| 404 | `OBJECT_NOT_REGISTERED` | 등록되지 않은 물품입니다. |
+| 503 | `OBJECT_POLICY_UNAVAILABLE` | 물품 정책을 조회할 수 없습니다. |

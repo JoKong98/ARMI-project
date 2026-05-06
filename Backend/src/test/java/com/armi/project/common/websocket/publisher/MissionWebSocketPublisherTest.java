@@ -12,11 +12,13 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 
 import com.armi.project.common.websocket.dto.WebSocketEvent;
+import com.armi.project.common.websocket.dto.payload.MissionCanceledEventPayload;
 import com.armi.project.common.websocket.dto.payload.MissionCompletedEventPayload;
 import com.armi.project.common.websocket.dto.payload.MissionFailedEventPayload;
 import com.armi.project.common.websocket.dto.payload.MissionProgressEventPayload;
 import com.armi.project.common.websocket.dto.payload.SafetyStopEventPayload;
 import com.armi.project.common.websocket.enums.WebSocketEventType;
+import com.armi.project.domain.mission.entity.MissionStatus;
 
 class MissionWebSocketPublisherTest {
 
@@ -90,6 +92,28 @@ class MissionWebSocketPublisherTest {
 		WebSocketEvent<?> event = capturePublishedEvent();
 		assertThat(result).isTrue();
 		assertThat(event.eventType()).isEqualTo(WebSocketEventType.MISSION_FAILED);
+		assertThat(event.payload()).isSameAs(payload);
+	}
+
+	@Test
+	@DisplayName("publishCanceled publishes MISSION_CANCELED envelope to mission channel")
+	void publishCanceled_publishesMissionCanceledEvent() {
+		MissionCanceledEventPayload payload = new MissionCanceledEventPayload(
+			MISSION_ID,
+			10L,
+			20L,
+			"TAB-01",
+			MissionStatus.CANCELED,
+			"user cancel",
+			"canceled",
+			null
+		);
+
+		boolean result = publisher.publishCanceled(MISSION_ID, payload);
+
+		WebSocketEvent<?> event = capturePublishedEvent();
+		assertThat(result).isTrue();
+		assertThat(event.eventType()).isEqualTo(WebSocketEventType.MISSION_CANCELED);
 		assertThat(event.payload()).isSameAs(payload);
 	}
 

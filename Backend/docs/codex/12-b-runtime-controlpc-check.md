@@ -1,6 +1,6 @@
 # B Runtime / Control PC Check
 
-최종 업데이트: 2026-05-04
+최종 업데이트: 2026-05-06
 
 ## Purpose
 
@@ -28,20 +28,67 @@ B 담당 범위에서 이미 구현된 코드와 아직 비어 있는 연결부�
 - WebSocket dependency와 STOMP CONNECT JWT interceptor
 - Agent actionPlan Router/Executor 구조
 - `SAVE_REQUEST_MISSION`, `SAVE_STAFF_MESSAGE`, `TRIGGER_NURSE_CALL` action의 도메인 연결
-- `INVOKE_CONTROL_PC` action placeholder executor
+- `INVOKE_CONTROL_PC` action executor와 `RobotControlDispatchService` 연결
 - `controlpc.client.ControlPcClient`, `FakeControlPcClient`, Control PC command/result DTO
+- `common.runtime.redis` Redis runtime store 구현체
+- WebSocket STOMP config와 `common.websocket.publisher.*` 발행 유틸
+- `realtime` package와 `RealtimePublisher` interface
 
 아직 없는 것:
 
 - gRPC/protobuf dependency와 `src/main/proto`
-- `realtime` package
-- WebSocket STOMP broker config
-- Realtime publisher
-- Redis runtime store implementation
+- real gRPC Control PC client
+- `StreamTaskEvents` 수신 루프
+- `RealtimePublisher` 구현체
+- `WebSocketRealtimePublisher` adapter
+- 도메인 흐름과 WebSocket publisher 연결
 
 따라서 B의 다음 구현은 새 runtime contract를 또 만들기보다, 기존 `common.runtime.store` interface와 기존
-`controlpc.client.ControlPcClient` contract를 사용해 비어 있는 실행 연결부를 채우는 방향이 맞다. Agent action
-실행 골격은 이미 있으므로 Control PC 쪽은 기존 `RobotControlActionExecutor`에 실제 client contract를 연결하는 방향으로 확장한다.
+`controlpc.client.ControlPcClient` contract를 사용해 비어 있는 실행 연결부를 채우는 방향이 맞다.
+
+## 2026-05-06 Recheck Result
+
+이 섹션이 현재 기준이다. 아래의 과거 점검 기록은 당시 상태를 남긴 것이므로, 실제 작업 판단은 이 섹션과 `11-code-map.md`를 우선한다.
+
+### Mock/Fake 기반으로 가능한 범위
+
+- `FakeControlPcClient` 기반 `submitTask(ControlTaskCommand)` 흐름
+- `FakeControlPcClient` 기반 `emergencyStop(EmergencyStopCommand)` 흐름
+- `RobotControlActionExecutor` -> `RobotControlDispatchService` -> `ControlPcClient` 연결
+- `DELIVER_OBJECT` -> `PICK_AND_DELIVER` 매핑
+- `RETURN_HOME` -> `RETURN_HOME` 매핑
+- Emergency Stop 시 active mission 조회
+- Emergency Stop 성공 시 기존 Mission `CANCELED` 처리
+- 현재 구현 기준 `missions.fail_reason=EMERGENCY_STOP_REQUESTED`, `error_code=ESTOP_TRIGGERED` 저장
+- Redis mission/tablet/robot runtime store 갱신
+- dispatch 요청/응답 기반 `RobotActionLog` 저장 시도
+- WebSocket STOMP config, 공통 publisher, Tablet/Mission publisher 단위 테스트
+
+### Real gRPC 연동 전 필요한 범위
+
+- proto/stub 생성
+- real gRPC client 구현
+- Control PC Health 연동
+- `StreamTaskEvents` 수신 루프
+- Control PC 이벤트 기반 `mission_state:{missionId}` Redis 갱신
+- Control PC 이벤트 기반 mission WebSocket 발행
+- StreamTaskEvents 기반 최종 결과/하드웨어 오류/진행 이벤트 `RobotActionLog` 저장
+- 로봇 실패/하드웨어 오류 처리
+
+### WebSocket / Realtime 현재 경계
+
+- 실제 STOMP 발행 구현은 `common.websocket.publisher.*`에 있다.
+- `WebSocketEventPublisher`는 공통 envelope 생성, destination 발행, staff topic 발행을 지원한다.
+- `TabletWebSocketPublisher`와 `MissionWebSocketPublisher`는 각각 tablet/mission topic 전용 publisher다.
+- staff nurse-call/inquiry 전용 publisher 클래스는 없다.
+- `RealtimePublisher`는 현재 interface만 있고 구현체가 없다.
+- `MissionCancelFacade`는 `ObjectProvider<RealtimePublisher>`로 optional 주입하므로 Bean이 없으면 취소 이벤트 발행은 no-op 가능성이 있다.
+- `RealtimePublisher`를 유지할 경우 `WebSocketRealtimePublisher` adapter를 추가해 기존 `common.websocket.publisher.*`에 연결해야 한다.
+
+### RobotActionLog 현재 경계
+
+- dispatch 요청/응답 기반 `RobotActionLog` 저장은 구현되어 있다.
+- StreamTaskEvents 기반 최종 결과/하드웨어 오류/진행 이벤트 로그 저장은 추가 구현이 필요하다.
 
 ## Checked Files
 
@@ -97,29 +144,30 @@ src/main/java/com/armi/project/domain/robot/dto/response/RobotHomeContext.java
 src/main/java/com/armi/project/common/runtime/model/TabletRuntimeState.java
 src/main/java/com/armi/project/common/runtime/model/MissionRuntimeState.java
 src/main/java/com/armi/project/common/runtime/model/NurseCallRuntimeState.java
+src/main/java/com/armi/project/common/runtime/model/RobotRuntimeState.java
 src/main/java/com/armi/project/common/runtime/model/UpdateTabletRuntimeStateCommand.java
 src/main/java/com/armi/project/common/runtime/model/UpdateMissionRuntimeStateCommand.java
 src/main/java/com/armi/project/common/runtime/model/UpdateNurseCallRuntimeStateCommand.java
+src/main/java/com/armi/project/common/runtime/model/UpdateRobotRuntimeStateCommand.java
 src/main/java/com/armi/project/common/runtime/store/TabletRuntimeStateStore.java
 src/main/java/com/armi/project/common/runtime/store/MissionRuntimeStateStore.java
 src/main/java/com/armi/project/common/runtime/store/NurseCallRuntimeStateStore.java
+src/main/java/com/armi/project/common/runtime/store/RobotRuntimeStateStore.java
 ```
 
-아직 없음:
+현재 구현됨:
 
 ```text
-RedisRuntimeStateService
 RedisMissionRuntimeStateStore
 RedisTabletRuntimeStateStore
 RedisNurseCallRuntimeStateStore
-RedisTemplate/StringRedisTemplate 사용 코드
-Redis serializer config
+RedisRobotRuntimeStateStore
 ```
 
 판단:
 
-- `RuntimeStateService`라는 새 통합 interface를 만들기 전에 기존 store interface 3개를 우선 구현하는 것이 맞다.
-- 구현 위치는 기존 구조 기준으로 `common.runtime.store` 하위에 구현체를 두거나, 별도 구현 패키지가 필요하면 `common.runtime.redis` 정도가 적합하다.
+- `RuntimeStateService`라는 새 통합 interface를 만들지 않고 기존 store interface 뒤에 Redis 구현체를 둔 현재 방향이 맞다.
+- 구현 위치는 `common.runtime.redis`다.
 - Controller/Facade에서 RedisTemplate을 직접 주입하지 말고 기존 store interface를 유지한다.
 
 ## WebSocket / Realtime
@@ -128,6 +176,14 @@ Redis serializer config
 
 ```text
 src/main/java/com/armi/project/common/security/websocket/JwtChannelInterceptor.java
+src/main/java/com/armi/project/common/websocket/config/WebSocketConfig.java
+src/main/java/com/armi/project/common/websocket/destination/WebSocketDestinations.java
+src/main/java/com/armi/project/common/websocket/dto/WebSocketEvent.java
+src/main/java/com/armi/project/common/websocket/enums/WebSocketEventType.java
+src/main/java/com/armi/project/common/websocket/publisher/WebSocketEventPublisher.java
+src/main/java/com/armi/project/common/websocket/publisher/TabletWebSocketPublisher.java
+src/main/java/com/armi/project/common/websocket/publisher/MissionWebSocketPublisher.java
+src/main/java/com/armi/project/realtime/publisher/RealtimePublisher.java
 ```
 
 `build.gradle.kts`에는 아래 의존성이 있다.
@@ -139,19 +195,18 @@ implementation("org.springframework.boot:spring-boot-starter-websocket")
 아직 없음:
 
 ```text
-realtime package
-WebSocket STOMP broker config
-RealtimePublisher
-LoggingRealtimePublisher
-SimpMessagingTemplate 사용 코드
-topic/event DTO
+RealtimePublisher 구현체
+WebSocketRealtimePublisher adapter
+StaffNurseCallWebSocketPublisher
+StaffInquiryWebSocketPublisher
+도메인 흐름과 WebSocket publisher 연결
 ```
 
 판단:
 
-- JWT interceptor만 있고 broker 설정은 없으므로 실제 WebSocket push는 아직 연결되지 않았다.
-- B가 publisher contract를 먼저 만들 경우 권장 위치는 `com.armi.project.realtime.publisher`다.
-- 초기는 `RealtimePublisher` interface와 `LoggingRealtimePublisher` fake로 내부 흐름만 확보하면 된다.
+- STOMP broker 설정과 실제 `SimpMessagingTemplate` 기반 발행 유틸은 구현되어 있다.
+- 현재 도메인 계층용 `RealtimePublisher`는 구현체가 없어 `MissionCancelFacade`의 취소 이벤트 발행은 no-op 가능성이 있다.
+- `RealtimePublisher`를 유지할 경우 `WebSocketRealtimePublisher` 구현체를 추가하고 기존 `common.websocket.publisher.*`에 위임한다.
 
 ## Control PC / gRPC
 
@@ -164,9 +219,10 @@ src/main/java/com/armi/project/agent/service/RobotControlActionExecutor.java
 확인 내용:
 
 - `RobotControlActionExecutor`는 `INVOKE_CONTROL_PC` action을 지원한다.
-- `robotTaskPayload`, `systemControlPayload` 존재 여부만 검증한다.
-- 실제 Control PC 호출은 아직 하지 않고 `CONTROL_PC_EXECUTOR_NOT_CONNECTED` 실패 결과를 반환한다.
-- 즉 Control PC 구현 시 새 action executor를 중복 생성하기보다 이 executor가 `ControlPcClient`를 호출하도록 바꾸는 것이 맞다.
+- `robotTaskPayload`, `systemControlPayload`를 분기 처리한다.
+- 실제 호출은 `RobotControlDispatchService`를 통해 `ControlPcClient` contract로 연결되어 있다.
+- local/dev/test에서는 `FakeControlPcClient`가 주입된다.
+- real gRPC 구현 시 새 action executor를 중복 생성하지 말고 `ControlPcClient` 뒤에 adapter를 둔다.
 
 현재 없음:
 
@@ -232,15 +288,15 @@ websocket topic 관련 app 설정
 
 ## Recommended Next Implementation Order
 
-1. 기존 `RobotControlActionExecutor`에서 `ControlPcClient` 호출
-2. Mission `READY` / `IN_PROGRESS` 전이와 action transaction boundary 정리
-3. Redis robot runtime status와 active mission 조회 구현
-4. `realtime/publisher/RealtimePublisher.java`
-5. `realtime/publisher/LoggingRealtimePublisher.java`
-6. `common.runtime` 기존 store interface의 fake 또는 Redis 구현체
-7. WebSocket broker config
-8. 실제 gRPC/protobuf dependency와 proto 연결
-9. Control PC event stream 처리
+1. `RealtimePublisher` 구현체인 `WebSocketRealtimePublisher` 추가
+2. 도메인 흐름에서 WebSocket event 발행 연결
+3. 실제 gRPC/protobuf dependency와 proto 연결
+4. real `ControlPcClient` gRPC adapter 구현
+5. Control PC Health 연동
+6. Control PC `StreamTaskEvents` 수신 루프 구현
+7. Stream event 기반 Redis mission state 갱신
+8. Stream event 기반 mission WebSocket 발행
+9. Stream event 기반 RobotActionLog terminal/hardware/progress 로그 저장
 
 ## Suggested Package Targets
 
@@ -292,8 +348,7 @@ controlpc/dto/EmergencyStopCommand.java
 다음으로 진행할 최소 skeleton:
 
 ```text
-realtime/publisher/RealtimePublisher.java
-realtime/publisher/LoggingRealtimePublisher.java
+realtime/publisher/WebSocketRealtimePublisher.java
 ```
 
 Control PC action 연결 대상:

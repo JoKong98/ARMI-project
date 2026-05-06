@@ -13,6 +13,7 @@ import com.armi.project.common.runtime.store.MissionRuntimeStateStore;
 import com.armi.project.common.runtime.store.TabletRuntimeStateStore;
 import com.armi.project.common.security.jwt.JwtAuthenticationPrincipal;
 import com.armi.project.common.security.jwt.TokenType;
+import com.armi.project.common.websocket.enums.WebSocketEventType;
 import com.armi.project.domain.mission.converter.MissionStateConverter;
 import com.armi.project.domain.mission.dto.request.CancelMissionRequest;
 import com.armi.project.domain.mission.dto.response.CancelMissionResponse;
@@ -34,7 +35,7 @@ import lombok.RequiredArgsConstructor;
 public class MissionCancelFacade {
 
 	private static final String DEFAULT_CANCEL_REASON = "사용자 요청으로 취소되었습니다.";
-	private static final String EVENT_TYPE_MISSION_CANCELED = "MISSION_CANCELED";
+	private static final WebSocketEventType EVENT_TYPE_MISSION_CANCELED = WebSocketEventType.MISSION_CANCELED;
 	private static final String CANCEL_MESSAGE = "미션이 취소되었습니다.";
 
 	private final MissionService missionService;
@@ -66,7 +67,7 @@ public class MissionCancelFacade {
 
 		updateMissionRuntimeState(canceled, session, cancelReason, canceledAt);
 		updateTabletRuntimeState(session, canceledAt);
-		publishCanceledEvent(canceled, session.getTabletId(), canceledAt);
+		publishCanceledEvent(canceled, session.getTabletId(), cancelReason, canceledAt);
 
 		return missionStateConverter.toCancelResponse(canceled, session.getTabletId(), previousStatus, canceledAt);
 	}
@@ -96,7 +97,12 @@ public class MissionCancelFacade {
 		return request.cancelReason();
 	}
 
-	private void updateMissionRuntimeState(Mission mission, Session session, String cancelReason, OffsetDateTime updatedAt) {
+	private void updateMissionRuntimeState(
+		Mission mission,
+		Session session,
+		String cancelReason,
+		OffsetDateTime updatedAt
+	) {
 		MissionRuntimeStateStore store = missionRuntimeStateStoreProvider.getIfAvailable();
 		if (store == null) {
 			return;
@@ -145,28 +151,30 @@ public class MissionCancelFacade {
 		));
 	}
 
-	private void publishCanceledEvent(Mission mission, String tabletId, OffsetDateTime occurredAt) {
+	private void publishCanceledEvent(Mission mission, String tabletId, String cancelReason, OffsetDateTime occurredAt) {
 		RealtimePublisher publisher = realtimePublisherProvider.getIfAvailable();
 		if (publisher == null) {
 			return;
 		}
 		MissionEvent missionEvent = new MissionEvent(
-			EVENT_TYPE_MISSION_CANCELED,
+			EVENT_TYPE_MISSION_CANCELED.name(),
 			mission.getMissionId(),
 			mission.getRequestId(),
 			mission.getSessionId(),
 			tabletId,
 			mission.getMissionStatus().name(),
+			cancelReason,
 			CANCEL_MESSAGE,
 			occurredAt
 		);
 		TabletEvent tabletEvent = new TabletEvent(
-			EVENT_TYPE_MISSION_CANCELED,
+			EVENT_TYPE_MISSION_CANCELED.name(),
 			mission.getMissionId(),
 			mission.getRequestId(),
 			mission.getSessionId(),
 			tabletId,
 			mission.getMissionStatus().name(),
+			cancelReason,
 			CANCEL_MESSAGE,
 			occurredAt
 		);
