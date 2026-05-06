@@ -10,7 +10,7 @@
 - 특히 `git diff`, `git diff --cached`, `./gradlew test`, `./gradlew bootJar`, `docker compose logs`는 RTK 우선 대상이다.
 - 전체 로그를 그대로 읽지 않는다.
 - 먼저 요약 출력으로 원인과 흐름을 파악한다.
-- RTK는 긴 출력의 요약과 원인 파악을 위한 도구이며, 테스트와 빌드 실행 여부는 `docs/codex/17-test-build-rules.md` 기준을 따른다.
+- RTK는 긴 출력의 요약과 원인 파악을 위한 도구이며, 테스트와 빌드 실행 여부는 `docs/aiden-docs/17-test-build-rules.md` 기준을 따른다.
 
 권장:
 - `rtk git status`

@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "serena": {
+      "command": "serena",
+      "args": [
+        "start-mcp-server",
+        "--project-from-cwd",
+        "--context=ide-assistant"
+      ],
+      "cwd": ".",
+      "timeout": 30000,
+      "trust": false
+    }
+  },
+  "excludeTools": [
+    "ShellTool(rm -rf)"
+  ]
+}

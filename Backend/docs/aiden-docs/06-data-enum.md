@@ -4,7 +4,7 @@
 
 이 문서는 Backend에서 사용하는 주요 상태값, type, enum 기준을 정리한다.
 
-Codex는 enum 추가/수정, 상태 분기 로직 작성 전에 이 문서를 확인한다.
+Codex, Gemini는 enum 추가/수정, 상태 분기 로직 작성 전에 이 문서를 확인한다.
 
 ## Read When
 
@@ -58,19 +58,29 @@ Codex는 enum 추가/수정, 상태 분기 로직 작성 전에 이 문서를 �
 Redis `robot_status:{robot_id}.robot_status` 기준의 로봇 실행 가능 상태다.
 
 - `IDLE`: 다음 미션 수락 가능
+- `HOME_READY`: 홈 위치 준비 완료, 다음 미션 수락 가능
 - `BUSY`: 작업 수행 중
 - `RETURNING_HOME`: 원위치 복귀 중
+- `EXECUTING`: 로봇 동작 실행 중
+- `DELIVERING`: 전달 동작 수행 중
 - `STOPPED`: 긴급 정지됨
+- `SAFETY_STOP`: 안전 정지 상태
 - `ERROR`: 오류 상태
+- `RECOVERING`: 복구 중
+- `STOPPING`: 정지 처리 중
+- `OFFLINE`: Control PC 또는 로봇 연결 불가
+- `UNKNOWN`: 런타임 상태 확인 불가
 
 다음 미션 허용 기준:
 
-- `robot_status:{robot_id}.robot_status == IDLE`
+- `DELIVER_OBJECT`: `robot_status:{robot_id}.robot_status in (IDLE, HOME_READY)`
+- `RETURN_HOME`: `BUSY`, `RETURNING_HOME`, `EXECUTING`, `DELIVERING`, `OFFLINE`이 아니면 복구 명령으로 허용
 
 주의:
 
 - DB `domain.robot.entity.RobotStatus`의 `ACTIVE`, `MAINTENANCE`와 섞지 않는다.
 - `ACTIVE`는 로봇이 운영 가능한 장비라는 뜻이고, `IDLE`은 현재 작업을 받을 수 있는 런타임 상태라는 뜻이다.
+- Redis `robot_status:{robot_id}`가 없거나 TTL 만료로 확인할 수 없으면 새 로봇 작업은 차단한다.
 
 ### Bed Station Status
 

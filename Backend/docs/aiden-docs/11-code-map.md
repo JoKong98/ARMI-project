@@ -8,7 +8,7 @@
 
 `02-project-structure.md`가 “앞으로 어디에 코드를 둘지”에 대한 규칙이라면, 이 문서는 “현재 어떤 코드가 어디에 있고 무엇을 담당하는지”에 대한 색인이다.
 
-Codex는 새 기능을 만들거나 기존 기능을 수정하기 전에 이 문서를 먼저 보고, 같은 역할의 클래스나 패키지를 중복 생성하지 않는다.
+Codex, Gemini는 새 기능을 만들거나 기존 기능을 수정하기 전에 이 문서를 먼저 보고, 같은 역할의 클래스나 패키지를 중복 생성하지 않는다.
 
 ## Read When
 
@@ -22,7 +22,7 @@ Codex는 새 기능을 만들거나 기존 기능을 수정하기 전에 이 문
 
 - 패키지, 클래스, API path, 주요 책임이 바뀌면 이 문서도 함께 수정한다.
 - 이 문서와 실제 코드가 충돌하면 실제 코드를 우선 확인한다.
-- 이 문서는 상세 설계서가 아니라 탐색용 색인이다. 상세 규칙은 각 `docs/codex` 문서를 따른다.
+- 이 문서는 상세 설계서가 아니라 탐색용 색인이다. 상세 규칙은 각 `docs/aiden-docs` 문서를 따른다.
 
 ## Current Root
 
@@ -130,7 +130,7 @@ src/main/java/com/armi/project
 | `model/UpdateMissionRuntimeStateCommand` | mission runtime update command |
 | `model/UpdateNurseCallRuntimeStateCommand` | nurse call runtime update command |
 | `model/RobotRuntimeState` | `robot_status:{robot_id}` 형태의 runtime 모델 |
-| `model/RobotRuntimeStatus` | Redis robot runtime 상태 enum. `IDLE`, `BUSY`, `RETURNING_HOME`, `STOPPED`, `ERROR` |
+| `model/RobotRuntimeStatus` | Redis robot runtime 상태 enum. `IDLE`, `HOME_READY`, `BUSY`, `RETURNING_HOME`, `EXECUTING`, `DELIVERING`, `STOPPED`, `SAFETY_STOP`, `ERROR`, `RECOVERING`, `STOPPING`, `OFFLINE`, `UNKNOWN` |
 | `model/UpdateRobotRuntimeStateCommand` | robot runtime update command |
 | `store/TabletRuntimeStateStore` | tablet runtime 조회/저장/update contract |
 | `store/MissionRuntimeStateStore` | mission runtime 조회/저장/update contract |

@@ -4,7 +4,7 @@
 
 이 문서는 Backend의 책임 경계와 서비스 흐름을 정리한다.
 
-Codex는 비즈니스 로직, 외부 연동, 서비스 흐름을 작성하기 전에 이 문서를 확인한다.
+Codex, Gemini는 비즈니스 로직, 외부 연동, 서비스 흐름을 작성하기 전에 이 문서를 확인한다.
 
 ## Read When
 
@@ -309,7 +309,7 @@ Redis 제외 용도:
 - 영속 로그 저장
 - 사용자 원문 장기 저장
 
-세부 Redis key와 TTL은 `docs/codex/05-db-redis-design.md`를 따른다.
+세부 Redis key와 TTL은 `docs/aiden-docs/05-db-redis-design.md`를 따른다.
 
 ## Resilience Rules
 
@@ -330,7 +330,7 @@ Redis 제외 용도:
 
 주의:
 
-- 상태값은 `docs/codex/06-data-enum.md` 기준을 사용한다.
+- 상태값은 `docs/aiden-docs/06-data-enum.md` 기준을 사용한다.
 - 문서에 없는 `AI_FAILED`, `ROBOT_DISPATCHED` 같은 상태값을 임의로 추가하지 않는다.
 
 ### gRPC idempotency
@@ -536,6 +536,6 @@ MissionCancelFacade
 - Agent 판단 결과만으로 DB 최종 상태를 확정하지 않는다.
 - gRPC 호출 전 상태 유효성 재확인을 생략하지 않는다.
 - Controller/Service에서 `RedisTemplate`, `SimpMessagingTemplate`, gRPC stub을 직접 사용하지 않는다.
-- 변동 가능한 개인별 담당 업무나 Jira owner 정보를 Codex 규칙 문서에 고정하지 않는다.
+- 변동 가능한 개인별 담당 업무나 Jira owner 정보를 Codex, Gemini 규칙 문서에 고정하지 않는다.
 - `WebSocketRealtimePublisher`에서 `SimpMessagingTemplate`을 직접 사용하지 않는다.
 - `MISSION_CANCELED`와 `SAFETY_STOP`을 같은 이벤트로 처리하지 않는다.
