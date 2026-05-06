@@ -291,6 +291,49 @@ class _PatientTesseractHomeScreenState
     _activeMissionStatus = null;
   }
 
+  Future<void> _autoCancelCurrentRequestAfterFailure({
+    required String userMessage,
+    bool tryCancelMission = true,
+  }) async {
+    final missionId = _activeMissionId;
+    final missionStatus = _activeMissionStatus;
+
+    if (tryCancelMission &&
+        missionId != null &&
+        _isCancelableMissionStatus(missionStatus)) {
+      try {
+        await _repository.cancelMission(
+          missionId: missionId,
+          cancelReason: '요청 처리 실패로 자동 취소됨',
+        );
+        debugPrint('[UI FLOW] active mission auto canceled after failure');
+      } catch (error, stackTrace) {
+        debugPrint('[UI FLOW] active mission auto cancel failed: $error');
+        debugPrintStack(stackTrace: stackTrace);
+      }
+    }
+
+    _appendConversationMessage(
+      isUser: false,
+      text: userMessage,
+    );
+
+    if (!mounted) {
+      _selectedAction = null;
+      _clearActiveMission();
+      _isCancelingMission = false;
+      _panelMode = _PanelMode.actions;
+      return;
+    }
+
+    setState(() {
+      _selectedAction = null;
+      _clearActiveMission();
+      _isCancelingMission = false;
+      _panelMode = _PanelMode.actions;
+    });
+  }
+
   String _missionDisplayMessage(
     MissionStateResDto missionState, {
     _QuickAction? action,
@@ -881,8 +924,12 @@ class _PatientTesseractHomeScreenState
 
       if (_isCompletedStatus(status.requestStatus)) {
         if (mounted) {
-          setState(_clearActiveMission);
+          setState(() {
+            _selectedAction = null;
+            _clearActiveMission();
+          });
         } else {
+          _selectedAction = null;
           _clearActiveMission();
         }
         debugPrint('[UI FLOW] completed status confirmed');
@@ -899,20 +946,16 @@ class _PatientTesseractHomeScreenState
       }
 
       if (_isFailedStatus(status.requestStatus)) {
-        if (mounted) {
-          setState(_clearActiveMission);
-        } else {
-          _clearActiveMission();
-        }
         debugPrint('[UI FLOW] failed status confirmed');
-        _appendConversationMessage(
-          isUser: false,
-          text: '요청을 처리하지 못했어요. 다시 한 번 요청해 주세요.',
+        await _autoCancelCurrentRequestAfterFailure(
+          userMessage: '요청을 처리하지 못했어요. 다시 한 번 요청해 주세요.',
+          tryCancelMission: false,
         );
         await _switchState(
           avatarState: ArmiAvatarState.confused,
           title: '요청을 처리하지 못했어요.',
           subtitle: '다시 한 번 요청해 주세요.',
+          panelMode: _PanelMode.actions,
         );
         return;
       }
@@ -935,8 +978,12 @@ class _PatientTesseractHomeScreenState
         if (_isCompletedStatus(mission.missionStatus) ||
             _isCompletedStatus(mission.taskStatus)) {
           if (mounted) {
-            setState(_clearActiveMission);
+            setState(() {
+              _selectedAction = null;
+              _clearActiveMission();
+            });
           } else {
+            _selectedAction = null;
             _clearActiveMission();
           }
           debugPrint('[UI FLOW] completed status confirmed');
@@ -954,20 +1001,15 @@ class _PatientTesseractHomeScreenState
 
         if (_isFailedStatus(mission.missionStatus) ||
             _isFailedStatus(mission.taskStatus)) {
-          if (mounted) {
-            setState(_clearActiveMission);
-          } else {
-            _clearActiveMission();
-          }
           debugPrint('[UI FLOW] failed status confirmed');
-          _appendConversationMessage(
-            isUser: false,
-            text: '요청을 처리하지 못했어요. 다시 한 번 요청해 주세요.',
+          await _autoCancelCurrentRequestAfterFailure(
+            userMessage: '요청을 처리하지 못했어요. 다시 한 번 요청해 주세요.',
           );
           await _switchState(
             avatarState: ArmiAvatarState.confused,
             title: '요청을 처리하지 못했어요.',
             subtitle: '다시 한 번 요청해 주세요.',
+            panelMode: _PanelMode.actions,
           );
           return;
         }
@@ -1003,26 +1045,28 @@ class _PatientTesseractHomeScreenState
       debugPrint('[UI FLOW] request failed: $error');
       debugPrintStack(stackTrace: stackTrace);
 
-      if (mounted) {
-        setState(_clearActiveMission);
-      } else {
-        _clearActiveMission();
-      }
-
       if (_isAgentUnavailable(error)) {
-        debugPrint('[UI FLOW] agent unavailable, stay on current state');
+        debugPrint('[UI FLOW] agent unavailable, auto cancel current flow');
+        await _autoCancelCurrentRequestAfterFailure(
+          userMessage: '요청 처리 서버가 아직 준비되지 않았어요. 잠시 후 다시 시도해 주세요.',
+        );
         await _switchState(
           avatarState: ArmiAvatarState.confused,
           title: '요청 처리 서버가 아직 준비되지 않았어요.',
           subtitle: '잠시 후 다시 시도해 주세요.',
+          panelMode: _PanelMode.actions,
         );
         return;
       }
 
+      await _autoCancelCurrentRequestAfterFailure(
+        userMessage: '요청을 처리하지 못했어요. 다시 한 번 요청해 주세요.',
+      );
       await _switchState(
         avatarState: ArmiAvatarState.confused,
         title: '요청을 처리하지 못했어요.',
         subtitle: '다시 한 번 요청해 주세요.',
+        panelMode: _PanelMode.actions,
       );
     }
   }
