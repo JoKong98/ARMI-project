@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import type { RequestItem } from '../types/request';
-import DevTokenPanel from './DevTokenPanel';
 
 interface Props {
   requests: RequestItem[];
   activeTab: 'queue' | 'memo';
   onTabChange: (tab: 'queue' | 'memo') => void;
+  onLogout: () => void;
 }
 
 function pad(n: number) {
@@ -21,7 +21,12 @@ function formatDate(d: Date) {
   return `${d.getFullYear()}.${pad(d.getMonth() + 1)}.${pad(d.getDate())}(${days[d.getDay()]})`;
 }
 
-export default function Header({ requests, activeTab, onTabChange }: Props) {
+export default function Header({
+  requests,
+  activeTab,
+  onTabChange,
+  onLogout,
+}: Props) {
   const [now, setNow] = useState(new Date());
 
   useEffect(() => {
@@ -80,7 +85,12 @@ export default function Header({ requests, activeTab, onTabChange }: Props) {
 
       <div className="flex-1" />
 
-      <DevTokenPanel />
+      <button
+        onClick={onLogout}
+        className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50"
+      >
+        로그아웃
+      </button>
 
       <div className="text-right">
         <p className="text-2xl font-bold text-slate-800 leading-tight tabular-nums">{formatTime(now)}</p>

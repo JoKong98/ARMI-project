@@ -6,14 +6,18 @@ import { MOCK_ROUND_MEMOS } from './mock/roundMemos';
 import Header from './components/Header';
 import RequestQueuePage from './features/request-queue/RequestQueuePage';
 import RoundMemoPage from './features/round-memo/RoundMemoPage';
+import LoginPage from './features/auth/LoginPage';
 import {
+  clearStoredAccessToken,
   emergencyStopRobot,
   getStaffInquiries,
   getStaffNurseCalls,
+  getStoredAccessToken,
   mapStaffInquiryToRoundMemo,
   mapStaffNurseCallToRequest,
   type NurseCallStatus,
   type StaffInquiryStatus,
+  setStoredAccessToken,
   updateStaffInquiryStatus,
   updateStaffNurseCallStatus,
 } from './api';
@@ -47,6 +51,9 @@ function mapRoundMemoStatusToStaffInquiryStatus(
 }
 
 export default function App() {
+  const [isAuthenticated, setIsAuthenticated] = useState(() =>
+    Boolean(getStoredAccessToken()),
+  );
   const [requests, setRequests] = useState<RequestItem[]>(MOCK_REQUESTS);
   const [selectedRequestId, setSelectedRequestId] = useState<string | null>(null);
   const [activeFilter, setActiveFilter] = useState<FilterType>('all');
@@ -61,6 +68,10 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<'queue' | 'memo'>('queue');
 
   useEffect(() => {
+    if (!isAuthenticated) {
+      return;
+    }
+
     const controller = new AbortController();
     let ignore = false;
 
@@ -101,9 +112,13 @@ export default function App() {
       ignore = true;
       controller.abort();
     };
-  }, []);
+  }, [isAuthenticated]);
 
   useEffect(() => {
+    if (!isAuthenticated) {
+      return;
+    }
+
     const controller = new AbortController();
     let ignore = false;
 
@@ -144,7 +159,17 @@ export default function App() {
       ignore = true;
       controller.abort();
     };
-  }, []);
+  }, [isAuthenticated]);
+
+  const handleLoginSuccess = (accessToken: string) => {
+    setStoredAccessToken(accessToken);
+    setIsAuthenticated(true);
+  };
+
+  const handleLogout = () => {
+    clearStoredAccessToken();
+    setIsAuthenticated(false);
+  };
 
   const handleUpdateRequestStatus = async (
     id: string,
@@ -262,12 +287,17 @@ export default function App() {
     );
   };
 
+  if (!isAuthenticated) {
+    return <LoginPage onLoginSuccess={handleLoginSuccess} />;
+  }
+
   return (
     <div className="flex flex-col h-screen overflow-hidden bg-slate-50">
       <Header
         requests={requests}
         activeTab={activeTab}
         onTabChange={setActiveTab}
+        onLogout={handleLogout}
       />
 
       <main className="flex flex-1 min-h-0">
