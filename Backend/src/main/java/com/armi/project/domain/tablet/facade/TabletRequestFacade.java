@@ -15,6 +15,9 @@ import com.armi.project.agent.service.AgentPlanActionService;
 import com.armi.project.common.exception.BusinessException;
 import com.armi.project.common.exception.RequestErrorCode;
 import com.armi.project.common.security.jwt.JwtAuthenticationPrincipal;
+import com.armi.project.controlpc.dto.EmergencyStopDispatchCommand;
+import com.armi.project.controlpc.dto.RobotControlDispatchResult;
+import com.armi.project.controlpc.service.RobotControlDispatchService;
 import com.armi.project.domain.bedstation.dto.response.BedStationHomeContext;
 import com.armi.project.domain.bedstation.service.BedStationService;
 import com.armi.project.domain.chatmessage.entity.ChatMessage;
@@ -28,6 +31,7 @@ import com.armi.project.domain.session.entity.Session;
 import com.armi.project.domain.session.service.SessionService;
 import com.armi.project.domain.tablet.converter.TabletRequestConverter;
 import com.armi.project.domain.tablet.dto.request.PatientRequestCreateRequest;
+import com.armi.project.domain.tablet.dto.response.EmergencyStopResponse;
 import com.armi.project.domain.tablet.dto.response.PatientRequestCreateResponse;
 import com.armi.project.domain.tablet.exception.TabletErrorCode;
 import com.armi.project.domain.tablet.service.TabletService;
@@ -49,6 +53,7 @@ public class TabletRequestFacade {
 	private final AgentHealthClient agentHealthClient;
 	private final AgentPlanClient agentPlanClient;
 	private final AgentPlanActionService agentPlanActionService;
+	private final RobotControlDispatchService robotControlDispatchService;
 
 	public PatientRequestCreateResponse createRequest(
 		String tabletId,
@@ -100,6 +105,37 @@ public class TabletRequestFacade {
 		return tabletRequestConverter.toResponse(newRequest, session, chatMessage);
 	}
 
+	public EmergencyStopResponse emergencyStop(String tabletId, JwtAuthenticationPrincipal principal) {
+		validateTabletAccess(tabletId, principal);
+		tabletService.getActiveTablet(tabletId);
+		BedStationHomeContext context = bedStationService.getHomeContextByTabletId(tabletId);
+		patientService.validateAdmittedStatus(context.patientId());
+		Session session = sessionService.findActiveSession(tabletId).orElse(null);
+
+		RobotControlDispatchResult result = robotControlDispatchService.emergencyStop(new EmergencyStopDispatchCommand(
+			tabletId,
+			context.robotId(),
+			null,
+			session == null ? null : session.getSessionId(),
+			context.patientId(),
+			context.bedStationId(),
+			"태블릿 긴급정지 API 요청"
+		));
+		if (!result.success()) {
+			throwEmergencyStopException(result);
+		}
+
+		return new EmergencyStopResponse(
+			result.missionId(),
+			context.robotId(),
+			"CANCELED",
+			RobotControlDispatchService.SAFETY_STOP_TASK_STATUS,
+			RobotControlDispatchService.EMERGENCY_STOP_ERROR_CODE,
+			RobotControlDispatchService.EMERGENCY_STOP_FAIL_REASON,
+			java.time.OffsetDateTime.now()
+		);
+	}
+
 	private void validateAgentReady() {
 		if (!agentHealthClient.isAgentReady()) {
 			throw new AgentClientException(
@@ -141,5 +177,15 @@ public class TabletRequestFacade {
 		if (principal == null || principal.tabletId() == null || !principal.tabletId().equals(tabletId)) {
 			throw new BusinessException(TabletErrorCode.TABLET_ACCESS_DENIED);
 		}
+	}
+
+	private void throwEmergencyStopException(RobotControlDispatchResult result) {
+		if (RobotControlDispatchService.ACTIVE_MISSION_NOT_FOUND_ERROR_CODE.equals(result.errorCode())) {
+			throw new BusinessException(RequestErrorCode.ACTIVE_MISSION_NOT_FOUND);
+		}
+		if (RobotControlDispatchService.ROBOT_ID_NOT_FOUND_ERROR_CODE.equals(result.errorCode())) {
+			throw new BusinessException(RequestErrorCode.ROBOT_ID_NOT_FOUND);
+		}
+		throw new BusinessException(RequestErrorCode.CONTROL_PC_REQUEST_FAILED);
 	}
 }

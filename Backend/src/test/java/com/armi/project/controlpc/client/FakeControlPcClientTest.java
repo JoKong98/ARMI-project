@@ -59,7 +59,7 @@ class FakeControlPcClientTest {
 		assertThat(result.success()).isTrue();
 		assertThat(result.result()).isEqualTo("SUCCESS");
 		assertThat(result.taskStatus()).isEqualTo("SAFETY_STOP");
-		assertThat(result.errorCode()).isNull();
+		assertThat(result.errorCode()).isEqualTo("ESTOP_TRIGGERED");
 	}
 
 	@ParameterizedTest

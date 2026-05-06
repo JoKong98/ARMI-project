@@ -17,4 +17,9 @@ public interface MissionRepository extends JpaRepository<Mission, Long> {
 		Set<MissionStatus> statuses
 	);
 
+	Optional<Mission> findTopBySessionIdAndMissionStatusOrderByUpdatedAtDesc(
+		Long sessionId,
+		MissionStatus missionStatus
+	);
+
 }
