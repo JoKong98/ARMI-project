@@ -31,6 +31,7 @@ import com.armi.project.common.security.refresh.StaffRefreshTokenSession;
 import com.armi.project.common.security.refresh.StaffRefreshTokenStore;
 import com.armi.project.domain.staff.converter.StaffAuthConverter;
 import com.armi.project.domain.staff.dto.request.StaffLoginRequest;
+import com.armi.project.domain.staff.dto.request.StaffLogoutRequest;
 import com.armi.project.domain.staff.dto.request.StaffRefreshRequest;
 import com.armi.project.domain.staff.dto.response.StaffLoginResponse;
 import com.armi.project.domain.staff.dto.response.StaffLogoutResponse;
@@ -139,11 +140,25 @@ class StaffAuthFacadeTest {
 		JwtAuthenticationPrincipal principal = createStaffPrincipal(Instant.now().plusSeconds(10));
 		when(blacklistStoreProvider.getIfAvailable()).thenReturn(blacklistStore);
 
-		StaffLogoutResponse response = facade.logout(principal);
+		StaffLogoutResponse response = facade.logout(principal, null);
 
 		ArgumentCaptor<Long> ttlCaptor = ArgumentCaptor.forClass(Long.class);
 		verify(blacklistStore).add(org.mockito.ArgumentMatchers.eq("jti-1"), ttlCaptor.capture());
 		assertThat(ttlCaptor.getValue()).isBetween(1L, 10L);
+		assertThat(response.loggedOut()).isTrue();
+	}
+
+	@Test
+	@DisplayName("Logout deletes refresh token when request contains refresh token")
+	void logout_deletesRefreshTokenWhenProvided() {
+		StaffAuthFacade facade = createFacade();
+		JwtAuthenticationPrincipal principal = createStaffPrincipal(Instant.now().plusSeconds(10));
+		when(blacklistStoreProvider.getIfAvailable()).thenReturn(blacklistStore);
+		when(refreshTokenStoreProvider.getIfAvailable()).thenReturn(refreshTokenStore);
+
+		StaffLogoutResponse response = facade.logout(principal, new StaffLogoutRequest("refresh-token"));
+
+		verify(refreshTokenStore).delete("refresh-token");
 		assertThat(response.loggedOut()).isTrue();
 	}
 
@@ -154,7 +169,7 @@ class StaffAuthFacadeTest {
 		JwtAuthenticationPrincipal principal = createStaffPrincipal(Instant.now().minusSeconds(1));
 		when(blacklistStoreProvider.getIfAvailable()).thenReturn(blacklistStore);
 
-		StaffLogoutResponse response = facade.logout(principal);
+		StaffLogoutResponse response = facade.logout(principal, null);
 
 		verify(blacklistStore, never()).add(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyLong());
 		assertThat(response.loggedOut()).isTrue();

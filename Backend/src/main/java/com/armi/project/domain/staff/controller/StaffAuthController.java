@@ -1,6 +1,7 @@
 package com.armi.project.domain.staff.controller;
 
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -9,6 +10,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.armi.project.common.response.ApiResponse;
 import com.armi.project.common.security.jwt.JwtAuthenticationPrincipal;
 import com.armi.project.domain.staff.dto.request.StaffLoginRequest;
+import com.armi.project.domain.staff.dto.request.StaffLogoutRequest;
 import com.armi.project.domain.staff.dto.request.StaffRefreshRequest;
 import com.armi.project.domain.staff.dto.response.StaffLoginResponse;
 import com.armi.project.domain.staff.dto.response.StaffLogoutResponse;
@@ -18,8 +20,6 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
 
 @RestController
 @RequiredArgsConstructor
@@ -42,10 +42,11 @@ public class StaffAuthController {
 	}
 
 	@PostMapping("/logout")
-	@Operation(summary = "의료진 로그아웃", description = "의료진 Access Token을 무효화합니다.")
+	@Operation(summary = "의료진 로그아웃", description = "의료진 access token을 무효화하고 refresh token을 폐기합니다.")
 	public ResponseEntity<ApiResponse<StaffLogoutResponse>> logout(
-		@AuthenticationPrincipal JwtAuthenticationPrincipal principal
+		@AuthenticationPrincipal JwtAuthenticationPrincipal principal,
+		@RequestBody(required = false) StaffLogoutRequest request
 	) {
-		return ResponseEntity.ok(ApiResponse.success(staffAuthFacade.logout(principal)));
+		return ResponseEntity.ok(ApiResponse.success(staffAuthFacade.logout(principal, request)));
 	}
 }

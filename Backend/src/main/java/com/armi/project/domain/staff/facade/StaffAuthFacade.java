@@ -13,6 +13,7 @@ import com.armi.project.common.security.refresh.StaffRefreshTokenSession;
 import com.armi.project.common.security.refresh.StaffRefreshTokenStore;
 import com.armi.project.domain.staff.converter.StaffAuthConverter;
 import com.armi.project.domain.staff.dto.request.StaffLoginRequest;
+import com.armi.project.domain.staff.dto.request.StaffLogoutRequest;
 import com.armi.project.domain.staff.dto.request.StaffRefreshRequest;
 import com.armi.project.domain.staff.dto.response.StaffLoginResponse;
 import com.armi.project.domain.staff.dto.response.StaffLogoutResponse;
@@ -93,7 +94,7 @@ public class StaffAuthFacade {
 		return refreshTokenStore;
 	}
 
-	public StaffLogoutResponse logout(JwtAuthenticationPrincipal principal) {
+	public StaffLogoutResponse logout(JwtAuthenticationPrincipal principal, StaffLogoutRequest request) {
 		StaffTokenBlacklistStore blacklistStore = blacklistStoreProvider.getIfAvailable();
 		if (blacklistStore != null && principal.jti() != null) {
 			long remainingSeconds = principal.getRemainingSeconds();
@@ -101,6 +102,17 @@ public class StaffAuthFacade {
 				blacklistStore.add(principal.jti(), remainingSeconds);
 			}
 		}
+		deleteRefreshToken(request);
 		return staffAuthConverter.toLogoutResponse();
+	}
+
+	private void deleteRefreshToken(StaffLogoutRequest request) {
+		if (request == null || request.refreshToken() == null || request.refreshToken().isBlank()) {
+			return;
+		}
+		StaffRefreshTokenStore refreshTokenStore = refreshTokenStoreProvider.getIfAvailable();
+		if (refreshTokenStore != null) {
+			refreshTokenStore.delete(request.refreshToken());
+		}
 	}
 }
