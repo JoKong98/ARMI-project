@@ -8,6 +8,9 @@ import com.armi.project.common.exception.BusinessException;
 import com.armi.project.common.security.blacklist.StaffTokenBlacklistStore;
 import com.armi.project.common.security.jwt.JwtAuthenticationPrincipal;
 import com.armi.project.common.security.jwt.JwtProvider;
+import com.armi.project.common.security.refresh.StaffRefreshTokenGenerator;
+import com.armi.project.common.security.refresh.StaffRefreshTokenSession;
+import com.armi.project.common.security.refresh.StaffRefreshTokenStore;
 import com.armi.project.domain.staff.converter.StaffAuthConverter;
 import com.armi.project.domain.staff.dto.request.StaffLoginRequest;
 import com.armi.project.domain.staff.dto.response.StaffLoginResponse;
@@ -27,6 +30,8 @@ public class StaffAuthFacade {
 	private final JwtProvider jwtProvider;
 	private final StaffAuthConverter staffAuthConverter;
 	private final ObjectProvider<StaffTokenBlacklistStore> blacklistStoreProvider;
+	private final ObjectProvider<StaffRefreshTokenStore> refreshTokenStoreProvider;
+	private final StaffRefreshTokenGenerator refreshTokenGenerator;
 
 	public StaffLoginResponse login(StaffLoginRequest request) {
 		Staff staff = staffService.getByLoginId(request.loginId());
@@ -40,8 +45,25 @@ public class StaffAuthFacade {
 			staff.getLoginId(),
 			staff.getRole().name()
 		);
+		String refreshToken = refreshTokenGenerator.generate();
+		long refreshExpiresIn = jwtProvider.getStaffRefreshExpirationSeconds();
+		StaffRefreshTokenStore refreshTokenStore = refreshTokenStoreProvider.getIfAvailable();
+		if (refreshTokenStore == null) {
+			throw new IllegalStateException("Staff refresh token store is not available");
+		}
+		refreshTokenStore.save(
+			refreshToken,
+			new StaffRefreshTokenSession(staff.getStaffId(), staff.getLoginId(), staff.getRole().name()),
+			refreshExpiresIn
+		);
 
-		return staffAuthConverter.toLoginResponse(staff, accessToken, jwtProvider.getStaffExpirationSeconds());
+		return staffAuthConverter.toLoginResponse(
+			staff,
+			accessToken,
+			jwtProvider.getStaffExpirationSeconds(),
+			refreshToken,
+			refreshExpiresIn
+		);
 	}
 
 	public StaffLogoutResponse logout(JwtAuthenticationPrincipal principal) {

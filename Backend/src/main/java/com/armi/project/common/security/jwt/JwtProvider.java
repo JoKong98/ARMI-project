@@ -46,6 +46,10 @@ public class JwtProvider {
 		return jwtProperties.staffExpirationSeconds();
 	}
 
+	public long getStaffRefreshExpirationSeconds() {
+		return jwtProperties.staffRefreshExpirationSeconds();
+	}
+
 	public JwtClaims validateToken(String token) {
 		try {
 			Claims claims = Jwts.parser()

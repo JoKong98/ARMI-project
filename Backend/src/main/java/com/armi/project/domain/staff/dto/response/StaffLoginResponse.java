@@ -4,6 +4,8 @@ public record StaffLoginResponse(
 	String accessToken,
 	String tokenType,
 	long expiresIn,
+	String refreshToken,
+	long refreshExpiresIn,
 	StaffInfo staff
 ) {
 
