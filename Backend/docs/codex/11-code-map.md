@@ -65,12 +65,8 @@ src/main/java/com/armi/project
 | `common.security.internalapi` | Agent Tool API 내부 token 인증 |
 | `common.security.jwt` | Tablet/Staff JWT 발급과 검증 |
 | `common.security.websocket` | WebSocket CONNECT JWT 검증 interceptor |
-| `controlpc` | Control PC client contract, fake client, command/result DTO |
+| `controlpc` | Control PC client/fake, command/result/event DTO, WebSocket payload mapper |
 | `domain` | 실제 비즈니스 도메인 |
-
-아직 없는 top-level package:
-
-- `controlpc`: gRPC client, proto/generated 연동, mapper를 둘 예정
 
 ## Common Package Map
 
@@ -155,11 +151,30 @@ src/main/java/com/armi/project
 | `config/WebSocketConfig` | STOMP endpoint `/ws`, broker prefix `/topic`, application prefix `/app` 설정 |
 | `destination/WebSocketDestinations` | `/topic/tablets/{tabletId}`, `/topic/missions/{missionId}`, staff topic destination 생성 규칙 |
 | `dto/WebSocketEvent` | `eventId`, `eventType`, `occurredAt`, `payload`를 담는 공통 WebSocket envelope DTO |
-| `dto/payload/*` | 태블릿, 미션, 간호사 호출, 의료진 문의 이벤트 payload DTO |
+| `dto/payload/*` | 태블릿, 미션 채널, 간호사 호출, 의료진 문의 이벤트 payload DTO |
+| `dto/payload/MissionProgressEventPayload` | `/topic/missions/{missionId}` 진행 이벤트 payload |
+| `dto/payload/MissionCompletedEventPayload` | `/topic/missions/{missionId}` 완료 이벤트 payload |
+| `dto/payload/MissionFailedEventPayload` | `/topic/missions/{missionId}` 실패 이벤트 payload |
+| `dto/payload/SafetyStopEventPayload` | `/topic/missions/{missionId}` 안전정지 이벤트 payload |
 | `enums/WebSocketEventType` | FE 분기용 WebSocket event type enum |
 | `publisher/WebSocketEventPublisher` | `SimpMessagingTemplate` 기반 공통 WebSocket event envelope 발행 wrapper. 발행 실패 시 boolean false 반환 |
 | `publisher/TabletWebSocketPublisher` | `/topic/tablets/{tabletId}` 채널 전용 WebSocket event publisher |
+| `publisher/MissionWebSocketPublisher` | `/topic/missions/{missionId}` 채널 전용 WebSocket event publisher |
 | `publisher/SimpWebSocketEventPublisher` | 기존 이름 호출 호환용 subclass. Spring bean으로 등록하지 않음 |
+
+## Control PC Package Map
+
+| Package/File | 역할 |
+| --- | --- |
+| `client/ControlPcClient` | Spring Boot -> Control PC 작업 요청/긴급정지/health contract |
+| `client/FakeControlPcClient` | local/dev/test profile용 Control PC fake 구현 |
+| `dto/ControlTaskCommand` | Control PC 작업 요청 command |
+| `dto/EmergencyStopCommand` | Control PC 긴급정지 command |
+| `dto/ControlSubmitResult` | Control PC 작업 요청/긴급정지 최종 응답 DTO |
+| `dto/ControlHealthResult` | Control PC health 응답 DTO |
+| `dto/ControlPcTaskEvent` | Control PC task stream 이벤트 입력 DTO |
+| `mapper/ControlPcMissionWebSocketMapper` | Control PC task event를 미션 WebSocket event type/payload로 변환 |
+| `mapper/MappedMissionWebSocketEvent` | mapper가 반환하는 WebSocket event type과 payload 묶음 |
 
 ## Agent Package Map
 
@@ -729,15 +744,16 @@ StaffPatientInquiryController
 | Domain service | `TabletServiceImplTest`, `PatientServiceImplTest`, `BedStationServiceImplTest`, `SessionServiceImplTest`, `MissionServiceImplTest`, `NurseCallServiceImplTest`, `PatientInquiryServiceImplTest`, `ChatMessageServiceImplTest` |
 | Facade | `TabletRequestFacadeTest`, `MissionStateFacadeTest`, `SessionMessagesFacadeTest`, `NurseCallFacadeTest`, `StaffNurseCallFacadeTest`, `StaffPatientInquiryFacadeTest` |
 | Controller | `TabletAuthControllerTest`, `TabletVoiceRegistrationControllerTest` |
-| WebSocket | `WebSocketConnectionTest`, `WebSocketDestinationsTest`, `SimpWebSocketEventPublisherTest`, `WebSocketEventPublisherTest`, `TabletWebSocketPublisherTest` |
+| WebSocket | `WebSocketConnectionTest`, `WebSocketDestinationsTest`, `SimpWebSocketEventPublisherTest`, `WebSocketEventPublisherTest`, `TabletWebSocketPublisherTest`, `MissionWebSocketPublisherTest` |
+| Control PC | `FakeControlPcClientTest`, `ControlPcMissionWebSocketMapperTest` |
 
 ## Known Gaps
 
 아직 없는 구조:
 
 - Redis runtime store implementation
-- `controlpc` package
 - gRPC/protobuf dependency
+- Real gRPC Control PC client implementation
 - Control PC stream event receiver
 - RobotActionLog service
 - `GET /api/v1/requests/{requestId}`
