@@ -56,7 +56,9 @@ export const MOCK_REQUESTS: RequestItem[] = [
   },
   {
     id: '9005',
+    robotId: 'ROB-001',
     missionId: 5005,
+    missionStatus: 'IN_PROGRESS',
     patientId: 105,
     patientName: '강미래',
     bedStationId: 8,
@@ -77,6 +79,7 @@ export const MOCK_REQUESTS: RequestItem[] = [
   {
     id: '9003',
     missionId: 5003,
+    missionStatus: 'IN_PROGRESS',
     patientId: 103,
     patientName: '이은정',
     bedStationId: 4,
@@ -97,6 +100,7 @@ export const MOCK_REQUESTS: RequestItem[] = [
   {
     id: '9004',
     missionId: 5004,
+    missionStatus: 'RECEIVED',
     patientId: 104,
     patientName: '최현우',
     bedStationId: 6,

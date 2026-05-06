@@ -8,6 +8,7 @@ import RequestQueuePage from './features/request-queue/RequestQueuePage';
 import RoundMemoPage from './features/round-memo/RoundMemoPage';
 import LoginPage from './features/auth/LoginPage';
 import {
+  ApiError,
   cancelMission,
   clearStoredAccessToken,
   clearStoredRefreshToken,
@@ -18,17 +19,19 @@ import {
   getStoredAccessToken,
   mapStaffInquiryToRoundMemo,
   mapStaffNurseCallToRequest,
+  setStoredAccessToken,
+  setStoredRefreshToken,
+  setStoredStaffUser,
   type NurseCallStatus,
   type StaffInfo,
   type StaffInquiryStatus,
-  setStoredRefreshToken,
-  setStoredStaffUser,
-  setStoredAccessToken,
   updateStaffInquiryStatus,
   updateStaffNurseCallStatus,
 } from './api';
 
 const MOCK_STAFF = '담당 간호사';
+
+type ApiLoadState = 'idle' | 'loading' | 'success' | 'fallback';
 
 function mapRequestStatusToNurseCallStatus(
   status: RequestItem['status'],
@@ -86,13 +89,15 @@ export default function App() {
   const [requests, setRequests] = useState<RequestItem[]>(MOCK_REQUESTS);
   const [selectedRequestId, setSelectedRequestId] = useState<string | null>(null);
   const [activeFilter, setActiveFilter] = useState<FilterType>('all');
-  const [, setIsLoadingRequests] = useState(false);
-  const [, setRequestLoadError] = useState<string | null>(null);
+  const [requestLoadError, setRequestLoadError] = useState<string | null>(null);
+  const [nurseCallsLoadState, setNurseCallsLoadState] =
+    useState<ApiLoadState>('idle');
 
   const [memos, setMemos] = useState<RoundMemo[]>(MOCK_ROUND_MEMOS);
   const [selectedMemoId, setSelectedMemoId] = useState<string | null>(null);
-  const [, setIsLoadingMemos] = useState(false);
-  const [, setMemoLoadError] = useState<string | null>(null);
+  const [memoLoadError, setMemoLoadError] = useState<string | null>(null);
+  const [inquiriesLoadState, setInquiriesLoadState] =
+    useState<ApiLoadState>('idle');
 
   const [activeTab, setActiveTab] = useState<'queue' | 'memo'>('queue');
   const [cancelingRequestIds, setCancelingRequestIds] = useState<Set<string>>(
@@ -108,7 +113,8 @@ export default function App() {
     let ignore = false;
 
     async function loadNurseCalls() {
-      setIsLoadingRequests(true);
+      console.info('[STAFF API] loading nurse-calls');
+      setNurseCallsLoadState('loading');
       setRequestLoadError(null);
 
       try {
@@ -120,20 +126,25 @@ export default function App() {
           return;
         }
 
+        console.info('[STAFF API] nurse-calls loaded', nurseCalls.length);
         setRequests(nurseCalls.map(mapStaffNurseCallToRequest));
+        setNurseCallsLoadState('success');
       } catch (error) {
         if (ignore) {
           return;
         }
 
         console.warn(
-          '[ARMI Medical Web] Failed to load nurse calls. Showing mock data.',
+          '[STAFF API] nurse-calls failed, using mock fallback',
           error,
         );
-        setRequestLoadError('요청 목록을 불러오지 못해 임시 데이터를 표시합니다.');
-      } finally {
-        if (!ignore) {
-          setIsLoadingRequests(false);
+        setRequests(MOCK_REQUESTS);
+        setNurseCallsLoadState('fallback');
+
+        if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+          setRequestLoadError('인증 오류로 mock 데이터를 표시 중입니다.');
+        } else {
+          setRequestLoadError('호출 목록 API 실패로 mock 데이터를 표시 중입니다.');
         }
       }
     }
@@ -155,7 +166,8 @@ export default function App() {
     let ignore = false;
 
     async function loadInquiries() {
-      setIsLoadingMemos(true);
+      console.info('[STAFF API] loading inquiries');
+      setInquiriesLoadState('loading');
       setMemoLoadError(null);
 
       try {
@@ -167,20 +179,25 @@ export default function App() {
           return;
         }
 
+        console.info('[STAFF API] inquiries loaded', inquiries.length);
         setMemos(inquiries.map(mapStaffInquiryToRoundMemo));
+        setInquiriesLoadState('success');
       } catch (error) {
         if (ignore) {
           return;
         }
 
         console.warn(
-          '[ARMI Medical Web] Failed to load staff inquiries. Showing mock data.',
+          '[STAFF API] inquiries failed, using mock fallback',
           error,
         );
-        setMemoLoadError('문의 목록을 불러오지 못해 임시 데이터를 표시합니다.');
-      } finally {
-        if (!ignore) {
-          setIsLoadingMemos(false);
+        setMemos(MOCK_ROUND_MEMOS);
+        setInquiriesLoadState('fallback');
+
+        if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+          setMemoLoadError('인증 오류로 문의 mock 데이터를 표시 중입니다.');
+        } else {
+          setMemoLoadError('문의 목록 API 실패로 mock 데이터를 표시 중입니다.');
         }
       }
     }
@@ -192,6 +209,20 @@ export default function App() {
       controller.abort();
     };
   }, [isAuthenticated]);
+
+  const resetDashboardState = () => {
+    setRequests(MOCK_REQUESTS);
+    setMemos(MOCK_ROUND_MEMOS);
+    setSelectedRequestId(null);
+    setSelectedMemoId(null);
+    setRequestLoadError(null);
+    setMemoLoadError(null);
+    setNurseCallsLoadState('idle');
+    setInquiriesLoadState('idle');
+    setCancelingRequestIds(new Set());
+    setActiveFilter('all');
+    setActiveTab('queue');
+  };
 
   const handleLoginSuccess = (params: {
     accessToken: string;
@@ -219,10 +250,7 @@ export default function App() {
     clearStoredAccessToken();
     clearStoredRefreshToken();
     clearStoredStaffUser();
-    setRequests(MOCK_REQUESTS);
-    setMemos(MOCK_ROUND_MEMOS);
-    setSelectedRequestId(null);
-    setSelectedMemoId(null);
+    resetDashboardState();
     setIsAuthenticated(false);
   };
 
@@ -244,27 +272,30 @@ export default function App() {
         mapRequestStatusToNurseCallStatus(nextStatus),
       );
 
-      setRequests(prev =>
-        prev.map(r =>
-          r.id === id
+      setRequests((prev) =>
+        prev.map((request) =>
+          request.id === id
             ? {
-                ...r,
+                ...request,
                 status: nextStatus,
                 assignedStaff:
                   nextStatus === 'IN_PROGRESS'
                     ? MOCK_STAFF
-                    : r.assignedStaff,
+                    : request.assignedStaff,
                 responseStartedAt:
                   nextStatus === 'IN_PROGRESS'
                     ? new Date().toISOString()
-                    : r.responseStartedAt,
+                    : request.responseStartedAt,
                 resolvedAt:
                   nextStatus === 'RESOLVED'
                     ? new Date().toISOString()
-                    : r.resolvedAt,
-                notes: nextStatus === 'RESOLVED' ? notes || r.notes : r.notes,
+                    : request.resolvedAt,
+                notes:
+                  nextStatus === 'RESOLVED'
+                    ? notes || request.notes
+                    : request.notes,
               }
-            : r,
+            : request,
         ),
       );
       setSelectedRequestId(id);
@@ -283,18 +314,13 @@ export default function App() {
 
   const handleEmergencyStopRobot = async (robotId?: string) => {
     if (!robotId) {
-      console.warn(
-        '[ARMI Medical Web] Cannot stop robot: robotId is missing.',
-      );
+      console.warn('[ARMI Medical Web] Cannot stop robot: robotId is missing.');
       return;
     }
 
     try {
       await emergencyStopRobot(robotId);
-      console.info(
-        '[ARMI Medical Web] Robot emergency stop requested.',
-        robotId,
-      );
+      console.info('[ARMI Medical Web] Robot emergency stop requested.', robotId);
     } catch (error) {
       console.warn('[ARMI Medical Web] Failed to stop robot.', error);
     }
@@ -372,15 +398,15 @@ export default function App() {
     try {
       await updateStaffInquiryStatus(patientInquiryId, nextStatus);
 
-      setMemos(prev =>
-        prev.map(m =>
-          m.id === id
+      setMemos((prev) =>
+        prev.map((memo) =>
+          memo.id === id
             ? {
-                ...m,
+                ...memo,
                 inquiryStatus: 'CHECKED',
-                resolvedAt: m.resolvedAt ?? new Date().toISOString(),
+                resolvedAt: memo.resolvedAt ?? new Date().toISOString(),
               }
-            : m,
+            : memo,
         ),
       );
     } catch (error) {
@@ -389,8 +415,8 @@ export default function App() {
   };
 
   const handleMemoSaveNote = (id: string, note: string) => {
-    setMemos(prev =>
-      prev.map(m => (m.id === id ? { ...m, memoText: note } : m)),
+    setMemos((prev) =>
+      prev.map((memo) => (memo.id === id ? { ...memo, memoText: note } : memo)),
     );
   };
 
@@ -405,6 +431,11 @@ export default function App() {
         activeTab={activeTab}
         onTabChange={setActiveTab}
         onLogout={handleLogout}
+        onResetAuth={handleLogout}
+        nurseCallsLoadState={nurseCallsLoadState}
+        inquiriesLoadState={inquiriesLoadState}
+        requestLoadError={requestLoadError}
+        memoLoadError={memoLoadError}
       />
 
       <main className="flex flex-1 min-h-0">

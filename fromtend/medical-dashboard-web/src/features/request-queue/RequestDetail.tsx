@@ -177,8 +177,7 @@ export default function RequestDetail({
                   긴급 호출 버튼 신호
                 </p>
                 <p className="text-sm text-red-500 mt-0.5">
-                  환자가 긴급 버튼을 눌렀습니다. 사유 텍스트가 없으므로 즉시
-                  확인이 필요합니다.
+                  환자가 긴급 버튼을 눌렀습니다. 즉시 확인이 필요합니다.
                 </p>
               </div>
             </div>
@@ -233,6 +232,20 @@ export default function RequestDetail({
               <InfoRow label="완료 시각">{formatTime(item.resolvedAt)}</InfoRow>
             )}
             {item.notes && <InfoRow label="처리 메모">{item.notes}</InfoRow>}
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-3">
+          <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">
+            요청 디버그 정보
+          </p>
+          <div className="grid grid-cols-2 gap-2 text-sm text-slate-600">
+            <span>status: {item.status}</span>
+            <span>missionId: {item.missionId ?? '없음'}</span>
+            <span>missionStatus: {item.missionStatus ?? '없음'}</span>
+            <span>robotId: {item.robotId ?? '없음'}</span>
+            <span>cancelEnabled: {canCancelMission ? 'true' : 'false'}</span>
+            <span>emergencyStopEnabled: {canStopRobot ? 'true' : 'false'}</span>
           </div>
         </div>
 
