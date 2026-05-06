@@ -47,7 +47,10 @@ public class StaffAuthFacade {
 	public StaffLogoutResponse logout(JwtAuthenticationPrincipal principal) {
 		StaffTokenBlacklistStore blacklistStore = blacklistStoreProvider.getIfAvailable();
 		if (blacklistStore != null && principal.jti() != null) {
-			blacklistStore.add(principal.jti(), jwtProvider.getStaffExpirationSeconds());
+			long remainingSeconds = principal.getRemainingSeconds();
+			if (remainingSeconds > 0) {
+				blacklistStore.add(principal.jti(), remainingSeconds);
+			}
 		}
 		return staffAuthConverter.toLogoutResponse();
 	}

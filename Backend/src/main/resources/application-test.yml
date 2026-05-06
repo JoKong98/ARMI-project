@@ -19,6 +19,7 @@ app:
       - /ws
       - /ws/**
       - /api/v1/tablets/auth/setup
+      - /api/v1/staff/auth/login
   jwt:
     secret: test-secret-key-for-unit-testing-min-32bytes!!
     tablet-expiration-seconds: 86400

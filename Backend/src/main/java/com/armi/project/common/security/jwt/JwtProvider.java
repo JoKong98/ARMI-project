@@ -38,9 +38,8 @@ public class JwtProvider {
 		claims.put("staffId", staffId);
 		claims.put("loginId", loginId);
 		claims.put("staffRole", staffRole);
-		claims.put("jti", UUID.randomUUID().toString());
 
-		return issueToken(loginId, claims, jwtProperties.staffExpirationSeconds());
+		return issueToken(loginId, claims, jwtProperties.staffExpirationSeconds(), UUID.randomUUID().toString());
 	}
 
 	public long getStaffExpirationSeconds() {
@@ -55,23 +54,36 @@ public class JwtProvider {
 				.parseSignedClaims(token)
 				.getPayload();
 			TokenType tokenType = TokenType.valueOf(claims.get("tokenType", String.class));
-			return new JwtClaims(claims.getSubject(), tokenType, Map.copyOf(claims));
+			return new JwtClaims(
+				claims.getSubject(),
+				tokenType,
+				Map.copyOf(claims),
+				claims.getId(),
+				claims.getExpiration().toInstant()
+			);
 		} catch (IllegalArgumentException | NullPointerException | JwtException e) {
 			throw new BusinessException(AuthErrorCode.INVALID_TOKEN);
 		}
 	}
 
 	private String issueToken(String subject, Map<String, Object> claims, long expirationSeconds) {
+		return issueToken(subject, claims, expirationSeconds, null);
+	}
+
+	private String issueToken(String subject, Map<String, Object> claims, long expirationSeconds, String tokenId) {
 		try {
 			Date now = new Date();
 			Date expiration = new Date(now.getTime() + expirationSeconds * 1000L);
 
-			return Jwts.builder()
+			var builder = Jwts.builder()
 				.subject(subject)
 				.claims(claims)
 				.issuedAt(now)
-				.expiration(expiration)
-				.signWith(getSecretKey(), Jwts.SIG.HS256)
+				.expiration(expiration);
+			if (tokenId != null) {
+				builder.id(tokenId);
+			}
+			return builder.signWith(getSecretKey(), Jwts.SIG.HS256)
 				.compact();
 		} catch (Exception e) {
 			throw new BusinessException(AuthErrorCode.TOKEN_ISSUE_FAILED);

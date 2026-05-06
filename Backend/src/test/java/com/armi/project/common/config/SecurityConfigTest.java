@@ -27,6 +27,7 @@ import org.springframework.web.context.WebApplicationContext;
 
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -90,6 +91,15 @@ class SecurityConfigTest {
 		mockMvc.perform(get("/test/public"))
 			.andExpect(status().isOk())
 			.andExpect(content().string("public"));
+	}
+
+	@Test
+	@DisplayName("STAFF login path is accessible without auth")
+	void staffLoginPathIsAccessibleWithoutAuth() throws Exception {
+		mockMvc.perform(post("/api/v1/staff/auth/login")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{}"))
+			.andExpect(status().isBadRequest());
 	}
 
 	@Test
