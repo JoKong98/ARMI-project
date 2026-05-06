@@ -60,16 +60,13 @@ src/main/java/com/armi/project
 | `common.config` | Security, CORS, Swagger, JWT 설정 |
 | `common.exception` | 공통 예외, ErrorCode, ControllerAdvice |
 | `common.response` | 공통 API 응답 wrapper |
-| `common.runtime` | Redis runtime 상태 모델과 store interface. 구현체는 아직 없음 |
+| `common.runtime` | Redis runtime 상태 모델, store interface, Redis 구현체 |
+| `common.websocket` | WebSocket STOMP config, destination rule, publisher contract/implementation, event envelope DTO, payload DTO, event type enum 계약 |
 | `common.security.internalapi` | Agent Tool API 내부 token 인증 |
 | `common.security.jwt` | Tablet/Staff JWT 발급과 검증 |
 | `common.security.websocket` | WebSocket CONNECT JWT 검증 interceptor |
+| `controlpc` | Control PC client/fake, command/result/event DTO, WebSocket payload mapper |
 | `domain` | 실제 비즈니스 도메인 |
-
-아직 없는 top-level package:
-
-- `realtime`: WebSocket STOMP config, publisher, event DTO를 둘 예정
-- `controlpc`: gRPC client, proto/generated 연동, mapper를 둘 예정
 
 ## Common Package Map
 
@@ -129,15 +126,55 @@ src/main/java/com/armi/project
 | `model/UpdateTabletRuntimeStateCommand` | tablet runtime update command |
 | `model/UpdateMissionRuntimeStateCommand` | mission runtime update command |
 | `model/UpdateNurseCallRuntimeStateCommand` | nurse call runtime update command |
+| `model/RobotRuntimeState` | `robot_status:{robot_id}` 형태의 runtime 모델 |
+| `model/RobotRuntimeStatus` | Redis robot runtime 상태 enum. `IDLE`, `BUSY`, `RETURNING_HOME`, `STOPPED`, `ERROR` |
+| `model/UpdateRobotRuntimeStateCommand` | robot runtime update command |
 | `store/TabletRuntimeStateStore` | tablet runtime 조회/저장/update contract |
 | `store/MissionRuntimeStateStore` | mission runtime 조회/저장/update contract |
 | `store/NurseCallRuntimeStateStore` | nurse call runtime 조회/저장/update contract |
+| `store/RobotRuntimeStateStore` | robot runtime 조회/update contract |
+| `redis/RedisTabletRuntimeStateStore` | `tablet_runtime:{tablet_id}` Redis JSON 구현체 |
+| `redis/RedisMissionRuntimeStateStore` | `mission_state:{mission_id}` Redis JSON 구현체. terminal 상태 TTL 적용 |
+| `redis/RedisNurseCallRuntimeStateStore` | `nurse_call_state:{nurse_call_id}` Redis JSON 구현체. terminal 상태 TTL 적용 |
+| `redis/RedisRobotRuntimeStateStore` | `robot_status:{robot_id}` Redis JSON 구현체. 5분 TTL 적용 |
 
 주의:
 
-- Redis 구현체는 아직 없다.
 - Controller/Service/Facade에서 `RedisTemplate`을 직접 주입하지 않는다.
 - runtime 상태는 store interface를 통해 접근한다.
+- Redis 구현체는 `StringRedisTemplate` bean이 있을 때만 등록된다.
+
+### `common.websocket`
+
+| 파일 | 역할 |
+| --- | --- |
+| `config/WebSocketConfig` | STOMP endpoint `/ws`, broker prefix `/topic`, application prefix `/app` 설정 |
+| `destination/WebSocketDestinations` | `/topic/tablets/{tabletId}`, `/topic/missions/{missionId}`, staff topic destination 생성 규칙 |
+| `dto/WebSocketEvent` | `eventId`, `eventType`, `occurredAt`, `payload`를 담는 공통 WebSocket envelope DTO |
+| `dto/payload/*` | 태블릿, 미션 채널, 간호사 호출, 의료진 문의 이벤트 payload DTO |
+| `dto/payload/MissionProgressEventPayload` | `/topic/missions/{missionId}` 진행 이벤트 payload |
+| `dto/payload/MissionCompletedEventPayload` | `/topic/missions/{missionId}` 완료 이벤트 payload |
+| `dto/payload/MissionFailedEventPayload` | `/topic/missions/{missionId}` 실패 이벤트 payload |
+| `dto/payload/SafetyStopEventPayload` | `/topic/missions/{missionId}` 안전정지 이벤트 payload |
+| `enums/WebSocketEventType` | FE 분기용 WebSocket event type enum |
+| `publisher/WebSocketEventPublisher` | `SimpMessagingTemplate` 기반 공통 WebSocket event envelope 발행 wrapper. 발행 실패 시 boolean false 반환 |
+| `publisher/TabletWebSocketPublisher` | `/topic/tablets/{tabletId}` 채널 전용 WebSocket event publisher |
+| `publisher/MissionWebSocketPublisher` | `/topic/missions/{missionId}` 채널 전용 WebSocket event publisher |
+| `publisher/SimpWebSocketEventPublisher` | 기존 이름 호출 호환용 subclass. Spring bean으로 등록하지 않음 |
+
+## Control PC Package Map
+
+| Package/File | 역할 |
+| --- | --- |
+| `client/ControlPcClient` | Spring Boot -> Control PC 작업 요청/긴급정지/health contract |
+| `client/FakeControlPcClient` | local/dev/test profile용 Control PC fake 구현 |
+| `dto/ControlTaskCommand` | Control PC 작업 요청 command |
+| `dto/EmergencyStopCommand` | Control PC 긴급정지 command |
+| `dto/ControlSubmitResult` | Control PC 작업 요청/긴급정지 최종 응답 DTO |
+| `dto/ControlHealthResult` | Control PC health 응답 DTO |
+| `dto/ControlPcTaskEvent` | Control PC task stream 이벤트 입력 DTO |
+| `mapper/ControlPcMissionWebSocketMapper` | Control PC task event를 미션 WebSocket event type/payload로 변환 |
+| `mapper/MappedMissionWebSocketEvent` | mapper가 반환하는 WebSocket event type과 payload 묶음 |
 
 ## Agent Package Map
 
@@ -158,7 +195,7 @@ src/main/java/com/armi/project
 | `service/SaveRequestMissionActionExecutor` | `SAVE_REQUEST_MISSION` action으로 mission 생성 및 request 상태 변경 |
 | `service/StaffMessageActionExecutor` | `SAVE_STAFF_MESSAGE` action으로 patient inquiry 생성 |
 | `service/NurseCallActionExecutor` | `TRIGGER_NURSE_CALL` action으로 nurse call 생성 |
-| `service/RobotControlActionExecutor` | `INVOKE_CONTROL_PC` action 검증 placeholder. 실제 Control PC client 연결은 아직 없음 |
+| `service/RobotControlActionExecutor` | `INVOKE_CONTROL_PC` action 검증 후 `RobotControlDispatchService`를 통해 `ControlPcClient` 호출 |
 | `service/AgentPlanActionExecutionContext` | request/inputType과 action 실행 결과를 후속 action에서 참조하기 위한 context |
 | `exception/AgentClientException` | Agent outbound client 예외 |
 | `exception/AgentClientFailureType` | Agent client failure type |
@@ -199,11 +236,37 @@ Agent DTO:
 - 홈 조회: tablet -> bed station -> patient/robot/session/mission/nurse call context 조립
 - 음성 등록 완료: tablet 접근 검증 후 patient voice registration 완료 처리
 - 환자 요청 생성: request 생성, chat message user_text 저장 후 Agent health/plan 호출과 actionPlan 실행까지 연결
+- 로봇 긴급 정지: 태블릿 기준 active mission 조회 후 Control PC 긴급정지 호출과 Mission `CANCELED` 처리
 
 주의:
 
 - 환자 요청 생성에서 WebSocket 발행과 Redis runtime 갱신은 아직 후속 작업이다.
-- `INVOKE_CONTROL_PC` action은 현재 placeholder executor만 있으므로 실제 로봇 작업은 아직 Control PC로 전달되지 않는다.
+- `INVOKE_CONTROL_PC` action은 `ControlPcClient` contract로 연결되며, local/dev/test에서는 `FakeControlPcClient`를 사용한다.
+- `DELIVER_OBJECT`, `RETURN_HOME`은 `SAVE_REQUEST_MISSION` 결과 missionId를 사용하고,
+  `EMERGENCY_STOP`은 active missionId를 조회해 Control PC를 호출하는 정책이다.
+
+## Control PC Package Map
+
+| Package/File | 역할 |
+| --- | --- |
+| `controlpc/client/ControlPcClient` | Spring이 Control PC 호출에 사용하는 client contract |
+| `controlpc/client/FakeControlPcClient` | local/dev/test profile용 fake Control PC client |
+| `controlpc/dto/ControlTaskCommand` | `PICK_AND_DELIVER`, `RETURN_HOME` 명령 DTO |
+| `controlpc/dto/EmergencyStopCommand` | active mission 긴급 정지 명령 DTO |
+| `controlpc/dto/ControlSubmitResult` | Control PC 작업 접수/결과 응답 DTO |
+| `controlpc/dto/ControlHealthResult` | Control PC readiness 응답 DTO |
+| `controlpc/dto/ControlTaskType` | Control PC 작업 유형. 현재 `PICK_AND_DELIVER`, `RETURN_HOME` |
+| `controlpc/dto/PointCommand` | Control PC 좌표 전달 DTO |
+| `controlpc/dto/RobotTaskDispatchCommand` | 내부 로봇 작업 dispatch command |
+| `controlpc/dto/EmergencyStopDispatchCommand` | 내부 긴급정지 dispatch command |
+| `controlpc/dto/RobotControlDispatchResult` | Control PC dispatch 결과 |
+| `controlpc/service/RobotControlDispatchService` | Control PC 호출, Mission 전이, RobotActionLog 저장, optional runtime 갱신 |
+
+주의:
+
+- 실제 gRPC/protobuf dependency와 stub 구현은 아직 없다.
+- gRPC 구현체가 추가되어도 Agent executor는 `ControlPcClient` contract만 호출한다.
+- `SubmitTask success=true`는 명령 접수 성공이며 작업 완료는 Control PC event stream으로 판단한다.
 
 ### `domain.bedstation`
 
@@ -345,7 +408,7 @@ Agent DTO:
 
 주의:
 
-- `MissionRuntimeStateStore` 구현체가 아직 없으므로 실제 Redis 기반 상태 조회는 후속 작업이다.
+- 실제 Redis 연결이 있는 profile에서는 `RedisMissionRuntimeStateStore`가 `mission_state:{mission_id}`를 조회한다.
 
 ### `domain.nursecall`
 
@@ -498,9 +561,10 @@ Agent DTO:
 | `GET` | `/api/v1/tablets/{tabletId}/home` | `TabletHomeController` | 구현됨 |
 | `PATCH` | `/api/v1/tablets/{tabletId}/voice-registration` | `TabletVoiceRegistrationController` | 구현됨 |
 | `POST` | `/api/v1/tablets/{tabletId}/requests` | `TabletRequestController` | 기본 저장 흐름만 구현 |
+| `POST` | `/api/v1/tablets/{tabletId}/emergency-stop` | `TabletRequestController` | 구현됨 |
 | `POST` | `/api/v1/tablets/{tabletId}/nurse-calls` | `NurseCallController` | 구현됨 |
 | `GET` | `/api/v1/sessions/{sessionId}/messages` | `SessionMessagesController` | 구현됨 |
-| `GET` | `/api/v1/missions/{missionId}/state` | `MissionStateController` | 구현됨. runtime store 구현체 필요 |
+| `GET` | `/api/v1/missions/{missionId}/state` | `MissionStateController` | 구현됨. Redis runtime store 구현체 추가됨 |
 | `GET` | `/api/v1/staff/nurse-calls` | `StaffNurseCallController` | 구현됨 |
 | `PATCH` | `/api/v1/staff/nurse-calls/{nurseCallId}/status` | `StaffNurseCallController` | 구현됨 |
 | `GET` | `/api/v1/staff/inquiries` | `StaffPatientInquiryController` | 구현됨 |
@@ -514,7 +578,6 @@ Agent DTO:
 | Method | Endpoint | Intended purpose |
 | --- | --- | --- |
 | `GET` | `/api/v1/requests/{requestId}` | 요청 상태 fallback 조회 |
-| `POST` | `/api/v1/tablets/{tabletId}/emergency-stop` | 태블릿 기준 로봇 긴급 정지 |
 
 ### Backend Outbound Agent API
 
@@ -589,10 +652,16 @@ AgentPlanActionService
 -> NurseCallActionExecutor
    -> NurseCallService.createNurseCall
 -> RobotControlActionExecutor
-   -> payload 검증 후 CONTROL_PC_EXECUTOR_NOT_CONNECTED 실패 반환
+   -> RobotControlDispatchService
+   -> ControlPcClient
+   -> Mission READY/IN_PROGRESS 전이 또는 긴급정지 CANCELED 전이
+   -> RobotActionLogRepository
 ```
 
-후속 action은 `AgentPlanActionExecutionContext`에 저장된 이전 성공 결과를 참조한다. 현재 `SAVE_STAFF_MESSAGE`, `TRIGGER_NURSE_CALL`은 `SAVE_REQUEST_MISSION`의 resultRefId를 missionId로 사용한다.
+후속 action은 `AgentPlanActionExecutionContext`에 저장된 이전 성공 결과를 참조한다. 현재 `SAVE_STAFF_MESSAGE`,
+`TRIGGER_NURSE_CALL`은 `SAVE_REQUEST_MISSION`의 resultRefId를 missionId로 사용한다. `INVOKE_CONTROL_PC`도
+`DELIVER_OBJECT`, `RETURN_HOME`에서는 같은 방식으로 missionId를 참조하고, `EMERGENCY_STOP`에서는 runtime/DB 기준
+active missionId를 조회해야 한다.
 
 ### Agent context tool
 
@@ -675,24 +744,19 @@ StaffPatientInquiryController
 | Domain service | `TabletServiceImplTest`, `PatientServiceImplTest`, `BedStationServiceImplTest`, `SessionServiceImplTest`, `MissionServiceImplTest`, `NurseCallServiceImplTest`, `PatientInquiryServiceImplTest`, `ChatMessageServiceImplTest` |
 | Facade | `TabletRequestFacadeTest`, `MissionStateFacadeTest`, `SessionMessagesFacadeTest`, `NurseCallFacadeTest`, `StaffNurseCallFacadeTest`, `StaffPatientInquiryFacadeTest` |
 | Controller | `TabletAuthControllerTest`, `TabletVoiceRegistrationControllerTest` |
+| WebSocket | `WebSocketConnectionTest`, `WebSocketDestinationsTest`, `SimpWebSocketEventPublisherTest`, `WebSocketEventPublisherTest`, `TabletWebSocketPublisherTest`, `MissionWebSocketPublisherTest` |
+| Control PC | `FakeControlPcClientTest`, `ControlPcMissionWebSocketMapperTest` |
 
 ## Known Gaps
 
 아직 없는 구조:
 
-- `realtime` package
-- WebSocket STOMP broker config
-- WebSocket event DTO/Enum
-- WebSocket publisher
 - Redis runtime store implementation
-- `controlpc` package
 - gRPC/protobuf dependency
-- Control PC client
+- Real gRPC Control PC client implementation
 - Control PC stream event receiver
 - RobotActionLog service
-- `INVOKE_CONTROL_PC` action의 실제 Control PC client 연결
 - `GET /api/v1/requests/{requestId}`
-- `POST /api/v1/tablets/{tabletId}/emergency-stop`
 - 환자 요청 생성 이후 Redis runtime 갱신과 WebSocket 발행
 - Staff 로그인/API flow
 

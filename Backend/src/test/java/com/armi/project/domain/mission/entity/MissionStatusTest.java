@@ -20,6 +20,12 @@ class MissionStatusTest {
 	}
 
 	@Test
+	@DisplayName("RECEIVED에서 READY로 전이 가능하다")
+	void receivedToReady_allowed() {
+		assertThat(MissionStatus.RECEIVED.canTransitionTo(MissionStatus.READY)).isTrue();
+	}
+
+	@Test
 	@DisplayName("AI_PROCESSING에서 READY로 전이 가능하다")
 	void aiProcessingToReady_allowed() {
 		assertThat(MissionStatus.AI_PROCESSING.canTransitionTo(MissionStatus.READY)).isTrue();
