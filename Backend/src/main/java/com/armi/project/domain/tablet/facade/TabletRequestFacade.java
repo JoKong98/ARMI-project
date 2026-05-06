@@ -9,6 +9,7 @@ import com.armi.project.agent.client.AgentHealthClient;
 import com.armi.project.agent.client.AgentPlanClient;
 import com.armi.project.agent.dto.request.AgentPlanRequest;
 import com.armi.project.agent.dto.response.AgentPlanResponse;
+import com.armi.project.agent.dto.response.AgentPlanResponse.AgentState;
 import com.armi.project.agent.dto.response.AgentPlanResponse.ActionType;
 import com.armi.project.agent.exception.AgentClientException;
 import com.armi.project.agent.exception.AgentClientFailureType;
@@ -26,7 +27,6 @@ import com.armi.project.domain.bedstation.service.BedStationService;
 import com.armi.project.domain.chatmessage.entity.ChatMessage;
 import com.armi.project.domain.chatmessage.service.ChatMessageService;
 import com.armi.project.domain.mission.entity.MissionStatus;
-import com.armi.project.domain.mission.service.MissionService;
 import com.armi.project.domain.patient.service.PatientService;
 import com.armi.project.domain.request.entity.Request;
 import com.armi.project.domain.request.entity.RequestStatus;
@@ -54,7 +54,6 @@ public class TabletRequestFacade {
 	private final PatientService patientService;
 	private final SessionService sessionService;
 	private final RequestService requestService;
-	private final MissionService missionService;
 	private final ChatMessageService chatMessageService;
 	private final TabletRequestConverter tabletRequestConverter;
 	private final AgentHealthClient agentHealthClient;
@@ -78,12 +77,8 @@ public class TabletRequestFacade {
 
 		Session session = sessionService.getOrCreateSession(ctx.patientId(), tabletId, ctx.bedStationId());
 
-		if (requestService.hasActiveRequestByPatient(ctx.patientId())) {
-			throw new BusinessException(RequestErrorCode.REQUEST_ALREADY_IN_PROGRESS);
-		}
-
-		if (missionService.hasActiveMission(session.getSessionId())) {
-			throw new BusinessException(RequestErrorCode.MISSION_ALREADY_IN_PROGRESS);
+		if (requestService.hasActiveConversationRequest(session.getSessionId())) {
+			throw new BusinessException(RequestErrorCode.ACTIVE_CONVERSATION_CONFLICT);
 		}
 
 		Request newRequest = requestService.createRequest(session.getSessionId(), ctx.patientId());
@@ -138,6 +133,7 @@ public class TabletRequestFacade {
 				data,
 				new AgentPlanActionExecutionContext(newRequest, request.inputType())
 			);
+			completeRequestAfterAgentPlan(newRequest, data);
 			publishMissionCreatedIfPresent(tabletId, session, newRequest, data, actionResults);
 		} catch (AgentClientException e) {
 			requestService.failRequest(newRequest);
@@ -145,6 +141,25 @@ public class TabletRequestFacade {
 		}
 
 		return tabletRequestConverter.toResponse(newRequest, session, chatMessage);
+	}
+
+	private void completeRequestAfterAgentPlan(Request request, AgentPlanResponse.AgentPlanData data) {
+		if (data.actionPlan() != null && !data.actionPlan().isEmpty()) {
+			return;
+		}
+		if (data.agentState() == AgentState.FALLBACK) {
+			requestService.changeStatus(request, RequestStatus.FALLBACK);
+			return;
+		}
+		if (data.agentState() == AgentState.POLICY_BLOCKED) {
+			requestService.changeStatus(request, RequestStatus.POLICY_BLOCKED);
+			return;
+		}
+		if (data.agentState() == AgentState.ERROR) {
+			requestService.failRequest(request);
+			return;
+		}
+		requestService.changeStatus(request, RequestStatus.COMPLETED);
 	}
 
 	public EmergencyStopResponse emergencyStop(String tabletId, JwtAuthenticationPrincipal principal) {

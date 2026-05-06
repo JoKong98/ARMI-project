@@ -44,7 +44,6 @@ import com.armi.project.domain.chatmessage.service.ChatMessageService;
 import com.armi.project.domain.mission.entity.InputType;
 import com.armi.project.domain.mission.entity.Intent;
 import com.armi.project.domain.mission.entity.TaskType;
-import com.armi.project.domain.mission.service.MissionService;
 import com.armi.project.domain.patient.service.PatientService;
 import com.armi.project.domain.request.entity.Request;
 import com.armi.project.domain.request.entity.RequestStatus;
@@ -76,9 +75,6 @@ class TabletRequestFacadeTest {
 
 	@Mock
 	private RequestService requestService;
-
-	@Mock
-	private MissionService missionService;
 
 	@Mock
 	private ChatMessageService chatMessageService;
@@ -285,8 +281,6 @@ class TabletRequestFacadeTest {
 
 		assertThat(newRequest.getRequestStatus()).isEqualTo(RequestStatus.FAILED);
 		verify(requestService).failRequest(newRequest);
-		verify(missionService, never()).createAgentPlanMission(any(), any(), any());
-		verify(missionService, never()).failMission(any(), any());
 	}
 
 	@Test
@@ -434,8 +428,7 @@ class TabletRequestFacadeTest {
 		when(tabletService.getActiveTablet("TAB-05")).thenReturn(Tablet.create("TAB-05", "HW-TAB-05"));
 		when(bedStationService.getHomeContextByTabletId("TAB-05")).thenReturn(createHomeContext());
 		when(sessionService.getOrCreateSession(101L, "TAB-05", 12L)).thenReturn(session);
-		when(requestService.hasActiveRequestByPatient(101L)).thenReturn(false);
-		when(missionService.hasActiveMission(3001L)).thenReturn(false);
+		when(requestService.hasActiveConversationRequest(3001L)).thenReturn(false);
 		when(requestService.createRequest(3001L, 101L)).thenReturn(newRequest);
 		when(chatMessageService.createUserMessage(7001L, 3001L, 101L, utterance)).thenReturn(chatMessage);
 	}
@@ -479,7 +472,6 @@ class TabletRequestFacadeTest {
 			patientService,
 			sessionService,
 			requestService,
-			missionService,
 			chatMessageService,
 			new TabletRequestConverter(),
 			agentHealthClient,
