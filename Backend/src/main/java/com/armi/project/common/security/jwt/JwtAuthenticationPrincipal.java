@@ -8,7 +8,8 @@ public record JwtAuthenticationPrincipal(
 	Long bedStationId,
 	Long staffId,
 	String loginId,
-	String staffRole
+	String staffRole,
+	String jti
 ) {
 
 	public static JwtAuthenticationPrincipal from(JwtClaims claims) {
@@ -20,7 +21,8 @@ public record JwtAuthenticationPrincipal(
 			claims.getLongClaim("bedStationId"),
 			claims.getLongClaim("staffId"),
 			claims.getStringClaim("loginId"),
-			claims.getStringClaim("staffRole")
+			claims.getStringClaim("staffRole"),
+			claims.getJti()
 		);
 	}
 }

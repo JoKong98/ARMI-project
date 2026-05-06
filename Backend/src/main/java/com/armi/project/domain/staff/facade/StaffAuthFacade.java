@@ -1,9 +1,12 @@
 package com.armi.project.domain.staff.facade;
 
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
 import com.armi.project.common.exception.BusinessException;
+import com.armi.project.common.security.blacklist.StaffTokenBlacklistStore;
+import com.armi.project.common.security.jwt.JwtAuthenticationPrincipal;
 import com.armi.project.common.security.jwt.JwtProvider;
 import com.armi.project.domain.staff.converter.StaffAuthConverter;
 import com.armi.project.domain.staff.dto.request.StaffLoginRequest;
@@ -23,6 +26,7 @@ public class StaffAuthFacade {
 	private final PasswordEncoder passwordEncoder;
 	private final JwtProvider jwtProvider;
 	private final StaffAuthConverter staffAuthConverter;
+	private final ObjectProvider<StaffTokenBlacklistStore> blacklistStoreProvider;
 
 	public StaffLoginResponse login(StaffLoginRequest request) {
 		Staff staff = staffService.getByLoginId(request.loginId());
@@ -40,7 +44,11 @@ public class StaffAuthFacade {
 		return staffAuthConverter.toLoginResponse(staff, accessToken, jwtProvider.getStaffExpirationSeconds());
 	}
 
-	public StaffLogoutResponse logout() {
+	public StaffLogoutResponse logout(JwtAuthenticationPrincipal principal) {
+		StaffTokenBlacklistStore blacklistStore = blacklistStoreProvider.getIfAvailable();
+		if (blacklistStore != null && principal.jti() != null) {
+			blacklistStore.add(principal.jti(), jwtProvider.getStaffExpirationSeconds());
+		}
 		return staffAuthConverter.toLogoutResponse();
 	}
 }

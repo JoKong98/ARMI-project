@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.armi.project.common.response.ApiResponse;
+import com.armi.project.common.security.jwt.JwtAuthenticationPrincipal;
 import com.armi.project.domain.staff.dto.request.StaffLoginRequest;
 import com.armi.project.domain.staff.dto.response.StaffLoginResponse;
 import com.armi.project.domain.staff.dto.response.StaffLogoutResponse;
@@ -16,6 +17,8 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 
 @RestController
 @RequiredArgsConstructor
@@ -33,7 +36,9 @@ public class StaffAuthController {
 
 	@PostMapping("/logout")
 	@Operation(summary = "의료진 로그아웃", description = "의료진 Access Token을 무효화합니다.")
-	public ResponseEntity<ApiResponse<StaffLogoutResponse>> logout() {
-		return ResponseEntity.ok(ApiResponse.success(staffAuthFacade.logout()));
+	public ResponseEntity<ApiResponse<StaffLogoutResponse>> logout(
+		@AuthenticationPrincipal JwtAuthenticationPrincipal principal
+	) {
+		return ResponseEntity.ok(ApiResponse.success(staffAuthFacade.logout(principal)));
 	}
 }
