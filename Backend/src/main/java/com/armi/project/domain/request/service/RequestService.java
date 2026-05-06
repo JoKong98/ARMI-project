@@ -5,6 +5,8 @@ import com.armi.project.domain.request.entity.RequestStatus;
 
 public interface RequestService {
 
+	Request getRequest(Long requestId);
+
 	/**
 	 * 새 요청을 RECEIVED 상태로 생성하고 저장합니다.
 	 *

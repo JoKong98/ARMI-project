@@ -1,6 +1,7 @@
 package com.armi.project.domain.request.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
@@ -8,6 +9,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.util.ReflectionTestUtils.setField;
 
 import java.util.Collection;
+import java.util.Optional;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -17,6 +19,8 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import com.armi.project.common.exception.BusinessException;
+import com.armi.project.common.exception.CommonErrorCode;
 import com.armi.project.domain.request.entity.Request;
 import com.armi.project.domain.request.entity.RequestStatus;
 import com.armi.project.domain.request.repository.RequestRepository;
@@ -41,6 +45,28 @@ class RequestServiceImplTest {
 
 		assertThat(result.getRequestId()).isEqualTo(7001L);
 		assertThat(result.getRequestStatus()).isEqualTo(RequestStatus.RECEIVED);
+	}
+
+	@Test
+	@DisplayName("requestId로 요청을 조회한다")
+	void getRequest_success() {
+		Request request = createRequest(7001L);
+		when(requestRepository.findById(7001L)).thenReturn(Optional.of(request));
+
+		Request result = requestService.getRequest(7001L);
+
+		assertThat(result).isSameAs(request);
+	}
+
+	@Test
+	@DisplayName("requestId에 해당하는 요청이 없으면 404 예외를 던진다")
+	void getRequest_notFound_throws404() {
+		when(requestRepository.findById(9999L)).thenReturn(Optional.empty());
+
+		assertThatThrownBy(() -> requestService.getRequest(9999L))
+			.isInstanceOf(BusinessException.class)
+			.extracting("errorCode")
+			.isEqualTo(CommonErrorCode.RESOURCE_NOT_FOUND);
 	}
 
 	@Test
