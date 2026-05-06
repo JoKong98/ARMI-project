@@ -130,7 +130,7 @@ src/main/java/com/armi/project
 | `model/UpdateMissionRuntimeStateCommand` | mission runtime update command |
 | `model/UpdateNurseCallRuntimeStateCommand` | nurse call runtime update command |
 | `model/RobotRuntimeState` | `robot_status:{robot_id}` 형태의 runtime 모델 |
-| `model/RobotRuntimeStatus` | Redis robot runtime 상태 enum. `IDLE`, `HOME_READY`, `BUSY`, `RETURNING_HOME`, `EXECUTING`, `DELIVERING`, `STOPPED`, `SAFETY_STOP`, `ERROR`, `RECOVERING`, `STOPPING`, `OFFLINE`, `UNKNOWN` |
+| `model/RobotRuntimeStatus` | Redis robot runtime ?? enum. `IDLE`, `EXECUTING`, `RETURNING_HOME`, `STOPPED`, `ERROR`, `OFFLINE`, `UNKNOWN` |
 | `model/UpdateRobotRuntimeStateCommand` | robot runtime update command |
 | `store/TabletRuntimeStateStore` | tablet runtime 조회/저장/update contract |
 | `store/MissionRuntimeStateStore` | mission runtime 조회/저장/update contract |
@@ -309,6 +309,7 @@ Agent DTO:
 | `controlpc/dto/EmergencyStopDispatchCommand` | 내부 긴급정지 dispatch command |
 | `controlpc/dto/RobotControlDispatchResult` | Control PC dispatch 결과 |
 | `controlpc/service/RobotControlDispatchService` | Control PC 호출, Mission 전이, RobotActionLog 저장, optional runtime 갱신 |
+| `controlpc/policy/RobotAvailabilityPolicy` | 로봇 가용성 검증 정책 (작업/복귀 가능 여부 판단) |
 
 주의:
 
@@ -382,14 +383,15 @@ Agent DTO:
 
 | 종류 | 파일 |
 | --- | --- |
-| Service | `RequestService`, `RequestServiceImpl` |
+| Service | `RequestService`, `RequestServiceImpl`, `RequestActivePolicy` |
 | Repository | `RequestRepository` |
 | Entity/Enum | `Request`, `RequestStatus` |
 
 주요 method:
 
 - `createRequest(Long sessionId, Long patientId)`
-- `hasActiveRequestByPatient(Long patientId)`
+- `hasActiveConversationRequest(Long sessionId)`
+- `hasActiveRequestByPatient(Long patientId)` (Deprecated)
 - `Request.changeStatus(RequestStatus newStatus)`
 
 주의:
@@ -428,7 +430,7 @@ Agent DTO:
 | --- | --- |
 | Controller | `MissionStateController`, `MissionCancelController` |
 | Facade | `MissionStateFacade`, `MissionCancelFacade` |
-| Service | `MissionService`, `MissionServiceImpl` |
+| Service | `MissionService`, `MissionServiceImpl`, `MissionActivePolicy` |
 | Repository | `MissionRepository` |
 | Entity/Enum | `Mission`, `MissionStatus`, `TaskType`, `Intent`, `InputType` |
 | Converter | `MissionStateConverter` |
@@ -483,7 +485,7 @@ MissionCancelFacade
 | --- | --- |
 | Controller | `NurseCallController`, `StaffNurseCallController` |
 | Facade | `NurseCallFacade`, `StaffNurseCallFacade` |
-| Service | `NurseCallService`, `NurseCallServiceImpl` |
+| Service | `NurseCallService`, `NurseCallServiceImpl`, `NurseCallActivePolicy` |
 | Repository | `NurseCallRepository` |
 | Entity/Enum | `NurseCall`, `NurseCallPriority`, `NurseCallStatus` |
 | Converter | `NurseCallConverter` |
@@ -498,6 +500,7 @@ MissionCancelFacade
 - `updateNurseCallStatus(Long nurseCallId, NurseCallStatus status, Long staffId)`
 - `getNurseCallList(...)`
 - `hasActiveNurseCall(Long patientId)`
+- `hasActiveEmergencyNurseCall(Long patientId)`
 - `NurseCall.changeStatus(NurseCallStatus newStatus, Long staffId)`
 
 현재 흐름:
@@ -675,8 +678,8 @@ TabletHomeController
 -> PatientService.getHomeContext
 -> RobotService.getHomeContext
 -> SessionService.findActiveSession
--> MissionService.hasActiveMission
--> NurseCallService.hasActiveNurseCall
+-> MissionService.hasActiveMission(sessionId)
+-> NurseCallService.hasActiveNurseCall(patientId)
 -> TabletHomeConverter
 ```
 
@@ -689,8 +692,7 @@ TabletRequestController
 -> BedStationService.getHomeContextByTabletId
 -> PatientService.validateAdmittedStatus
 -> SessionService.getOrCreateSession
--> RequestService.hasActiveRequestByPatient
--> MissionService.hasActiveMission
+-> RequestService.hasActiveConversationRequest(sessionId)
 -> RequestService.createRequest
 -> ChatMessageService.createUserMessage
 -> AgentHealthClient.isAgentReady
@@ -699,6 +701,7 @@ TabletRequestController
 -> AgentPlanActionService.execute
 -> AgentPlanActionRouter
 -> AgentPlanActionExecutor implementations
+-> TabletRequestFacade.completeRequestAfterAgentPlan
 -> TabletRequestConverter
 ```
 

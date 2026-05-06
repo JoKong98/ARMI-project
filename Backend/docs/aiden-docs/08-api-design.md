@@ -73,6 +73,35 @@ API 표기 기준:
 | 8 | 미션 실시간 상태 조회 | GET | `/api/v1/missions/{missionId}/state` | P0 |
 | 9 | 미션 취소 | POST | `/api/v1/missions/{missionId}/cancel` | P1 |
 
+#### Patient Request API Contract
+
+| 항목 | 내용 |
+| --- | --- |
+| API 명 | 환자 요청 생성 |
+| Method | POST |
+| Endpoint | `/api/v1/tablets/{tabletId}/requests` |
+| 호출 주체 | 환자 태블릿 |
+| 주요 에러 상황 | 세션 내 처리 중인 대화가 있을 때 409 반환 |
+
+에러 코드:
+- `ACTIVE_CONVERSATION_CONFLICT` (409): ?? ???? ?? ?? ?? ??(`RECEIVED`, `AI_PROCESSING`)? ???
+
+#### Nurse Call API Contract
+
+| 항목 | 내용 |
+| --- | --- |
+| API 명 | 간호사 호출 생성 |
+| Method | POST |
+| Endpoint | `/api/v1/tablets/{tabletId}/nurse-calls` |
+| 중복 정책 | 긴급 호출(EMERGENCY)이 활성 상태일 때만 신규 호출 차단 |
+
+에러 코드:
+- `ACTIVE_EMERGENCY_NURSE_CALL_CONFLICT` (409): ?? ?? ?? ?? ??? ??? ???
+
+?? ?? ?? ??:
+- `DELIVER_OBJECT`? Redis `robot_status:{robot_id}.robot_status == IDLE`? ?? ????.
+- `EXECUTING` ????? ?? ??? ?? ?? ??? `RETURNING_HOME` ?? ??? ?????, ?? `RETURN_HOME` ??? ?? ???? ?? ????.
+
 #### Mission Cancel API Contract
 
 | 항목 | 내용 |

@@ -27,9 +27,12 @@ secret, token, password, private key, 실제 운영 credential을 코드/문서/
 
 | 경로 | 역할 |
 | --- | --- |
-| `AGENTS.md` | Gemini 작업 진입점 / 문서 라우터 |
-| `.codex/config.toml` | Gemini 프로젝트 설정 / MCP 설정 |
+| `AGENTS.md` | Codex 작업 진입점 / 문서 라우터 |
+| `.codex/config.toml` | codex 프로젝트 설정 / MCP 설정 |
+| `GEMINI.md` | Codex 작업 진입점 / 문서 라우터 |
+| `.gemini/setting.json` | codex 프로젝트 설정 / MCP 설정 |
 | `docs/aiden-docs/*.md` | Backend 구현 규칙, 계약, 설계 문서 |
+
 
 ---
 
@@ -48,6 +51,42 @@ Backend 코드를 작성하거나 수정하기 전에는 기본적으로 아래 
 
 ---
 
+## Write Action Safety Rule
+
+사용자가 명시적으로 요청하지 않는 한 아래 명령은 절대 실행하지 않는다.
+
+- git add
+- git commit
+- git reset
+- git restore
+- git checkout
+- git switch
+- git rebase
+- git merge
+- git stash
+- 파일 생성/수정/삭제 명령
+
+사용자가 "계획", "분석", "정리", "커밋 메시지 작성"을 요청한 경우에는 read-only 명령만 사용한다.
+
+허용되는 read-only 명령:
+- git status
+- git diff
+- git diff --stat
+- git diff --name-only
+- git log
+- git show
+- git reflog
+- rg
+- fd
+- rtk git diff
+- rtk ./gradlew test
+
+구현 파일을 열기 전에는 Serena MCP로 관련 symbol/class/method를 먼저 찾는다.
+
+Windows PowerShell 환경에서는 `&&`를 사용하지 않는다.
+명령은 한 줄씩 실행하거나 PowerShell 문법에 맞게 작성한다.
+
+---
 ## 문서 라우팅
 
 ### 기술 스택 / 의존성 / 빌드 설정
@@ -339,6 +378,10 @@ Redis runtime / WebSocket realtime 작업이면 추가로 읽는다.
 - 구현 파일을 열기 전 symbol/class/method를 찾아야 할 때
 - 대량 검색, 구조 기반 검색, 일괄 수정 도구를 선택할 때
 
+
+반드시 읽지 않는 경우:
+
+- 우리 aiden-docs/ 에 있는 참고 문서들을 읽거나 수정할 때
 ---
 
 ### Git / commit / PR / review

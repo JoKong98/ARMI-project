@@ -86,7 +86,7 @@ Spring Boot가 담당한다.
 
 - 인증 / 인가
 - 사용자 권한 검증
-- 요청 유효성 검증
+- 요청 유효성 및 도메인별 중복 검증 (ActivePolicy 적용)
 - 요청 오케스트레이션
 - 요청 상태 전이 및 관리
 - AI Agent 내부 API 호출
@@ -211,39 +211,37 @@ gRPC 유지 이유:
 
 ```text
 1. Client -> Spring Boot: 요청 생성
-2. Spring Boot: 인증/권한 검증
-3. Spring Boot: 요청 DB 저장(RECEIVED)
-4. Spring Boot -> AI Agent: AI 처리 요청
-5. AI Agent: 의도 분류 / 응답 생성 / 명령 데이터 생성
-6. AI Agent -> Spring Boot: 처리 결과 반환
-7. Spring Boot: Agent 응답 검증
-8. Spring Boot: 결과 반영 및 상태 변경
-9. Spring Boot: 필요 시 WebSocket 상태 push
+2. Spring Boot: 인증/권한 검증 및 활성 세션 조회
+3. Spring Boot: 세션 기반 대화 중복 검증 (hasActiveConversationRequest)
+4. Spring Boot: 요청 DB 저장(RECEIVED)
+5. Spring Boot -> AI Agent: AI 처리 요청
+6. AI Agent: 의도 분류 / 응답 생성 / 명령 데이터 생성
+7. AI Agent -> Spring Boot: 처리 결과 반환
+8. Spring Boot: Agent 응답 검증 및 actionPlan 실행
+9. Spring Boot: 액션 결과에 따라 요청 상태 전이 (COMPLETED, ACTION_PLANNED 등)
+10. Spring Boot: 필요 시 WebSocket 상태 push
 ```
 
-### 로봇 작업이 필요한 요청
+### 로봇 작업이 필요한 요청 (DELIVER_OBJECT 등)
 
 ```text
-1. Spring Boot: AI 처리 결과 수신
-2. Spring Boot: 로봇 작업 요청 여부 검증
-3. Spring Boot: mission 상태를 실행 준비 또는 진행 상태로 변경
-4. Spring Boot -> gRPC -> Control PC: 명령 전송
-5. Control PC: 작업 수행
-6. Control PC -> Spring Boot: 상태 이벤트 또는 최종 결과 반환
-7. Spring Boot: DB/Redis 상태 업데이트
-8. Spring Boot: robot_action_logs 저장
-9. Spring Boot: 필요 시 WebSocket push
+1. Spring Boot: Agent 처리 결과(ROBOT_ACTION) 수신
+2. Spring Boot: 활성 전달 미션 중복 여부 검증 (hasActiveDeliveryMission)
+3. Spring Boot: 로봇 런타임 가용 상태 검증 (RobotAvailabilityPolicy 적용)
+4. Spring Boot: 미션 생성 및 상태를 실행 준비 또는 진행 상태로 변경
+5. Spring Boot -> gRPC -> Control PC: 명령 전송
+6. Control PC: 작업 수행 및 상태 이벤트 반환
+7. Spring Boot: DB/Redis 상태 업데이트 및 robot_action_logs 저장
+8. Spring Boot: 필요 시 WebSocket push
 ```
 
 ### 간호사 호출 요청
 
 ```text
-1. Spring Boot: 요청 접수
-2. Spring Boot: 요청 저장
-3. 필요 시 AI Agent 분류 수행
-4. Spring Boot: 간호사 호출 생성
-5. Spring Boot: nurse call 상태 저장
-6. Spring Boot: 의료진 화면에 WebSocket push
+1. Spring Boot: 요청 접수 (태블릿 버튼 또는 음성 요청)
+2. Spring Boot: 활성 긴급 간호사 호출 중복 여부 검증 (hasActiveEmergencyNurseCall)
+3. Spring Boot: 간호사 호출 생성 및 DB 저장
+4. Spring Boot: 의료진 화면에 WebSocket push
 ```
 
 ### 긴급 요청

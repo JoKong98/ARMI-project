@@ -5,14 +5,10 @@
       "args": [
         "start-mcp-server",
         "--project-from-cwd",
-        "--context=ide-assistant"
+        "--context=gemini-cli"
       ],
-      "cwd": ".",
-      "timeout": 30000,
+      "timeout": 120000,
       "trust": false
     }
-  },
-  "excludeTools": [
-    "ShellTool(rm -rf)"
-  ]
+  }
 }

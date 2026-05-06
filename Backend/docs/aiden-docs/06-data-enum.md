@@ -37,7 +37,7 @@ Codex, Gemini는 enum 추가/수정, 상태 분기 로직 작성 전에 이 문�
 
 태블릿 음성 처리 runtime 상태 기준:
 
-- `IDLE`: 대기 중
+- `IDLE`: ? ?? ?? + ? `DELIVER_OBJECT` ?? ?? ??
 - `LISTENING`: 음성 입력 수신 중
 - `PROCESSING`: 음성 처리 중
 
@@ -57,30 +57,25 @@ Codex, Gemini는 enum 추가/수정, 상태 분기 로직 작성 전에 이 문�
 
 Redis `robot_status:{robot_id}.robot_status` 기준의 로봇 실행 가능 상태다.
 
-- `IDLE`: 다음 미션 수락 가능
-- `HOME_READY`: 홈 위치 준비 완료, 다음 미션 수락 가능
-- `BUSY`: 작업 수행 중
+- `IDLE`: ? ?? ?? + ? `DELIVER_OBJECT` ?? ?? ??
 - `RETURNING_HOME`: 원위치 복귀 중
-- `EXECUTING`: 로봇 동작 실행 중
-- `DELIVERING`: 전달 동작 수행 중
-- `STOPPED`: 긴급 정지됨
-- `SAFETY_STOP`: 안전 정지 상태
+- `EXECUTING`: ?? ?? ?? ?. ?? ? ??, ?? ??, ?? ?? ?? ?? ?? ?? ? ??? ????.
+- `STOPPED`: ??, ????, ???? ??? ?? ?? ??? ?? ?? ??
 - `ERROR`: 오류 상태
-- `RECOVERING`: 복구 중
-- `STOPPING`: 정지 처리 중
 - `OFFLINE`: Control PC 또는 로봇 연결 불가
 - `UNKNOWN`: 런타임 상태 확인 불가
 
-다음 미션 허용 기준:
+가동 미션 판단 기준 (RobotAvailabilityPolicy):
 
-- `DELIVER_OBJECT`: `robot_status:{robot_id}.robot_status in (IDLE, HOME_READY)`
-- `RETURN_HOME`: `BUSY`, `RETURNING_HOME`, `EXECUTING`, `DELIVERING`, `OFFLINE`이 아니면 복구 명령으로 허용
+- `DELIVER_OBJECT`: `robot_status:{robot_id}.robot_status`? `IDLE`? ?? ??
+- `RETURN_HOME`: `IDLE`, `STOPPED`, `ERROR`, `UNKNOWN`?? ??. `EXECUTING`, `RETURNING_HOME`, `OFFLINE`??? **??**
 
 주의:
 
-- DB `domain.robot.entity.RobotStatus`의 `ACTIVE`, `MAINTENANCE`와 섞지 않는다.
-- `ACTIVE`는 로봇이 운영 가능한 장비라는 뜻이고, `IDLE`은 현재 작업을 받을 수 있는 런타임 상태라는 뜻이다.
-- Redis `robot_status:{robot_id}`가 없거나 TTL 만료로 확인할 수 없으면 새 로봇 작업은 차단한다.
+- `IDLE`? ?? ?? ??? ??? ? ??? ???? ?? ?? ??? ???? ??? ? ?? ?? ???.
+- `EXECUTING -> RETURNING_HOME`? ?? ?? ? ?? ?? ??? ?????, `EXECUTING` ???? ?? `RETURN_HOME` ??? ?? ???? ?? ????.
+- Redis `robot_status:{robot_id}`가 없거나 TTL 만료로 확인할 수 없으면 안전하게 차단한다.
+- DB `domain.robot.entity.RobotStatus`의 `ACTIVE`, `MAINTENANCE`와 섞지 않는다. `ACTIVE`는 로봇이 운영 가능한 장비라는 뜻이고, `IDLE`은 현재 작업을 받을 수 있는 런타임 상태라는 뜻이다.
 
 ### Bed Station Status
 
@@ -92,7 +87,7 @@ Redis `robot_status:{robot_id}.robot_status` 기준의 로봇 실행 가능 상�
 `requests.request_status` 기준:
 
 - `RECEIVED`: 요청 접수
-- `AI_PROCESSING`: AI 처리 중
+- `AI_PROCESSING`: AI 처리 중 (액션이 없는 대화 응답의 경우 `COMPLETED`, `FALLBACK` 등으로 직접 전이 가능)
 - `PARSED`: 의도 분석 완료
 - `ACTION_PLANNED`: action plan 생성 완료
 - `COMPLETED`: 처리 완료
@@ -377,7 +372,6 @@ Backend가 Agent 응답을 받은 뒤 성공, fallback, 정책 차단, 오류 �
 - `MISSION_COMPLETED`: 미션 완료
 - `MISSION_FAILED`: 미션 실패
 - `MISSION_CANCELED`: 미션 취소
-- `SAFETY_STOP`: 긴급 정지 또는 안전정지 상황
 - `NURSE_CALL_CREATED`: 간호사 호출 생성
 - `NURSE_CALL_STATUS_CHANGED`: 간호사 호출 상태 변경
 - `INQUIRY_SAVED`: 환자 문의 저장 완료
@@ -391,7 +385,6 @@ Backend가 Agent 응답을 받은 뒤 성공, fallback, 정책 차단, 오류 �
 - `MISSION_COMPLETED`: Control PC 작업 완료
 - `MISSION_FAILED`: Control PC 작업 실패
 - `MISSION_CANCELED`: DB Mission 상태가 `CANCELED`로 전이됨
-- `SAFETY_STOP`: Control PC/Robot 안전정지 상황
 
 #### Staff Channel Events
 
