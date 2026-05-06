@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { RequestItem } from '../types/request';
+import DevTokenPanel from './DevTokenPanel';
 
 interface Props {
   requests: RequestItem[];
@@ -78,6 +79,8 @@ export default function Header({ requests, activeTab, onTabChange }: Props) {
       </div>
 
       <div className="flex-1" />
+
+      <DevTokenPanel />
 
       <div className="text-right">
         <p className="text-2xl font-bold text-slate-800 leading-tight tabular-nums">{formatTime(now)}</p>
