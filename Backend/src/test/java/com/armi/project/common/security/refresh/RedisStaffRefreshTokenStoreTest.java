@@ -46,6 +46,11 @@ class RedisStaffRefreshTokenStoreTest {
 
 		when(redisTemplate.opsForValue()).thenReturn(valueOperations);
 		lenient().when(valueOperations.get(anyString())).thenAnswer(invocation -> values.get(invocation.getArgument(0)));
+		lenient().when(valueOperations.getAndDelete(anyString())).thenAnswer(invocation -> {
+			String key = invocation.getArgument(0);
+			ttls.remove(key);
+			return values.remove(key);
+		});
 		doAnswer(invocation -> {
 			values.put(invocation.getArgument(0), invocation.getArgument(1));
 			ttls.put(invocation.getArgument(0), invocation.getArgument(2));
@@ -78,6 +83,22 @@ class RedisStaffRefreshTokenStoreTest {
 		assertThat(result.staffId()).isEqualTo(1L);
 		assertThat(result.loginId()).isEqualTo("staff01");
 		assertThat(result.staffRole()).isEqualTo("NURSE");
+	}
+
+	@Test
+	@DisplayName("Staff refresh token consume atomically returns and removes session")
+	void consume_returnsStoredSessionAndRemovesKey() {
+		StaffRefreshTokenSession session = new StaffRefreshTokenSession(1L, "staff01", "NURSE");
+		store.save("refresh-token", session, 604800L);
+		String key = onlyKey();
+
+		StaffRefreshTokenSession result = store.consume("refresh-token").orElseThrow();
+
+		assertThat(result.staffId()).isEqualTo(1L);
+		assertThat(result.loginId()).isEqualTo("staff01");
+		assertThat(result.staffRole()).isEqualTo("NURSE");
+		assertThat(values).doesNotContainKey(key);
+		assertThat(ttls).doesNotContainKey(key);
 	}
 
 	@Test

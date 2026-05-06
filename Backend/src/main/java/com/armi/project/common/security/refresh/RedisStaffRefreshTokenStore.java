@@ -47,6 +47,25 @@ public class RedisStaffRefreshTokenStore implements StaffRefreshTokenStore {
 		Objects.requireNonNull(refreshToken, "refreshToken must not be null");
 
 		String json = redisTemplate.opsForValue().get(key(refreshToken));
+		return deserialize(json);
+	}
+
+	@Override
+	public Optional<StaffRefreshTokenSession> consume(String refreshToken) {
+		Objects.requireNonNull(refreshToken, "refreshToken must not be null");
+
+		String json = redisTemplate.opsForValue().getAndDelete(key(refreshToken));
+		return deserialize(json);
+	}
+
+	@Override
+	public void delete(String refreshToken) {
+		Objects.requireNonNull(refreshToken, "refreshToken must not be null");
+
+		redisTemplate.delete(key(refreshToken));
+	}
+
+	private Optional<StaffRefreshTokenSession> deserialize(String json) {
 		if (json == null) {
 			return Optional.empty();
 		}
@@ -55,13 +74,6 @@ public class RedisStaffRefreshTokenStore implements StaffRefreshTokenStore {
 		} catch (JsonProcessingException e) {
 			throw new IllegalStateException("Failed to deserialize staff refresh token session", e);
 		}
-	}
-
-	@Override
-	public void delete(String refreshToken) {
-		Objects.requireNonNull(refreshToken, "refreshToken must not be null");
-
-		redisTemplate.delete(key(refreshToken));
 	}
 
 	private String key(String refreshToken) {

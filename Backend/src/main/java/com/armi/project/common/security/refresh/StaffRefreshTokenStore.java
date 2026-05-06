@@ -8,5 +8,7 @@ public interface StaffRefreshTokenStore {
 
 	Optional<StaffRefreshTokenSession> findByToken(String refreshToken);
 
+	Optional<StaffRefreshTokenSession> consume(String refreshToken);
+
 	void delete(String refreshToken);
 }

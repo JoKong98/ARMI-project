@@ -32,7 +32,7 @@ public class StaffAuthFacade {
 	private final JwtProvider jwtProvider;
 	private final StaffAuthConverter staffAuthConverter;
 	private final ObjectProvider<StaffTokenBlacklistStore> blacklistStoreProvider;
-	private final ObjectProvider<StaffRefreshTokenStore> refreshTokenStoreProvider;
+	private final StaffRefreshTokenStore refreshTokenStore;
 	private final StaffRefreshTokenGenerator refreshTokenGenerator;
 
 	public StaffLoginResponse login(StaffLoginRequest request) {
@@ -52,10 +52,8 @@ public class StaffAuthFacade {
 	}
 
 	public StaffLoginResponse refresh(StaffRefreshRequest request) {
-		StaffRefreshTokenStore refreshTokenStore = getRefreshTokenStore();
-		StaffRefreshTokenSession session = refreshTokenStore.findByToken(request.refreshToken())
+		StaffRefreshTokenSession session = refreshTokenStore.consume(request.refreshToken())
 			.orElseThrow(() -> new BusinessException(StaffErrorCode.INVALID_REFRESH_TOKEN));
-		refreshTokenStore.delete(request.refreshToken());
 
 		Staff staff = staffService.getByLoginId(session.loginId());
 		String accessToken = jwtProvider.issueStaffToken(
@@ -70,7 +68,6 @@ public class StaffAuthFacade {
 	private StaffLoginResponse issueTokenResponse(Staff staff, String accessToken) {
 		String refreshToken = refreshTokenGenerator.generate();
 		long refreshExpiresIn = jwtProvider.getStaffRefreshExpirationSeconds();
-		StaffRefreshTokenStore refreshTokenStore = getRefreshTokenStore();
 		refreshTokenStore.save(
 			refreshToken,
 			new StaffRefreshTokenSession(staff.getStaffId(), staff.getLoginId(), staff.getRole().name()),
@@ -86,14 +83,6 @@ public class StaffAuthFacade {
 		);
 	}
 
-	private StaffRefreshTokenStore getRefreshTokenStore() {
-		StaffRefreshTokenStore refreshTokenStore = refreshTokenStoreProvider.getIfAvailable();
-		if (refreshTokenStore == null) {
-			throw new IllegalStateException("Staff refresh token store is not available");
-		}
-		return refreshTokenStore;
-	}
-
 	public StaffLogoutResponse logout(JwtAuthenticationPrincipal principal, StaffLogoutRequest request) {
 		StaffTokenBlacklistStore blacklistStore = blacklistStoreProvider.getIfAvailable();
 		if (blacklistStore != null && principal.jti() != null) {
@@ -107,7 +96,6 @@ public class StaffAuthFacade {
 	}
 
 	private void deleteRefreshToken(StaffLogoutRequest request) {
-		StaffRefreshTokenStore refreshTokenStore = getRefreshTokenStore();
 		refreshTokenStore.delete(request.refreshToken());
 	}
 }

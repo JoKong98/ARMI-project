@@ -58,9 +58,6 @@ class StaffAuthFacadeTest {
 	private StaffTokenBlacklistStore blacklistStore;
 
 	@Mock
-	private ObjectProvider<StaffRefreshTokenStore> refreshTokenStoreProvider;
-
-	@Mock
 	private StaffRefreshTokenStore refreshTokenStore;
 
 	@Mock
@@ -77,7 +74,6 @@ class StaffAuthFacadeTest {
 		when(jwtProvider.getStaffExpirationSeconds()).thenReturn(3600L);
 		when(jwtProvider.getStaffRefreshExpirationSeconds()).thenReturn(604800L);
 		when(refreshTokenGenerator.generate()).thenReturn("refresh-token");
-		when(refreshTokenStoreProvider.getIfAvailable()).thenReturn(refreshTokenStore);
 
 		StaffLoginResponse response = facade.login(new StaffLoginRequest("staff01", "password"));
 
@@ -99,8 +95,7 @@ class StaffAuthFacadeTest {
 		StaffAuthFacade facade = createFacade();
 		Staff staff = createStaff();
 		StaffRefreshTokenSession session = new StaffRefreshTokenSession(1L, "staff01", "NURSE");
-		when(refreshTokenStoreProvider.getIfAvailable()).thenReturn(refreshTokenStore);
-		when(refreshTokenStore.findByToken("old-refresh-token")).thenReturn(Optional.of(session));
+		when(refreshTokenStore.consume("old-refresh-token")).thenReturn(Optional.of(session));
 		when(staffService.getByLoginId("staff01")).thenReturn(staff);
 		when(jwtProvider.issueStaffToken(1L, "staff01", "NURSE")).thenReturn("new-access-token");
 		when(jwtProvider.getStaffExpirationSeconds()).thenReturn(3600L);
@@ -109,7 +104,7 @@ class StaffAuthFacadeTest {
 
 		StaffLoginResponse response = facade.refresh(new StaffRefreshRequest("old-refresh-token"));
 
-		verify(refreshTokenStore).delete("old-refresh-token");
+		verify(refreshTokenStore).consume("old-refresh-token");
 		verify(refreshTokenStore).save(
 			eq("new-refresh-token"),
 			eq(new StaffRefreshTokenSession(1L, "staff01", "NURSE")),
@@ -123,8 +118,7 @@ class StaffAuthFacadeTest {
 	@DisplayName("Refresh throws when refresh token is invalid")
 	void refresh_invalidRefreshToken_throwsBusinessException() {
 		StaffAuthFacade facade = createFacade();
-		when(refreshTokenStoreProvider.getIfAvailable()).thenReturn(refreshTokenStore);
-		when(refreshTokenStore.findByToken("invalid-refresh-token")).thenReturn(Optional.empty());
+		when(refreshTokenStore.consume("invalid-refresh-token")).thenReturn(Optional.empty());
 
 		assertThatThrownBy(() -> facade.refresh(new StaffRefreshRequest("invalid-refresh-token")))
 			.isInstanceOf(BusinessException.class);
@@ -139,7 +133,6 @@ class StaffAuthFacadeTest {
 		StaffAuthFacade facade = createFacade();
 		JwtAuthenticationPrincipal principal = createStaffPrincipal(Instant.now().plusSeconds(10));
 		when(blacklistStoreProvider.getIfAvailable()).thenReturn(blacklistStore);
-		when(refreshTokenStoreProvider.getIfAvailable()).thenReturn(refreshTokenStore);
 
 		StaffLogoutResponse response = facade.logout(principal, new StaffLogoutRequest("refresh-token"));
 
@@ -155,7 +148,6 @@ class StaffAuthFacadeTest {
 		StaffAuthFacade facade = createFacade();
 		JwtAuthenticationPrincipal principal = createStaffPrincipal(Instant.now().plusSeconds(10));
 		when(blacklistStoreProvider.getIfAvailable()).thenReturn(blacklistStore);
-		when(refreshTokenStoreProvider.getIfAvailable()).thenReturn(refreshTokenStore);
 
 		StaffLogoutResponse response = facade.logout(principal, new StaffLogoutRequest("refresh-token"));
 
@@ -169,7 +161,6 @@ class StaffAuthFacadeTest {
 		StaffAuthFacade facade = createFacade();
 		JwtAuthenticationPrincipal principal = createStaffPrincipal(Instant.now().minusSeconds(1));
 		when(blacklistStoreProvider.getIfAvailable()).thenReturn(blacklistStore);
-		when(refreshTokenStoreProvider.getIfAvailable()).thenReturn(refreshTokenStore);
 
 		StaffLogoutResponse response = facade.logout(principal, new StaffLogoutRequest("refresh-token"));
 
@@ -184,7 +175,7 @@ class StaffAuthFacadeTest {
 			jwtProvider,
 			new StaffAuthConverter(),
 			blacklistStoreProvider,
-			refreshTokenStoreProvider,
+			refreshTokenStore,
 			refreshTokenGenerator
 		);
 	}

@@ -1,5 +1,6 @@
 package com.armi.project;
 
+import com.armi.project.common.security.refresh.StaffRefreshTokenStore;
 import com.armi.project.domain.chatmessage.repository.ChatMessageRepository;
 import com.armi.project.domain.bedstation.repository.BedStationRepository;
 import com.armi.project.domain.mission.repository.MissionRepository;
@@ -56,6 +57,9 @@ class ProjectApplicationTest {
 
 	@MockitoBean
 	StaffRepository staffRepository;
+
+	@MockitoBean
+	StaffRefreshTokenStore staffRefreshTokenStore;
 
 	@Test
 	void contextLoads() {

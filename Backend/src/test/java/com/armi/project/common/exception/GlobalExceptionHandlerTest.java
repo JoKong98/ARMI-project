@@ -1,5 +1,6 @@
 package com.armi.project.common.exception;
 
+import com.armi.project.common.security.refresh.StaffRefreshTokenStore;
 import com.armi.project.domain.chatmessage.repository.ChatMessageRepository;
 import com.armi.project.domain.bedstation.repository.BedStationRepository;
 import com.armi.project.domain.mission.repository.MissionRepository;
@@ -72,6 +73,9 @@ class GlobalExceptionHandlerTest {
 
 	@MockitoBean
 	StaffRepository staffRepository;
+
+	@MockitoBean
+	StaffRefreshTokenStore staffRefreshTokenStore;
 
 	@Autowired
 	void setUp(WebApplicationContext context) {

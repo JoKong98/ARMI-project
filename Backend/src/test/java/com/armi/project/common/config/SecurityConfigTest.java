@@ -3,6 +3,7 @@ package com.armi.project.common.config;
 import com.armi.project.domain.chatmessage.repository.ChatMessageRepository;
 import com.armi.project.common.security.internalapi.InternalApiConstants;
 import com.armi.project.common.security.jwt.JwtProvider;
+import com.armi.project.common.security.refresh.StaffRefreshTokenStore;
 import com.armi.project.domain.bedstation.repository.BedStationRepository;
 import com.armi.project.domain.mission.repository.MissionRepository;
 import com.armi.project.domain.nursecall.repository.NurseCallRepository;
@@ -25,6 +26,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
+import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -74,6 +76,9 @@ class SecurityConfigTest {
 	@MockitoBean
 	StaffRepository staffRepository;
 
+	@MockitoBean
+	StaffRefreshTokenStore staffRefreshTokenStore;
+
 	@Autowired
 	JwtProvider jwtProvider;
 
@@ -121,6 +126,24 @@ class SecurityConfigTest {
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{}"))
 			.andExpect(status().isBadRequest());
+	}
+
+	@Test
+	@DisplayName("STAFF logout deletes refresh token and returns success")
+	void staffLogoutDeletesRefreshTokenAndReturnsSuccess() throws Exception {
+		String token = jwtProvider.issueStaffToken(1L, "staff01", "NURSE");
+
+		mockMvc.perform(post("/api/v1/staff/auth/logout")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+					{"refreshToken":"refresh-token"}
+					"""))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.success").value(true))
+			.andExpect(jsonPath("$.data.loggedOut").value(true));
+
+		verify(staffRefreshTokenStore).delete("refresh-token");
 	}
 
 	@Test
