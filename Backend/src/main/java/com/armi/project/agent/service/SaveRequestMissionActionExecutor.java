@@ -9,7 +9,9 @@ import com.armi.project.agent.dto.response.AgentPlanResponse.PayloadRef;
 import com.armi.project.agent.dto.response.AgentPlanResponse.RequestRecordPayload;
 import com.armi.project.agent.exception.AgentClientException;
 import com.armi.project.agent.exception.AgentClientFailureType;
+import com.armi.project.domain.mission.entity.Intent;
 import com.armi.project.domain.mission.entity.Mission;
+import com.armi.project.domain.mission.entity.TaskType;
 import com.armi.project.domain.mission.service.MissionService;
 import com.armi.project.domain.request.entity.RequestStatus;
 import com.armi.project.domain.request.service.RequestService;
@@ -45,6 +47,14 @@ public class SaveRequestMissionActionExecutor implements AgentPlanActionExecutor
 
 		RequestRecordPayload payload = data.payload().requestRecordPayload();
 		validateRequestRecordPayload(payload);
+		if (isDeliveryMission(payload) && missionService.hasActiveDeliveryMission(payload.sessionId())) {
+			return AgentPlanActionExecutionResult.failure(
+				action.actionId(),
+				action.actionType(),
+				"ACTIVE_DELIVERY_MISSION_CONFLICT",
+				"Active delivery mission already exists."
+			);
+		}
 
 		Mission mission = missionService.createMission(
 			payload.requestId(),
@@ -63,6 +73,11 @@ public class SaveRequestMissionActionExecutor implements AgentPlanActionExecutor
 			String.valueOf(mission.getMissionId()),
 			"SAVE_REQUEST_MISSION action을 실행했습니다."
 		);
+	}
+
+	private boolean isDeliveryMission(RequestRecordPayload payload) {
+		return payload.taskType() == TaskType.ROBOT_ACTION
+			&& payload.intent() == Intent.DELIVER_OBJECT;
 	}
 
 	private void validateRequestRecordPayload(RequestRecordPayload payload) {
