@@ -112,6 +112,18 @@ class SecurityConfigTest {
 	}
 
 	@Test
+	@DisplayName("STAFF logout requires refresh token in request body")
+	void staffLogoutRequiresRefreshTokenBody() throws Exception {
+		String token = jwtProvider.issueStaffToken(1L, "staff01", "NURSE");
+
+		mockMvc.perform(post("/api/v1/staff/auth/logout")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{}"))
+			.andExpect(status().isBadRequest());
+	}
+
+	@Test
 	@DisplayName("보호 경로는 인증 없이 호출 시 401 ApiResponse JSON 을 반환한다")
 	void protectedPathReturnsUnauthorizedJson() throws Exception {
 		mockMvc.perform(get("/test/protected"))

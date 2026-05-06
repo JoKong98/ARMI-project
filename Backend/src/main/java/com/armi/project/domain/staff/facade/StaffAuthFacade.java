@@ -107,12 +107,7 @@ public class StaffAuthFacade {
 	}
 
 	private void deleteRefreshToken(StaffLogoutRequest request) {
-		if (request == null || request.refreshToken() == null || request.refreshToken().isBlank()) {
-			return;
-		}
-		StaffRefreshTokenStore refreshTokenStore = refreshTokenStoreProvider.getIfAvailable();
-		if (refreshTokenStore != null) {
-			refreshTokenStore.delete(request.refreshToken());
-		}
+		StaffRefreshTokenStore refreshTokenStore = getRefreshTokenStore();
+		refreshTokenStore.delete(request.refreshToken());
 	}
 }

@@ -139,8 +139,9 @@ class StaffAuthFacadeTest {
 		StaffAuthFacade facade = createFacade();
 		JwtAuthenticationPrincipal principal = createStaffPrincipal(Instant.now().plusSeconds(10));
 		when(blacklistStoreProvider.getIfAvailable()).thenReturn(blacklistStore);
+		when(refreshTokenStoreProvider.getIfAvailable()).thenReturn(refreshTokenStore);
 
-		StaffLogoutResponse response = facade.logout(principal, null);
+		StaffLogoutResponse response = facade.logout(principal, new StaffLogoutRequest("refresh-token"));
 
 		ArgumentCaptor<Long> ttlCaptor = ArgumentCaptor.forClass(Long.class);
 		verify(blacklistStore).add(org.mockito.ArgumentMatchers.eq("jti-1"), ttlCaptor.capture());
@@ -168,8 +169,9 @@ class StaffAuthFacadeTest {
 		StaffAuthFacade facade = createFacade();
 		JwtAuthenticationPrincipal principal = createStaffPrincipal(Instant.now().minusSeconds(1));
 		when(blacklistStoreProvider.getIfAvailable()).thenReturn(blacklistStore);
+		when(refreshTokenStoreProvider.getIfAvailable()).thenReturn(refreshTokenStore);
 
-		StaffLogoutResponse response = facade.logout(principal, null);
+		StaffLogoutResponse response = facade.logout(principal, new StaffLogoutRequest("refresh-token"));
 
 		verify(blacklistStore, never()).add(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyLong());
 		assertThat(response.loggedOut()).isTrue();

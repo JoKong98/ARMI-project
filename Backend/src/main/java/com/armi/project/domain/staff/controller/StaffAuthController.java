@@ -123,7 +123,7 @@ public class StaffAuthController {
 	}
 
 	@PostMapping("/logout")
-	@Operation(summary = "Staff logout", description = "Blacklists current access token and deletes refresh token when provided.")
+	@Operation(summary = "Staff logout", description = "Blacklists current access token and deletes refresh token.")
 	@ApiResponses({
 		@io.swagger.v3.oas.annotations.responses.ApiResponse(
 			responseCode = "200",
@@ -141,6 +141,11 @@ public class StaffAuthController {
 			)
 		),
 		@io.swagger.v3.oas.annotations.responses.ApiResponse(
+			responseCode = "400",
+			description = "Refresh token is missing",
+			content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))
+		),
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(
 			responseCode = "401",
 			description = "Authentication is missing or invalid",
 			content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))
@@ -153,7 +158,7 @@ public class StaffAuthController {
 	})
 	public ResponseEntity<ApiResponse<StaffLogoutResponse>> logout(
 		@AuthenticationPrincipal JwtAuthenticationPrincipal principal,
-		@RequestBody(required = false) StaffLogoutRequest request
+		@Valid @RequestBody StaffLogoutRequest request
 	) {
 		return ResponseEntity.ok(ApiResponse.success(staffAuthFacade.logout(principal, request)));
 	}
