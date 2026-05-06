@@ -10,6 +10,12 @@ TAVILY_SEARCH_URL = "https://api.tavily.com/search"
 BRAVE_WEB_SEARCH_URL = "https://api.search.brave.com/res/v1/web/search"
 GOOGLE_CUSTOM_SEARCH_URL = "https://www.googleapis.com/customsearch/v1"
 
+import httpx
+
+TAVILY_SEARCH_URL = "https://api.tavily.com/search"
+BRAVE_WEB_SEARCH_URL = "https://api.search.brave.com/res/v1/web/search"
+GOOGLE_CUSTOM_SEARCH_URL = "https://www.googleapis.com/customsearch/v1"
+
 
 class WebSearchClient(Protocol):
     async def search(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -27,6 +33,7 @@ class MockWebSearchClient:
             answer = "요청하신 정보를 확인했어요. 현재는 Mock 검색 결과를 바탕으로 안내드려요."
         return {
             "success": True,
+            "provider": "mock",
             "provider": "mock",
             "query": query,
             "answer": answer,
@@ -72,11 +79,9 @@ class TavilyWebSearchClient:
         looks_like_news = _looks_like_news_query(query)
         if looks_like_news and topic == "general":
             topic = "news"
-
         time_range = _clean_text(payload.get("timeRange")) or self._time_range
         if topic == "news" and not time_range:
             time_range = "day"
-
         request_body: dict[str, Any] = {
             "query": query,
             "max_results": self._max_results,
@@ -86,7 +91,11 @@ class TavilyWebSearchClient:
             "include_raw_content": False,
             "include_images": False,
         }
-        if topic == "general" and self._country:
+        if (
+            topic == "general"
+            and self._country
+            and self._search_depth not in {"fast", "ultra-fast"}
+        ):
             request_body["country"] = self._country
         if time_range:
             request_body["time_range"] = time_range
@@ -123,13 +132,12 @@ class TavilyWebSearchClient:
             )
             for item in _list(data.get("results"))
         ]
-        results = [item for item in results if item.get("title") or item.get("snippet")]
+        results = [item for item in results if item["title"] or item["snippet"] or item["url"]]
         provider_answer = _clean_text(data.get("answer"))
         snippet_answer = _answer_from_results(results, prefer_korean=_contains_korean(query))
         answer = provider_answer or snippet_answer
         if _contains_korean(query) and provider_answer and not _contains_korean(provider_answer):
             answer = snippet_answer or provider_answer
-
         return {
             "success": bool(answer or results),
             "provider": "tavily",
@@ -202,7 +210,7 @@ class BraveWebSearchClient:
             )
             for item in _list(web_data.get("results"))
         ]
-        results = [item for item in results if item.get("title") or item.get("snippet")]
+        results = [item for item in results if item["title"] or item["snippet"] or item["url"]]
         return {
             "success": bool(results),
             "provider": "brave",
@@ -266,7 +274,7 @@ class GoogleCustomSearchClient:
             )
             for item in _list(data.get("items"))
         ]
-        results = [item for item in results if item.get("title") or item.get("snippet")]
+        results = [item for item in results if item["title"] or item["snippet"] or item["url"]]
         return {
             "success": bool(results),
             "provider": "google",
@@ -393,11 +401,11 @@ def _contains_korean(text: str | None) -> bool:
 def _truncate_text(text: str, *, max_chars: int) -> str:
     if len(text) <= max_chars:
         return text
-    return text[: max_chars - 1].rstrip() + "..."
+    return text[: max_chars - 1].rstrip() + "…"
 
 
 def _korean_density(text: str) -> float:
     if not text:
         return 0.0
     korean_count = len(re.findall(r"[가-힣]", text))
-    return korean_count / max(len(text), 1)
+    return korean_count / max(1, len(text))

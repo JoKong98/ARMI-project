@@ -90,10 +90,11 @@ class LocalTestClient:
             return LocalResponse(422, {"detail": str(exc)})
 
         try:
-            body = run_agent_plan(request_body, self.app.state.agent_graph).model_dump(
-                mode="json",
-                by_alias=True,
-            )
+            body = run_agent_plan(
+                request_body,
+                self.app.state.agent_graph,
+                getattr(self.app.state, "agent_dependencies", None),
+            ).model_dump(mode="json", by_alias=True)
         except Exception:
             body = _internal_error_response(request_body).model_dump(mode="json", by_alias=True)
         return LocalResponse(200, body)
