@@ -1,5 +1,8 @@
 package com.armi.project.common.websocket.publisher;
 
+import java.time.OffsetDateTime;
+
+import com.armi.project.common.websocket.dto.payload.MissionCanceledEventPayload;
 import com.armi.project.common.websocket.dto.payload.MissionEventPayload;
 import com.armi.project.common.websocket.dto.payload.NurseCallEventPayload;
 import com.armi.project.common.websocket.dto.payload.PatientInquiryEventPayload;
@@ -99,6 +102,25 @@ class TabletWebSocketPublisherTest {
 		publisher.missionFailed(TABLET_ID, payload);
 
 		verify(webSocketEventPublisher).publish(TABLET_DESTINATION, WebSocketEventType.MISSION_FAILED, payload);
+	}
+
+	@Test
+	@DisplayName("missionCanceled는 tablet channel로 MISSION_CANCELED 이벤트를 발행한다")
+	void missionCanceled_publishesMissionCanceledEvent() {
+		MissionCanceledEventPayload payload = new MissionCanceledEventPayload(
+			1L,
+			2L,
+			3L,
+			TABLET_ID,
+			MissionStatus.CANCELED,
+			"user cancel",
+			"canceled",
+			OffsetDateTime.now()
+		);
+
+		publisher.missionCanceled(TABLET_ID, payload);
+
+		verify(webSocketEventPublisher).publish(TABLET_DESTINATION, WebSocketEventType.MISSION_CANCELED, payload);
 	}
 
 	@Test

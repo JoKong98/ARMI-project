@@ -1,6 +1,7 @@
 package com.armi.project.common.websocket.publisher;
 
 import com.armi.project.common.websocket.destination.WebSocketDestinations;
+import com.armi.project.common.websocket.dto.payload.MissionCanceledEventPayload;
 import com.armi.project.common.websocket.dto.payload.MissionEventPayload;
 import com.armi.project.common.websocket.dto.payload.NurseCallEventPayload;
 import com.armi.project.common.websocket.dto.payload.PatientInquiryEventPayload;
@@ -43,6 +44,10 @@ public class TabletWebSocketPublisher {
 
 	public boolean missionFailed(String tabletId, MissionEventPayload payload) {
 		return publish(tabletId, WebSocketEventType.MISSION_FAILED, payload);
+	}
+
+	public boolean missionCanceled(String tabletId, MissionCanceledEventPayload payload) {
+		return publish(tabletId, WebSocketEventType.MISSION_CANCELED, payload);
 	}
 
 	public boolean nurseCallCreated(String tabletId, NurseCallEventPayload payload) {

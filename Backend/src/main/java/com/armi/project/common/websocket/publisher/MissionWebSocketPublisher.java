@@ -3,6 +3,7 @@ package com.armi.project.common.websocket.publisher;
 import org.springframework.stereotype.Component;
 
 import com.armi.project.common.websocket.destination.WebSocketDestinations;
+import com.armi.project.common.websocket.dto.payload.MissionCanceledEventPayload;
 import com.armi.project.common.websocket.dto.payload.MissionCompletedEventPayload;
 import com.armi.project.common.websocket.dto.payload.MissionFailedEventPayload;
 import com.armi.project.common.websocket.dto.payload.MissionProgressEventPayload;
@@ -26,6 +27,10 @@ public class MissionWebSocketPublisher {
 
 	public boolean publishMissionFailed(Long missionId, MissionFailedEventPayload payload) {
 		return publish(missionId, WebSocketEventType.MISSION_FAILED, payload);
+	}
+
+	public boolean publishCanceled(Long missionId, MissionCanceledEventPayload payload) {
+		return publish(missionId, WebSocketEventType.MISSION_CANCELED, payload);
 	}
 
 	public boolean publishSafetyStop(Long missionId, SafetyStopEventPayload payload) {

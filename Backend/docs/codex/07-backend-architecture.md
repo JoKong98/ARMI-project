@@ -256,6 +256,24 @@ gRPC 유지 이유:
 5. Spring Boot: 간호사 알림 / 관리자 로그 / 상태 push 수행
 ```
 
+### 미션 취소 요청
+
+```text
+1. Client -> Spring Boot: 미션 취소 요청
+2. Spring Boot: 인증/권한 검증
+3. Spring Boot: mission 상태 조회 및 취소 가능 상태 검증
+4. Spring Boot: mission 상태를 CANCELED로 전이
+5. Spring Boot: 필요 시 Redis mission/tablet runtime 상태 정리
+6. Spring Boot: RealtimePublisher로 미션 취소 이벤트 발행
+7. WebSocketRealtimePublisher: 도메인 이벤트를 WebSocket payload로 변환
+8. MissionWebSocketPublisher / TabletWebSocketPublisher: MISSION_CANCELED 발행
+```
+
+주의:
+
+- 미션 취소는 DB Mission 상태가 `CANCELED`로 전이되었음을 알리는 상태 이벤트다.
+- Emergency Stop으로 active mission이 `CANCELED` 처리될 수 있어도 `MISSION_CANCELED`와 `SAFETY_STOP`은 별도 이벤트 의미를 유지한다.
+
 ## Security Rules
 
 기본 원칙:
@@ -372,8 +390,31 @@ public interface NurseCallRuntimeStateStore {
 	void update(Long nurseCallId, UpdateNurseCallRuntimeStateCommand command);
 }
 ```
+현재 코드에 존재하는 주요 runtime / realtime / external integration contract:
 
-앞으로 추가해야 하는 핵심 contract:
+```java
+public interface TabletRuntimeStateStore {
+	Optional<TabletRuntimeState> findByTabletId(String tabletId);
+	void save(TabletRuntimeState state);
+	void update(String tabletId, UpdateTabletRuntimeStateCommand command);
+}
+```
+
+```java
+public interface MissionRuntimeStateStore {
+	Optional<MissionRuntimeState> findByMissionId(Long missionId);
+	void save(MissionRuntimeState state);
+	void update(Long missionId, UpdateMissionRuntimeStateCommand command);
+}
+```
+
+```java
+public interface NurseCallRuntimeStateStore {
+	Optional<NurseCallRuntimeState> findByNurseCallId(Long nurseCallId);
+	void save(NurseCallRuntimeState state);
+	void update(Long nurseCallId, UpdateNurseCallRuntimeStateCommand command);
+}
+```
 
 ```java
 public interface RealtimePublisher {
@@ -392,26 +433,42 @@ public interface ControlPcClient {
 }
 ```
 
-```java
-public interface ActionExecutor {
-	ActionResult execute(ActionCommand command);
-}
+현재 `RealtimePublisher` 구현체:
+
+```text
+realtime.publisher.WebSocketRealtimePublisher
+```
+
+`WebSocketRealtimePublisher`는 도메인 이벤트를 WebSocket event type/payload DTO로 변환하고, 실제 발행은 기존 `common.websocket.publisher.*`에 위임한다.
+
+```text
+MissionCancelFacade
+-> RealtimePublisher
+-> WebSocketRealtimePublisher
+-> MissionWebSocketPublisher / TabletWebSocketPublisher
+-> WebSocketEventPublisher
 ```
 
 참고:
 
 - 현재 `AgentPlanClient`와 `AgentHealthClient`는 interface가 아니라 `agent.client` 패키지의 concrete client class다.
 - 새 Agent router/executor를 만들 때 기존 `AgentPlanClient` 호출 방식을 먼저 확인한다.
+- `ControlPcClient`는 실제 gRPC stub이 아니라 Control PC 호출 contract다.
+- local/dev/test에서는 `FakeControlPcClient`가 주입된다.
 
-초기 end-to-end 검증이 필요하면 실제 Redis/WebSocket/gRPC 구현 전에 mock 또는 fake 구현을 사용할 수 있다.
+현재 구현된 adapter / fake:
 
-권장 초기 구현:
-
-- `InMemoryTabletRuntimeStateStore`
-- `InMemoryMissionRuntimeStateStore`
-- `InMemoryNurseCallRuntimeStateStore`
-- `LoggingRealtimePublisher`
+- `RedisTabletRuntimeStateStore`
+- `RedisMissionRuntimeStateStore`
+- `RedisNurseCallRuntimeStateStore`
+- `RedisRobotRuntimeStateStore`
+- `WebSocketRealtimePublisher`
 - `FakeControlPcClient`
+
+주의:
+
+- `LoggingRealtimePublisher`는 현재 기준 권장 구현체가 아니다.
+- 실시간 발행은 `RealtimePublisher` contract와 `WebSocketRealtimePublisher` adapter를 통해 연결한다.
 
 ## Adapter Boundary Rules
 
@@ -424,8 +481,30 @@ public interface ActionExecutor {
 ### WebSocket publishing
 
 - 비즈니스 로직은 WebSocket topic 문자열을 직접 알 필요가 없다.
-- Controller/Service/Facade는 앞으로 추가될 `RealtimePublisher` 같은 publisher contract만 호출한다.
-- STOMP/SimpMessagingTemplate 세부 구현은 `realtime` 패키지 내부에 둔다.
+- Controller/Service/Facade는 `RealtimePublisher` contract를 통해 실시간 이벤트를 발행한다.
+- `RealtimePublisher`의 WebSocket 구현체는 `realtime.publisher.WebSocketRealtimePublisher`다.
+- `WebSocketRealtimePublisher`는 `SimpMessagingTemplate`을 직접 사용하지 않는다.
+- `WebSocketRealtimePublisher`는 도메인 이벤트를 WebSocket payload로 변환한 뒤 기존 전용 publisher에 위임한다.
+- 실제 STOMP 발행은 `common.websocket.publisher.WebSocketEventPublisher`가 담당한다.
+- tablet 채널 발행은 `TabletWebSocketPublisher`를 사용한다.
+- mission 채널 발행은 `MissionWebSocketPublisher`를 사용한다.
+- topic 문자열 생성은 `common.websocket.destination.WebSocketDestinations` 기준을 따른다.
+
+미션 취소 이벤트 발행 흐름:
+
+```text
+MissionCancelFacade
+-> RealtimePublisher
+-> WebSocketRealtimePublisher
+-> MissionWebSocketPublisher / TabletWebSocketPublisher
+-> WebSocketEventPublisher
+```
+
+주의:
+
+- `MISSION_CANCELED`는 DB Mission 상태가 `CANCELED`로 전이되었음을 알리는 상태 이벤트다.
+- `SAFETY_STOP`은 Control PC/Robot 안전정지 상황 이벤트다.
+- Emergency Stop으로 active mission이 `CANCELED` 처리될 수 있어도 두 이벤트 의미는 합치지 않는다.
 
 ### Control PC calls
 
@@ -458,3 +537,5 @@ public interface ActionExecutor {
 - gRPC 호출 전 상태 유효성 재확인을 생략하지 않는다.
 - Controller/Service에서 `RedisTemplate`, `SimpMessagingTemplate`, gRPC stub을 직접 사용하지 않는다.
 - 변동 가능한 개인별 담당 업무나 Jira owner 정보를 Codex 규칙 문서에 고정하지 않는다.
+- `WebSocketRealtimePublisher`에서 `SimpMessagingTemplate`을 직접 사용하지 않는다.
+- `MISSION_CANCELED`와 `SAFETY_STOP`을 같은 이벤트로 처리하지 않는다.

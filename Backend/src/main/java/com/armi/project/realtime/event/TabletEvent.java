@@ -9,6 +9,7 @@ public record TabletEvent(
 	Long sessionId,
 	String tabletId,
 	String missionStatus,
+	String cancelReason,
 	String message,
 	OffsetDateTime occurredAt
 ) {

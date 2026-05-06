@@ -88,6 +88,7 @@ API 표기 기준:
 | 주요 테이블 | `missions` |
 | 주요 Redis Key | `mission_state:{missionId}`, `tablet_runtime:{tabletId}` |
 | WebSocket Push | `/topic/tablets/{tabletId}`, `/topic/missions/{missionId}` |
+| WebSocket Event | `MISSION_CANCELED` |
 | 우선순위 | P1 |
 
 목적:
@@ -96,6 +97,7 @@ API 표기 기준:
 - DB의 `missions.mission_status`를 `CANCELED`로 변경한다.
 - Redis의 `mission_state:{missionId}`와 `tablet_runtime:{tabletId}`를 함께 갱신한다.
 - 취소 결과는 `/topic/tablets/{tabletId}`와 `/topic/missions/{missionId}` WebSocket 채널로 전달한다.
+- WebSocket 발행은 `MissionCancelFacade -> RealtimePublisher -> WebSocketRealtimePublisher -> MissionWebSocketPublisher / TabletWebSocketPublisher -> WebSocketEventPublisher` 흐름으로 연결한다.
 - `missions` 테이블은 대표 상태를 저장하고, `current_step`, `progress_percent`, `eta_seconds`, `has_active_mission` 같은 실시간 화면 상태는 Redis에서 관리한다.
 - 따라서 취소 처리 시 DB만 변경하면 안 되고 Redis 상태도 함께 정리해야 한다.
 
@@ -125,6 +127,7 @@ Request Body 예시:
 | DB 변경 | `missions.mission_status = CANCELED`, `missions.fail_reason = cancelReason` |
 | Redis 변경 | `mission_state:{missionId}`, `tablet_runtime:{tabletId}` 갱신 |
 | WebSocket Event | `MISSION_CANCELED` |
+| WebSocket 발행 경로 | `/topic/missions/{missionId}`, `/topic/tablets/{tabletId}` |
 | 긴급 정지와 차이 | 미션 취소는 사용자 요청 취소, 긴급 정지는 로봇 즉시 정지 |
 
 Success Response 예시:
@@ -182,7 +185,7 @@ Response Fields:
 | 7 | `missions.updated_at = now()` |
 | 8 | Redis `mission_state:{missionId}` 갱신 |
 | 9 | Redis `tablet_runtime:{tabletId}` 갱신 |
-| 10 | WebSocket `MISSION_CANCELED` 이벤트 발행 |
+| 10 | `RealtimePublisher`를 통해 `MISSION_CANCELED` 이벤트 발행 |
 | 11 | `CancelMissionResponse` 반환 |
 
 Redis 갱신 기준:
@@ -211,13 +214,16 @@ WebSocket Event 예시:
 ```json
 {
   "eventType": "MISSION_CANCELED",
-  "missionId": 1,
-  "requestId": 10,
-  "sessionId": 3,
-  "tabletId": "TAB-001",
-  "missionStatus": "CANCELED",
-  "message": "미션이 취소되었습니다.",
-  "occurredAt": "2026-05-05T22:15:30+09:00"
+  "payload": {
+    "missionId": 1,
+    "requestId": 10,
+    "sessionId": 3,
+    "tabletId": "TAB-001",
+    "missionStatus": "CANCELED",
+    "cancelReason": "환자가 요청을 취소함",
+    "message": "미션이 취소되었습니다.",
+    "occurredAt": "2026-05-05T22:15:30+09:00"
+  }
 }
 ```
 
@@ -267,16 +273,17 @@ public record CancelMissionResponse(
 }
 ```
 
-구현 위치 권장:
+구현 위치 기준:
 
 | 계층 | 클래스 | 역할 |
 | --- | --- | --- |
-| Controller | `MissionController` | 요청 수신, Service/Facade 호출, 응답 반환 |
-| Service | `MissionService` | 미션 취소 상태 전이 |
-| ServiceImpl | `MissionServiceImpl` | DB 상태 변경, 상태 전이 검증 |
-| Converter | `MissionConverter` | `Mission` -> `CancelMissionResponse` 변환 |
+| Controller | `MissionCancelController` | 요청 수신, Facade 호출, 응답 반환 |
+| Facade | `MissionCancelFacade` | 미션 취소 use case 조합, 상태 전이, runtime/WebSocket 발행 orchestration |
+| Service | `MissionService` / `MissionServiceImpl` | 미션 조회와 상태 전이 |
 | Runtime | 기존 `common.runtime.store.*` Runtime Store | Redis 미션/태블릿 상태 갱신 |
-| WebSocket | 기존 WebSocket Publisher | WebSocket 이벤트 발행 |
+| Realtime | `RealtimePublisher` | 도메인 계층이 바라보는 실시간 발행 contract |
+| Realtime Adapter | `WebSocketRealtimePublisher` | 도메인 이벤트를 WebSocket payload로 변환 후 전용 publisher에 위임 |
+| WebSocket | `MissionWebSocketPublisher`, `TabletWebSocketPublisher`, `WebSocketEventPublisher` | `/topic/missions/{missionId}`, `/topic/tablets/{tabletId}`에 `MISSION_CANCELED` 발행 |
 
 ### Staff Nurse Call API
 
@@ -378,12 +385,13 @@ Internal API 원칙:
 
 현재 코드 기준 구현 상태:
 
-- 구현됨: 환자 홈 조회, 음성 등록 완료, 환자 요청 생성 기본 저장, 간호사 호출 생성, 세션 메시지 조회, 미션 상태 조회, 의료진 호출/문의 API, Agent Tool API
+- 구현됨: 환자 홈 조회, 음성 등록 완료, 환자 요청 생성 기본 저장, 간호사 호출 생성, 세션 메시지 조회, 미션 상태 조회, 미션 취소, 의료진 호출/문의 API, Agent Tool API
 - 구현됨: `AgentPlanClient`, `AgentHealthClient`
 - 미구현: 요청 상태 조회 `GET /api/v1/requests/{requestId}`
 - 구현됨: 미션 취소 `POST /api/v1/missions/{missionId}/cancel`
 - 구현됨: 로봇 긴급 정지 `POST /api/v1/tablets/{tabletId}/emergency-stop`
 - 구현됨: WebSocket STOMP broker config, 공통 envelope, tablet/mission publisher, staff topic 발행 메서드
+- 구현됨: `MISSION_CANCELED` enum, payload, mission/tablet publisher 메서드, `WebSocketRealtimePublisher` adapter, `MissionCancelFacade` 도메인 flow 연결
 - 미구현: Control PC gRPC dependency/client/stream 수신
 - 부분 구현: 환자 요청 생성 API는 request와 user chat message 저장 후 Agent Plan 호출과 actionPlan 실행까지 연결되어 있다. 다만 Agent `responseText`의 `ChatMessage` 저장, Redis runtime 갱신, WebSocket event 발행은 아직 후속 작업이다.
 
@@ -395,10 +403,11 @@ Internal API 원칙:
 | --- | --- | --- | --- |
 | `GET /api/v1/requests/{requestId}` | WebSocket 실패/재접속 fallback용 P1 조회 API | 미구현 / 예정 | Controller/Facade/Service/DTO 추가 |
 | `POST /api/v1/tablets/{tabletId}/emergency-stop` | active mission 긴급정지 | 구현됨. 새 Mission을 만들지 않고 active mission을 조회해 `ControlPcClient.emergencyStop(...)` 호출 | `SAFETY_STOP` WebSocket 발행 연결, 실 gRPC adapter 연결 |
-| `POST /api/v1/missions/{missionId}/cancel` | 사용자/운영자 취소 | 구현됨. `RealtimePublisher` optional 주입으로 취소 이벤트 발행 시도 | `RealtimePublisher` 구현체 부재로 현재 WebSocket 발행은 no-op 가능 |
+| `POST /api/v1/missions/{missionId}/cancel` | 사용자/운영자 취소 | 구현됨. `MissionCancelFacade`가 `RealtimePublisher`를 통해 `MISSION_CANCELED` 발행 | Redis runtime 갱신 범위는 실제 구현 확인 필요 |
 | WebSocket STOMP config | `/ws`, `/topic`, `/app` | 구현됨 | Nginx/proxy upgrade 설정 문서화 |
-| 공통 WebSocket publisher | 공통 envelope + destination 발행 | `common.websocket.publisher.WebSocketEventPublisher` 구현됨 | 도메인 흐름에서 호출 연결 |
-| Tablet/Mission publisher | tablet/mission topic 전용 발행 | `TabletWebSocketPublisher`, `MissionWebSocketPublisher` 구현됨 | request/mission/controlpc 이벤트 흐름에 연결 |
+| 공통 WebSocket publisher | 공통 envelope + destination 발행 | `common.websocket.publisher.WebSocketEventPublisher` 구현됨 | 도메인 흐름별 호출 연결 확대 |
+| Tablet/Mission publisher | tablet/mission topic 전용 발행 | `TabletWebSocketPublisher`, `MissionWebSocketPublisher` 구현됨. `MISSION_CANCELED` 발행 지원 | request/mission/controlpc 이벤트 흐름에 추가 연결 |
+| Realtime publisher adapter | 도메인 이벤트 -> WebSocket publisher 연결 | `WebSocketRealtimePublisher implements RealtimePublisher` 구현됨 | nurse-call/inquiry 등 다른 도메인 이벤트 연결 확대 |
 | Staff publisher | nurse-call/inquiry staff topic 발행 | staff 전용 publisher 클래스는 없지만 `WebSocketEventPublisher`가 `publishToStaffNurseCalls(...)`, `publishToStaffInquiries(...)` 지원 | 전용 publisher 추가 여부 결정, 도메인 흐름 연결 |
 | Control PC gRPC | proto/stub/real gRPC client | 미구현. 현재는 `FakeControlPcClient` + 내부 DTO 기반 | proto/stub 생성, real adapter 구현, stream 수신 루프 |
 
@@ -412,25 +421,33 @@ common.websocket.publisher.WebSocketEventPublisher
 -> SimpMessagingTemplate
 ```
 
-`realtime.publisher.RealtimePublisher`는 도메인/facade/service가 WebSocket 구현을 직접 모르고 실시간 이벤트를 발행하기 위한 추상 인터페이스다. 현재 구현체는 없으며, `implements RealtimePublisher`도 없다.
+`realtime.publisher.RealtimePublisher`는 도메인/facade/service가 WebSocket 구현을 직접 모르고 실시간 이벤트를 발행하기 위한 추상 인터페이스다.
 
-목표 구조:
+현재 구현체는 다음이다.
+
+```text
+realtime.publisher.WebSocketRealtimePublisher
+```
+
+실제 연결 구조:
 
 ```text
 domain / facade / service
 -> RealtimePublisher
 -> WebSocketRealtimePublisher
--> TabletWebSocketPublisher / MissionWebSocketPublisher / WebSocketEventPublisher
+-> TabletWebSocketPublisher / MissionWebSocketPublisher
+-> WebSocketEventPublisher
 -> SimpMessagingTemplate
 ```
 
-`WebSocketRealtimePublisher`는 추가 예정이다. 이 구현체는 도메인 이벤트를 WebSocket event type/payload DTO로 변환하고, 직접 STOMP 발행 로직을 만들지 않고 기존 `common.websocket.publisher.*`에 위임한다.
+`WebSocketRealtimePublisher`는 도메인 이벤트를 WebSocket event type/payload DTO로 변환하고, 직접 STOMP 발행 로직을 만들지 않고 기존 `common.websocket.publisher.*`에 위임한다.
 
 주의:
 
 - common.websocket.publisher.* 기반 실제 WebSocket 발행 유틸은 구현되어 있다.
-- 다만 도메인 계층용 `RealtimePublisher`는 구현체가 없어 `MissionCancelFacade`의 이벤트 발행은 현재 no-op 가능성이 있다.
-- `RealtimePublisher`를 유지할 경우 `WebSocketRealtimePublisher` 구현체를 추가해 기존 common.websocket.publisher.*에 연결해야 한다.
+- 도메인 계층은 WebSocket topic 문자열을 직접 만들지 않는다.
+- `WebSocketRealtimePublisher`는 `SimpMessagingTemplate`을 직접 주입하지 않는다.
+- `MissionCancelFacade`의 `MISSION_CANCELED` 이벤트 발행은 `RealtimePublisher` 구현체를 통해 실제 WebSocket publisher로 연결되어 있다.
 
 ### WebSocket Event Implementation Status
 
@@ -443,7 +460,7 @@ domain / facade / service
 | `MISSION_PROGRESS` | `/topic/tablets/{tabletId}`, `/topic/missions/{missionId}` | O | O | 미연결 | Control PC stream 수신 루프 후 연결 |
 | `MISSION_COMPLETED` | `/topic/tablets/{tabletId}`, `/topic/missions/{missionId}` | O | O | 미연결 | Control PC terminal event 후 연결 |
 | `MISSION_FAILED` | `/topic/tablets/{tabletId}`, `/topic/missions/{missionId}` | O | O | 미연결 | 실패/하드웨어 오류 mapping 필요 |
-| `MISSION_CANCELED` | `/topic/tablets/{tabletId}`, `/topic/missions/{missionId}` | X | 부분 | no-op 가능 | 현재 enum에는 없고 `MissionCancelFacade`가 `RealtimePublisher`에 문자열 이벤트로 전달 |
+| `MISSION_CANCELED` | `/topic/tablets/{tabletId}`, `/topic/missions/{missionId}` | O | O | O | `MissionCancelFacade -> RealtimePublisher -> WebSocketRealtimePublisher` 경유 |
 | `SAFETY_STOP` | `/topic/missions/{missionId}` | O | O | 미연결 | Emergency Stop 발생 이벤트. active mission 중단 원인이 될 수 있음 |
 | `NURSE_CALL_CREATED` | `/topic/tablets/{tabletId}`, `/topic/staff/nurse-calls` | O | O | 미연결 | staff topic은 공통 publisher 메서드로 지원 |
 | `NURSE_CALL_STATUS_CHANGED` | `/topic/tablets/{tabletId}`, `/topic/staff/nurse-calls` | O | O | 미연결 | staff topic은 공통 publisher 메서드로 지원 |
@@ -454,8 +471,8 @@ domain / facade / service
 
 `MISSION_CANCELED`과 `SAFETY_STOP`은 의미를 분리한다.
 
-- `MISSION_CANCELED`: 미션 상태가 취소됨을 알리는 상태 이벤트다. 현재 enum/publisher 계약 정리가 필요하다.
-- `SAFETY_STOP`: 긴급정지/안전정지 이벤트 자체다. Emergency Stop 발생 시 발행되며 active mission을 중단시키는 원인이 될 수 있다.
+- `MISSION_CANCELED`: DB Mission 상태가 `CANCELED`로 전이되었음을 알리는 상태 이벤트다.
+- `SAFETY_STOP`: Control PC/Robot 긴급정지/안전정지 상황 이벤트 자체다. Emergency Stop 발생 시 발행되며 active mission을 중단시키는 원인이 될 수 있다.
 
 Emergency Stop 현재 기준:
 
@@ -463,7 +480,7 @@ Emergency Stop 현재 기준:
 - 기존 active Mission을 대상으로 한다.
 - 현재 구현은 `mission_status=CANCELED`, `fail_reason=EMERGENCY_STOP_REQUESTED`, `taskStatus=SAFETY_STOP`, `errorCode=ESTOP_TRIGGERED`를 사용한다.
 - 목표 계약에서 외부 표시명을 `EMERGENCY_STOP`으로 단순화할지, 현재 구현 상수 `EMERGENCY_STOP_REQUESTED`를 유지할지 후속 정리가 필요하다.
-- WebSocket event는 `SAFETY_STOP`을 사용한다.
+- 미션 상태 취소 알림은 `MISSION_CANCELED`, 안전정지 상황 알림은 `SAFETY_STOP`을 사용한다.
 
 ## WebSocket Channels
 
@@ -487,7 +504,7 @@ Channel: `/topic/tablets/{tabletId}`
 | `MISSION_PROGRESS` | 미션 진행 상태 변경 | `missionId`, `currentStep`, `progressPercent`, `statusMessage` |
 | `MISSION_COMPLETED` | 미션 완료 | `missionId`, `missionStatus`, `statusMessage` |
 | `MISSION_FAILED` | 미션 실패 | `missionId`, `errorCode`, `failReason`, `statusMessage` |
-| `MISSION_CANCELED` | 미션 취소 | `missionId`, `requestId`, `sessionId`, `tabletId`, `missionStatus`, `message`, `occurredAt` |
+| `MISSION_CANCELED` | 미션 취소 | `missionId`, `requestId`, `sessionId`, `tabletId`, `missionStatus`, `cancelReason`, `message`, `occurredAt` |
 | `SAFETY_STOP` | 긴급 정지 발생 | `robotId`, `missionId`, `statusMessage` |
 | `NURSE_CALL_CREATED` | 간호사 호출 생성 | `nurseCallId`, `patientId`, `nurseCallStatus` |
 | `NURSE_CALL_STATUS_CHANGED` | 호출 상태 변경 | `nurseCallId`, `nurseCallStatus`, `statusMessage` |
@@ -503,7 +520,7 @@ Channel: `/topic/missions/{missionId}`
 | `MISSION_PROGRESS` | Control PC 상태 이벤트 수신 | `missionId`, `taskStatus`, `currentStep`, `progressPercent`, `statusMessage` |
 | `MISSION_COMPLETED` | Control PC 작업 완료 | `missionId`, `taskStatus`, `result`, `statusMessage` |
 | `MISSION_FAILED` | Control PC 작업 실패 | `missionId`, `taskStatus`, `errorCode`, `failReason` |
-| `MISSION_CANCELED` | 미션 취소 | `missionId`, `requestId`, `sessionId`, `tabletId`, `missionStatus`, `message`, `occurredAt` |
+| `MISSION_CANCELED` | 미션 취소 | `missionId`, `requestId`, `sessionId`, `tabletId`, `missionStatus`, `cancelReason`, `message`, `occurredAt` |
 | `SAFETY_STOP` | 긴급 정지 발생 | `missionId`, `robotId`, `statusMessage` |
 
 ### Staff Nurse Call Events
@@ -594,3 +611,6 @@ gRPC 세부 책임과 resilience 기준은 `.codex.local/07-backend-architecture
 - MVP 제외 API를 확인 없이 추가하지 않는다.
 - `POLICY_BLOCKED`를 intent로 사용하지 않는다.
 - Agent Tool API 호출 방향을 `/agent/plan`과 혼동하지 않는다.
+- WebSocket topic 문자열을 Facade/Service에 직접 작성하지 않는다.
+- `WebSocketRealtimePublisher`에서 `SimpMessagingTemplate`을 직접 사용하지 않는다.
+- `MISSION_CANCELED`와 `SAFETY_STOP`을 같은 이벤트로 처리하지 않는다.
