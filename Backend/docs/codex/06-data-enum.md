@@ -349,6 +349,65 @@ Backend가 Agent 응답을 받은 뒤 성공, fallback, 정책 차단, 오류 �
 
 - `ACTIVE`: 활성
 - `INACTIVE`: 비활성
+## WebSocket Enums
+
+### WebSocket Event Type
+
+`common.websocket.enums.WebSocketEventType` 기준:
+
+#### Tablet Channel Events
+
+`/topic/tablets/{tabletId}` 기준:
+
+- `REQUEST_RECEIVED`: 환자 요청 접수 완료
+- `AI_RESPONSE`: Agent 응답 생성 완료
+- `CHAT_MESSAGE_CREATED`: 채팅 메시지 생성/갱신
+- `MISSION_CREATED`: 미션 생성 완료
+- `MISSION_PROGRESS`: 미션 진행 상태 변경
+- `MISSION_COMPLETED`: 미션 완료
+- `MISSION_FAILED`: 미션 실패
+- `MISSION_CANCELED`: 미션 취소
+- `SAFETY_STOP`: 긴급 정지 또는 안전정지 상황
+- `NURSE_CALL_CREATED`: 간호사 호출 생성
+- `NURSE_CALL_STATUS_CHANGED`: 간호사 호출 상태 변경
+- `INQUIRY_SAVED`: 환자 문의 저장 완료
+- `ERROR`: 요청 처리 중 오류
+
+#### Mission Channel Events
+
+`/topic/missions/{missionId}` 기준:
+
+- `MISSION_PROGRESS`: Control PC 작업 진행 상태
+- `MISSION_COMPLETED`: Control PC 작업 완료
+- `MISSION_FAILED`: Control PC 작업 실패
+- `MISSION_CANCELED`: DB Mission 상태가 `CANCELED`로 전이됨
+- `SAFETY_STOP`: Control PC/Robot 안전정지 상황
+
+#### Staff Channel Events
+
+`/topic/staff/nurse-calls`, `/topic/staff/inquiries` 기준:
+
+- `NURSE_CALL_CREATED`: 간호사 호출 생성
+- `NURSE_CALL_STATUS_CHANGED`: 간호사 호출 상태 변경
+- `INQUIRY_CREATED`: 환자 문의 생성
+- `INQUIRY_STATUS_CHANGED`: 환자 문의 상태 변경
+
+### `MISSION_CANCELED` vs `SAFETY_STOP`
+
+`MISSION_CANCELED`와 `SAFETY_STOP`은 의미를 분리한다.
+
+| Event Type | 의미 | 기준 상태 |
+| --- | --- | --- |
+| `MISSION_CANCELED` | DB Mission 상태가 취소됨 | `missions.mission_status = CANCELED` |
+| `SAFETY_STOP` | Control PC/Robot 안전정지 상황 발생 | `taskStatus = SAFETY_STOP`, `robotStatus = STOPPED` |
+
+운영 기준:
+
+- `MISSION_CANCELED`는 미션 상태 전이 이벤트다.
+- `SAFETY_STOP`은 로봇/Control PC의 안전정지 상황 이벤트다.
+- Emergency Stop으로 active mission이 `CANCELED` 처리될 수 있어도 WebSocket에서는 `MISSION_CANCELED`와 `SAFETY_STOP`을 별도 의미로 유지한다.
+- MissionStatus에는 별도 `SAFETY_STOP`을 추가하지 않는다.
+- 긴급정지로 중단된 Mission은 `MissionStatus.CANCELED`와 `failReason=EMERGENCY_STOP_REQUESTED` 조합으로 표현한다.
 
 ## Robot / Control PC Enums
 
@@ -442,3 +501,4 @@ JWT token type 기준:
 - DB/API/Agent/Control PC 간 상태값 매핑을 임의로 바꾸지 않는다.
 - 상태값을 임의로 추가한 뒤 일부 계층에만 반영하지 않는다.
 - Agent 또는 Control PC 응답값을 검증 없이 내부 enum으로 확정하지 않는다.
+- `MISSION_CANCELED`와 `SAFETY_STOP`을 같은 WebSocket 이벤트로 합치지 않는다.

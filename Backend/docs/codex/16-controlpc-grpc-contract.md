@@ -41,6 +41,32 @@ gRPC 서비스명:
 2. `StreamTaskEvents`
 3. `Health`
 
+### 현재 Spring 구현 상태 (2026-05-06)
+
+이 문서는 최종 Control PC gRPC 목표 계약으로 유지한다. 다만 현재 Spring 구현은 아직 real gRPC가 아니다.
+
+현재 내부 구현:
+
+```java
+ControlHealthResult health();
+ControlSubmitResult submitTask(ControlTaskCommand command);
+ControlSubmitResult emergencyStop(EmergencyStopCommand command);
+```
+
+현재 상태:
+
+- `ControlPcClient` interface와 `FakeControlPcClient`가 존재한다.
+- `FakeControlPcClient`는 local/dev/test profile에서 사용된다.
+- proto 파일, generated stub, real gRPC client는 아직 없다.
+- Gradle protobuf/gRPC plugin과 dependency는 아직 없다.
+- 일반 로봇 작업은 `controlPcClient.submitTask(ControlTaskCommand)`로 호출한다.
+- 현재 `submitTask(ControlTaskCommand)` 경로에서 처리하는 task type은 `PICK_AND_DELIVER`, `RETURN_HOME`이다.
+- 현재 `ControlTaskType`에는 `EMERGENCY_STOP`이 없다.
+- Emergency Stop은 `controlPcClient.emergencyStop(EmergencyStopCommand)`로 별도 호출한다.
+- `StreamTaskEvents`는 목표 계약으로 존재하지만 Spring 수신 루프 구현은 아직 별도 작업이다.
+
+현재 구현과 목표 gRPC 계약 사이에는 adapter mapping이 필요하다. real gRPC client는 내부 `ControlPcClient` contract 뒤에 구현하고, Agent executor나 facade가 generated stub에 직접 의존하지 않게 유지한다.
+
 ## 3. API별 역할
 
 ### 3.1 SubmitTask
@@ -52,6 +78,9 @@ Spring 서버가 제어 PC에 **단건 작업 요청**을 보낸다.
 - 물품 집기 및 전달
 - 홈 복귀
 - 긴급 정지
+
+현재 Spring 내부 구현에서는 긴급 정지를 `SubmitTask.task_type=EMERGENCY_STOP`으로 보내지 않고 별도 `emergencyStop(...)` command로 호출한다.
+최종 gRPC 계약에서 Emergency Stop을 별도 RPC로 둘지, `SubmitTask.task_type=EMERGENCY_STOP`으로 통합할지는 Control PC 팀과 확정해야 한다.
 
 ### 3.2 StreamTaskEvents
 
@@ -249,6 +278,32 @@ Control PC -> Spring
 2. 제어 PC는 즉시 작업 중단
 3. 이벤트 스트림에 `SAFETY_STOP` 또는 유사 상태 전송
 4. 최종 응답에 긴급 정지 관련 오류 코드 반영
+
+### 11.4 Spring 현재 Emergency Stop 기준
+
+현재 Spring 구현 기준:
+
+- Emergency Stop은 새 Mission을 생성하지 않는다.
+- 기존 active Mission을 대상으로 한다.
+- `ControlPcClient.emergencyStop(EmergencyStopCommand)`를 별도 호출한다.
+- 성공 시 기존 Mission은 `CANCELED` 처리한다.
+- 현재 구현 상수는 `missions.fail_reason=EMERGENCY_STOP_REQUESTED`, `error_code=ESTOP_TRIGGERED`다.
+- 목표 계약/FE 표시명에서 `EMERGENCY_STOP`으로 단순화할지, 현재 구현 상수 `EMERGENCY_STOP_REQUESTED`를 유지할지 정리가 필요하다.
+- WebSocket 이벤트는 `SAFETY_STOP`을 사용한다.
+- `RobotActionLog`에는 `action_type=EMERGENCY_STOP`과 dispatch 요청/응답 결과를 저장한다.
+
+TODO:
+최종 gRPC 계약에서 Emergency Stop을 별도 RPC로 둘지,
+`SubmitTask.task_type=EMERGENCY_STOP`으로 통합할지 Control PC 팀과 확정한다.
+
+권장 방향은 별도 `EmergencyStop` RPC다. Emergency Stop은 새 작업 제출이 아니라 active mission을 즉시 중단하는 제어 명령이기 때문이다.
+
+만약 `SubmitTask.task_type=EMERGENCY_STOP` 방식으로 통합할 경우 필요한 조건:
+
+- 일반 작업 큐에 들어가지 않고 즉시 처리되어야 한다.
+- Control PC가 BUSY 상태여도 거절하지 않아야 한다.
+- 일반 작업과 timeout/retry/priority 정책을 분리해야 한다.
+- 응답 의미가 “작업 접수”가 아니라 “정지 명령 수신/처리”임을 표현해야 한다.
 
 ## 12. 제어 PC 내부 처리 플로우
 

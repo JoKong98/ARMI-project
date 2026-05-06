@@ -1,6 +1,6 @@
 # Code Map
 
-최종 업데이트: 2026-05-04
+최종 업데이트: 2026-05-06
 
 ## Purpose
 
@@ -31,7 +31,9 @@ src/main/java/com/armi/project
 ├── ProjectApplication.java
 ├── agent
 ├── common
-└── domain
+├── controlpc
+├── domain
+└── realtime
 ```
 
 현재 base package는 `com.armi.project`다.
@@ -67,6 +69,7 @@ src/main/java/com/armi/project
 | `common.security.websocket` | WebSocket CONNECT JWT 검증 interceptor |
 | `controlpc` | Control PC client/fake, command/result/event DTO, WebSocket payload mapper |
 | `domain` | 실제 비즈니스 도메인 |
+| `realtime` | 도메인/facade/service가 바라보는 실시간 발행 추상화와 WebSocket adapter |
 
 ## Common Package Map
 
@@ -156,11 +159,56 @@ src/main/java/com/armi/project
 | `dto/payload/MissionCompletedEventPayload` | `/topic/missions/{missionId}` 완료 이벤트 payload |
 | `dto/payload/MissionFailedEventPayload` | `/topic/missions/{missionId}` 실패 이벤트 payload |
 | `dto/payload/SafetyStopEventPayload` | `/topic/missions/{missionId}` 안전정지 이벤트 payload |
-| `enums/WebSocketEventType` | FE 분기용 WebSocket event type enum |
+| `dto/payload/MissionCanceledEventPayload` | `/topic/missions/{missionId}` 및 `/topic/tablets/{tabletId}` 미션 취소 이벤트 payload |
+| `enums/WebSocketEventType` | FE 분기용 WebSocket event type enum. `MISSION_PROGRESS`, `MISSION_COMPLETED`, `MISSION_FAILED`, `SAFETY_STOP`, `MISSION_CANCELED` 포함 |
 | `publisher/WebSocketEventPublisher` | `SimpMessagingTemplate` 기반 공통 WebSocket event envelope 발행 wrapper. 발행 실패 시 boolean false 반환 |
-| `publisher/TabletWebSocketPublisher` | `/topic/tablets/{tabletId}` 채널 전용 WebSocket event publisher |
-| `publisher/MissionWebSocketPublisher` | `/topic/missions/{missionId}` 채널 전용 WebSocket event publisher |
+| `publisher/TabletWebSocketPublisher` | `/topic/tablets/{tabletId}` 채널 전용 WebSocket event publisher. 태블릿 채널의 `MISSION_CANCELED` 발행 지원 |
+| `publisher/MissionWebSocketPublisher` | `/topic/missions/{missionId}` 채널 전용 WebSocket event publisher. `MISSION_PROGRESS`, `MISSION_COMPLETED`, `MISSION_FAILED`, `SAFETY_STOP`, `MISSION_CANCELED` 발행 지원 |
 | `publisher/SimpWebSocketEventPublisher` | 기존 이름 호출 호환용 subclass. Spring bean으로 등록하지 않음 |
+
+주의:
+
+- staff 전용 publisher 클래스는 아직 없다.
+- `StaffNurseCallWebSocketPublisher`, `StaffInquiryWebSocketPublisher`는 존재하지 않는다.
+- 대신 `WebSocketEventPublisher`가 `publishToStaffNurseCalls(...)`, `publishToStaffInquiries(...)`로 staff destination 발행을 지원한다.
+- 도메인 흐름 연결과 staff 전용 publisher 추가 여부는 후속 작업에서 결정한다.
+- `MISSION_CANCELED`는 미션 상태가 `CANCELED`로 전이되었음을 알리는 상태 이벤트다.
+- `SAFETY_STOP`은 Control PC/Robot 안전정지 상황 이벤트다. `MISSION_CANCELED`와 의미를 합치지 않는다.
+
+## Realtime Package Map
+
+### `realtime`
+
+| 파일 | 역할 |
+| --- | --- |
+| `event/TabletEvent` | 도메인 계층용 태블릿 실시간 이벤트 record. 태블릿 채널 미션 취소 이벤트 전달에 사용 |
+| `event/MissionEvent` | 도메인 계층용 미션 실시간 이벤트 record. 미션 취소 이벤트 전달에 사용 |
+| `event/NurseCallEvent` | 도메인 계층용 간호사 호출 실시간 이벤트 record. 현재 필드 없음 |
+| `event/InquiryEvent` | 도메인 계층용 문의 실시간 이벤트 record. 현재 필드 없음 |
+| `publisher/RealtimePublisher` | 도메인/facade/service가 바라보는 실시간 발행 추상 인터페이스 |
+| `publisher/WebSocketRealtimePublisher` | `RealtimePublisher` 구현체. 도메인 이벤트를 WebSocket event type/payload로 변환하고 `common.websocket.publisher.*`에 위임 |
+
+현재 상태:
+
+- `WebSocketRealtimePublisher`가 `RealtimePublisher` 구현체로 등록되어 있다.
+- 도메인/facade/service는 topic 문자열을 직접 만들지 않고 `RealtimePublisher` contract를 바라본다.
+- `WebSocketRealtimePublisher`는 `SimpMessagingTemplate`을 직접 사용하지 않는다.
+- 실제 WebSocket envelope 발행은 기존 `MissionWebSocketPublisher`, `TabletWebSocketPublisher`, `WebSocketEventPublisher`에 위임한다.
+- 미션 취소 이벤트는 다음 흐름으로 발행된다.
+
+```text
+MissionCancelFacade
+-> RealtimePublisher
+-> WebSocketRealtimePublisher
+-> MissionWebSocketPublisher / TabletWebSocketPublisher
+-> WebSocketEventPublisher
+```
+
+주의:
+
+- `WebSocketRealtimePublisher`는 새 WebSocket 발행 시스템이 아니라 adapter다.
+- WebSocket topic 문자열은 `common.websocket.destination.WebSocketDestinations`와 전용 publisher를 통해 관리한다.
+- `MISSION_CANCELED`와 `SAFETY_STOP`은 별도 이벤트 의미를 유지한다.
 
 ## Control PC Package Map
 
@@ -211,7 +259,7 @@ Agent DTO:
 - `AgentPlanClient`, `AgentHealthClient`는 Backend Controller가 아니다. Backend가 FastAPI Agent를 호출하는 outbound client다.
 - Agent Tool API만 Backend가 제공하는 internal API다.
 - ActionPlan Router/Executor는 `agent.service` 아래에 있다.
-- `INVOKE_CONTROL_PC` executor는 존재하지만 현재는 payload 검증 후 실패 결과를 반환하는 연결 지점이다.
+- `INVOKE_CONTROL_PC` executor는 `RobotControlDispatchService`를 통해 `ControlPcClient` contract를 호출한다. local/dev/test에서는 `FakeControlPcClient`가 주입된다.
 
 ## Domain Code Map
 
@@ -374,12 +422,12 @@ Agent DTO:
 
 ### `domain.mission`
 
-역할: Agent가 분해한 실행 단위와 미션 상태 조회.
+역할: Agent가 분해한 실행 단위, 미션 상태 조회, 미션 취소 처리.
 
 | 종류 | 파일 |
 | --- | --- |
-| Controller | `MissionStateController` |
-| Facade | `MissionStateFacade` |
+| Controller | `MissionStateController`, `MissionCancelController` |
+| Facade | `MissionStateFacade`, `MissionCancelFacade` |
 | Service | `MissionService`, `MissionServiceImpl` |
 | Repository | `MissionRepository` |
 | Entity/Enum | `Mission`, `MissionStatus`, `TaskType`, `Intent`, `InputType` |
@@ -406,9 +454,26 @@ Agent DTO:
 - `MissionStateFacade`는 `MissionRuntimeStateStore`를 우선 조회한다.
 - runtime state가 없거나 만료되면 mission 상태에 따라 오류를 반환한다.
 
+미션 취소 흐름:
+
+- `MissionCancelController` -> `MissionCancelFacade`
+- `MissionCancelFacade`는 미션 상태를 `CANCELED`로 전이한다.
+- 취소 이벤트는 `RealtimePublisher`를 통해 발행한다.
+- 실제 WebSocket 발행은 `WebSocketRealtimePublisher`가 기존 mission/tablet WebSocket publisher에 위임한다.
+
+```text
+MissionCancelFacade
+-> RealtimePublisher
+-> WebSocketRealtimePublisher
+-> MissionWebSocketPublisher / TabletWebSocketPublisher
+-> WebSocketEventPublisher
+```
+
 주의:
 
 - 실제 Redis 연결이 있는 profile에서는 `RedisMissionRuntimeStateStore`가 `mission_state:{mission_id}`를 조회한다.
+- 미션 취소 이벤트는 `MISSION_CANCELED`로 발행한다.
+- Emergency Stop으로 active mission이 `CANCELED` 처리될 수 있어도 `MISSION_CANCELED`와 `SAFETY_STOP`은 별도 의미를 유지한다.
 
 ### `domain.nursecall`
 
@@ -565,6 +630,7 @@ Agent DTO:
 | `POST` | `/api/v1/tablets/{tabletId}/nurse-calls` | `NurseCallController` | 구현됨 |
 | `GET` | `/api/v1/sessions/{sessionId}/messages` | `SessionMessagesController` | 구현됨 |
 | `GET` | `/api/v1/missions/{missionId}/state` | `MissionStateController` | 구현됨. Redis runtime store 구현체 추가됨 |
+| `POST` | `/api/v1/missions/{missionId}/cancel` | `MissionCancelController` | 구현됨. `MISSION_CANCELED` WebSocket 발행 연결됨 |
 | `GET` | `/api/v1/staff/nurse-calls` | `StaffNurseCallController` | 구현됨 |
 | `PATCH` | `/api/v1/staff/nurse-calls/{nurseCallId}/status` | `StaffNurseCallController` | 구현됨 |
 | `GET` | `/api/v1/staff/inquiries` | `StaffPatientInquiryController` | 구현됨 |
@@ -698,6 +764,27 @@ MissionStateController
 -> MissionStateConverter
 ```
 
+### 미션 취소
+
+```text
+MissionCancelController
+-> MissionCancelFacade
+-> MissionService.findMission / getMission
+-> Mission.changeStatus(CANCELED) 또는 MissionService 상태 전이
+-> RealtimePublisher
+-> WebSocketRealtimePublisher
+-> MissionWebSocketPublisher.publishCanceled
+-> TabletWebSocketPublisher.missionCanceled
+-> WebSocketEventPublisher
+```
+
+현재 미션 취소 flow는 `MISSION_CANCELED` WebSocket event 발행까지 연결되어 있다.
+
+주의:
+
+- 미션 취소는 DB Mission 상태가 `CANCELED`로 전이되었음을 알리는 상태 이벤트다.
+- Emergency Stop으로 active mission이 `CANCELED` 처리될 수 있어도, `SAFETY_STOP`과 `MISSION_CANCELED`는 별도 이벤트 의미를 유지한다.
+
 ### 간호사 호출 생성
 
 ```text
@@ -742,23 +829,49 @@ StaffPatientInquiryController
 | Exception | `GlobalExceptionHandlerTest` |
 | Entity state machine | `RequestStatusTest`, `RequestTest`, `MissionStatusTest`, `MissionTest`, `NurseCallTest` |
 | Domain service | `TabletServiceImplTest`, `PatientServiceImplTest`, `BedStationServiceImplTest`, `SessionServiceImplTest`, `MissionServiceImplTest`, `NurseCallServiceImplTest`, `PatientInquiryServiceImplTest`, `ChatMessageServiceImplTest` |
-| Facade | `TabletRequestFacadeTest`, `MissionStateFacadeTest`, `SessionMessagesFacadeTest`, `NurseCallFacadeTest`, `StaffNurseCallFacadeTest`, `StaffPatientInquiryFacadeTest` |
+| Facade | `TabletRequestFacadeTest`, `MissionStateFacadeTest`, `MissionCancelFacadeTest`, `SessionMessagesFacadeTest`, `NurseCallFacadeTest`, `StaffNurseCallFacadeTest`, `StaffPatientInquiryFacadeTest` |
 | Controller | `TabletAuthControllerTest`, `TabletVoiceRegistrationControllerTest` |
-| WebSocket | `WebSocketConnectionTest`, `WebSocketDestinationsTest`, `SimpWebSocketEventPublisherTest`, `WebSocketEventPublisherTest`, `TabletWebSocketPublisherTest`, `MissionWebSocketPublisherTest` |
-| Control PC | `FakeControlPcClientTest`, `ControlPcMissionWebSocketMapperTest` |
+| WebSocket | `WebSocketConnectionTest`, `WebSocketDestinationsTest`, `SimpWebSocketEventPublisherTest`, `WebSocketEventPublisherTest`, `TabletWebSocketPublisherTest`, `MissionWebSocketPublisherTest`, `WebSocketRealtimePublisherTest` |
+| Control PC | `FakeControlPcClientTest`, `ControlPcMissionWebSocketMapperTest`, `RobotControlDispatchServiceTest` |
+| Redis Runtime | `RedisMissionRuntimeStateStoreTest`, `RedisTabletRuntimeStateStoreTest`, `RedisNurseCallRuntimeStateStoreTest`, `RedisRobotRuntimeStateStoreTest` |
+
+최근 검증된 WebSocket/Realtime 관련 테스트:
+
+```text
+./gradlew compileJava
+./gradlew test --tests "*MissionWebSocketPublisherTest"
+./gradlew test --tests "*WebSocketRealtimePublisherTest"
+./gradlew test --tests "*MissionCancelFacadeTest"
+./gradlew test --tests "*WebSocketEventPublisherTest"
+./gradlew test --tests "*ControlPcMissionWebSocketMapperTest"
+```
 
 ## Known Gaps
 
 아직 없는 구조:
 
-- Redis runtime store implementation
 - gRPC/protobuf dependency
 - Real gRPC Control PC client implementation
 - Control PC stream event receiver
-- RobotActionLog service
+- Control PC stream event 수신 flow에서 MissionState Redis 갱신 연결
+- Control PC stream event 수신 flow에서 mission WebSocket publisher 호출 연결
+- StreamTaskEvents 기반 최종 결과/하드웨어 오류/진행 이벤트 RobotActionLog 저장
 - `GET /api/v1/requests/{requestId}`
 - 환자 요청 생성 이후 Redis runtime 갱신과 WebSocket 발행
+- Agent `responseText`의 ChatMessage 저장
+- nurse call runtime store 갱신과 WebSocket 발행
+- patient inquiry WebSocket 발행
+- staff nurse-call/inquiry 전용 publisher 클래스. 현재는 공통 `WebSocketEventPublisher`의 staff topic 메서드만 존재
 - Staff 로그인/API flow
+
+완료된 구조:
+
+- `RealtimePublisher` 구현체 `WebSocketRealtimePublisher` 구현됨
+- `MISSION_CANCELED` enum 추가됨
+- `MissionCanceledEventPayload` 추가됨
+- `MissionWebSocketPublisher.publishCanceled(...)` 추가됨
+- `TabletWebSocketPublisher`의 미션 취소 이벤트 발행 지원 추가됨
+- `MissionCancelFacade`의 취소 이벤트가 `RealtimePublisher`를 통해 실제 WebSocket publisher로 연결됨
 
 ## Duplicate Prevention Rules
 
@@ -768,6 +881,8 @@ StaffPatientInquiryController
 - Runtime 관련 코드는 현재 `common.runtime`을 먼저 확인한다.
 - Agent Plan API를 Backend Controller로 만들지 않는다. 현재 구조에서는 `AgentPlanClient`가 outbound 호출한다.
 - Agent Tool API는 `agent.controller` 아래 기존 Controller를 확장한다.
-- WebSocket topic 문자열은 비즈니스 Facade/Service에 직접 흩뿌리지 않는다. publisher contract를 먼저 만든다.
+- WebSocket topic 문자열은 비즈니스 Facade/Service에 직접 흩뿌리지 않는다. `RealtimePublisher` contract와 `common.websocket.publisher.*`를 먼저 확인한다.
+- 도메인/facade/service에서 직접 `SimpMessagingTemplate`을 사용하지 않는다.
+- 도메인 실시간 이벤트를 WebSocket으로 연결해야 할 때는 `realtime.publisher.WebSocketRealtimePublisher`를 먼저 확인한다.
 - gRPC stub을 Facade/Service에서 직접 사용하지 않는다. `controlpc` client contract를 먼저 만든다.
 - Entity를 API response로 직접 반환하지 않는다. 기존 converter/DTO 패턴을 따른다.

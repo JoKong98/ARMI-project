@@ -18,20 +18,21 @@ Codex는 Controller, DTO, API path, 응답 구조, 외부 연동 contract를 작
 
 중복 관리를 피하기 위해 아래 기준은 이 문서에 상세 반복하지 않는다.
 
-- PK/DB/Redis 명칭 기준: `docs/codex/05-db-redis-design.md`
-- enum/status/type 기준: `docs/codex/06-data-enum.md`
-- Spring Boot 중심 오케스트레이션과 책임 경계: `docs/codex/07-backend-architecture.md`
+- PK/DB/Redis 명칭 기준: `.codex.local/05-db-redis-design.md`
+- enum/status/type 기준: `.codex.local/06-data-enum.md`
+- Spring Boot 중심 오케스트레이션과 책임 경계: `.codex.local/07-backend-architecture.md`
 
 ## MVP Scope Summary
 
 | 구분 | 개수 | 설명 |
 | --- | --- | --- |
-| Backend 제공 REST/Internal API | 14개 | 현재 Backend Controller에 구현된 API 기준 |
-| Backend 미구현 REST API | 2개 | 문서상 MVP 대상이나 아직 Controller가 없는 API |
+| External REST API | 14개 | 환자 태블릿, 요청/대화, 미션/로봇 작업, 의료진 호출, 의료진 문의 API |
+| Internal Agent Tool API | 2개 | FastAPI Agent -> Spring Boot 방향 Tool API |
 | Backend가 호출하는 Agent API | 2개 | Spring Boot -> FastAPI Agent outbound contract |
-| gRPC Interface | 3개 | Spring Boot <-> Control PC 내부 통신. 현재 dependency/구현 미추가 |
-| WebSocket 채널 | 4개 | 실시간 상태/채팅/알림 전달. 현재 publisher 구현 미추가 |
-| WebSocket 이벤트 | 14개 | 화면 실시간 갱신용 이벤트 타입. 현재 DTO/Enum 구현 미추가 |
+| REST/Internal API 합계 | 18개 | MVP API 개발 기준 합계 |
+| gRPC Interface | 3개 | Spring Boot <-> Control PC 내부 통신 |
+| WebSocket 채널 | 4개 | 실시간 상태/채팅/알림 전달 |
+| WebSocket 이벤트 | 15개 | 화면 실시간 갱신용 이벤트 타입 |
 
 API 표기 기준:
 
@@ -41,6 +42,7 @@ API 표기 기준:
 - DB column은 snake_case를 사용한다.
 - Entity를 API response로 직접 반환하지 않는다.
 - 상세 Request/Response, 공통 응답 규칙, Error Code는 개별 API 명세 또는 별도 문서를 따른다.
+- `POST /api/v1/tablets/auth/setup`은 태블릿 초기 세팅/개발 보조 API이며 MVP API 합계 18개에는 포함하지 않는다.
 
 ## Backend Provided REST / Internal API List
 
@@ -55,7 +57,7 @@ API 표기 기준:
 | 3 | 환자 요청 생성 | POST | `/api/v1/tablets/{tabletId}/requests` | P0 |
 | 4 | 간호사 호출 생성 | POST | `/api/v1/tablets/{tabletId}/nurse-calls` | P0 |
 | 5 | 로봇 긴급 정지 | POST | `/api/v1/tablets/{tabletId}/emergency-stop` | P0 |
-| 5-1 | 태블릿 setup 인증 | POST | `/api/v1/tablets/auth/setup` | 구현됨 |
+| 5-1 | 태블릿 setup 인증 | POST | `/api/v1/tablets/auth/setup` | MVP 합계 제외 |
 
 ### Request / Chat API
 
@@ -69,56 +71,234 @@ API 표기 기준:
 | No | API | Method | Endpoint | Priority |
 | --- | --- | --- | --- | --- |
 | 8 | 미션 실시간 상태 조회 | GET | `/api/v1/missions/{missionId}/state` | P0 |
+| 9 | 미션 취소 | POST | `/api/v1/missions/{missionId}/cancel` | P1 |
 
-### Robot Emergency Stop API
+#### Mission Cancel API Contract
 
-Endpoint: `POST /api/v1/tablets/{tabletId}/emergency-stop`
-
-정책:
-
-- 새 Mission 생성 API가 아니다.
-- 태블릿 기준 현재 연결 로봇과 active mission을 찾는다.
-- Spring은 active missionId를 조회해 Control PC에 `EmergencyStopCommand`를 전송한다.
-- 긴급정지 접수 성공 시 기존 Mission을 `CANCELED`로 변경한다.
-- 긴급정지 사유는 `failReason=EMERGENCY_STOP_REQUESTED`로 저장한다.
-- Robot runtime은 `robotStatus=STOPPED`로 변경한다.
-- 이후 `RETURN_HOME`이 완료되어 `IDLE`이 되기 전까지 다음 로봇 미션은 허용하지 않는다.
-
-처리 결과 기준:
-
-| 항목 | 값 |
+| 항목 | 내용 |
 | --- | --- |
-| DB `missions.mission_status` | `CANCELED` |
-| DB/API `failReason` | `EMERGENCY_STOP_REQUESTED` |
-| Redis/Control PC `taskStatus` | `SAFETY_STOP` |
-| Redis/Control PC `errorCode` | `ESTOP_TRIGGERED` |
-| Robot runtime `robotStatus` | `STOPPED` |
+| API 명 | 미션 취소 |
+| Method | POST |
+| Endpoint | `/api/v1/missions/{missionId}/cancel` |
+| 호출 주체 | 환자 태블릿 / 의료진 화면 |
+| 처리 주체 | Spring Boot |
+| 처리 방식 | 동기 처리 |
+| 인증 필요 여부 | 필요 |
+| 권한 | `ROLE_TABLET`, `ROLE_STAFF` |
+| 주요 테이블 | `missions` |
+| 주요 Redis Key | `mission_state:{missionId}`, `tablet_runtime:{tabletId}` |
+| WebSocket Push | `/topic/tablets/{tabletId}`, `/topic/missions/{missionId}` |
+| WebSocket Event | `MISSION_CANCELED` |
+| 우선순위 | P1 |
 
-### Mission Realtime State
+목적:
 
-긴급정지된 Mission의 상태 조회 응답은 아래 기준을 따른다.
+- 진행 중인 Mission을 사용자가 취소할 수 있도록 한다.
+- DB의 `missions.mission_status`를 `CANCELED`로 변경한다.
+- Redis의 `mission_state:{missionId}`와 `tablet_runtime:{tabletId}`를 함께 갱신한다.
+- 취소 결과는 `/topic/tablets/{tabletId}`와 `/topic/missions/{missionId}` WebSocket 채널로 전달한다.
+- WebSocket 발행은 `MissionCancelFacade -> RealtimePublisher -> WebSocketRealtimePublisher -> MissionWebSocketPublisher / TabletWebSocketPublisher -> WebSocketEventPublisher` 흐름으로 연결한다.
+- `missions` 테이블은 대표 상태를 저장하고, `current_step`, `progress_percent`, `eta_seconds`, `has_active_mission` 같은 실시간 화면 상태는 Redis에서 관리한다.
+- 따라서 취소 처리 시 DB만 변경하면 안 되고 Redis 상태도 함께 정리해야 한다.
+
+Request 기준:
+
+| 항목 | 내용 |
+| --- | --- |
+| PathVariable | `missionId` |
+| Request Body | `cancelReason` |
+| Request DTO | `CancelMissionRequest` |
+| Response DTO | `CancelMissionResponse` |
+
+Request Body 예시:
+
+```json
+{
+  "cancelReason": "환자가 요청을 취소함"
+}
+```
+
+처리 기준:
+
+| 항목 | 기준 |
+| --- | --- |
+| 취소 가능 상태 | `RECEIVED`, `AI_PROCESSING`, `READY`, `IN_PROGRESS` |
+| 취소 불가능 상태 | `COMPLETED`, `FAILED`, `CANCELED`, `FALLBACK`, `POLICY_BLOCKED` |
+| DB 변경 | `missions.mission_status = CANCELED`, `missions.fail_reason = cancelReason` |
+| Redis 변경 | `mission_state:{missionId}`, `tablet_runtime:{tabletId}` 갱신 |
+| WebSocket Event | `MISSION_CANCELED` |
+| WebSocket 발행 경로 | `/topic/missions/{missionId}`, `/topic/tablets/{tabletId}` |
+| 긴급 정지와 차이 | 미션 취소는 사용자 요청 취소, 긴급 정지는 로봇 즉시 정지 |
+
+Success Response 예시:
+
+```json
+{
+  "status": 200,
+  "code": "SUCCESS",
+  "message": "요청이 성공적으로 처리되었습니다.",
+  "data": {
+    "missionId": 1,
+    "requestId": 10,
+    "sessionId": 3,
+    "tabletId": "TAB-001",
+    "previousStatus": "IN_PROGRESS",
+    "missionStatus": "CANCELED",
+    "canceledAt": "2026-05-05T22:15:30+09:00"
+  }
+}
+```
+
+Response Fields:
+
+| 필드 | 타입 | 설명 |
+| --- | --- | --- |
+| `missionId` | `Long` | 취소된 미션 ID |
+| `requestId` | `Long` | 미션이 속한 요청 ID |
+| `sessionId` | `Long` | 미션이 속한 세션 ID |
+| `tabletId` | `String` | 미션이 발생한 태블릿 ID |
+| `previousStatus` | `String` | 취소 전 미션 상태 |
+| `missionStatus` | `String` | 변경 후 미션 상태. 항상 `CANCELED` |
+| `canceledAt` | `OffsetDateTime` | 취소 처리 시각 |
+
+에러 코드:
+
+| HTTP Status | Error Code | Message | 발생 조건 |
+| --- | --- | --- | --- |
+| `400` | `MISSION_400_INVALID_STATUS` | 취소할 수 없는 미션 상태입니다. | 취소 불가능 상태인 경우 |
+| `401` | `AUTH_001` | 인증이 필요합니다. | Authorization Header가 없거나 토큰이 없는 경우 |
+| `403` | `AUTH_403_FORBIDDEN` | 접근 권한이 없습니다. | 해당 태블릿/의료진이 취소 권한이 없는 경우 |
+| `404` | `MISSION_404_NOT_FOUND` | 미션을 찾을 수 없습니다. | `missionId`에 해당하는 미션이 없는 경우 |
+| `409` | `MISSION_409_ALREADY_FINISHED` | 이미 종료된 미션입니다. | 이미 종료 상태인 미션을 다시 취소하려는 경우 |
+| `500` | `COMMON_500_INTERNAL_SERVER_ERROR` | 서버 내부 오류가 발생했습니다. | DB/Redis/WebSocket 처리 중 예상하지 못한 오류 |
+
+내부 비즈니스 로직:
+
+| 순서 | 처리 |
+| --- | --- |
+| 1 | `missionId`로 `missions` 조회 |
+| 2 | 미션이 없으면 `MISSION_404_NOT_FOUND` |
+| 3 | 현재 상태가 취소 가능 상태인지 검증 |
+| 4 | 취소 불가능 상태이면 상태 변경 없이 예외 처리 |
+| 5 | `missions.mission_status = CANCELED` |
+| 6 | `missions.fail_reason = cancelReason` 또는 서버 기본 취소 사유 |
+| 7 | `missions.updated_at = now()` |
+| 8 | Redis `mission_state:{missionId}` 갱신 |
+| 9 | Redis `tablet_runtime:{tabletId}` 갱신 |
+| 10 | `RealtimePublisher`를 통해 `MISSION_CANCELED` 이벤트 발행 |
+| 11 | `CancelMissionResponse` 반환 |
+
+Redis 갱신 기준:
+
+`mission_state:{missionId}`
 
 | 필드 | 값 |
 | --- | --- |
-| `missionStatus` | `CANCELED` |
-| `taskStatus` | `SAFETY_STOP` |
-| `errorCode` | `ESTOP_TRIGGERED` |
-| `failReason` | `EMERGENCY_STOP_REQUESTED` |
+| `mission_status` | `CANCELED` |
+| `current_step` | `작업이 취소되었습니다.` |
+| `progress_percent` | `null` 또는 기존 값 유지 |
+| `eta_seconds` | `null` |
+| `fail_reason` | `cancelReason` |
+| `updated_at` | `now()` |
+
+`tablet_runtime:{tabletId}`
+
+| 필드 | 값 |
+| --- | --- |
+| `has_active_mission` | `false` |
+| `mission_id` | `null` |
+| `updated_at` | `now()` |
+
+WebSocket Event 예시:
+
+```json
+{
+  "eventType": "MISSION_CANCELED",
+  "payload": {
+    "missionId": 1,
+    "requestId": 10,
+    "sessionId": 3,
+    "tabletId": "TAB-001",
+    "missionStatus": "CANCELED",
+    "cancelReason": "환자가 요청을 취소함",
+    "message": "미션이 취소되었습니다.",
+    "occurredAt": "2026-05-05T22:15:30+09:00"
+  }
+}
+```
+
+상태 전이 규칙:
+
+| 현재 상태 | 취소 가능 여부 | 변경 후 상태 |
+| --- | --- | --- |
+| `RECEIVED` | 가능 | `CANCELED` |
+| `AI_PROCESSING` | 가능 | `CANCELED` |
+| `READY` | 가능 | `CANCELED` |
+| `IN_PROGRESS` | 가능 | `CANCELED` |
+| `COMPLETED` | 불가 | 변경 없음 |
+| `FAILED` | 불가 | 변경 없음 |
+| `CANCELED` | 불가 | 변경 없음 |
+| `FALLBACK` | 불가 | 변경 없음 |
+| `POLICY_BLOCKED` | 불가 | 변경 없음 |
+
+DTO 설계 기준:
+
+`CancelMissionRequest`
+
+```java
+package com.armi.project.domain.mission.dto.request;
+
+public record CancelMissionRequest(
+    String cancelReason
+) {
+}
+```
+
+`CancelMissionResponse`
+
+```java
+package com.armi.project.domain.mission.dto.response;
+
+import java.time.OffsetDateTime;
+
+public record CancelMissionResponse(
+    Long missionId,
+    Long requestId,
+    Long sessionId,
+    String tabletId,
+    String previousStatus,
+    String missionStatus,
+    OffsetDateTime canceledAt
+) {
+}
+```
+
+구현 위치 기준:
+
+| 계층 | 클래스 | 역할 |
+| --- | --- | --- |
+| Controller | `MissionCancelController` | 요청 수신, Facade 호출, 응답 반환 |
+| Facade | `MissionCancelFacade` | 미션 취소 use case 조합, 상태 전이, runtime/WebSocket 발행 orchestration |
+| Service | `MissionService` / `MissionServiceImpl` | 미션 조회와 상태 전이 |
+| Runtime | 기존 `common.runtime.store.*` Runtime Store | Redis 미션/태블릿 상태 갱신 |
+| Realtime | `RealtimePublisher` | 도메인 계층이 바라보는 실시간 발행 contract |
+| Realtime Adapter | `WebSocketRealtimePublisher` | 도메인 이벤트를 WebSocket payload로 변환 후 전용 publisher에 위임 |
+| WebSocket | `MissionWebSocketPublisher`, `TabletWebSocketPublisher`, `WebSocketEventPublisher` | `/topic/missions/{missionId}`, `/topic/tablets/{tabletId}`에 `MISSION_CANCELED` 발행 |
 
 ### Staff Nurse Call API
 
 | No | API | Method | Endpoint | Priority |
 | --- | --- | --- | --- | --- |
-| 9 | 의료진 호출 목록 조회 | GET | `/api/v1/staff/nurse-calls` | P0 |
-| 10 | 호출 상태 변경 | PATCH | `/api/v1/staff/nurse-calls/{nurseCallId}/status` | P0 |
+| 10 | 의료진 호출 목록 조회 | GET | `/api/v1/staff/nurse-calls` | P0 |
+| 11 | 호출 상태 변경 | PATCH | `/api/v1/staff/nurse-calls/{nurseCallId}/status` | P0 |
 
 ### Staff Inquiry API
 
 | No | API | Method | Endpoint | Priority |
 | --- | --- | --- | --- | --- |
-| 11 | 의료진 문의 목록 조회 | GET | `/api/v1/staff/inquiries` | P1 |
-| 12 | 문의 상태 변경 | PATCH | `/api/v1/staff/inquiries/{patientInquiryId}/status` | P1 |
-| 13 | 문의 메모 저장 | PATCH | `/api/v1/staff/inquiries/{patientInquiryId}/memo` | P2 |
+| 12 | 의료진 문의 목록 조회 | GET | `/api/v1/staff/inquiries` | P1 |
+| 13 | 문의 상태 변경 | PATCH | `/api/v1/staff/inquiries/{patientInquiryId}/status` | P1 |
+| 14 | 문의 메모 저장 | PATCH | `/api/v1/staff/inquiries/{patientInquiryId}/memo` | P2 |
 
 ## Internal API Rules
 
@@ -126,14 +306,14 @@ Endpoint: `POST /api/v1/tablets/{tabletId}/emergency-stop`
 
 | No | API | Method | Endpoint | Direction | Priority |
 | --- | --- | --- | --- | --- | --- |
-| 14 | Agent 문맥 조회 Tool | POST | `/internal/api/v1/agent-tools/context` | FastAPI Agent -> Spring Boot | P0 |
-| 15 | Agent 물품 정책 조회 Tool | POST | `/internal/api/v1/agent-tools/object-policy` | FastAPI Agent -> Spring Boot | P0 |
+| 15 | Agent 문맥 조회 Tool | POST | `/internal/api/v1/agent-tools/context` | FastAPI Agent -> Spring Boot | P0 |
+| 16 | Agent 물품 정책 조회 Tool | POST | `/internal/api/v1/agent-tools/object-policy` | FastAPI Agent -> Spring Boot | P0 |
 
 Internal API 원칙:
 
 - Internal API는 외부 client에 노출하지 않는다.
 - Client는 `/internal/**`를 직접 호출하지 않는다.
-- Internal API 보안과 네트워크 제한은 `docs/codex/07-backend-architecture.md`를 따른다.
+- Internal API 보안과 네트워크 제한은 `.codex.local/07-backend-architecture.md`를 따른다.
 
 ### Backend Outbound Agent API Contract
 
@@ -186,8 +366,9 @@ Internal API 원칙:
 
 정책 결과:
 
+- `ALLOWED`: 로봇 전달 가능
 - `BLOCKED`: 정책상 로봇 전달 불가
-- `NOT_BLOCKED`: 금지 품목에 해당하지 않음
+- `RESTRICTED`: 제한 조건이 있어 추가 확인 또는 안내 필요
 - `UNKNOWN`: 판단 불가 또는 미등록
 
 핵심 기준:
@@ -195,19 +376,111 @@ Internal API 원칙:
 - Tool 사용 여부는 Agent가 판단한다.
 - Spring Boot는 후보 물품명 기준 정책만 조회한다.
 - Agent가 정책 결과를 해석하고 최종 응답/계획을 생성한다.
-- `POLICY_BLOCKED`는 intent 값으로 사용하지 않는다. 자세한 enum 기준은 `docs/codex/06-data-enum.md`를 따른다.
-- `ALLOWED`, `RESTRICTED`를 사용하려면 Agent와 Backend mapper를 함께 변경한다.
+- `POLICY_BLOCKED`는 intent 값으로 사용하지 않는다. 자세한 enum 기준은 `.codex.local/06-data-enum.md`를 따른다.
+- 정책 차단 시 `agentState`, `missionStatus`, `errorCode`에서 `POLICY_BLOCKED`를 사용한다.
+- 정책 차단 시 `intent`는 `DELIVER_OBJECT` 또는 `UNKNOWN`을 유지한다.
+- 정책 차단 시 로봇 실행 actionPlan은 생성하지 않는다.
 
 ## Current Implementation Notes
 
 현재 코드 기준 구현 상태:
 
-- 구현됨: 환자 홈 조회, 음성 등록 완료, 환자 요청 생성 기본 저장, 로봇 긴급 정지, 간호사 호출 생성, 세션 메시지 조회, 미션 상태 조회, 의료진 호출/문의 API, Agent Tool API
+- 구현됨: 환자 홈 조회, 음성 등록 완료, 환자 요청 생성 기본 저장, 간호사 호출 생성, 세션 메시지 조회, 미션 상태 조회, 미션 취소, 의료진 호출/문의 API, Agent Tool API
 - 구현됨: `AgentPlanClient`, `AgentHealthClient`
 - 미구현: 요청 상태 조회 `GET /api/v1/requests/{requestId}`
-- 미구현: WebSocket broker/publisher/event DTO
+- 구현됨: 미션 취소 `POST /api/v1/missions/{missionId}/cancel`
+- 구현됨: 로봇 긴급 정지 `POST /api/v1/tablets/{tabletId}/emergency-stop`
+- 구현됨: WebSocket STOMP broker config, 공통 envelope, tablet/mission publisher, staff topic 발행 메서드
+- 구현됨: `MISSION_CANCELED` enum, payload, mission/tablet publisher 메서드, `WebSocketRealtimePublisher` adapter, `MissionCancelFacade` 도메인 flow 연결
 - 미구현: Control PC gRPC dependency/client/stream 수신
-- 부분 구현: 환자 요청 생성 API는 현재 request와 chat message 저장까지만 수행한다. Agent Plan 호출과 actionPlan 실행은 후속 작업이다.
+- 부분 구현: 환자 요청 생성 API는 request와 user chat message 저장 후 Agent Plan 호출과 actionPlan 실행까지 연결되어 있다. 다만 Agent `responseText`의 `ChatMessage` 저장, Redis runtime 갱신, WebSocket event 발행은 아직 후속 작업이다.
+
+### 2026-05-06 기준 현재 구현 상태
+
+이 섹션은 위 API/이벤트 목표 계약을 대체하지 않는다. MVP에서 개발해야 할 API 목록은 유지하되, 현재 코드와 연결된 범위를 별도로 표시한다.
+
+| 항목 | 목표 계약 | 현재 구현 상태 | 남은 작업 |
+| --- | --- | --- | --- |
+| `GET /api/v1/requests/{requestId}` | WebSocket 실패/재접속 fallback용 P1 조회 API | 미구현 / 예정 | Controller/Facade/Service/DTO 추가 |
+| `POST /api/v1/tablets/{tabletId}/emergency-stop` | active mission 긴급정지 | 구현됨. 새 Mission을 만들지 않고 active mission을 조회해 `ControlPcClient.emergencyStop(...)` 호출 | `SAFETY_STOP` WebSocket 발행 연결, 실 gRPC adapter 연결 |
+| `POST /api/v1/missions/{missionId}/cancel` | 사용자/운영자 취소 | 구현됨. `MissionCancelFacade`가 `RealtimePublisher`를 통해 `MISSION_CANCELED` 발행 | Redis runtime 갱신 범위는 실제 구현 확인 필요 |
+| WebSocket STOMP config | `/ws`, `/topic`, `/app` | 구현됨 | Nginx/proxy upgrade 설정 문서화 |
+| 공통 WebSocket publisher | 공통 envelope + destination 발행 | `common.websocket.publisher.WebSocketEventPublisher` 구현됨 | 도메인 흐름별 호출 연결 확대 |
+| Tablet/Mission publisher | tablet/mission topic 전용 발행 | `TabletWebSocketPublisher`, `MissionWebSocketPublisher` 구현됨. `MISSION_CANCELED` 발행 지원 | request/mission/controlpc 이벤트 흐름에 추가 연결 |
+| Realtime publisher adapter | 도메인 이벤트 -> WebSocket publisher 연결 | `WebSocketRealtimePublisher implements RealtimePublisher` 구현됨 | nurse-call/inquiry 등 다른 도메인 이벤트 연결 확대 |
+| Staff publisher | nurse-call/inquiry staff topic 발행 | staff 전용 publisher 클래스는 없지만 `WebSocketEventPublisher`가 `publishToStaffNurseCalls(...)`, `publishToStaffInquiries(...)` 지원 | 전용 publisher 추가 여부 결정, 도메인 흐름 연결 |
+| Control PC gRPC | proto/stub/real gRPC client | 미구현. 현재는 `FakeControlPcClient` + 내부 DTO 기반 | proto/stub 생성, real adapter 구현, stream 수신 루프 |
+
+### Realtime Publisher Boundary
+
+현재 실제 STOMP 발행 구현은 `common.websocket.publisher.*`에 있다.
+
+```text
+common.websocket.publisher.WebSocketEventPublisher
+-> TabletWebSocketPublisher / MissionWebSocketPublisher
+-> SimpMessagingTemplate
+```
+
+`realtime.publisher.RealtimePublisher`는 도메인/facade/service가 WebSocket 구현을 직접 모르고 실시간 이벤트를 발행하기 위한 추상 인터페이스다.
+
+현재 구현체는 다음이다.
+
+```text
+realtime.publisher.WebSocketRealtimePublisher
+```
+
+실제 연결 구조:
+
+```text
+domain / facade / service
+-> RealtimePublisher
+-> WebSocketRealtimePublisher
+-> TabletWebSocketPublisher / MissionWebSocketPublisher
+-> WebSocketEventPublisher
+-> SimpMessagingTemplate
+```
+
+`WebSocketRealtimePublisher`는 도메인 이벤트를 WebSocket event type/payload DTO로 변환하고, 직접 STOMP 발행 로직을 만들지 않고 기존 `common.websocket.publisher.*`에 위임한다.
+
+주의:
+
+- common.websocket.publisher.* 기반 실제 WebSocket 발행 유틸은 구현되어 있다.
+- 도메인 계층은 WebSocket topic 문자열을 직접 만들지 않는다.
+- `WebSocketRealtimePublisher`는 `SimpMessagingTemplate`을 직접 주입하지 않는다.
+- `MissionCancelFacade`의 `MISSION_CANCELED` 이벤트 발행은 `RealtimePublisher` 구현체를 통해 실제 WebSocket publisher로 연결되어 있다.
+
+### WebSocket Event Implementation Status
+
+| 이벤트 | 대상 채널 | enum | publisher | domain flow 연결 | 비고 |
+| --- | --- | --- | --- | --- | --- |
+| `REQUEST_RECEIVED` | `/topic/tablets/{tabletId}` | O | O | 미연결 | 환자 요청 접수 이벤트 |
+| `AI_RESPONSE` | `/topic/tablets/{tabletId}` | O | O | 미연결 | Agent 응답 이벤트. 현재 responseText chat 저장도 후속 작업 |
+| `CHAT_MESSAGE_CREATED` | `/topic/tablets/{tabletId}` | O | O | 미연결 | 채팅 메시지 생성/갱신 |
+| `MISSION_CREATED` | `/topic/tablets/{tabletId}` | O | O | 미연결 | mission 저장 이후 발행 필요 |
+| `MISSION_PROGRESS` | `/topic/tablets/{tabletId}`, `/topic/missions/{missionId}` | O | O | 미연결 | Control PC stream 수신 루프 후 연결 |
+| `MISSION_COMPLETED` | `/topic/tablets/{tabletId}`, `/topic/missions/{missionId}` | O | O | 미연결 | Control PC terminal event 후 연결 |
+| `MISSION_FAILED` | `/topic/tablets/{tabletId}`, `/topic/missions/{missionId}` | O | O | 미연결 | 실패/하드웨어 오류 mapping 필요 |
+| `MISSION_CANCELED` | `/topic/tablets/{tabletId}`, `/topic/missions/{missionId}` | O | O | O | `MissionCancelFacade -> RealtimePublisher -> WebSocketRealtimePublisher` 경유 |
+| `SAFETY_STOP` | `/topic/missions/{missionId}` | O | O | 미연결 | Emergency Stop 발생 이벤트. active mission 중단 원인이 될 수 있음 |
+| `NURSE_CALL_CREATED` | `/topic/tablets/{tabletId}`, `/topic/staff/nurse-calls` | O | O | 미연결 | staff topic은 공통 publisher 메서드로 지원 |
+| `NURSE_CALL_STATUS_CHANGED` | `/topic/tablets/{tabletId}`, `/topic/staff/nurse-calls` | O | O | 미연결 | staff topic은 공통 publisher 메서드로 지원 |
+| `INQUIRY_SAVED` | `/topic/tablets/{tabletId}` | O | O | 미연결 | 환자 태블릿에게 문의 저장 완료 알림 |
+| `INQUIRY_CREATED` | `/topic/staff/inquiries` | O | O | 미연결 | 의료진에게 신규 문의 생성 알림 |
+| `INQUIRY_STATUS_CHANGED` | `/topic/staff/inquiries` | O | O | 미연결 | 의료진 문의 상태 변경 |
+| `ERROR` | `/topic/tablets/{tabletId}` | O | O | 미연결 | 요청 처리 오류 |
+
+`MISSION_CANCELED`과 `SAFETY_STOP`은 의미를 분리한다.
+
+- `MISSION_CANCELED`: DB Mission 상태가 `CANCELED`로 전이되었음을 알리는 상태 이벤트다.
+- `SAFETY_STOP`: Control PC/Robot 긴급정지/안전정지 상황 이벤트 자체다. Emergency Stop 발생 시 발행되며 active mission을 중단시키는 원인이 될 수 있다.
+
+Emergency Stop 현재 기준:
+
+- 새 Mission을 생성하지 않는다.
+- 기존 active Mission을 대상으로 한다.
+- 현재 구현은 `mission_status=CANCELED`, `fail_reason=EMERGENCY_STOP_REQUESTED`, `taskStatus=SAFETY_STOP`, `errorCode=ESTOP_TRIGGERED`를 사용한다.
+- 목표 계약에서 외부 표시명을 `EMERGENCY_STOP`으로 단순화할지, 현재 구현 상수 `EMERGENCY_STOP_REQUESTED`를 유지할지 후속 정리가 필요하다.
+- 미션 상태 취소 알림은 `MISSION_CANCELED`, 안전정지 상황 알림은 `SAFETY_STOP`을 사용한다.
 
 ## WebSocket Channels
 
@@ -231,7 +504,8 @@ Channel: `/topic/tablets/{tabletId}`
 | `MISSION_PROGRESS` | 미션 진행 상태 변경 | `missionId`, `currentStep`, `progressPercent`, `statusMessage` |
 | `MISSION_COMPLETED` | 미션 완료 | `missionId`, `missionStatus`, `statusMessage` |
 | `MISSION_FAILED` | 미션 실패 | `missionId`, `errorCode`, `failReason`, `statusMessage` |
-| `SAFETY_STOP` | 긴급 정지 발생 | `robotId`, `missionId`, `taskStatus`, `errorCode`, `failReason`, `statusMessage` |
+| `MISSION_CANCELED` | 미션 취소 | `missionId`, `requestId`, `sessionId`, `tabletId`, `missionStatus`, `cancelReason`, `message`, `occurredAt` |
+| `SAFETY_STOP` | 긴급 정지 발생 | `robotId`, `missionId`, `statusMessage` |
 | `NURSE_CALL_CREATED` | 간호사 호출 생성 | `nurseCallId`, `patientId`, `nurseCallStatus` |
 | `NURSE_CALL_STATUS_CHANGED` | 호출 상태 변경 | `nurseCallId`, `nurseCallStatus`, `statusMessage` |
 | `INQUIRY_SAVED` | 의료진 문의 저장 완료 | `patientInquiryId`, `inquiryStatus`, `statusMessage` |
@@ -246,7 +520,8 @@ Channel: `/topic/missions/{missionId}`
 | `MISSION_PROGRESS` | Control PC 상태 이벤트 수신 | `missionId`, `taskStatus`, `currentStep`, `progressPercent`, `statusMessage` |
 | `MISSION_COMPLETED` | Control PC 작업 완료 | `missionId`, `taskStatus`, `result`, `statusMessage` |
 | `MISSION_FAILED` | Control PC 작업 실패 | `missionId`, `taskStatus`, `errorCode`, `failReason` |
-| `SAFETY_STOP` | 긴급 정지 발생 | `missionId`, `robotId`, `taskStatus`, `errorCode`, `failReason`, `statusMessage` |
+| `MISSION_CANCELED` | 미션 취소 | `missionId`, `requestId`, `sessionId`, `tabletId`, `missionStatus`, `cancelReason`, `message`, `occurredAt` |
+| `SAFETY_STOP` | 긴급 정지 발생 | `missionId`, `robotId`, `statusMessage` |
 
 ### Staff Nurse Call Events
 
@@ -274,7 +549,7 @@ Channel: `/topic/staff/inquiries`
 | G2 | `StreamTaskEvents` | Control PC -> Spring Boot | 로봇 작업 진행 상태 이벤트 스트리밍. 진행률, 현재 단계, 실패 사유 수신 | P0 |
 | G3 | `Health` | Spring Boot -> Control PC | Control PC 준비 상태 확인. 작업 요청 전 사전 점검에 사용 | P1 |
 
-gRPC 세부 책임과 resilience 기준은 `docs/codex/07-backend-architecture.md`를 따른다.
+gRPC 세부 책임과 resilience 기준은 `.codex.local/07-backend-architecture.md`를 따른다.
 
 ## Development Priority
 
@@ -302,6 +577,7 @@ gRPC 세부 책임과 resilience 기준은 `docs/codex/07-backend-architecture.m
 - `PATCH /api/v1/tablets/{tabletId}/voice-registration`
 - `GET /api/v1/sessions/{sessionId}/messages`
 - `GET /api/v1/requests/{requestId}`
+- `POST /api/v1/missions/{missionId}/cancel`
 - `GET /api/v1/staff/inquiries`
 - `PATCH /api/v1/staff/inquiries/{patientInquiryId}/status`
 - `/topic/staff/inquiries`
@@ -318,7 +594,6 @@ gRPC 세부 책임과 resilience 기준은 `docs/codex/07-backend-architecture.m
 | 제외 항목 | 이유 |
 | --- | --- |
 | 미션 상세 조회 API | DB 기준 미션 대표 정보만 확인하는 보조 API이므로 MVP 제외 |
-| 미션 취소 API | 사용자가 `missionId`를 직접 인지하지 않으며, MVP에서는 긴급 정지만 제공 |
 | 병상/태블릿/환자/로봇 매핑 변경 API | 운영 관리 기능으로 후순위 |
 | 의료진 환자별 전체 요청 이력 조회 | 상세 백오피스 기능으로 후순위 |
 | 빠른 요청 버튼 조회 API | FE 상수로 관리 |
@@ -336,3 +611,6 @@ gRPC 세부 책임과 resilience 기준은 `docs/codex/07-backend-architecture.m
 - MVP 제외 API를 확인 없이 추가하지 않는다.
 - `POLICY_BLOCKED`를 intent로 사용하지 않는다.
 - Agent Tool API 호출 방향을 `/agent/plan`과 혼동하지 않는다.
+- WebSocket topic 문자열을 Facade/Service에 직접 작성하지 않는다.
+- `WebSocketRealtimePublisher`에서 `SimpMessagingTemplate`을 직접 사용하지 않는다.
+- `MISSION_CANCELED`와 `SAFETY_STOP`을 같은 이벤트로 처리하지 않는다.

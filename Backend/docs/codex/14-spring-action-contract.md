@@ -16,6 +16,15 @@
 
 Agent는 Spring이 실행할 계획만 생성한다. DB 저장, Redis 갱신, 간호사 호출, Control PC 호출, WebSocket 이벤트 발행은 Spring 책임이다.
 
+### Mission 정의
+
+이 문서에서 Mission은 로봇 작업만 의미하지 않는다.
+
+- Mission은 Agent가 사용자 요청을 해석한 뒤 Spring이 추적하는 요청 처리 단위다.
+- 단순 LLM 대화, 정보 요청, 간호사 호출, 의료진 문의, 로봇 작업 모두 Mission이 될 수 있다.
+- 로봇 제어가 필요한 Mission만 Control PC 작업과 연결된다.
+- `SAVE_REQUEST_MISSION`은 후속 action이 참조할 수 있는 missionId를 생성하는 기준 action이다.
+
 ## 2. Action Plan 공통 Schema
 
 ```json
@@ -179,6 +188,10 @@ Agent는 Spring이 실행할 계획만 생성한다. DB 저장, Redis 갱신, �
 `robotTaskPayload`에는 `missionId`를 넣지 않는다. Spring은 `DELIVER_OBJECT`, `RETURN_HOME` 실행 시 앞선
 `SAVE_REQUEST_MISSION` 성공 결과의 `resultRefId`를 missionId로 사용한다.
 
+TODO:
+후속 action이 `SAVE_REQUEST_MISSION` 결과의 `resultRefId`를 missionId로 참조한다.
+여러 action이 연속 실행될 때 `resultRefId`가 action execution context 안에서 안전하게 관리되는지 점검한다.
+
 검증 기준:
 
 - `taskType=ROBOT_ACTION`, `intent=DELIVER_OBJECT`이면 `targetObject`, `handoverTargetLocation`,
@@ -212,6 +225,18 @@ Agent는 Spring이 실행할 계획만 생성한다. DB 저장, Redis 갱신, �
 
 `systemControlPayload`에는 `missionId`를 넣지 않는다. Spring은 `EMERGENCY_STOP` 실행 시 새 Mission을 만들지 않고
 현재 로봇이 수행 중인 active missionId를 조회해 사용한다.
+
+현재 구현 상태:
+
+- `RobotControlActionExecutor.payloadRef()`는 대표 payloadRef로 `robotTaskPayload`를 반환한다.
+- 실제 `execute()`는 action의 `payloadRef`를 확인해 `robotTaskPayload`와 `systemControlPayload`를 모두 처리한다.
+- 현재 라우팅은 `actionType=INVOKE_CONTROL_PC` 기준이므로 즉시 충돌은 없다.
+- 다만 향후 공통 payload 검증 로직이 `payloadRef()` 반환값을 신뢰하면 `systemControlPayload` 기반 Emergency Stop action이 잘못 거절될 수 있다.
+
+TODO:
+현재 `RobotControlActionExecutor.payloadRef()`는 대표 payloadRef로 `robotTaskPayload`를 반환하지만,
+실제 실행은 `robotTaskPayload`와 `systemControlPayload`를 모두 처리한다.
+향후 executor contract를 단일 `payloadRef()` 반환 방식이 아니라 `supportedPayloadRefs()` 또는 `supports(action)` 방식으로 리팩터링할지 검토한다.
 
 검증 기준:
 
