@@ -39,12 +39,12 @@ public class NurseCallActionExecutor implements AgentPlanActionExecutor {
 		AgentPlanActionExecutionContext context
 	) {
 		NurseCallPayload payload = validatePayload(data, action, context);
-		if (nurseCallService.hasActiveNurseCall(payload.patientId())) {
+		if (nurseCallService.hasActiveEmergencyNurseCall(payload.patientId())) {
 			return AgentPlanActionExecutionResult.failure(
 				action.actionId(),
 				action.actionType(),
-				"NURSE_CALL_ALREADY_ACTIVE",
-				"Active nurse call already exists."
+				"ACTIVE_EMERGENCY_NURSE_CALL_CONFLICT",
+				"Active emergency nurse call already exists."
 			);
 		}
 
