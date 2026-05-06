@@ -124,6 +124,7 @@ class RobotControlDispatchServiceTest {
 		RobotControlDispatchService service = createService();
 		Mission mission = createMission(5008L, MissionStatus.IN_PROGRESS);
 		when(controlPcClientProvider.getIfAvailable()).thenReturn(controlPcClient);
+		when(robotRuntimeStateStoreProvider.getIfAvailable()).thenReturn(robotRuntimeStateStore);
 		when(robotActionLogRepositoryProvider.getIfAvailable()).thenReturn(robotActionLogRepository);
 		when(missionService.findLatestInProgressMission(3001L)).thenReturn(Optional.of(mission));
 		when(controlPcClient.emergencyStop(any(EmergencyStopCommand.class))).thenReturn(success(
@@ -154,10 +155,18 @@ class RobotControlDispatchServiceTest {
 		verify(controlPcClient).emergencyStop(commandCaptor.capture());
 		assertThat(commandCaptor.getValue().missionId()).isEqualTo("5008");
 		verify(robotActionLogRepository).save(any(RobotActionLog.class));
+		ArgumentCaptor<UpdateRobotRuntimeStateCommand> runtimeCaptor =
+			ArgumentCaptor.forClass(UpdateRobotRuntimeStateCommand.class);
+		verify(robotRuntimeStateStore).update(runtimeCaptor.capture());
+		assertThat(runtimeCaptor.getValue().robotStatus()).isEqualTo(RobotRuntimeStatus.STOPPED);
+		assertThat(runtimeCaptor.getValue().currentMissionId()).isEqualTo(5008L);
+		assertThat(runtimeCaptor.getValue().lastTaskStatus()).isEqualTo(RobotTaskStatus.SAFETY_STOP);
+		assertThat(runtimeCaptor.getValue().lastErrorCode())
+			.isEqualTo(RobotControlDispatchService.EMERGENCY_STOP_ERROR_CODE);
 	}
 
 	@ParameterizedTest
-	@EnumSource(value = RobotRuntimeStatus.class, names = {"RETURNING_HOME", "RECOVERING", "ERROR"})
+	@EnumSource(value = RobotRuntimeStatus.class, names = {"EXECUTING", "RETURNING_HOME", "STOPPED", "ERROR", "OFFLINE", "UNKNOWN"})
 	@DisplayName("DELIVER_OBJECT dispatch is blocked when robot runtime is not ready")
 	void dispatchRobotTask_nonIdleRobot_blocksGeneralRobotTask(RobotRuntimeStatus robotRuntimeStatus) {
 		RobotControlDispatchService service = createService();
@@ -204,8 +213,8 @@ class RobotControlDispatchServiceTest {
 	}
 
 	@ParameterizedTest
-	@EnumSource(value = RobotRuntimeStatus.class, names = {"IDLE", "HOME_READY"})
-	@DisplayName("DELIVER_OBJECT dispatch is allowed when robot runtime is delivery-ready")
+	@EnumSource(value = RobotRuntimeStatus.class, names = {"IDLE"})
+	@DisplayName("DELIVER_OBJECT dispatch is allowed only when robot runtime is IDLE")
 	void dispatchRobotTask_deliveryReadyRobot_allowsDelivery(RobotRuntimeStatus robotRuntimeStatus) {
 		RobotControlDispatchService service = createService();
 		Mission mission = createMission(5008L, MissionStatus.READY);
@@ -228,7 +237,7 @@ class RobotControlDispatchServiceTest {
 	@ParameterizedTest
 	@EnumSource(
 		value = RobotRuntimeStatus.class,
-		names = {"IDLE", "HOME_READY", "STOPPED", "SAFETY_STOP", "ERROR", "RECOVERING", "STOPPING", "UNKNOWN"}
+		names = {"IDLE", "STOPPED", "ERROR", "UNKNOWN"}
 	)
 	@DisplayName("RETURN_HOME dispatch is allowed for recovery-capable robot runtime states")
 	void dispatchRobotTask_returnHomeAllowedForRecoveryStates(RobotRuntimeStatus robotRuntimeStatus) {
@@ -275,7 +284,7 @@ class RobotControlDispatchServiceTest {
 	}
 
 	@ParameterizedTest
-	@EnumSource(value = RobotRuntimeStatus.class, names = {"RETURNING_HOME", "BUSY", "EXECUTING", "DELIVERING", "OFFLINE"})
+	@EnumSource(value = RobotRuntimeStatus.class, names = {"RETURNING_HOME", "EXECUTING", "OFFLINE"})
 	@DisplayName("RETURN_HOME dispatch is blocked for duplicate, busy, or offline robot states")
 	void dispatchRobotTask_returnHomeBlockedForUnavailableStates(RobotRuntimeStatus robotRuntimeStatus) {
 		RobotControlDispatchService service = createService();
@@ -358,6 +367,36 @@ class RobotControlDispatchServiceTest {
 		when(missionService.failMission(eq(mission), any(String.class))).thenReturn(mission);
 
 		RobotControlDispatchResult result = service.dispatchRobotTask(deliverCommand(5008L));
+
+		assertThat(result.success()).isFalse();
+		assertThat(result.errorCode()).isEqualTo(RobotControlDispatchService.CONTROL_PC_UNAVAILABLE_ERROR_CODE);
+		verify(controlPcClient, never()).submitTask(any(ControlTaskCommand.class));
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = RobotRuntimeStatus.class, names = {"ERROR", "UNKNOWN"})
+	@DisplayName("RETURN_HOME is blocked when health check fails even for recovery-capable states")
+	void dispatchRobotTask_returnHomeHealthFailure_blocksRecoveryStates(RobotRuntimeStatus robotRuntimeStatus) {
+		RobotControlDispatchService service = createService();
+		Mission mission = createMission(5010L, MissionStatus.READY);
+		stubRobotRuntime(robotRuntimeStatus);
+		when(missionService.getMission(5010L)).thenReturn(mission);
+		when(controlPcClientProvider.getIfAvailable()).thenReturn(controlPcClient);
+		when(controlPcClient.health()).thenReturn(new ControlHealthResult(false, "not ready"));
+		when(missionService.failMission(eq(mission), any(String.class))).thenReturn(mission);
+
+		RobotControlDispatchResult result = service.dispatchRobotTask(new RobotTaskDispatchCommand(
+			5010L,
+			"ROBOT-01",
+			7001L,
+			3001L,
+			101L,
+			"TAB-05",
+			12L,
+			Intent.RETURN_HOME,
+			null,
+			null
+		));
 
 		assertThat(result.success()).isFalse();
 		assertThat(result.errorCode()).isEqualTo(RobotControlDispatchService.CONTROL_PC_UNAVAILABLE_ERROR_CODE);

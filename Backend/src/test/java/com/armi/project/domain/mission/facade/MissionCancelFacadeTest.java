@@ -16,7 +16,11 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.factory.ObjectProvider;
 
+import com.armi.project.common.runtime.model.MissionRuntimeState;
+import com.armi.project.common.runtime.model.RobotRuntimeStatus;
+import com.armi.project.common.runtime.model.UpdateRobotRuntimeStateCommand;
 import com.armi.project.common.runtime.store.MissionRuntimeStateStore;
+import com.armi.project.common.runtime.store.RobotRuntimeStateStore;
 import com.armi.project.common.runtime.store.TabletRuntimeStateStore;
 import com.armi.project.common.security.jwt.JwtAuthenticationPrincipal;
 import com.armi.project.common.security.jwt.TokenType;
@@ -30,6 +34,7 @@ import com.armi.project.domain.mission.entity.Mission;
 import com.armi.project.domain.mission.entity.MissionStatus;
 import com.armi.project.domain.mission.entity.TaskType;
 import com.armi.project.domain.mission.service.MissionService;
+import com.armi.project.domain.robotactionlog.entity.RobotTaskStatus;
 import com.armi.project.domain.session.entity.Session;
 import com.armi.project.domain.session.repository.SessionRepository;
 import com.armi.project.realtime.event.MissionEvent;
@@ -54,6 +59,9 @@ class MissionCancelFacadeTest {
 	private ObjectProvider<MissionRuntimeStateStore> missionRuntimeStateStoreProvider;
 
 	@Mock
+	private ObjectProvider<RobotRuntimeStateStore> robotRuntimeStateStoreProvider;
+
+	@Mock
 	private ObjectProvider<TabletRuntimeStateStore> tabletRuntimeStateStoreProvider;
 
 	@Mock
@@ -61,6 +69,12 @@ class MissionCancelFacadeTest {
 
 	@Mock
 	private RealtimePublisher realtimePublisher;
+
+	@Mock
+	private MissionRuntimeStateStore missionRuntimeStateStore;
+
+	@Mock
+	private RobotRuntimeStateStore robotRuntimeStateStore;
 
 	@Test
 	@DisplayName("mission cancel publishes MISSION_CANCELED realtime event")
@@ -74,6 +88,30 @@ class MissionCancelFacadeTest {
 		when(missionService.getMission(MISSION_ID)).thenReturn(mission);
 		when(sessionRepository.findById(SESSION_ID)).thenReturn(Optional.of(session));
 		when(missionService.cancelMission(MISSION_ID, CANCEL_REASON)).thenReturn(canceledMission);
+		when(missionRuntimeStateStoreProvider.getIfAvailable()).thenReturn(missionRuntimeStateStore);
+		when(robotRuntimeStateStoreProvider.getIfAvailable()).thenReturn(robotRuntimeStateStore);
+		when(missionRuntimeStateStore.findByMissionId(MISSION_ID)).thenReturn(Optional.of(new MissionRuntimeState(
+			MISSION_ID,
+			REQUEST_ID,
+			SESSION_ID,
+			101L,
+			TABLET_ID,
+			12L,
+			"ROBOT-01",
+			Intent.DELIVER_OBJECT,
+			MissionStatus.IN_PROGRESS,
+			null,
+			null,
+			null,
+			null,
+			null,
+			RobotTaskStatus.EXECUTING,
+			null,
+			null,
+			null,
+			null,
+			null
+		)));
 		when(realtimePublisherProvider.getIfAvailable()).thenReturn(realtimePublisher);
 
 		CancelMissionResponse response = facade.cancel(
@@ -93,6 +131,14 @@ class MissionCancelFacadeTest {
 		assertThat(event.missionStatus()).isEqualTo(MissionStatus.CANCELED.name());
 		assertThat(event.cancelReason()).isEqualTo(CANCEL_REASON);
 		assertThat(response.missionStatus()).isEqualTo(MissionStatus.CANCELED.name());
+		ArgumentCaptor<UpdateRobotRuntimeStateCommand> runtimeCaptor =
+			ArgumentCaptor.forClass(UpdateRobotRuntimeStateCommand.class);
+		verify(robotRuntimeStateStore).update(runtimeCaptor.capture());
+		assertThat(runtimeCaptor.getValue().robotId()).isEqualTo("ROBOT-01");
+		assertThat(runtimeCaptor.getValue().robotStatus()).isEqualTo(RobotRuntimeStatus.STOPPED);
+		assertThat(runtimeCaptor.getValue().currentMissionId()).isEqualTo(MISSION_ID);
+		assertThat(runtimeCaptor.getValue().lastTaskStatus()).isEqualTo(RobotTaskStatus.CANCELED);
+		assertThat(runtimeCaptor.getValue().lastErrorCode()).isNull();
 	}
 
 	private MissionCancelFacade createFacade() {
@@ -101,6 +147,7 @@ class MissionCancelFacadeTest {
 			sessionRepository,
 			new MissionStateConverter(),
 			missionRuntimeStateStoreProvider,
+			robotRuntimeStateStoreProvider,
 			tabletRuntimeStateStoreProvider,
 			realtimePublisherProvider
 		);
