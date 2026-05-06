@@ -21,7 +21,7 @@ class JwtProviderTest {
 
 	@BeforeEach
 	void setUp() {
-		JwtProperties properties = new JwtProperties(SECRET, EXPIRATION_SECONDS, EXPIRATION_SECONDS);
+		JwtProperties properties = new JwtProperties(SECRET, EXPIRATION_SECONDS, EXPIRATION_SECONDS, 604800L);
 		jwtProvider = new JwtProvider(properties);
 	}
 

@@ -24,6 +24,7 @@ app:
     secret: test-secret-key-for-unit-testing-min-32bytes!!
     tablet-expiration-seconds: 86400
     staff-expiration-seconds: 86400
+    staff-refresh-expiration-seconds: 604800
   tablet-setup:
     setup-password: hospital-setup-password
   cors:
