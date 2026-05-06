@@ -1,0 +1,39 @@
+package com.armi.project.domain.staff.controller;
+
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.armi.project.common.response.ApiResponse;
+import com.armi.project.domain.staff.dto.request.StaffLoginRequest;
+import com.armi.project.domain.staff.dto.response.StaffLoginResponse;
+import com.armi.project.domain.staff.dto.response.StaffLogoutResponse;
+import com.armi.project.domain.staff.facade.StaffAuthFacade;
+
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+
+@RestController
+@RequiredArgsConstructor
+@RequestMapping("/api/v1/staff/auth")
+@Tag(name = "Staff Auth", description = "의료진 인증 API")
+public class StaffAuthController {
+
+	private final StaffAuthFacade staffAuthFacade;
+
+	@PostMapping("/login")
+	@Operation(summary = "의료진 로그인", description = "loginId와 password를 검증하고 의료진용 JWT를 발급합니다.")
+	public ResponseEntity<ApiResponse<StaffLoginResponse>> login(@Valid @RequestBody StaffLoginRequest request) {
+		return ResponseEntity.ok(ApiResponse.success(staffAuthFacade.login(request)));
+	}
+
+	@PostMapping("/logout")
+	@Operation(summary = "의료진 로그아웃", description = "의료진 Access Token을 무효화합니다.")
+	public ResponseEntity<ApiResponse<StaffLogoutResponse>> logout() {
+		return ResponseEntity.ok(ApiResponse.success(staffAuthFacade.logout()));
+	}
+}
