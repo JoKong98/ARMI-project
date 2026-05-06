@@ -580,6 +580,22 @@ class _PatientTesseractHomeScreenState
     await _resetHome();
   }
 
+  Future<void> _collapseConversationSheet() async {
+    _textFocusNode.unfocus();
+    if (_conversationSheetController.isAttached) {
+      await _conversationSheetController.animateTo(
+        0.20,
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeOutCubic,
+      );
+    }
+    if (mounted) {
+      setState(() {
+        _conversationPanelState = _ConversationPanelState.collapsed;
+      });
+    }
+  }
+
   Future<void> _handleVoiceRequestPressed() async {
     await _enterConversationMode();
     await _startVoiceFlow();
@@ -977,10 +993,6 @@ class _PatientTesseractHomeScreenState
       avatarState: ArmiAvatarState.thinking,
       title: thinkingTitle,
       subtitle: thinkingSubtitle,
-    );
-    _appendConversationMessage(
-      isUser: false,
-      text: '$thinkingTitle $thinkingSubtitle',
     );
 
     try {
@@ -2148,6 +2160,15 @@ class _PatientTesseractHomeScreenState
                           textSize: buttonTextSize,
                         ),
                       ),
+                      if (_isConversationMode)
+                        Positioned.fill(
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.translucent,
+                            onTap: () {
+                              unawaited(_collapseConversationSheet());
+                            },
+                          ),
+                        ),
                       if (_isConversationMode)
                         RepaintBoundary(
                           child: ArmiConversationSheet(

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -54,6 +55,7 @@ class _ArmiConversationSheetState extends State<ArmiConversationSheet> {
   ScrollController? _messageScrollController;
   bool _shouldScrollToLatest = false;
   bool _forceScrollToLatest = false;
+  bool _isAnimatingSheet = false;
 
   @override
   void initState() {
@@ -66,9 +68,9 @@ class _ArmiConversationSheetState extends State<ArmiConversationSheet> {
   void didUpdateWidget(covariant ArmiConversationSheet oldWidget) {
     super.didUpdateWidget(oldWidget);
 
-    if (widget.messages.length > oldWidget.messages.length) {
+    if (widget.messages.length != oldWidget.messages.length) {
       _shouldScrollToLatest = true;
-      _forceScrollToLatest = oldWidget.messages.isEmpty;
+      _forceScrollToLatest = true;
     }
   }
 
@@ -116,6 +118,36 @@ class _ArmiConversationSheetState extends State<ArmiConversationSheet> {
       }
       _scrollToLatest(force: force);
     });
+  }
+
+  Future<void> _expandSheet() async {
+    if (_isAnimatingSheet || !widget.controller.isAttached) return;
+    _isAnimatingSheet = true;
+    try {
+      await widget.controller.animateTo(
+        0.96,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+      );
+      _scrollToLatest(force: true);
+    } finally {
+      _isAnimatingSheet = false;
+    }
+  }
+
+  Future<void> _collapseSheet() async {
+    if (_isAnimatingSheet || !widget.controller.isAttached) return;
+    _isAnimatingSheet = true;
+    try {
+      await widget.controller.animateTo(
+        0.20,
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeOutCubic,
+      );
+      _scrollToLatest(force: true);
+    } finally {
+      _isAnimatingSheet = false;
+    }
   }
 
   @override
@@ -181,10 +213,19 @@ class _ArmiConversationSheetState extends State<ArmiConversationSheet> {
                         ),
                       ],
                     ),
-                    child: CustomScrollView(
-                      controller: scrollController,
-                      slivers: [
-                        SliverToBoxAdapter(
+                    child: Column(
+                      children: [
+                        // ── 고정 헤더: 드래그 바 + 제목 + X ──────────────
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onVerticalDragEnd: (details) {
+                            final velocity = details.primaryVelocity ?? 0;
+                            if (velocity > 120) {
+                              unawaited(_collapseSheet());
+                            } else if (velocity < -120) {
+                              unawaited(_expandSheet());
+                            }
+                          },
                           child: Padding(
                             padding: const EdgeInsets.fromLTRB(18, 6, 14, 10),
                             child: Column(
@@ -253,152 +294,174 @@ class _ArmiConversationSheetState extends State<ArmiConversationSheet> {
                             ),
                           ),
                         ),
+                        // ── 고정: 요청 취소 버튼 (있을 때만) ─────────────
                         if (widget.canCancelMission)
-                          SliverToBoxAdapter(
-                            child: Padding(
-                              padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
-                              child: SizedBox(
-                                height: 48,
-                                child: OutlinedButton.icon(
-                                  onPressed: widget.isCancelingMission
-                                      ? null
-                                      : widget.onCancelMission,
-                                  style: OutlinedButton.styleFrom(
-                                    side: BorderSide(
-                                      color: const Color(0xFFD85C5C)
-                                          .withValues(alpha: 0.28),
-                                    ),
-                                    backgroundColor: Colors.white.withValues(
-                                      alpha: 0.18,
-                                    ),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(18),
-                                    ),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
+                            child: SizedBox(
+                              height: 48,
+                              width: double.infinity,
+                              child: OutlinedButton.icon(
+                                onPressed: widget.isCancelingMission
+                                    ? null
+                                    : widget.onCancelMission,
+                                style: OutlinedButton.styleFrom(
+                                  side: BorderSide(
+                                    color: const Color(0xFFD85C5C)
+                                        .withValues(alpha: 0.28),
                                   ),
-                                  icon: const Icon(
-                                    Icons.close_rounded,
-                                    size: 24,
+                                  backgroundColor: Colors.white.withValues(
+                                    alpha: 0.18,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(18),
+                                  ),
+                                ),
+                                icon: const Icon(
+                                  Icons.close_rounded,
+                                  size: 24,
+                                  color: Color(0xFFD85C5C),
+                                ),
+                                label: Text(
+                                  widget.isCancelingMission
+                                      ? '취소 중...'
+                                      : '요청 취소',
+                                  style: const TextStyle(
+                                    fontSize: 24,
+                                    fontWeight: FontWeight.w800,
                                     color: Color(0xFFD85C5C),
                                   ),
-                                  label: Text(
-                                    widget.isCancelingMission
-                                        ? '취소 중...'
-                                        : '요청 취소',
-                                    style: const TextStyle(
-                                      fontSize: 24,
-                                      fontWeight: FontWeight.w800,
-                                      color: Color(0xFFD85C5C),
+                                ),
+                              ),
+                            ),
+                          ),
+                        // ── 스크롤 가능한 메시지 영역 ─────────────────────
+                        Expanded(
+                          child: CustomScrollView(
+                            controller: scrollController,
+                            slivers: [
+                              if (widget.messages.isEmpty)
+                                const SliverToBoxAdapter(
+                                  child: Padding(
+                                    padding:
+                                        EdgeInsets.fromLTRB(18, 12, 18, 18),
+                                    child: Text(
+                                      '대화를 시작하면 여기에서 텍스트로 확인할 수 있어요.',
+                                      style: TextStyle(
+                                        fontSize: 26,
+                                        fontWeight: FontWeight.w600,
+                                        color: ArmiColors.textSecondary,
+                                      ),
                                     ),
                                   ),
+                                )
+                              else
+                                SliverPadding(
+                                  padding:
+                                      const EdgeInsets.fromLTRB(18, 0, 18, 12),
+                                  sliver: SliverList.builder(
+                                    itemCount: widget.messages.length,
+                                    itemBuilder: (context, index) {
+                                      final message = widget.messages[index];
+                                      return Padding(
+                                        padding:
+                                            const EdgeInsets.only(bottom: 10),
+                                        child: _ConversationBubble(
+                                          message: message,
+                                        ),
+                                      );
+                                    },
+                                  ),
                                 ),
-                              ),
-                            ),
-                          ),
-                        if (widget.messages.isEmpty)
-                          const SliverToBoxAdapter(
-                            child: Padding(
-                              padding: EdgeInsets.fromLTRB(18, 12, 18, 18),
-                              child: Text(
-                                '대화를 시작하면 여기에서 텍스트로 확인할 수 있어요.',
-                                style: TextStyle(
-                                  fontSize: 26,
-                                  fontWeight: FontWeight.w600,
-                                  color: ArmiColors.textSecondary,
-                                ),
-                              ),
-                            ),
-                          )
-                        else
-                          SliverPadding(
-                            padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
-                            sliver: SliverList.builder(
-                              itemCount: widget.messages.length,
-                              itemBuilder: (context, index) {
-                                final message = widget.messages[index];
-                                return Padding(
-                                  padding: const EdgeInsets.only(bottom: 10),
-                                  child: _ConversationBubble(message: message),
-                                );
-                              },
-                            ),
-                          ),
-                        SliverToBoxAdapter(
-                          child: AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 220),
-                            child: widget.showDirectInputComposer
-                                ? Padding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                      18,
-                                      4,
-                                      18,
-                                      22,
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        Expanded(
-                                          child: DecoratedBox(
-                                            decoration: BoxDecoration(
-                                              color: Colors.white.withValues(
-                                                alpha: 0.72,
-                                              ),
-                                              borderRadius:
-                                                  BorderRadius.circular(18),
-                                              border: Border.all(
-                                                color: ArmiColors.border
-                                                    .withValues(alpha: 0.8),
-                                              ),
-                                            ),
-                                            child: TextField(
-                                              controller:
-                                                  widget.inputController,
-                                              focusNode: widget.inputFocusNode,
-                                              minLines: 1,
-                                              maxLines: 3,
-                                              textInputAction:
-                                                  TextInputAction.send,
-                                              onSubmitted: (_) =>
-                                                  widget.onSubmitDirectInput(),
-                                              decoration: const InputDecoration(
-                                                hintText:
-                                                    '필요한 내용을 직접 입력해 주세요.',
-                                                hintStyle: TextStyle(
-                                                  fontSize: 22,
-                                                  fontWeight: FontWeight.w600,
-                                                ),
-                                                border: InputBorder.none,
-                                                contentPadding:
-                                                    EdgeInsets.symmetric(
-                                                  horizontal: 16,
-                                                  vertical: 14,
+                              SliverToBoxAdapter(
+                                child: AnimatedSwitcher(
+                                  duration: const Duration(milliseconds: 220),
+                                  child: widget.showDirectInputComposer
+                                      ? Padding(
+                                          padding: const EdgeInsets.fromLTRB(
+                                            18,
+                                            4,
+                                            18,
+                                            22,
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              Expanded(
+                                                child: DecoratedBox(
+                                                  decoration: BoxDecoration(
+                                                    color:
+                                                        Colors.white.withValues(
+                                                      alpha: 0.72,
+                                                    ),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            18),
+                                                    border: Border.all(
+                                                      color: ArmiColors.border
+                                                          .withValues(
+                                                              alpha: 0.8),
+                                                    ),
+                                                  ),
+                                                  child: TextField(
+                                                    controller:
+                                                        widget.inputController,
+                                                    focusNode:
+                                                        widget.inputFocusNode,
+                                                    minLines: 1,
+                                                    maxLines: 3,
+                                                    textInputAction:
+                                                        TextInputAction.send,
+                                                    onSubmitted: (_) => widget
+                                                        .onSubmitDirectInput(),
+                                                    decoration:
+                                                        const InputDecoration(
+                                                      hintText:
+                                                          '필요한 내용을 직접 입력해 주세요.',
+                                                      hintStyle: TextStyle(
+                                                        fontSize: 22,
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                      ),
+                                                      border: InputBorder.none,
+                                                      contentPadding:
+                                                          EdgeInsets.symmetric(
+                                                        horizontal: 16,
+                                                        vertical: 14,
+                                                      ),
+                                                    ),
+                                                  ),
                                                 ),
                                               ),
-                                            ),
+                                              const SizedBox(width: 10),
+                                              FilledButton(
+                                                onPressed:
+                                                    widget.onSubmitDirectInput,
+                                                style: FilledButton.styleFrom(
+                                                  backgroundColor:
+                                                      ArmiColors.primary,
+                                                  minimumSize:
+                                                      const Size(74, 52),
+                                                  shape: RoundedRectangleBorder(
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            18),
+                                                  ),
+                                                ),
+                                                child: const Text(
+                                                  '전송',
+                                                  style: TextStyle(
+                                                    fontSize: 22,
+                                                    fontWeight: FontWeight.w800,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
                                           ),
-                                        ),
-                                        const SizedBox(width: 10),
-                                        FilledButton(
-                                          onPressed: widget.onSubmitDirectInput,
-                                          style: FilledButton.styleFrom(
-                                            backgroundColor:
-                                                ArmiColors.primary,
-                                            minimumSize: const Size(74, 52),
-                                            shape: RoundedRectangleBorder(
-                                              borderRadius:
-                                                  BorderRadius.circular(18),
-                                            ),
-                                          ),
-                                          child: const Text(
-                                            '전송',
-                                            style: TextStyle(
-                                              fontSize: 22,
-                                              fontWeight: FontWeight.w800,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  )
-                                : const SizedBox(height: 16),
+                                        )
+                                      : const SizedBox(height: 16),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
