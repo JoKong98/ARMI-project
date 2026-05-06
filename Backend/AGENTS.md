@@ -323,6 +323,7 @@ Redis runtime / WebSocket realtime 작업이면 추가로 읽는다.
 규칙:
 
 - 구현 파일을 열기 전에 Serena MCP로 관련 symbol/class/method를 먼저 찾는다.
+- DTO, enum, payload처럼 작은 파일은 전체 조회할 수 있지만, Facade, Service, Executor, Controller, 긴 Test 파일은 가능한 한 필요한 symbol 또는 라인 범위만 조회한다.
 - `git diff`, test log, docker output처럼 긴 출력은 RTK 사용을 우선한다.
 - 특히 `git diff`, `git diff --cached`, `./gradlew test`, `./gradlew bootJar`, `docker compose logs`는 plain command보다 `rtk` prefix를 먼저 고려한다.
 - 긴 출력은 전체 원문을 바로 읽지 말고 RTK 요약으로 핵심 변경점, 실패 원인, 위험 구간부터 확인한다.
@@ -409,8 +410,20 @@ Redis runtime / WebSocket realtime 작업이면 추가로 읽는다.
 
 ## 코드 수정 후 확인 사항
 
-수정 후 가능한 범위에서 아래를 실행한다.
+수정 후에는 `docs/codex/17-test-build-rules.md` 기준에 따라 검증한다.
 
-```bash
-./gradlew test
-./gradlew bootJar
+기본 순서:
+
+1. 변경 파일 확인
+   - `rtk git diff --name-only`
+   - `rtk git diff --stat`
+
+2. 컴파일 확인
+   - `./gradlew compileJava`
+
+3. 관련 테스트 실행
+   - `./gradlew test --tests "*관련테스트명*"`
+
+4. 전체 검증이 필요한 경우에만 실행
+   - `rtk ./gradlew test`
+   - `rtk ./gradlew bootJar`

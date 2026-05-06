@@ -18,6 +18,11 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 
 import com.armi.project.common.websocket.dto.payload.MissionCanceledEventPayload;
+import com.armi.project.common.websocket.dto.payload.MissionCreatedEventPayload;
+import com.armi.project.common.websocket.dto.payload.SafetyStopEventPayload;
+import com.armi.project.common.websocket.dto.payload.TabletAiResponseEventPayload;
+import com.armi.project.common.websocket.dto.payload.TabletChatMessageEventPayload;
+import com.armi.project.common.websocket.dto.payload.TabletRequestEventPayload;
 import com.armi.project.common.websocket.enums.WebSocketEventType;
 import com.armi.project.common.websocket.publisher.MissionWebSocketPublisher;
 import com.armi.project.common.websocket.publisher.TabletWebSocketPublisher;
@@ -39,6 +44,77 @@ class WebSocketRealtimePublisherTest {
 
 	@Mock
 	private TabletWebSocketPublisher tabletWebSocketPublisher;
+
+	@Test
+	@DisplayName("tablet request received event delegates to tablet WebSocket publisher")
+	void publishTabletRequestReceived_delegatesToTabletPublisher() {
+		publisher.publishTabletRequestReceived(TABLET_ID, 7001L, 3001L, "RECEIVED");
+
+		ArgumentCaptor<TabletRequestEventPayload> payloadCaptor =
+			ArgumentCaptor.forClass(TabletRequestEventPayload.class);
+		verify(tabletWebSocketPublisher).requestReceived(eq(TABLET_ID), payloadCaptor.capture());
+		assertThat(payloadCaptor.getValue().requestId()).isEqualTo(7001L);
+		assertThat(payloadCaptor.getValue().sessionId()).isEqualTo(3001L);
+		assertThat(payloadCaptor.getValue().requestStatus()).isEqualTo("RECEIVED");
+	}
+
+	@Test
+	@DisplayName("tablet AI response event delegates to tablet WebSocket publisher")
+	void publishTabletAiResponse_delegatesToTabletPublisher() {
+		publisher.publishTabletAiResponse(TABLET_ID, 7001L, 3001L, "response");
+
+		ArgumentCaptor<TabletAiResponseEventPayload> payloadCaptor =
+			ArgumentCaptor.forClass(TabletAiResponseEventPayload.class);
+		verify(tabletWebSocketPublisher).aiResponse(eq(TABLET_ID), payloadCaptor.capture());
+		assertThat(payloadCaptor.getValue().responseText()).isEqualTo("response");
+	}
+
+	@Test
+	@DisplayName("tablet chat message event delegates to tablet WebSocket publisher")
+	void publishTabletChatMessageCreated_delegatesToTabletPublisher() {
+		publisher.publishTabletChatMessageCreated(TABLET_ID, 3001L, 11001L, "USER", "content");
+
+		ArgumentCaptor<TabletChatMessageEventPayload> payloadCaptor =
+			ArgumentCaptor.forClass(TabletChatMessageEventPayload.class);
+		verify(tabletWebSocketPublisher).chatMessageCreated(eq(TABLET_ID), payloadCaptor.capture());
+		assertThat(payloadCaptor.getValue().chatMessageId()).isEqualTo(11001L);
+		assertThat(payloadCaptor.getValue().senderType()).isEqualTo("USER");
+		assertThat(payloadCaptor.getValue().content()).isEqualTo("content");
+	}
+
+	@Test
+	@DisplayName("tablet mission created event delegates to tablet WebSocket publisher")
+	void publishTabletMissionCreated_delegatesToTabletPublisher() {
+		publisher.publishTabletMissionCreated(
+			TABLET_ID,
+			MISSION_ID,
+			7001L,
+			3001L,
+			"DELIVER_OBJECT",
+			MissionStatus.READY
+		);
+
+		ArgumentCaptor<MissionCreatedEventPayload> payloadCaptor =
+			ArgumentCaptor.forClass(MissionCreatedEventPayload.class);
+		verify(tabletWebSocketPublisher).missionCreated(eq(TABLET_ID), payloadCaptor.capture());
+		assertThat(payloadCaptor.getValue().missionId()).isEqualTo(MISSION_ID);
+		assertThat(payloadCaptor.getValue().intent()).isEqualTo("DELIVER_OBJECT");
+		assertThat(payloadCaptor.getValue().missionStatus()).isEqualTo(MissionStatus.READY);
+	}
+
+	@Test
+	@DisplayName("tablet safety stop event delegates to tablet WebSocket publisher")
+	void publishTabletSafetyStop_delegatesToTabletPublisher() {
+		publisher.publishTabletSafetyStop(TABLET_ID, MISSION_ID, "ROBOT-01", "SAFETY_STOP", "stopped", "ESTOP");
+
+		ArgumentCaptor<SafetyStopEventPayload> payloadCaptor =
+			ArgumentCaptor.forClass(SafetyStopEventPayload.class);
+		verify(tabletWebSocketPublisher).safetyStop(eq(TABLET_ID), payloadCaptor.capture());
+		assertThat(payloadCaptor.getValue().missionId()).isEqualTo(MISSION_ID);
+		assertThat(payloadCaptor.getValue().robotId()).isEqualTo("ROBOT-01");
+		assertThat(payloadCaptor.getValue().taskStatus()).isEqualTo("SAFETY_STOP");
+		assertThat(payloadCaptor.getValue().errorCode()).isEqualTo("ESTOP");
+	}
 
 	@Test
 	@DisplayName("MISSION_CANCELED mission event delegates to mission WebSocket publisher")
