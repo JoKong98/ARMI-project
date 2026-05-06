@@ -141,6 +141,8 @@ Domain Status
 | --- | --- | --- |
 | `REQUEST_RECEIVED` | 요청이 접수됨 | 요청 접수 안내 |
 | `REQUEST_PROCESSING` | 요청 분석/처리 중 | thinking 상태 |
+| `AI_RESPONSE` | Agent 응답 생성 완료 | 즉시 응답 UI 표시 |
+| `CHAT_MESSAGE_CREATED` | 저장된 채팅 메시지 생성/갱신 | 대화 내역 동기화 |
 | `MISSION_CREATED` | 미션 생성 완료 | 미션 준비 상태 |
 | `MISSION_PROGRESS` | 미션 진행 중 | 로봇 진행 상태 |
 | `MISSION_COMPLETED` | 미션 완료 | 완료 화면 |
@@ -148,12 +150,48 @@ Domain Status
 | `MISSION_CANCELED` | 미션 취소 | 취소 화면 |
 | `NURSE_CALL_CREATED` | 간호사 호출 생성 | 호출 접수 안내 |
 | `NURSE_CALL_STATUS_CHANGED` | 간호사 호출 상태 변경 | 호출 진행/종료 |
-| `SESSION_MESSAGE_CREATED` | 세션 메시지 생성 | 대화/안내 문구 갱신 |
 | `ROBOT_STATUS_CHANGED` | 로봇 가용 상태 변화 | 홈 상태 갱신 |
 | `ROBOT_EMERGENCY_STOPPED` | 긴급 정지 발생 | alert 상태 |
 | `INQUIRY_CREATED` | 의료진 문의 생성 | staff 화면 갱신 |
 | `INQUIRY_STATUS_CHANGED` | 의료진 문의 상태 변경 | staff 화면 갱신 |
 | `ERROR` | 처리 중 오류 알림 | 오류 표시 |
+
+추가 규칙:
+
+- `AI_RESPONSE`는 Agent가 생성한 즉시 응답을 보여주기 위한 이벤트다.
+- `CHAT_MESSAGE_CREATED`는 저장된 USER/AI 메시지 동기화 이벤트다.
+- FE가 `AI_RESPONSE`와 AI `CHAT_MESSAGE_CREATED`를 동일한 말풍선으로 둘 다 렌더링하면 중복 표시될 수 있다.
+
+## Request Fallback Response Contract
+
+`GET /api/v1/requests/{requestId}` 응답은 WebSocket 재접속 또는 이벤트 누락 시 request 중심 fallback 용도로 사용한다.
+
+```json
+{
+  "requestId": 7001,
+  "sessionId": 3001,
+  "requestStatus": "COMPLETED",
+  "mission": {
+    "missionId": 5001,
+    "missionStatus": "IN_PROGRESS",
+    "taskType": "ROBOT_ACTION",
+    "intent": "DELIVER_OBJECT"
+  },
+  "latestMessage": {
+    "chatMessageId": 11001,
+    "userText": "물 가져다줘",
+    "aiResponseText": "물을 가져다드릴게요."
+  },
+  "failReason": null
+}
+```
+
+규칙:
+
+- `mission`이 없으면 `mission`은 `null`이다.
+- `latestMessage`가 없으면 `latestMessage`는 `null`이다.
+- `mission progress`, `currentStep`, `etaSeconds`는 이 응답에 포함하지 않는다.
+- mission 상세 진행 상태는 `GET /api/v1/missions/{missionId}/state`에서 조회한다.
 
 ### Public Request Status
 

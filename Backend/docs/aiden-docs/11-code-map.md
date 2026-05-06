@@ -151,7 +151,7 @@ src/main/java/com/armi/project
 
 | 파일 | 역할 |
 | --- | --- |
-| `config/WebSocketConfig` | STOMP endpoint `/ws`, broker prefix `/topic`, application prefix `/app` 설정 |
+| `config/WebSocketConfig` | STOMP endpoint `/ws`, broker prefix `/topic`, application prefix `/app` 설정. inbound channel에 `JwtChannelInterceptor` 등록 |
 | `destination/WebSocketDestinations` | `/topic/tablets/{tabletId}`, `/topic/missions/{missionId}`, staff topic destination 생성 규칙 |
 | `dto/WebSocketEvent` | `eventId`, `eventType`, `occurredAt`, `payload`를 담는 공통 WebSocket envelope DTO |
 | `dto/payload/*` | 태블릿, 미션 채널, 간호사 호출, 의료진 문의 이벤트 payload DTO |
@@ -162,7 +162,7 @@ src/main/java/com/armi/project
 | `dto/payload/MissionCanceledEventPayload` | `/topic/missions/{missionId}` 및 `/topic/tablets/{tabletId}` 미션 취소 이벤트 payload |
 | `enums/WebSocketEventType` | FE 분기용 WebSocket event type enum. `MISSION_PROGRESS`, `MISSION_COMPLETED`, `MISSION_FAILED`, `SAFETY_STOP`, `MISSION_CANCELED` 포함 |
 | `publisher/WebSocketEventPublisher` | `SimpMessagingTemplate` 기반 공통 WebSocket event envelope 발행 wrapper. 발행 실패 시 boolean false 반환 |
-| `publisher/TabletWebSocketPublisher` | `/topic/tablets/{tabletId}` 채널 전용 WebSocket event publisher. 태블릿 채널의 `MISSION_CANCELED` 발행 지원 |
+| `publisher/TabletWebSocketPublisher` | `/topic/tablets/{tabletId}` 채널 전용 WebSocket event publisher. `REQUEST_RECEIVED`, `AI_RESPONSE`, `CHAT_MESSAGE_CREATED`, `MISSION_CREATED`, `MISSION_CANCELED`, `ERROR` 발행 지원 |
 | `publisher/MissionWebSocketPublisher` | `/topic/missions/{missionId}` 채널 전용 WebSocket event publisher. `MISSION_PROGRESS`, `MISSION_COMPLETED`, `MISSION_FAILED`, `SAFETY_STOP`, `MISSION_CANCELED` 발행 지원 |
 | `publisher/SimpWebSocketEventPublisher` | 기존 이름 호출 호환용 subclass. Spring bean으로 등록하지 않음 |
 
@@ -386,6 +386,7 @@ Agent DTO:
 | Service | `RequestService`, `RequestServiceImpl`, `RequestActivePolicy` |
 | Repository | `RequestRepository` |
 | Entity/Enum | `Request`, `RequestStatus` |
+| Fallback 조회 | `RequestStatusController`, `RequestStatusFacade`, `RequestStatusConverter`, `RequestStatusResponse` |
 
 주요 method:
 
@@ -397,7 +398,7 @@ Agent DTO:
 주의:
 
 - 사용자 원문은 `requests`가 아니라 `chat_messages.user_text`에 저장한다.
-- 요청 상태 조회 API `GET /api/v1/requests/{requestId}`는 아직 없다.
+- 요청 상태 조회 API `GET /api/v1/requests/{requestId}`가 구현되어 있다.
 
 ### `domain.chatmessage`
 
@@ -633,6 +634,7 @@ MissionCancelFacade
 | `POST` | `/api/v1/tablets/{tabletId}/nurse-calls` | `NurseCallController` | 구현됨 |
 | `GET` | `/api/v1/sessions/{sessionId}/messages` | `SessionMessagesController` | 구현됨 |
 | `GET` | `/api/v1/missions/{missionId}/state` | `MissionStateController` | 구현됨. Redis runtime store 구현체 추가됨 |
+| `GET` | `/api/v1/requests/{requestId}` | `RequestStatusController` | 구현됨. tablet token 인증 필요 |
 | `POST` | `/api/v1/missions/{missionId}/cancel` | `MissionCancelController` | 구현됨. `MISSION_CANCELED` WebSocket 발행 연결됨 |
 | `GET` | `/api/v1/staff/nurse-calls` | `StaffNurseCallController` | 구현됨 |
 | `PATCH` | `/api/v1/staff/nurse-calls/{nurseCallId}/status` | `StaffNurseCallController` | 구현됨 |
@@ -644,9 +646,7 @@ MissionCancelFacade
 
 ### Missing Backend API
 
-| Method | Endpoint | Intended purpose |
-| --- | --- | --- |
-| `GET` | `/api/v1/requests/{requestId}` | 요청 상태 fallback 조회 |
+현재 기준 이번 태블릿 WebSocket dev 연동 범위에서 추가로 빠진 필수 backend API는 없다.
 
 ### Backend Outbound Agent API
 

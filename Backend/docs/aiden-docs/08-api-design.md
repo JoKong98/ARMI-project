@@ -439,24 +439,24 @@ Internal API 원칙:
 
 - 구현됨: 환자 홈 조회, 음성 등록 완료, 환자 요청 생성 기본 저장, 간호사 호출 생성, 세션 메시지 조회, 미션 상태 조회, 미션 취소, 의료진 호출/문의 API, Agent Tool API
 - 구현됨: `AgentPlanClient`, `AgentHealthClient`
-- 미구현: 요청 상태 조회 `GET /api/v1/requests/{requestId}`
+- 구현됨: 요청 상태 조회 `GET /api/v1/requests/{requestId}`
 - 구현됨: 미션 취소 `POST /api/v1/missions/{missionId}/cancel`
 - 구현됨: 로봇 긴급 정지 `POST /api/v1/tablets/{tabletId}/emergency-stop`
 - 구현됨: WebSocket STOMP broker config, 공통 envelope, tablet/mission publisher, staff topic 발행 메서드
 - 구현됨: `MISSION_CANCELED` enum, payload, mission/tablet publisher 메서드, `WebSocketRealtimePublisher` adapter, `MissionCancelFacade` 도메인 flow 연결
 - 미구현: Control PC gRPC dependency/client/stream 수신
-- 부분 구현: 환자 요청 생성 API는 request와 user chat message 저장 후 Agent Plan 호출과 actionPlan 실행까지 연결되어 있다. 다만 Agent `responseText`의 `ChatMessage` 저장, Redis runtime 갱신, WebSocket event 발행은 아직 후속 작업이다.
+- 부분 구현: 환자 요청 생성 API는 request와 user chat message 저장 후 Agent Plan 호출과 actionPlan 실행까지 연결되어 있다. 이번 범위 기준 `REQUEST_RECEIVED`, `AI_RESPONSE`, `CHAT_MESSAGE_CREATED`, `MISSION_CREATED`, `ERROR` tablet WebSocket event와 request fallback 조회 API가 연결되었다. mission progress 계열 realtime은 여전히 후속 작업이다.
 
-### 2026-05-06 기준 현재 구현 상태
+### 2026-05-07 기준 현재 구현 상태
 
 이 섹션은 위 API/이벤트 목표 계약을 대체하지 않는다. MVP에서 개발해야 할 API 목록은 유지하되, 현재 코드와 연결된 범위를 별도로 표시한다.
 
 | 항목 | 목표 계약 | 현재 구현 상태 | 남은 작업 |
 | --- | --- | --- | --- |
-| `GET /api/v1/requests/{requestId}` | WebSocket 실패/재접속 fallback용 P1 조회 API | 미구현 / 예정 | Controller/Facade/Service/DTO 추가 |
+| `GET /api/v1/requests/{requestId}` | WebSocket 실패/재접속 fallback용 P1 조회 API | 구현됨. tablet token 인증 필요, `mission`/`latestMessage` nullable 응답 지원 | request ownership 검증 후속 작업 |
 | `POST /api/v1/tablets/{tabletId}/emergency-stop` | active mission 긴급정지 | 구현됨. 새 Mission을 만들지 않고 active mission을 조회해 `ControlPcClient.emergencyStop(...)` 호출 | `SAFETY_STOP` WebSocket 발행 연결, 실 gRPC adapter 연결 |
 | `POST /api/v1/missions/{missionId}/cancel` | 사용자/운영자 취소 | 구현됨. `MissionCancelFacade`가 `RealtimePublisher`를 통해 `MISSION_CANCELED` 발행 | Redis runtime 갱신 범위는 실제 구현 확인 필요 |
-| WebSocket STOMP config | `/ws`, `/topic`, `/app` | 구현됨 | Nginx/proxy upgrade 설정 문서화 |
+| WebSocket STOMP config | `/ws`, `/topic`, `/app` | 구현됨. `/ws` handshake는 permitAll, STOMP CONNECT는 `JwtChannelInterceptor`로 tablet token 검증 | SUBSCRIBE 권한 검증 후속 작업 |
 | 공통 WebSocket publisher | 공통 envelope + destination 발행 | `common.websocket.publisher.WebSocketEventPublisher` 구현됨 | 도메인 흐름별 호출 연결 확대 |
 | Tablet/Mission publisher | tablet/mission topic 전용 발행 | `TabletWebSocketPublisher`, `MissionWebSocketPublisher` 구현됨. `MISSION_CANCELED` 발행 지원 | request/mission/controlpc 이벤트 흐름에 추가 연결 |
 | Realtime publisher adapter | 도메인 이벤트 -> WebSocket publisher 연결 | `WebSocketRealtimePublisher implements RealtimePublisher` 구현됨 | nurse-call/inquiry 등 다른 도메인 이벤트 연결 확대 |
@@ -505,10 +505,10 @@ domain / facade / service
 
 | 이벤트 | 대상 채널 | enum | publisher | domain flow 연결 | 비고 |
 | --- | --- | --- | --- | --- | --- |
-| `REQUEST_RECEIVED` | `/topic/tablets/{tabletId}` | O | O | 미연결 | 환자 요청 접수 이벤트 |
-| `AI_RESPONSE` | `/topic/tablets/{tabletId}` | O | O | 미연결 | Agent 응답 이벤트. 현재 responseText chat 저장도 후속 작업 |
-| `CHAT_MESSAGE_CREATED` | `/topic/tablets/{tabletId}` | O | O | 미연결 | 채팅 메시지 생성/갱신 |
-| `MISSION_CREATED` | `/topic/tablets/{tabletId}` | O | O | 미연결 | mission 저장 이후 발행 필요 |
+| `REQUEST_RECEIVED` | `/topic/tablets/{tabletId}` | O | O | O | `TabletRequestFacade -> RealtimePublisher -> WebSocketRealtimePublisher` 경유 |
+| `AI_RESPONSE` | `/topic/tablets/{tabletId}` | O | O | O | Agent 응답 생성 직후 tablet topic 발행 |
+| `CHAT_MESSAGE_CREATED` | `/topic/tablets/{tabletId}` | O | O | O | USER/AI chat message 저장 후 발행 |
+| `MISSION_CREATED` | `/topic/tablets/{tabletId}` | O | O | O | request mission 저장 이후 발행 |
 | `MISSION_PROGRESS` | `/topic/tablets/{tabletId}`, `/topic/missions/{missionId}` | O | O | 미연결 | Control PC stream 수신 루프 후 연결 |
 | `MISSION_COMPLETED` | `/topic/tablets/{tabletId}`, `/topic/missions/{missionId}` | O | O | 미연결 | Control PC terminal event 후 연결 |
 | `MISSION_FAILED` | `/topic/tablets/{tabletId}`, `/topic/missions/{missionId}` | O | O | 미연결 | 실패/하드웨어 오류 mapping 필요 |
@@ -519,7 +519,7 @@ domain / facade / service
 | `INQUIRY_SAVED` | `/topic/tablets/{tabletId}` | O | O | 미연결 | 환자 태블릿에게 문의 저장 완료 알림 |
 | `INQUIRY_CREATED` | `/topic/staff/inquiries` | O | O | 미연결 | 의료진에게 신규 문의 생성 알림 |
 | `INQUIRY_STATUS_CHANGED` | `/topic/staff/inquiries` | O | O | 미연결 | 의료진 문의 상태 변경 |
-| `ERROR` | `/topic/tablets/{tabletId}` | O | O | 미연결 | 요청 처리 오류 |
+| `ERROR` | `/topic/tablets/{tabletId}` | O | O | O | Agent 호출 실패 시 request fail 처리와 함께 발행 |
 
 `MISSION_CANCELED`과 `SAFETY_STOP`은 의미를 분리한다.
 
@@ -588,7 +588,8 @@ External payload 기준:
 | --- | --- |
 | `REQUEST_RECEIVED` | `tabletId`, `requestId`, `sessionId`, `requestStatus=PENDING`, `message` |
 | `REQUEST_PROCESSING` | `tabletId`, `requestId`, `sessionId`, `requestStatus=PROCESSING`, `message` |
-| `SESSION_MESSAGE_CREATED` | `tabletId`, `sessionId`, `chatMessageId`, `speaker`, `text` |
+| `AI_RESPONSE` | `tabletId`, `requestId`, `sessionId`, `responseText` |
+| `CHAT_MESSAGE_CREATED` | `tabletId`, `sessionId`, `chatMessageId`, `speaker`, `text` |
 | `MISSION_CREATED` | `tabletId`, `requestId`, `sessionId`, `missionId`, `missionStatus=PENDING` |
 | `MISSION_PROGRESS` | `tabletId`, `requestId`, `sessionId`, `missionId`, `missionStatus=IN_PROGRESS`, `taskStatus`, `message` |
 | `MISSION_COMPLETED` | `tabletId`, `requestId`, `sessionId`, `missionId`, `missionStatus=COMPLETED`, `message` |

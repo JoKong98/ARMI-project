@@ -55,6 +55,7 @@ Authorization: Bearer {tabletAccessToken}
 인증 기준:
 
 - `TABLET` token만 환자 태블릿 WebSocket CONNECT 대상으로 사용한다.
+- `/ws` HTTP handshake는 열려 있어도 STOMP CONNECT에서 `Authorization` header 검증이 수행된다.
 - token 없음, invalid token, expired token은 CONNECT 실패가 정상이다.
 - STAFF WebSocket CONNECT는 이번 범위 제외다.
 
@@ -144,6 +145,7 @@ Response data shape:
 
 주의:
 
+- tablet token 인증이 필요하다.
 - `mission`이 없으면 `mission`은 `null`이다.
 - `latestMessage`가 없으면 `latestMessage`는 `null`이다.
 - mission progress, currentStep, etaSeconds는 포함하지 않는다.
