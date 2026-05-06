@@ -1,4 +1,5 @@
 export 'armi_home_snapshot_dto.dart';
+export 'cancel_mission_dto.dart';
 export 'create_nurse_call_dto.dart';
 export 'create_patient_request_dto.dart';
 export 'mission_state_dto.dart';

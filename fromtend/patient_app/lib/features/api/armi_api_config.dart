@@ -33,6 +33,9 @@ class ArmiApiConfig {
   static String missionStatePath(int missionId) =>
       '/api/v1/missions/$missionId/state';
 
+  static String missionCancelPath(int missionId) =>
+      '/api/v1/missions/$missionId/cancel';
+
   static String sessionMessagesPath(int sessionId) =>
       '/api/v1/sessions/$sessionId/messages';
 }

@@ -23,7 +23,10 @@ class ArmiConversationSheet extends StatelessWidget {
     super.key,
     required this.controller,
     required this.messages,
+    required this.canCancelMission,
+    required this.isCancelingMission,
     required this.onClose,
+    this.onCancelMission,
     required this.onExtentChanged,
     required this.showDirectInputComposer,
     required this.inputController,
@@ -33,7 +36,10 @@ class ArmiConversationSheet extends StatelessWidget {
 
   final DraggableScrollableController controller;
   final List<ArmiConversationMessage> messages;
+  final bool canCancelMission;
+  final bool isCancelingMission;
   final VoidCallback onClose;
+  final VoidCallback? onCancelMission;
   final ValueChanged<double> onExtentChanged;
   final bool showDirectInputComposer;
   final TextEditingController inputController;
@@ -172,6 +178,45 @@ class ArmiConversationSheet extends StatelessWidget {
                           ),
                         ),
                       ),
+                      if (canCancelMission)
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
+                            child: SizedBox(
+                              height: 48,
+                              child: OutlinedButton.icon(
+                                onPressed: isCancelingMission
+                                    ? null
+                                    : onCancelMission,
+                                style: OutlinedButton.styleFrom(
+                                  side: BorderSide(
+                                    color: const Color(0xFFD85C5C)
+                                        .withValues(alpha: 0.28),
+                                  ),
+                                  backgroundColor: Colors.white.withValues(
+                                    alpha: 0.18,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(18),
+                                  ),
+                                ),
+                                icon: Icon(
+                                  Icons.close_rounded,
+                                  size: 24,
+                                  color: const Color(0xFFD85C5C),
+                                ),
+                                label: Text(
+                                  isCancelingMission ? '취소 중...' : '요청 취소',
+                                  style: const TextStyle(
+                                    fontSize: 24,
+                                    fontWeight: FontWeight.w800,
+                                    color: Color(0xFFD85C5C),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
                       if (messages.isEmpty)
                         const SliverToBoxAdapter(
                           child: Padding(

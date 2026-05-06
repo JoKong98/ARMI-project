@@ -402,6 +402,19 @@ class SpringArmiApiRepository implements ArmiApiRepository {
   }
 
   @override
+  Future<CancelMissionResDto> cancelMission({
+    required int missionId,
+    String? cancelReason,
+  }) async {
+    final data = await _postData(
+      ArmiApiConfig.missionCancelPath(missionId),
+      CancelMissionReqDto(cancelReason: cancelReason).toJson(),
+    );
+
+    return CancelMissionResDto.fromJson(data);
+  }
+
+  @override
   Future<SessionMessagesResDto> fetchSessionMessages(int sessionId) async {
     final data = await _getData(ArmiApiConfig.sessionMessagesPath(sessionId));
     return SessionMessagesResDto.fromJson(data as Map<String, dynamic>);

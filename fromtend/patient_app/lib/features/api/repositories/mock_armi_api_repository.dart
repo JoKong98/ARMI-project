@@ -230,6 +230,26 @@ class MockArmiApiRepository implements ArmiApiRepository {
   }
 
   @override
+  Future<CancelMissionResDto> cancelMission({
+    required int missionId,
+    String? cancelReason,
+  }) async {
+    await Future<void>.delayed(const Duration(milliseconds: 240));
+    _hasActiveMission = false;
+    _missionSeeds.remove(missionId);
+
+    return CancelMissionResDto(
+      missionId: missionId,
+      requestId: 1,
+      sessionId: 1,
+      tabletId: 'TAB-001',
+      previousStatus: 'IN_PROGRESS',
+      missionStatus: 'CANCELED',
+      canceledAt: DateTime.now().toIso8601String(),
+    );
+  }
+
+  @override
   Future<SessionMessagesResDto> fetchSessionMessages(int sessionId) async {
     await Future<void>.delayed(const Duration(milliseconds: 220));
     return SessionMessagesResDto(

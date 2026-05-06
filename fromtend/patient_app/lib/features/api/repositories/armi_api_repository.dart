@@ -17,6 +17,11 @@ abstract class ArmiApiRepository {
     int stepIndex = 0,
   });
 
+  Future<CancelMissionResDto> cancelMission({
+    required int missionId,
+    String? cancelReason,
+  });
+
   Future<SessionMessagesResDto> fetchSessionMessages(int sessionId);
 
   Future<List<StaffNurseCallDto>> fetchStaffNurseCalls({

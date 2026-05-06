@@ -162,6 +162,9 @@ class _PatientTesseractHomeScreenState
   bool _isConversationMode = false;
   bool _isEnteringConversationMode = false;
   bool _isConversationSheetSnapping = false;
+  bool _isCancelingMission = false;
+  int? _activeMissionId;
+  String? _activeMissionStatus;
   _ConversationPanelState _conversationPanelState =
       _ConversationPanelState.collapsed;
   final List<ArmiConversationMessage> _conversationMessages = [];
@@ -270,6 +273,24 @@ class _PatientTesseractHomeScreenState
             error.code == 'AGENT_CLIENT_503_UNAVAILABLE');
   }
 
+  bool _isCancelableMissionStatus(String? status) {
+    final upper = status?.toUpperCase();
+    return upper == 'RECEIVED' ||
+        upper == 'AI_PROCESSING' ||
+        upper == 'READY' ||
+        upper == 'IN_PROGRESS';
+  }
+
+  bool get _canCancelActiveMission =>
+      _activeMissionId != null &&
+      _isCancelableMissionStatus(_activeMissionStatus) &&
+      !_isCancelingMission;
+
+  void _clearActiveMission() {
+    _activeMissionId = null;
+    _activeMissionStatus = null;
+  }
+
   String _missionDisplayMessage(
     MissionStateResDto missionState, {
     _QuickAction? action,
@@ -299,6 +320,86 @@ class _PatientTesseractHomeScreenState
       subtitle: '필요한 항목을 선택하거나 말씀해 주세요.',
       panelMode: _PanelMode.actions,
     );
+  }
+
+  Future<void> _cancelActiveMission() async {
+    final missionId = _activeMissionId;
+
+    if (missionId == null || _isCancelingMission) {
+      return;
+    }
+
+    if (!_isCancelableMissionStatus(_activeMissionStatus)) {
+      _appendConversationMessage(
+        isUser: false,
+        text: '이미 종료된 요청이거나 취소할 수 없는 상태예요.',
+      );
+      await _switchState(
+        avatarState: ArmiAvatarState.confused,
+        title: '요청을 취소하지 못했어요.',
+        subtitle: '이미 종료된 요청이거나 취소할 수 없는 상태예요.',
+      );
+      return;
+    }
+
+    if (mounted) {
+      setState(() {
+        _isCancelingMission = true;
+      });
+    }
+
+    try {
+      await _repository.cancelMission(
+        missionId: missionId,
+        cancelReason: '환자가 요청을 취소함',
+      );
+
+      _appendConversationMessage(
+        isUser: false,
+        text: '요청을 취소했어요.',
+      );
+      await _switchState(
+        avatarState: ArmiAvatarState.confirm,
+        title: '요청을 취소했어요.',
+        subtitle: '필요하면 다시 요청해 주세요.',
+      );
+
+      if (mounted) {
+        setState(() {
+          _clearActiveMission();
+        });
+      } else {
+        _clearActiveMission();
+      }
+    } catch (error, stackTrace) {
+      debugPrint('[UI FLOW] mission cancel failed: $error');
+      debugPrintStack(stackTrace: stackTrace);
+
+      final subtitle = error is ArmiApiException &&
+              (error.code == 'INVALID_STATUS_TRANSITION' ||
+                  error.code == 'MISSION_ALREADY_CLOSED' ||
+                  error.statusCode == 409)
+          ? '이미 종료된 요청이거나 취소할 수 없는 상태예요.'
+          : '잠시 후 다시 시도해 주세요.';
+
+      _appendConversationMessage(
+        isUser: false,
+        text: subtitle,
+      );
+      await _switchState(
+        avatarState: ArmiAvatarState.confused,
+        title: '요청을 취소하지 못했어요.',
+        subtitle: subtitle,
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isCancelingMission = false;
+        });
+      } else {
+        _isCancelingMission = false;
+      }
+    }
   }
 
   Future<void> _enterConversationMode({bool animated = true}) async {
@@ -749,6 +850,12 @@ class _PatientTesseractHomeScreenState
     );
 
     try {
+      if (mounted) {
+        setState(_clearActiveMission);
+      } else {
+        _clearActiveMission();
+      }
+
       final created = await _repository.createPatientRequest(
         tabletId: ArmiTabletSessionStore.tabletId!,
         request: CreatePatientRequestReqDto(
@@ -773,6 +880,11 @@ class _PatientTesseractHomeScreenState
       debugPrint('[UI FLOW] request status loaded');
 
       if (_isCompletedStatus(status.requestStatus)) {
+        if (mounted) {
+          setState(_clearActiveMission);
+        } else {
+          _clearActiveMission();
+        }
         debugPrint('[UI FLOW] completed status confirmed');
         _appendConversationMessage(
           isUser: false,
@@ -787,6 +899,11 @@ class _PatientTesseractHomeScreenState
       }
 
       if (_isFailedStatus(status.requestStatus)) {
+        if (mounted) {
+          setState(_clearActiveMission);
+        } else {
+          _clearActiveMission();
+        }
         debugPrint('[UI FLOW] failed status confirmed');
         _appendConversationMessage(
           isUser: false,
@@ -801,13 +918,27 @@ class _PatientTesseractHomeScreenState
       }
 
       if (status.derivedMissions.isNotEmpty) {
-        final mission = await _repository.fetchMissionState(
-          status.derivedMissions.first.missionId,
-        );
+        final missionId = status.derivedMissions.first.missionId;
+        final mission = await _repository.fetchMissionState(missionId);
         debugPrint('[UI FLOW] mission state loaded');
+
+        if (mounted) {
+          setState(() {
+            _activeMissionId = missionId;
+            _activeMissionStatus = mission.missionStatus;
+          });
+        } else {
+          _activeMissionId = missionId;
+          _activeMissionStatus = mission.missionStatus;
+        }
 
         if (_isCompletedStatus(mission.missionStatus) ||
             _isCompletedStatus(mission.taskStatus)) {
+          if (mounted) {
+            setState(_clearActiveMission);
+          } else {
+            _clearActiveMission();
+          }
           debugPrint('[UI FLOW] completed status confirmed');
           _appendConversationMessage(
             isUser: false,
@@ -823,6 +954,11 @@ class _PatientTesseractHomeScreenState
 
         if (_isFailedStatus(mission.missionStatus) ||
             _isFailedStatus(mission.taskStatus)) {
+          if (mounted) {
+            setState(_clearActiveMission);
+          } else {
+            _clearActiveMission();
+          }
           debugPrint('[UI FLOW] failed status confirmed');
           _appendConversationMessage(
             isUser: false,
@@ -852,6 +988,12 @@ class _PatientTesseractHomeScreenState
         return;
       }
 
+      if (mounted) {
+        setState(_clearActiveMission);
+      } else {
+        _clearActiveMission();
+      }
+
       await _switchState(
         avatarState: ArmiAvatarState.thinking,
         title: '요청을 처리하고 있어요.',
@@ -860,6 +1002,12 @@ class _PatientTesseractHomeScreenState
     } catch (error, stackTrace) {
       debugPrint('[UI FLOW] request failed: $error');
       debugPrintStack(stackTrace: stackTrace);
+
+      if (mounted) {
+        setState(_clearActiveMission);
+      } else {
+        _clearActiveMission();
+      }
 
       if (_isAgentUnavailable(error)) {
         debugPrint('[UI FLOW] agent unavailable, stay on current state');
@@ -1318,7 +1466,7 @@ class _PatientTesseractHomeScreenState
           ),
           const Spacer(),
           _decisionButtons(
-            leftLabel: '아니요',
+            leftLabel: '취소하기',
             onLeft: _resetHome,
             rightLabel: '전달하기',
             onRight: _runQuickActionFlow,
@@ -1850,11 +1998,18 @@ class _PatientTesseractHomeScreenState
                           child: ArmiConversationSheet(
                             controller: _conversationSheetController,
                             messages: _conversationMessages,
+                            canCancelMission: _canCancelActiveMission,
+                            isCancelingMission: _isCancelingMission,
                             onClose: _isBusy
                                 ? () {}
                                 : () {
                                     unawaited(_exitConversationMode());
                                   },
+                            onCancelMission: _canCancelActiveMission
+                                ? () {
+                                    unawaited(_cancelActiveMission());
+                                  }
+                                : null,
                             onExtentChanged: _onConversationSheetDragChanged,
                             showDirectInputComposer: showDirectInputComposer,
                             inputController: _textController,
