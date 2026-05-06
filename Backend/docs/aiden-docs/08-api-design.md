@@ -20,7 +20,30 @@ Codex, Gemini는 Controller, DTO, API path, 응답 구조, 외부 연동 contrac
 
 - PK/DB/Redis 명칭 기준: `docs/aiden-docs/05-db-redis-design.md`
 - enum/status/type 기준: `docs/aiden-docs/06-data-enum.md`
+- FE 공개 enum / Internal -> External 매핑 기준: `docs/aiden-docs/19-frontend-external-contract.md`
 - Spring Boot 중심 오케스트레이션과 책임 경계: `docs/aiden-docs/07-backend-architecture.md`
+
+## External Contract Rule
+
+Client가 직접 소비하는 REST response, WebSocket payload는
+Backend 내부 enum을 그대로 노출하지 않고 외부 공개 계약으로 변환해 내려준다.
+
+규칙:
+
+- 내부 enum 정본은 `docs/aiden-docs/06-data-enum.md`를 기준으로 유지한다.
+- 내부 상태와 외부 공개 상태는 일치시킬 필요가 없다.
+- Backend DB/Redis/도메인 상태와 Agent 상태는 각 계층의 처리 흐름에 맞춰 별도로 유지할 수 있다.
+- FE 공개 enum은 `docs/aiden-docs/19-frontend-external-contract.md`를 기준으로 관리한다.
+- REST response DTO와 WebSocket payload DTO는 외부 계약 enum을 사용한다.
+- Internal -> External 변환은 `ExternalContractMapper` 계층에서 처리한다.
+- WebSocket `eventType`은 FE가 직접 분기하는 공개 계약이므로 처음부터 외부 계약 기준 이름으로 정의한다.
+- status 값과 `eventType`은 같은 개념으로 취급하지 않는다.
+
+예시:
+
+- 내부 mission 상태: `READY`
+- 외부 공개 status: `PENDING`
+- WebSocket `eventType`: `MISSION_CREATED`
 
 ## MVP Scope Summary
 
@@ -513,6 +536,43 @@ Emergency Stop 현재 기준:
 
 ## WebSocket Channels
 
+### External WebSocket Contract Rule
+
+Frontend가 직접 subscribe 하고 처리하는 WebSocket 계약은
+`docs/aiden-docs/19-frontend-external-contract.md`의 공개 enum / eventType 기준을 따른다.
+
+규칙:
+
+- topic 구조는 이 문서 기준을 따른다.
+- payload 내부 status 값은 FE 공개 enum으로 내려준다.
+- 내부 DB status, Redis runtime status, Control PC taskStatus는 `ExternalContractMapper`를 거쳐 공개 값으로 변환한다.
+- FE가 같은 의미로 처리해야 하는 값은 REST fallback API와 WebSocket에서 동일한 공개 enum을 사용한다.
+
+### External Envelope Example
+
+```json
+{
+  "eventId": "8c2e0c50-2fb9-4f1c-9db2-89e0e6a1d001",
+  "eventType": "MISSION_PROGRESS",
+  "occurredAt": "2026-05-07T10:15:30+09:00",
+  "payload": {
+    "tabletId": "TAB-001",
+    "requestId": 7,
+    "sessionId": 1,
+    "missionId": 101,
+    "missionStatus": "IN_PROGRESS",
+    "taskStatus": "SEARCHING_OBJECT",
+    "message": "필요한 물건을 찾고 있어요."
+  }
+}
+```
+
+규칙:
+
+- `eventType`은 FE 공개 계약 기준 이름을 사용한다.
+- `payload` 안의 status 값도 FE 공개 enum을 사용한다.
+- 내부 구현용 상세 값이 필요하면 별도 field를 추가하지, 공개 status 의미를 깨지 않는다.
+
 | 채널 | 수신 대상 | 목적 | Priority |
 | --- | --- | --- | --- |
 | `/topic/tablets/{tabletId}` | 환자 태블릿 | 채팅, 요청, 미션, 호출 상태 실시간 전달 | P0 |
@@ -521,6 +581,24 @@ Emergency Stop 현재 기준:
 | `/topic/staff/inquiries` | 의료진 화면 | 환자 문의 생성/상태 변경 전달 | P1 |
 
 ### Tablet Events
+
+External payload 기준:
+
+| Event Type | 공개 payload 핵심 필드 |
+| --- | --- |
+| `REQUEST_RECEIVED` | `tabletId`, `requestId`, `sessionId`, `requestStatus=PENDING`, `message` |
+| `REQUEST_PROCESSING` | `tabletId`, `requestId`, `sessionId`, `requestStatus=PROCESSING`, `message` |
+| `SESSION_MESSAGE_CREATED` | `tabletId`, `sessionId`, `chatMessageId`, `speaker`, `text` |
+| `MISSION_CREATED` | `tabletId`, `requestId`, `sessionId`, `missionId`, `missionStatus=PENDING` |
+| `MISSION_PROGRESS` | `tabletId`, `requestId`, `sessionId`, `missionId`, `missionStatus=IN_PROGRESS`, `taskStatus`, `message` |
+| `MISSION_COMPLETED` | `tabletId`, `requestId`, `sessionId`, `missionId`, `missionStatus=COMPLETED`, `message` |
+| `MISSION_FAILED` | `tabletId`, `requestId`, `sessionId`, `missionId`, `missionStatus=FAILED`, `taskStatus`, `failCode`, `failMessage`, `retryable` |
+| `MISSION_CANCELED` | `tabletId`, `requestId`, `sessionId`, `missionId`, `missionStatus=CANCELED`, `message` |
+| `NURSE_CALL_CREATED` | `tabletId`, `nurseCallId`, `requestId`, `sessionId`, `missionId`, `nurseCallStatus=PENDING`, `priority` |
+| `NURSE_CALL_STATUS_CHANGED` | `tabletId`, `nurseCallId`, `nurseCallStatus`, `message` |
+| `ROBOT_STATUS_CHANGED` | `tabletId`, `robotId`, `robotStatus`, `robotAvailable` |
+| `ROBOT_EMERGENCY_STOPPED` | `tabletId`, `robotId`, `robotStatus=EMERGENCY_STOPPED`, `message` |
+| `ERROR` | `tabletId`, `code`, `message` |
 
 Channel: `/topic/tablets/{tabletId}`
 
@@ -542,6 +620,16 @@ Channel: `/topic/tablets/{tabletId}`
 
 ### Mission Events
 
+External payload 기준:
+
+| Event Type | 공개 payload 핵심 필드 |
+| --- | --- |
+| `MISSION_PROGRESS` | `missionId`, `missionStatus=IN_PROGRESS`, `taskStatus`, `currentStep`, `progressPercent`, `message` |
+| `MISSION_COMPLETED` | `missionId`, `missionStatus=COMPLETED`, `taskStatus=COMPLETED`, `message` |
+| `MISSION_FAILED` | `missionId`, `missionStatus=FAILED`, `taskStatus`, `failCode`, `failMessage`, `retryable` |
+| `MISSION_CANCELED` | `missionId`, `missionStatus=CANCELED`, `message` |
+| `ROBOT_EMERGENCY_STOPPED` | `missionId`, `robotId`, `robotStatus=EMERGENCY_STOPPED`, `taskStatus=SAFETY_STOP`, `message` |
+
 Channel: `/topic/missions/{missionId}`
 
 | Event Type | 발생 시점 | 주요 payload |
@@ -554,6 +642,13 @@ Channel: `/topic/missions/{missionId}`
 
 ### Staff Nurse Call Events
 
+External payload 기준:
+
+| Event Type | 공개 payload 핵심 필드 |
+| --- | --- |
+| `NURSE_CALL_CREATED` | `nurseCallId`, `patientId`, `bedStationId`, `priority`, `nurseCallStatus=PENDING` |
+| `NURSE_CALL_STATUS_CHANGED` | `nurseCallId`, `nurseCallStatus`, `resolvedBy`, `resolvedAt` |
+
 Channel: `/topic/staff/nurse-calls`
 
 | Event Type | 발생 시점 | 주요 payload |
@@ -562,6 +657,13 @@ Channel: `/topic/staff/nurse-calls`
 | `NURSE_CALL_STATUS_CHANGED` | 호출 상태 변경 | `nurseCallId`, `nurseCallStatus`, `resolvedBy`, `resolvedAt` |
 
 ### Staff Inquiry Events
+
+External payload 기준:
+
+| Event Type | 공개 payload 핵심 필드 |
+| --- | --- |
+| `INQUIRY_CREATED` | `patientInquiryId`, `patientId`, `bedStationId`, `content`, `category`, `inquiryStatus=PENDING` |
+| `INQUIRY_STATUS_CHANGED` | `patientInquiryId`, `inquiryStatus`, `resolvedBy`, `resolvedAt` |
 
 Channel: `/topic/staff/inquiries`
 

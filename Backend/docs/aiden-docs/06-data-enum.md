@@ -13,6 +13,28 @@ Codex, Gemini는 enum 추가/수정, 상태 분기 로직 작성 전에 이 문�
 - 상태 전이 로직, switch/if 분기, mapper를 작성할 때
 - DB status 값과 Java enum을 연결할 때
 
+## External Contract Boundary
+
+이 문서는 Backend 내부 enum 원본을 관리한다.
+
+- DB column enum
+- Redis runtime status
+- 도메인 상태머신
+- Control PC / Agent 내부 연동 상태
+
+Flutter/Frontend가 소비하는 외부 공개 enum은 이 문서에서 직접 관리하지 않는다.
+외부 공개 enum과 Internal -> External 매핑 규칙은
+`docs/aiden-docs/19-frontend-external-contract.md`를 기준으로 한다.
+
+규칙:
+
+- 내부 enum은 이 문서를 정본으로 유지한다.
+- 내부 상태와 외부 공개 상태는 일치시킬 필요가 없다.
+- DB/Redis/도메인/Agent 상태는 각 계층의 비즈니스 로직과 실행 제어 기준으로 유지한다.
+- REST response, WebSocket payload에 값을 내려줄 때는 `ExternalContractMapper`를 거친다.
+- 내부 enum 이름과 FE 공개 enum 이름이 같아 보여도 같은 계약이라고 가정하지 않는다.
+- WebSocket `eventType`은 FE 공개 계약이므로 외부 계약 문서를 기준으로 본다.
+
 ## Request Enums
 
 ### Patient Status

@@ -213,11 +213,16 @@ Windows PowerShell 환경에서는 `&&`를 사용하지 않는다.
 읽을 문서:
 
 - `docs/codex/06-data-enum.md`
+- `docs/codex/19-frontend-external-contract.md`
 
 규칙:
 
 - 기존 문서에 없는 enum/status/type 값을 임의로 추가하지 않는다.
 - 필요한 값이 없으면 기존 enum과 문서 기준을 먼저 비교한 뒤 수정 근거를 설명한다.
+- 내부 상태와 외부 공개 상태는 일치시킬 필요가 없다.
+- DB/Redis/도메인/Agent 상태는 각 계층의 비즈니스 로직과 실행 제어 기준으로 유지한다.
+- Frontend에는 화면 표시와 사용자 인터랙션에 필요한 외부 공개 enum만 제공한다.
+- REST 응답과 WebSocket payload는 내부 enum을 직접 노출하지 않고 `ExternalContractMapper`를 통해 FE 공개 enum으로 변환해 내려준다.
 
 반드시 읽는 경우:
 
@@ -287,6 +292,7 @@ Windows PowerShell 환경에서는 `&&`를 사용하지 않는다.
 
 - `docs/codex/08-api-design.md`
 - `docs/codex/07-backend-architecture.md`
+- `docs/codex/19-frontend-external-contract.md`
 
 Agent API 작업이면 추가로 읽는다.
 
@@ -309,6 +315,12 @@ Redis runtime / WebSocket realtime 작업이면 추가로 읽는다.
 - REST/Internal API path, request/response DTO, 공통 응답 형태를 추가하거나 변경할 때
 - WebSocket topic, event type, event payload를 설계하거나 발행 흐름을 붙일 때
 - gRPC method, command/result DTO, event stream payload를 다룰 때
+
+추가 규칙:
+
+- WebSocket `eventType`은 FE가 직접 분기하는 공개 계약이므로 외부 계약 기준 이름으로 정의한다.
+- 내부 DB status, Redis runtime status, Agent 상태, Control PC taskStatus는 FE 공개 값과 일치시킬 필요가 없다.
+- FE에 노출되는 REST response / WebSocket payload status는 `ExternalContractMapper`를 거쳐 외부 계약으로 변환한다.
 
 ---
 
