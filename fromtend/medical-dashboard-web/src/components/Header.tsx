@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { RequestItem } from '../types/request';
+import { getStoredStaffUser } from '../api';
 
 interface Props {
   requests: RequestItem[];
@@ -28,6 +29,7 @@ export default function Header({
   onLogout,
 }: Props) {
   const [now, setNow] = useState(new Date());
+  const [staffUser] = useState(() => getStoredStaffUser());
 
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 1000);
@@ -84,6 +86,16 @@ export default function Header({
       </div>
 
       <div className="flex-1" />
+
+      {staffUser && (
+        <div className="text-right mr-2">
+          <p className="text-sm font-semibold text-slate-700">
+            {staffUser.name}
+            {staffUser.department ? ` · ${staffUser.department}` : ''}
+          </p>
+          <p className="text-xs text-slate-400">{staffUser.role}</p>
+        </div>
+      )}
 
       <button
         onClick={onLogout}

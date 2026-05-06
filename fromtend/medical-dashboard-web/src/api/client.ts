@@ -6,6 +6,16 @@ const API_BASE_URL =
   import.meta.env.VITE_ARMI_API_BASE_URL ?? DEFAULT_API_BASE_URL;
 
 const ACCESS_TOKEN_STORAGE_KEY = 'armi_staff_access_token';
+const REFRESH_TOKEN_STORAGE_KEY = 'armi_staff_refresh_token';
+const STAFF_USER_STORAGE_KEY = 'armi_staff_user';
+
+type StoredStaffUser = {
+  staffId: number;
+  loginId: string;
+  name: string;
+  role: string;
+  department?: string | null;
+};
 
 export function getStoredAccessToken(): string | null {
   return localStorage.getItem(ACCESS_TOKEN_STORAGE_KEY);
@@ -17,6 +27,51 @@ export function setStoredAccessToken(token: string): void {
 
 export function clearStoredAccessToken(): void {
   localStorage.removeItem(ACCESS_TOKEN_STORAGE_KEY);
+}
+
+export function getStoredRefreshToken(): string | null {
+  return localStorage.getItem(REFRESH_TOKEN_STORAGE_KEY);
+}
+
+export function setStoredRefreshToken(token: string): void {
+  localStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, token);
+}
+
+export function clearStoredRefreshToken(): void {
+  localStorage.removeItem(REFRESH_TOKEN_STORAGE_KEY);
+}
+
+export function getStoredStaffUser(): StoredStaffUser | null {
+  const raw = localStorage.getItem(STAFF_USER_STORAGE_KEY);
+
+  if (!raw) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(raw) as StoredStaffUser;
+
+    if (
+      typeof parsed.staffId !== 'number' ||
+      typeof parsed.loginId !== 'string' ||
+      typeof parsed.name !== 'string' ||
+      typeof parsed.role !== 'string'
+    ) {
+      return null;
+    }
+
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredStaffUser(staff: StoredStaffUser): void {
+  localStorage.setItem(STAFF_USER_STORAGE_KEY, JSON.stringify(staff));
+}
+
+export function clearStoredStaffUser(): void {
+  localStorage.removeItem(STAFF_USER_STORAGE_KEY);
 }
 
 function buildUrl(path: string): string {

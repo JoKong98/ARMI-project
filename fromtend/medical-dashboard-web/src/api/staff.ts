@@ -21,6 +21,27 @@ export type StaffNurseCallDto = {
   cancelEnabled?: boolean;
 };
 
+export interface StaffLoginRequest {
+  loginId: string;
+  password: string;
+}
+
+export interface StaffInfo {
+  staffId: number;
+  loginId: string;
+  name: string;
+  role: 'NURSE' | 'ADMIN' | string;
+  department?: string | null;
+}
+
+export interface StaffLoginResponse {
+  accessToken: string;
+  refreshToken?: string | null;
+  tokenType?: string | null;
+  expiresIn?: number | null;
+  staff?: StaffInfo | null;
+}
+
 export type NurseCallStatus =
   | 'PENDING'
   | 'IN_PROGRESS'
@@ -185,6 +206,28 @@ export async function getStaffNurseCalls(params?: {
   }
 
   return [];
+}
+
+export async function loginStaff(
+  request: StaffLoginRequest,
+): Promise<StaffLoginResponse> {
+  const data = await apiClient.post<
+    StaffLoginResponse & {
+      token?: string;
+      staffInfo?: StaffInfo | null;
+      user?: StaffInfo | null;
+    }
+  >('/api/v1/staff/auth/login', request, {
+    token: null,
+  });
+
+  return {
+    accessToken: data.accessToken ?? data.token ?? '',
+    refreshToken: data.refreshToken ?? null,
+    tokenType: data.tokenType ?? null,
+    expiresIn: data.expiresIn ?? null,
+    staff: data.staff ?? data.staffInfo ?? data.user ?? null,
+  };
 }
 
 export async function getStaffInquiries(params?: {

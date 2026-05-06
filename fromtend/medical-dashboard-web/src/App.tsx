@@ -10,6 +10,8 @@ import LoginPage from './features/auth/LoginPage';
 import {
   cancelMission,
   clearStoredAccessToken,
+  clearStoredRefreshToken,
+  clearStoredStaffUser,
   emergencyStopRobot,
   getStaffInquiries,
   getStaffNurseCalls,
@@ -17,7 +19,10 @@ import {
   mapStaffInquiryToRoundMemo,
   mapStaffNurseCallToRequest,
   type NurseCallStatus,
+  type StaffInfo,
   type StaffInquiryStatus,
+  setStoredRefreshToken,
+  setStoredStaffUser,
   setStoredAccessToken,
   updateStaffInquiryStatus,
   updateStaffNurseCallStatus,
@@ -188,13 +193,36 @@ export default function App() {
     };
   }, [isAuthenticated]);
 
-  const handleLoginSuccess = (accessToken: string) => {
-    setStoredAccessToken(accessToken);
+  const handleLoginSuccess = (params: {
+    accessToken: string;
+    refreshToken?: string | null;
+    staff?: StaffInfo | null;
+  }) => {
+    setStoredAccessToken(params.accessToken);
+
+    if (params.refreshToken) {
+      setStoredRefreshToken(params.refreshToken);
+    } else {
+      clearStoredRefreshToken();
+    }
+
+    if (params.staff) {
+      setStoredStaffUser(params.staff);
+    } else {
+      clearStoredStaffUser();
+    }
+
     setIsAuthenticated(true);
   };
 
   const handleLogout = () => {
     clearStoredAccessToken();
+    clearStoredRefreshToken();
+    clearStoredStaffUser();
+    setRequests(MOCK_REQUESTS);
+    setMemos(MOCK_ROUND_MEMOS);
+    setSelectedRequestId(null);
+    setSelectedMemoId(null);
     setIsAuthenticated(false);
   };
 
