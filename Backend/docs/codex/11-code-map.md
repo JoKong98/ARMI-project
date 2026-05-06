@@ -157,8 +157,9 @@ src/main/java/com/armi/project
 | `dto/WebSocketEvent` | `eventId`, `eventType`, `occurredAt`, `payload`를 담는 공통 WebSocket envelope DTO |
 | `dto/payload/*` | 태블릿, 미션, 간호사 호출, 의료진 문의 이벤트 payload DTO |
 | `enums/WebSocketEventType` | FE 분기용 WebSocket event type enum |
-| `publisher/WebSocketEventPublisher` | WebSocket 이벤트 발행 contract. 발행 실패 시 boolean false 반환 |
-| `publisher/SimpWebSocketEventPublisher` | `SimpMessagingTemplate` 기반 WebSocket publisher 구현체 |
+| `publisher/WebSocketEventPublisher` | `SimpMessagingTemplate` 기반 공통 WebSocket event envelope 발행 wrapper. 발행 실패 시 boolean false 반환 |
+| `publisher/TabletWebSocketPublisher` | `/topic/tablets/{tabletId}` 채널 전용 WebSocket event publisher |
+| `publisher/SimpWebSocketEventPublisher` | 기존 이름 호출 호환용 subclass. Spring bean으로 등록하지 않음 |
 
 ## Agent Package Map
 
@@ -728,7 +729,7 @@ StaffPatientInquiryController
 | Domain service | `TabletServiceImplTest`, `PatientServiceImplTest`, `BedStationServiceImplTest`, `SessionServiceImplTest`, `MissionServiceImplTest`, `NurseCallServiceImplTest`, `PatientInquiryServiceImplTest`, `ChatMessageServiceImplTest` |
 | Facade | `TabletRequestFacadeTest`, `MissionStateFacadeTest`, `SessionMessagesFacadeTest`, `NurseCallFacadeTest`, `StaffNurseCallFacadeTest`, `StaffPatientInquiryFacadeTest` |
 | Controller | `TabletAuthControllerTest`, `TabletVoiceRegistrationControllerTest` |
-| WebSocket | `WebSocketConnectionTest`, `WebSocketDestinationsTest`, `SimpWebSocketEventPublisherTest` |
+| WebSocket | `WebSocketConnectionTest`, `WebSocketDestinationsTest`, `SimpWebSocketEventPublisherTest`, `WebSocketEventPublisherTest`, `TabletWebSocketPublisherTest` |
 
 ## Known Gaps
 

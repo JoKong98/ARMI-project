@@ -1,0 +1,67 @@
+package com.armi.project.common.websocket.publisher;
+
+import com.armi.project.common.websocket.destination.WebSocketDestinations;
+import com.armi.project.common.websocket.dto.payload.MissionEventPayload;
+import com.armi.project.common.websocket.dto.payload.NurseCallEventPayload;
+import com.armi.project.common.websocket.dto.payload.PatientInquiryEventPayload;
+import com.armi.project.common.websocket.dto.payload.TabletAiResponseEventPayload;
+import com.armi.project.common.websocket.dto.payload.TabletChatMessageEventPayload;
+import com.armi.project.common.websocket.dto.payload.TabletRequestEventPayload;
+import com.armi.project.common.websocket.enums.WebSocketEventType;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Component;
+
+@Component
+@RequiredArgsConstructor
+public class TabletWebSocketPublisher {
+
+	private final WebSocketEventPublisher webSocketEventPublisher;
+
+	public boolean requestReceived(String tabletId, TabletRequestEventPayload payload) {
+		return publish(tabletId, WebSocketEventType.REQUEST_RECEIVED, payload);
+	}
+
+	public boolean aiResponse(String tabletId, TabletAiResponseEventPayload payload) {
+		return publish(tabletId, WebSocketEventType.AI_RESPONSE, payload);
+	}
+
+	public boolean chatMessageCreated(String tabletId, TabletChatMessageEventPayload payload) {
+		return publish(tabletId, WebSocketEventType.CHAT_MESSAGE_CREATED, payload);
+	}
+
+	public boolean missionCreated(String tabletId, MissionEventPayload payload) {
+		return publish(tabletId, WebSocketEventType.MISSION_CREATED, payload);
+	}
+
+	public boolean missionProgress(String tabletId, MissionEventPayload payload) {
+		return publish(tabletId, WebSocketEventType.MISSION_PROGRESS, payload);
+	}
+
+	public boolean missionCompleted(String tabletId, MissionEventPayload payload) {
+		return publish(tabletId, WebSocketEventType.MISSION_COMPLETED, payload);
+	}
+
+	public boolean missionFailed(String tabletId, MissionEventPayload payload) {
+		return publish(tabletId, WebSocketEventType.MISSION_FAILED, payload);
+	}
+
+	public boolean nurseCallCreated(String tabletId, NurseCallEventPayload payload) {
+		return publish(tabletId, WebSocketEventType.NURSE_CALL_CREATED, payload);
+	}
+
+	public boolean nurseCallStatusChanged(String tabletId, NurseCallEventPayload payload) {
+		return publish(tabletId, WebSocketEventType.NURSE_CALL_STATUS_CHANGED, payload);
+	}
+
+	public boolean inquirySaved(String tabletId, PatientInquiryEventPayload payload) {
+		return publish(tabletId, WebSocketEventType.INQUIRY_SAVED, payload);
+	}
+
+	public boolean error(String tabletId, Object payload) {
+		return publish(tabletId, WebSocketEventType.ERROR, payload);
+	}
+
+	private boolean publish(String tabletId, WebSocketEventType type, Object payload) {
+		return webSocketEventPublisher.publish(WebSocketDestinations.tablet(tabletId), type, payload);
+	}
+}
