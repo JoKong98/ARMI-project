@@ -7,7 +7,9 @@ import Header from './components/Header';
 import RequestQueuePage from './features/request-queue/RequestQueuePage';
 import RoundMemoPage from './features/round-memo/RoundMemoPage';
 import {
+  getStaffInquiries,
   getStaffNurseCalls,
+  mapStaffInquiryToRoundMemo,
   mapStaffNurseCallToRequest,
   type NurseCallStatus,
   updateStaffNurseCallStatus,
@@ -40,6 +42,8 @@ export default function App() {
 
   const [memos, setMemos] = useState<RoundMemo[]>(MOCK_ROUND_MEMOS);
   const [selectedMemoId, setSelectedMemoId] = useState<string | null>(null);
+  const [, setIsLoadingMemos] = useState(false);
+  const [, setMemoLoadError] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<'queue' | 'memo'>('queue');
 
@@ -79,6 +83,49 @@ export default function App() {
     }
 
     void loadNurseCalls();
+
+    return () => {
+      ignore = true;
+      controller.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let ignore = false;
+
+    async function loadInquiries() {
+      setIsLoadingMemos(true);
+      setMemoLoadError(null);
+
+      try {
+        const inquiries = await getStaffInquiries({
+          signal: controller.signal,
+        });
+
+        if (ignore) {
+          return;
+        }
+
+        setMemos(inquiries.map(mapStaffInquiryToRoundMemo));
+      } catch (error) {
+        if (ignore) {
+          return;
+        }
+
+        console.warn(
+          '[ARMI Medical Web] Failed to load staff inquiries. Showing mock data.',
+          error,
+        );
+        setMemoLoadError('문의 목록을 불러오지 못해 임시 데이터를 표시합니다.');
+      } finally {
+        if (!ignore) {
+          setIsLoadingMemos(false);
+        }
+      }
+    }
+
+    void loadInquiries();
 
     return () => {
       ignore = true;

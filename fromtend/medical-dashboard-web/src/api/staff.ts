@@ -1,5 +1,6 @@
 import { apiClient } from './client';
 import type { RequestItem, RequestStatus, Priority } from '../types/request';
+import type { RoundMemo, InquiryStatus } from '../types/roundMemo';
 
 export type StaffNurseCallDto = {
   nurseCallId?: number;
@@ -30,6 +31,34 @@ type StaffNurseCallListResponse =
       content?: StaffNurseCallDto[];
     };
 
+export type StaffInquiryDto = {
+  patientInquiryId?: number;
+  inquiryId?: number;
+  inquiryStatus?: string;
+  patientId?: number;
+  patientName?: string;
+  roomCode?: string;
+  bedNumber?: string;
+  content?: string;
+  requestText?: string;
+  memoText?: string;
+  staffMemo?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  checkedAt?: string;
+  missionId?: number;
+  bedStationId?: number;
+  category?: string;
+  resolvedBy?: number;
+  resolvedAt?: string;
+};
+
+type StaffInquiryListResponse =
+  | StaffInquiryDto[]
+  | {
+      content?: StaffInquiryDto[];
+    };
+
 function mapNurseCallStatus(status?: string): RequestStatus {
   switch ((status ?? '').toUpperCase()) {
     case 'IN_PROGRESS':
@@ -54,6 +83,18 @@ function mapPriority(priority?: string): Priority {
   }
 }
 
+function mapInquiryStatus(status?: string): InquiryStatus {
+  switch ((status ?? '').toUpperCase()) {
+    case 'CHECKED':
+      return 'CHECKED';
+    case 'RESOLVED':
+      return 'RESOLVED';
+    case 'PENDING':
+    default:
+      return 'PENDING';
+  }
+}
+
 export function mapStaffNurseCallToRequest(
   dto: StaffNurseCallDto,
 ): RequestItem {
@@ -73,6 +114,30 @@ export function mapStaffNurseCallToRequest(
   };
 }
 
+export function mapStaffInquiryToRoundMemo(dto: StaffInquiryDto): RoundMemo {
+  const fallbackId =
+    dto.patientInquiryId ??
+    dto.inquiryId ??
+    Date.now();
+
+  return {
+    id: String(fallbackId),
+    missionId: dto.missionId,
+    patientId: dto.patientId,
+    patientName: dto.patientName ?? '환자 정보 없음',
+    bedStationId: dto.bedStationId,
+    roomCode: dto.roomCode ?? '-',
+    bedNumber: dto.bedNumber ?? '-',
+    content: dto.content ?? dto.requestText ?? '문의 내용 없음',
+    category: dto.category as RoundMemo['category'] | undefined,
+    inquiryStatus: mapInquiryStatus(dto.inquiryStatus),
+    createdAt: dto.createdAt ?? new Date().toISOString(),
+    resolvedBy: dto.resolvedBy,
+    resolvedAt: dto.resolvedAt ?? dto.checkedAt,
+    memoText: dto.memoText ?? dto.staffMemo ?? '',
+  };
+}
+
 export async function getStaffNurseCalls(params?: {
   status?: string;
   signal?: AbortSignal;
@@ -88,6 +153,35 @@ export async function getStaffNurseCalls(params?: {
     : '/api/v1/staff/nurse-calls';
 
   const data = await apiClient.get<StaffNurseCallListResponse>(path, {
+    signal: params?.signal,
+  });
+
+  if (Array.isArray(data)) {
+    return data;
+  }
+
+  if (data && typeof data === 'object' && Array.isArray(data.content)) {
+    return data.content;
+  }
+
+  return [];
+}
+
+export async function getStaffInquiries(params?: {
+  status?: string;
+  signal?: AbortSignal;
+}): Promise<StaffInquiryDto[]> {
+  const query = new URLSearchParams();
+
+  if (params?.status) {
+    query.set('status', params.status);
+  }
+
+  const path = query.size
+    ? `/api/v1/staff/inquiries?${query.toString()}`
+    : '/api/v1/staff/inquiries';
+
+  const data = await apiClient.get<StaffInquiryListResponse>(path, {
     signal: params?.signal,
   });
 
