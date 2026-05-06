@@ -2,12 +2,17 @@ package com.armi.project.domain.request.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.util.ReflectionTestUtils.setField;
+
+import java.util.Collection;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -61,6 +66,33 @@ class RequestServiceImplTest {
 		Request result = requestService.failRequest(request);
 
 		assertThat(result.getRequestStatus()).isEqualTo(RequestStatus.FAILED);
+	}
+
+	@Test
+	@DisplayName("active conversation request uses sessionId and conversation statuses")
+	void hasActiveConversationRequest_usesSessionIdAndConversationStatuses() {
+		when(requestRepository.existsBySessionIdAndRequestStatusIn(any(), any())).thenReturn(true);
+
+		boolean result = requestService.hasActiveConversationRequest(3001L);
+
+		ArgumentCaptor<Collection<RequestStatus>> captor = ArgumentCaptor.forClass(Collection.class);
+		assertThat(result).isTrue();
+		verify(requestRepository).existsBySessionIdAndRequestStatusIn(eq(3001L), captor.capture());
+		assertThat(captor.getValue()).containsExactlyInAnyOrder(
+			RequestStatus.RECEIVED,
+			RequestStatus.AI_PROCESSING
+		);
+	}
+
+	@Test
+	@DisplayName("deprecated hasActiveRequestByPatient still uses patientId")
+	void hasActiveRequestByPatient_usesPatientId() {
+		when(requestRepository.existsByPatientIdAndRequestStatusIn(any(), any())).thenReturn(true);
+
+		boolean result = requestService.hasActiveRequestByPatient(101L);
+
+		assertThat(result).isTrue();
+		verify(requestRepository).existsByPatientIdAndRequestStatusIn(eq(101L), any());
 	}
 
 	private Request createRequest(Long requestId) {

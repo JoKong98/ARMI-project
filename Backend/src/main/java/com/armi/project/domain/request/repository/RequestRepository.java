@@ -10,4 +10,6 @@ import com.armi.project.domain.request.entity.RequestStatus;
 public interface RequestRepository extends JpaRepository<Request, Long> {
 
 	boolean existsByPatientIdAndRequestStatusIn(Long patientId, Collection<RequestStatus> statuses);
+
+	boolean existsBySessionIdAndRequestStatusIn(Long sessionId, Collection<RequestStatus> statuses);
 }
