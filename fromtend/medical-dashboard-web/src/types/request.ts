@@ -18,7 +18,8 @@ export interface RequestItem {
   /** nurseCallId — 서버는 Long, 프론트는 string으로 처리 */
   id: string;
   robotId?: string;
-  missionId?: number;
+  missionId?: number | null;
+  missionStatus?: string | null;
   patientId?: number;
   patientName: string;
   bedStationId?: number;

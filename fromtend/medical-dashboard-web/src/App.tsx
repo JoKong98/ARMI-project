@@ -8,6 +8,7 @@ import RequestQueuePage from './features/request-queue/RequestQueuePage';
 import RoundMemoPage from './features/round-memo/RoundMemoPage';
 import LoginPage from './features/auth/LoginPage';
 import {
+  cancelMission,
   clearStoredAccessToken,
   emergencyStopRobot,
   getStaffInquiries,
@@ -50,6 +51,29 @@ function mapRoundMemoStatusToStaffInquiryStatus(
   return null;
 }
 
+function isCancelableMissionStatus(status?: string | null): boolean {
+  const upper = status?.toUpperCase();
+
+  return (
+    upper === 'RECEIVED' ||
+    upper === 'AI_PROCESSING' ||
+    upper === 'READY' ||
+    upper === 'IN_PROGRESS'
+  );
+}
+
+function canCancelRequest(request: RequestItem): boolean {
+  if (!request.missionId) {
+    return false;
+  }
+
+  if (request.missionStatus) {
+    return isCancelableMissionStatus(request.missionStatus);
+  }
+
+  return request.status === 'PENDING' || request.status === 'IN_PROGRESS';
+}
+
 export default function App() {
   const [isAuthenticated, setIsAuthenticated] = useState(() =>
     Boolean(getStoredAccessToken()),
@@ -66,6 +90,9 @@ export default function App() {
   const [, setMemoLoadError] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<'queue' | 'memo'>('queue');
+  const [cancelingRequestIds, setCancelingRequestIds] = useState<Set<string>>(
+    () => new Set(),
+  );
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -245,6 +272,58 @@ export default function App() {
     }
   };
 
+  const handleCancelMission = async (requestId: RequestItem['id']) => {
+    if (cancelingRequestIds.has(requestId)) {
+      return;
+    }
+
+    const target = requests.find((request) => request.id === requestId);
+
+    if (!target?.missionId) {
+      console.warn('[MISSION CANCEL] missionId is missing');
+      return;
+    }
+
+    if (!canCancelRequest(target)) {
+      console.warn('[MISSION CANCEL] request is not cancelable', target);
+      return;
+    }
+
+    setCancelingRequestIds((prev) => {
+      const next = new Set(prev);
+      next.add(requestId);
+      return next;
+    });
+
+    try {
+      const response = await cancelMission(
+        target.missionId,
+        '의료진이 요청을 취소함',
+      );
+
+      setRequests((prev) =>
+        prev.map((request) =>
+          request.id === requestId
+            ? {
+                ...request,
+                status: 'CANCELED',
+                missionStatus: response?.missionStatus ?? 'CANCELED',
+                resolvedAt: response?.canceledAt ?? new Date().toISOString(),
+              }
+            : request,
+        ),
+      );
+    } catch (error) {
+      console.warn('[MISSION CANCEL] failed', error);
+    } finally {
+      setCancelingRequestIds((prev) => {
+        const next = new Set(prev);
+        next.delete(requestId);
+        return next;
+      });
+    }
+  };
+
   const handleMemoCheck = async (id: string) => {
     const patientInquiryId = Number(id);
 
@@ -311,6 +390,8 @@ export default function App() {
             onRespond={handleRespond}
             onComplete={handleComplete}
             onEmergencyStopRobot={handleEmergencyStopRobot}
+            onCancelMission={handleCancelMission}
+            cancelingRequestIds={cancelingRequestIds}
           />
         ) : (
           <RoundMemoPage

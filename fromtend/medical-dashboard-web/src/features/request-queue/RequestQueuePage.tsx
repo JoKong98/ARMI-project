@@ -11,11 +11,14 @@ interface Props {
   onRespond: (id: string) => void;
   onComplete: (id: string, notes: string) => void;
   onEmergencyStopRobot: (robotId?: string) => void;
+  onCancelMission: (requestId: RequestItem['id']) => void | Promise<void>;
+  cancelingRequestIds: Set<RequestItem['id']>;
 }
 
 export default function RequestQueuePage({
   requests, activeFilter, selectedId,
   onFilterChange, onSelect, onRespond, onComplete, onEmergencyStopRobot,
+  onCancelMission, cancelingRequestIds,
 }: Props) {
   const selectedItem = requests.find(r => r.id === selectedId) ?? null;
 
@@ -40,6 +43,10 @@ export default function RequestQueuePage({
           onRespond={onRespond}
           onComplete={onComplete}
           onEmergencyStopRobot={onEmergencyStopRobot}
+          onCancelMission={onCancelMission}
+          isCancelingMission={
+            selectedItem ? cancelingRequestIds.has(selectedItem.id) : false
+          }
         />
       </div>
     </div>

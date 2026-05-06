@@ -6,6 +6,7 @@ export type StaffNurseCallDto = {
   nurseCallId?: number;
   robotId?: string;
   nurseCallStatus?: string;
+  missionStatus?: string;
   priority?: string;
   patientId?: number;
   patientName?: string;
@@ -25,6 +26,20 @@ export type NurseCallStatus =
   | 'IN_PROGRESS'
   | 'RESOLVED'
   | 'CANCELED';
+
+export type CancelMissionRequest = {
+  cancelReason: string;
+};
+
+export type CancelMissionResponse = {
+  missionId: number;
+  requestId?: number | null;
+  sessionId?: number | null;
+  tabletId?: string | null;
+  previousStatus?: string | null;
+  missionStatus: string;
+  canceledAt?: string | null;
+};
 
 type StaffNurseCallListResponse =
   | StaffNurseCallDto[]
@@ -106,7 +121,8 @@ export function mapStaffNurseCallToRequest(
   return {
     id: String(dto.nurseCallId ?? crypto.randomUUID()),
     robotId: dto.robotId,
-    missionId: dto.missionId,
+    missionId: dto.missionId ?? null,
+    missionStatus: dto.missionStatus ?? null,
     patientId: dto.patientId,
     patientName: dto.patientName ?? '환자 정보 없음',
     roomCode: dto.roomCode ?? '-',
@@ -217,6 +233,18 @@ export async function updateStaffInquiryStatus(
   return apiClient.patch<StaffInquiryDto | null>(
     `/api/v1/staff/inquiries/${patientInquiryId}/status`,
     { inquiryStatus },
+  );
+}
+
+export async function cancelMission(
+  missionId: number,
+  cancelReason = '의료진이 요청을 취소함',
+): Promise<CancelMissionResponse | null> {
+  return apiClient.post<CancelMissionResponse | null>(
+    `/api/v1/missions/${missionId}/cancel`,
+    {
+      cancelReason,
+    } satisfies CancelMissionRequest,
   );
 }
 
