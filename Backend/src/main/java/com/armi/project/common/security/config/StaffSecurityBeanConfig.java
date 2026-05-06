@@ -5,12 +5,13 @@ import com.armi.project.common.security.blacklist.StaffTokenBlacklistStore;
 import com.armi.project.common.security.refresh.RedisStaffRefreshTokenStore;
 import com.armi.project.common.security.refresh.StaffRefreshTokenStore;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
+import org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration;
 import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
-@Configuration
+@AutoConfiguration(after = RedisAutoConfiguration.class)
 public class StaffSecurityBeanConfig {
 
 	@Bean
