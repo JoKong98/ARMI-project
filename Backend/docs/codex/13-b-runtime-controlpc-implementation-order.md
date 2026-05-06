@@ -1,6 +1,6 @@
 # B Runtime / Control PC Implementation Order
 
-최종 업데이트: 2026-05-04
+최종 업데이트: 2026-05-06
 
 ## Purpose
 
@@ -23,45 +23,64 @@ Backend/docs/codex/12-b-runtime-controlpc-check.md
 - Redis dependency와 dev 설정은 이미 존재한다.
 - WebSocket dependency와 STOMP CONNECT JWT interceptor는 이미 존재한다.
 - Agent actionPlan Router/Executor 구조는 이미 존재한다.
-- `RobotControlActionExecutor`는 `INVOKE_CONTROL_PC` action placeholder로 이미 존재한다.
+- `RobotControlActionExecutor`는 `INVOKE_CONTROL_PC` action을 받아 `RobotControlDispatchService`를 통해 `ControlPcClient`를 호출한다.
 - `controlpc.client.ControlPcClient`, `FakeControlPcClient`, Control PC command/result DTO는 이미 존재한다.
-- `realtime`, gRPC/protobuf 설정은 아직 없다.
+- `realtime` package와 `RealtimePublisher` interface는 존재하지만 구현체는 없다.
+- gRPC/protobuf 설정은 아직 없다.
 - `common.runtime.redis` Redis store 구현체는 추가되었다.
+- `common.websocket.publisher.*` 기반 WebSocket 발행 유틸은 구현되었다.
+- staff nurse-call/inquiry 전용 publisher 클래스는 없지만 `WebSocketEventPublisher`가 staff topic 발행 메서드를 제공한다.
 
 ## Implementation Order
 
 ```text
 1. [완료] [BE - Chore] Control PC Client 기본 구조 및 Fake 구현
 
-2. [신규] [BE - Feat] RobotControlActionExecutor ControlPcClient 연동
-3. [신규] [BE - Feat] Redis Robot Runtime Status 기준 정의 및 active mission 조회 구현
+2. [완료] [BE - Feat] RobotControlActionExecutor ControlPcClient 연동
+3. [완료] [BE - Feat] Redis Robot Runtime Status 기준 정의 및 active mission 조회 구현
 
-4. S14P31A208-275 [BE - Feat] WebSocket 이벤트 DTO/Enum 정의
-5. S14P31A208-276 [BE - Feat] WebSocket Publisher 공통 컴포넌트 구현
-6. S14P31A208-274 [BE - Feat] WebSocket STOMP 연결 및 Broker 설정 구현
+4. [완료] S14P31A208-275 [BE - Feat] WebSocket 이벤트 DTO/Enum 정의
+5. [완료] S14P31A208-276 [BE - Feat] WebSocket Publisher 공통 컴포넌트 구현
+6. [완료] S14P31A208-274 [BE - Feat] WebSocket STOMP 연결 및 Broker 설정 구현
 
 7. [완료] [BE - Feat] Redis Runtime State Store 구현
 
-8. S14P31A208-277 [BE - Feat] 태블릿 채널 발행 유틸 구현
-9. S14P31A208-278 [BE - Feat] 미션 채널 발행 유틸 구현
-10. S14P31A208-279 [BE - Feat] 의료진 호출 채널 발행 유틸 구현
-11. S14P31A208-280 [BE - Feat] 의료진 문의 채널 발행 유틸 구현
+8. [완료] S14P31A208-277 [BE - Feat] 태블릿 채널 발행 유틸 구현
+9. [완료] S14P31A208-278 [BE - Feat] 미션 채널 발행 유틸 구현
+10. [부분] S14P31A208-279 [BE - Feat] 의료진 호출 채널 발행 유틸 구현
+11. [부분] S14P31A208-280 [BE - Feat] 의료진 문의 채널 발행 유틸 구현
 
 12. S14P31A208-263 [BE - Chore] Control PC gRPC Proto 및 Stub 설정
 13. S14P31A208-264 [BE - Feat] Control PC Health 연동 구현
-14. S14P31A208-265 [BE - Feat] 로봇 작업 SubmitTask 연동 구현
+14. [Fake 기반 완료 / real gRPC 예정] S14P31A208-265 [BE - Feat] 로봇 작업 SubmitTask 연동 구현
 
 15. S14P31A208-267 [BE - Feat] 로봇 상태 StreamTaskEvents 수신 처리 구현
 16. S14P31A208-268 [BE - Feat] Control PC 이벤트 기반 MissionState Redis 갱신 구현
 17. S14P31A208-270 [BE - Feat] Control PC 이벤트 기반 미션 WebSocket 발행 연동
 
-18. S14P31A208-271 [BE - Feat] Control PC EmergencyStop 연동 구현
-19. S14P31A208-272 [BE - Feat] RobotActionLog 저장 구현
+18. [Fake 기반 완료 / real gRPC 예정] S14P31A208-271 [BE - Feat] Control PC EmergencyStop 연동 구현
+19. [부분] S14P31A208-272 [BE - Feat] RobotActionLog 저장 구현
 20. S14P31A208-273 [BE - Feat] 로봇 실패/하드웨어 오류 처리 구현
 
 21. S14P31A208-257 [BE - Feat] 간호사 호출 Runtime/WebSocket 상태 반영 구현
 22. S14P31A208-262 [BE - Feat] 의료진 문의 WebSocket 상태 반영 구현
 ```
+
+의료진 호출/문의 채널은 staff 전용 publisher 클래스가 구현된 상태가 아니다. 현재는 `WebSocketEventPublisher`의
+`publishToStaffNurseCalls(...)`, `publishToStaffInquiries(...)`로 destination 발행이 가능하다. 도메인 흐름 연결과
+전용 publisher 추가 여부는 후속 작업에서 결정한다.
+
+## Current Scope Split
+
+| 구분 | 현재 가능한 범위 | real gRPC 전 추가 필요 |
+| --- | --- | --- |
+| SubmitTask | FakeControlPcClient 기반 `PICK_AND_DELIVER`, `RETURN_HOME` 호출 가능 | proto/stub, real gRPC client, Health 선검증 |
+| EmergencyStop | FakeControlPcClient 기반 별도 `emergencyStop(...)` 호출 가능. active mission 조회와 Mission `CANCELED` 처리 구현 | 최종 gRPC에서 별도 RPC인지 `SubmitTask.task_type=EMERGENCY_STOP`인지 확정 |
+| Runtime Store | Redis mission/tablet/nurse-call/robot store 구현 | Control PC stream event 기반 갱신 |
+| WebSocket Publisher | STOMP config, 공통 publisher, tablet/mission publisher 구현 | 도메인 흐름 연결, RealtimePublisher adapter |
+| Staff WebSocket | 공통 publisher가 staff topic destination 발행 지원 | staff 전용 publisher 클래스 추가 여부 결정, nurse-call/inquiry flow 연결 |
+| RobotActionLog | dispatch 요청/응답 기반 저장 구현 | stream 기반 terminal/hardware/progress 로그 저장 |
+| StreamTaskEvents | DTO/mapper 단위 구현 | 수신 루프, Redis 갱신, WebSocket 발행 |
 
 ## Emergency Stop Development Plan
 
@@ -219,7 +238,7 @@ WebSocket broker 설정보다 event DTO/Enum과 publisher contract를 먼저 정
 
 - 어떤 이벤트를 보낼지 먼저 고정해야 topic과 payload가 흔들리지 않는다.
 - Facade/Service가 `SimpMessagingTemplate`에 직접 의존하지 않게 만들 수 있다.
-- `LoggingRealtimePublisher` fake로 발행 흐름을 먼저 검증할 수 있다.
+- `RealtimePublisher`를 유지할 경우 `WebSocketRealtimePublisher` adapter로 도메인 흐름과 기존 `common.websocket.publisher.*`를 연결한다.
 
 ### 3. Redis store before real publishing utilities
 
@@ -248,7 +267,7 @@ src/main/java/com/armi/project/controlpc/client/ControlPcClient.java
 src/main/java/com/armi/project/controlpc/client/FakeControlPcClient.java
 src/main/java/com/armi/project/realtime/event
 src/main/java/com/armi/project/realtime/publisher/RealtimePublisher.java
-src/main/java/com/armi/project/realtime/publisher/LoggingRealtimePublisher.java
+src/main/java/com/armi/project/realtime/publisher/WebSocketRealtimePublisher.java
 ```
 
 Redis 구현 권장 위치:

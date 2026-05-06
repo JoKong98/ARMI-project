@@ -1,6 +1,6 @@
 # Code Map
 
-최종 업데이트: 2026-05-04
+최종 업데이트: 2026-05-06
 
 ## Purpose
 
@@ -162,6 +162,31 @@ src/main/java/com/armi/project
 | `publisher/MissionWebSocketPublisher` | `/topic/missions/{missionId}` 채널 전용 WebSocket event publisher |
 | `publisher/SimpWebSocketEventPublisher` | 기존 이름 호출 호환용 subclass. Spring bean으로 등록하지 않음 |
 
+주의:
+
+- staff 전용 publisher 클래스는 아직 없다.
+- `StaffNurseCallWebSocketPublisher`, `StaffInquiryWebSocketPublisher`는 존재하지 않는다.
+- 대신 `WebSocketEventPublisher`가 `publishToStaffNurseCalls(...)`, `publishToStaffInquiries(...)`로 staff destination 발행을 지원한다.
+- 도메인 흐름 연결과 staff 전용 publisher 추가 여부는 후속 작업에서 결정한다.
+
+### `realtime`
+
+| 파일 | 역할 |
+| --- | --- |
+| `event/TabletEvent` | 도메인 계층용 태블릿 실시간 이벤트 record |
+| `event/MissionEvent` | 도메인 계층용 미션 실시간 이벤트 record |
+| `event/NurseCallEvent` | 도메인 계층용 간호사 호출 실시간 이벤트 record. 현재 필드 없음 |
+| `event/InquiryEvent` | 도메인 계층용 문의 실시간 이벤트 record. 현재 필드 없음 |
+| `publisher/RealtimePublisher` | 도메인/facade/service가 바라보는 실시간 발행 추상 인터페이스 |
+| 추가 예정: `publisher/WebSocketRealtimePublisher` | `RealtimePublisher` 구현체. 도메인 이벤트를 WebSocket event type/payload로 변환하고 `common.websocket.publisher.*`에 위임 |
+
+현재 상태:
+
+- `RealtimePublisher` 구현체는 없다.
+- `implements RealtimePublisher` 검색 결과도 없다.
+- `MissionCancelFacade`가 `ObjectProvider<RealtimePublisher>`로 optional 주입 중이므로 Bean이 없으면 취소 이벤트 발행은 런타임에서 no-op 가능성이 있다.
+- 실제 STOMP 발행 클래스는 `common.websocket.publisher.*`에 있으므로, 두 계층을 연결하는 adapter가 필요하다.
+
 ## Control PC Package Map
 
 | Package/File | 역할 |
@@ -211,7 +236,7 @@ Agent DTO:
 - `AgentPlanClient`, `AgentHealthClient`는 Backend Controller가 아니다. Backend가 FastAPI Agent를 호출하는 outbound client다.
 - Agent Tool API만 Backend가 제공하는 internal API다.
 - ActionPlan Router/Executor는 `agent.service` 아래에 있다.
-- `INVOKE_CONTROL_PC` executor는 존재하지만 현재는 payload 검증 후 실패 결과를 반환하는 연결 지점이다.
+- `INVOKE_CONTROL_PC` executor는 `RobotControlDispatchService`를 통해 `ControlPcClient` contract를 호출한다. local/dev/test에서는 `FakeControlPcClient`가 주입된다.
 
 ## Domain Code Map
 
@@ -745,19 +770,24 @@ StaffPatientInquiryController
 | Facade | `TabletRequestFacadeTest`, `MissionStateFacadeTest`, `SessionMessagesFacadeTest`, `NurseCallFacadeTest`, `StaffNurseCallFacadeTest`, `StaffPatientInquiryFacadeTest` |
 | Controller | `TabletAuthControllerTest`, `TabletVoiceRegistrationControllerTest` |
 | WebSocket | `WebSocketConnectionTest`, `WebSocketDestinationsTest`, `SimpWebSocketEventPublisherTest`, `WebSocketEventPublisherTest`, `TabletWebSocketPublisherTest`, `MissionWebSocketPublisherTest` |
-| Control PC | `FakeControlPcClientTest`, `ControlPcMissionWebSocketMapperTest` |
+| Control PC | `FakeControlPcClientTest`, `ControlPcMissionWebSocketMapperTest`, `RobotControlDispatchServiceTest` |
+| Redis Runtime | `RedisMissionRuntimeStateStoreTest`, `RedisTabletRuntimeStateStoreTest`, `RedisNurseCallRuntimeStateStoreTest`, `RedisRobotRuntimeStateStoreTest` |
 
 ## Known Gaps
 
 아직 없는 구조:
 
-- Redis runtime store implementation
 - gRPC/protobuf dependency
 - Real gRPC Control PC client implementation
 - Control PC stream event receiver
-- RobotActionLog service
+- Control PC event 기반 MissionState Redis 갱신
+- Control PC event 기반 mission WebSocket 발행
+- StreamTaskEvents 기반 최종 결과/하드웨어 오류/진행 이벤트 RobotActionLog 저장
+- `RealtimePublisher` 구현체와 `WebSocketRealtimePublisher` adapter
 - `GET /api/v1/requests/{requestId}`
 - 환자 요청 생성 이후 Redis runtime 갱신과 WebSocket 발행
+- Agent `responseText`의 ChatMessage 저장
+- staff nurse-call/inquiry 전용 publisher 클래스. 현재는 공통 `WebSocketEventPublisher`의 staff topic 메서드만 존재
 - Staff 로그인/API flow
 
 ## Duplicate Prevention Rules
