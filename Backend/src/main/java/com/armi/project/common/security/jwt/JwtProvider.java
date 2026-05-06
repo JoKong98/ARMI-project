@@ -14,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.UUID;
 
 @Component
 @RequiredArgsConstructor
@@ -37,8 +38,13 @@ public class JwtProvider {
 		claims.put("staffId", staffId);
 		claims.put("loginId", loginId);
 		claims.put("staffRole", staffRole);
+		claims.put("jti", UUID.randomUUID().toString());
 
 		return issueToken(loginId, claims, jwtProperties.staffExpirationSeconds());
+	}
+
+	public long getStaffExpirationSeconds() {
+		return jwtProperties.staffExpirationSeconds();
 	}
 
 	public JwtClaims validateToken(String token) {

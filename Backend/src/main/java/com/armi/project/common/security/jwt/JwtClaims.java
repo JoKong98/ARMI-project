@@ -23,4 +23,8 @@ public record JwtClaims(
 		}
 		return null;
 	}
+
+	public String getJti() {
+		return getStringClaim("jti");
+	}
 }
