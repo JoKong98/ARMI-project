@@ -6,7 +6,10 @@ import sys
 from datetime import UTC, datetime
 from typing import Any
 
-os.environ.setdefault("USE_MOCK_CLIENTS", "true")
+os.environ["LLM_PROVIDER"] = "mock"
+os.environ["USE_MOCK_CLIENTS"] = "true"
+os.environ["WEB_SEARCH_PROVIDER"] = "mock"
+os.environ["INFO_ANSWER_POLISH_ENABLED"] = "true"
 
 if sys.platform == "win32":
     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())

@@ -2150,6 +2150,31 @@ class GraphNodes:
         llm_latency = 0
         llm_update: dict[str, int] = {}
 
+        if not self.dependencies.settings.info_answer_polish_enabled:
+            response_text = self._limit_sentences(
+                self._safe_response_text(response_text, fallback_response_text),
+                max_sentences=2,
+            )
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    "response_text": response_text,
+                    "agent_state": agent_state,
+                    "response_model_used": None,
+                    "response_generation_mode": RESPONSE_MODE_DETERMINISTIC,
+                    "response_model_elapsed_ms": 0,
+                    "response_timeout_fallback_used": False,
+                    "latency": {
+                        "finalAnswerLlmMs": 0,
+                        "infoFinalAnswerLlmMs": 0,
+                        "responseModelElapsedMs": 0,
+                    },
+                },
+                "finalAnswerLlmMs",
+                node_start,
+            )
+
         try:
             llm_start = time.perf_counter()
             polished_text = self._call_async_with_timeout(
