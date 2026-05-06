@@ -11,6 +11,7 @@ import '../features/voice/armi_wake_word_engine.dart';
 import '../features/voice/armi_voice_engine.dart';
 import '../features/voice/mock_wake_word_engine.dart';
 import '../features/voice/native_android_voice_engine.dart';
+import '../screens/widgets/armi_conversation_sheet.dart';
 import '../theme/armi_colors.dart';
 import '../widgets/armi_avatar_webview.dart';
 import '../widgets/armi_hud_background.dart';
@@ -20,6 +21,8 @@ import '../widgets/armi_hud_background.dart';
 // ────────────────────────────────────────────────────────────────────────────
 
 enum _PanelMode { actions, voice, quickConfirm, directInput, emergency }
+
+enum _ConversationPanelState { collapsed, expanded }
 
 class _QuickAction {
   const _QuickAction({
@@ -99,6 +102,8 @@ class _PatientTesseractHomeScreenState
       GlobalKey<ArmiAvatarWebViewState>();
   final TextEditingController _textController = TextEditingController();
   final FocusNode _textFocusNode = FocusNode();
+  final DraggableScrollableController _conversationSheetController =
+      DraggableScrollableController();
 
   late final AnimationController _hudController;
 
@@ -154,6 +159,11 @@ class _PatientTesseractHomeScreenState
   String _statusSubtitle = '필요한 항목을 선택하거나 말씀해 주세요.';
   bool _isBusy = false;
   bool _isWakeWordHandling = false;
+  bool _isConversationMode = false;
+  bool _isEnteringConversationMode = false;
+  _ConversationPanelState _conversationPanelState =
+      _ConversationPanelState.collapsed;
+  final List<ArmiConversationMessage> _conversationMessages = [];
 
   // ── Lifecycle ──────────────────────────────────────────────────────────────
   @override
@@ -283,6 +293,116 @@ class _PatientTesseractHomeScreenState
     );
   }
 
+  Future<void> _enterConversationMode({bool animated = true}) async {
+    if (_isConversationMode || _isEnteringConversationMode) {
+      return;
+    }
+
+    _isEnteringConversationMode = true;
+    if (mounted) {
+      setState(() {
+        _isConversationMode = true;
+      });
+    }
+
+    if (animated) {
+      await Future<void>.delayed(const Duration(milliseconds: 220));
+    }
+
+    _isEnteringConversationMode = false;
+  }
+
+  Future<void> _exitConversationMode({bool animated = true}) async {
+    _textFocusNode.unfocus();
+
+    if (_conversationSheetController.isAttached) {
+      await _conversationSheetController.animateTo(
+        0.26,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+      );
+    }
+
+    if (mounted) {
+      setState(() {
+        _isConversationMode = false;
+        _conversationPanelState = _ConversationPanelState.collapsed;
+      });
+    }
+
+    if (animated) {
+      await Future<void>.delayed(const Duration(milliseconds: 220));
+    }
+
+    await _resetHome();
+  }
+
+  Future<void> _handleVoiceRequestPressed() async {
+    await _enterConversationMode();
+    await _startVoiceFlow();
+  }
+
+  Future<void> _handleWakeWordTriggered({
+    String? wakeWordPromptTitle,
+    String? wakeWordPromptSubtitle,
+  }) async {
+    await _enterConversationMode();
+    await _startVoiceFlow(
+      wakeWordPromptTitle: wakeWordPromptTitle ?? '네, 듣고 있어요.',
+      wakeWordPromptSubtitle:
+          wakeWordPromptSubtitle ?? '필요한 것을 말씀해 주세요.',
+    );
+  }
+
+  Future<void> _handleDirectInputPressed() async {
+    await _enterConversationMode();
+    await _openDirectInput();
+  }
+
+  void _onConversationSheetDragChanged(double extent) {
+    final nextState = extent >= 0.5
+        ? _ConversationPanelState.expanded
+        : _ConversationPanelState.collapsed;
+
+    if (_conversationPanelState == nextState || !mounted) {
+      return;
+    }
+
+    setState(() {
+      _conversationPanelState = nextState;
+    });
+  }
+
+  void _appendConversationMessage({
+    required bool isUser,
+    required String text,
+  }) {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) {
+      return;
+    }
+
+    final last = _conversationMessages.isEmpty
+        ? null
+        : _conversationMessages.last;
+    if (last != null && last.text == trimmed && last.isUser == isUser) {
+      return;
+    }
+
+    _conversationMessages.add(
+      ArmiConversationMessage(
+        id: DateTime.now().microsecondsSinceEpoch.toString(),
+        text: trimmed,
+        isUser: isUser,
+        createdAt: DateTime.now(),
+      ),
+    );
+
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
   Future<void> _initializeWakeWord() async {
     try {
       await _wakeWordEngine.initialize();
@@ -318,7 +438,7 @@ class _PatientTesseractHomeScreenState
     debugPrint('[ARMI WakeWord] detected');
 
     try {
-      await _startVoiceFlow(
+      await _handleWakeWordTriggered(
         wakeWordPromptTitle: '네, 듣고 있어요.',
         wakeWordPromptSubtitle: '필요한 것을 말씀해 주세요.',
       );
@@ -363,6 +483,10 @@ class _PatientTesseractHomeScreenState
       );
 
       if (recognizedText == null || recognizedText.trim().isEmpty) {
+        _appendConversationMessage(
+          isUser: false,
+          text: '잘 듣지 못했어요. 다시 한 번 말씀해 주세요.',
+        );
         await _switchState(
           avatarState: ArmiAvatarState.confused,
           title: '음성을 이해하지 못했어요.',
@@ -373,6 +497,10 @@ class _PatientTesseractHomeScreenState
       }
 
       debugPrint('[VOICE REQUEST] recognized=$recognizedText');
+      _appendConversationMessage(
+        isUser: true,
+        text: recognizedText.trim(),
+      );
       await _handleRequestFlow(
         inputType: 'VOICE',
         utterance: recognizedText.trim(),
@@ -390,7 +518,7 @@ class _PatientTesseractHomeScreenState
 
   Future<void> _openAction(_QuickAction action) async {
     if (action.apiCode == 'TEXT') {
-      await _openDirectInput();
+      await _handleDirectInputPressed();
       return;
     }
     _selectedAction = action;
@@ -424,6 +552,13 @@ class _PatientTesseractHomeScreenState
 
   Future<void> _openDirectInput() async {
     _textController.clear();
+    if (_conversationSheetController.isAttached) {
+      await _conversationSheetController.animateTo(
+        0.34,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+      );
+    }
     await _switchState(
       avatarState: ArmiAvatarState.idle,
       title: '직접 입력',
@@ -451,6 +586,10 @@ class _PatientTesseractHomeScreenState
         text.contains('날씨') || text.contains('뉴스') || text.contains('정보');
     _isBusy = true;
     try {
+      _appendConversationMessage(
+        isUser: true,
+        text: text,
+      );
       await _handleRequestFlow(
         inputType: 'TEXT',
         utterance: text,
@@ -544,6 +683,10 @@ class _PatientTesseractHomeScreenState
       title: thinkingTitle,
       subtitle: thinkingSubtitle,
     );
+    _appendConversationMessage(
+      isUser: false,
+      text: '$thinkingTitle $thinkingSubtitle',
+    );
 
     try {
       final created = await _repository.createPatientRequest(
@@ -555,6 +698,10 @@ class _PatientTesseractHomeScreenState
         ),
       );
       debugPrint('[UI FLOW] request created only, not completed');
+      _appendConversationMessage(
+        isUser: false,
+        text: '요청을 접수했어요. 처리 상태를 확인하고 있어요.',
+      );
 
       await _switchState(
         avatarState: ArmiAvatarState.confirm,
@@ -567,6 +714,10 @@ class _PatientTesseractHomeScreenState
 
       if (_isCompletedStatus(status.requestStatus)) {
         debugPrint('[UI FLOW] completed status confirmed');
+        _appendConversationMessage(
+          isUser: false,
+          text: '요청이 완료됐어요.',
+        );
         await _switchState(
           avatarState: ArmiAvatarState.confirm,
           title: '요청이 완료됐어요.',
@@ -577,6 +728,10 @@ class _PatientTesseractHomeScreenState
 
       if (_isFailedStatus(status.requestStatus)) {
         debugPrint('[UI FLOW] failed status confirmed');
+        _appendConversationMessage(
+          isUser: false,
+          text: '요청을 처리하지 못했어요. 다시 한 번 요청해 주세요.',
+        );
         await _switchState(
           avatarState: ArmiAvatarState.confused,
           title: '요청을 처리하지 못했어요.',
@@ -594,6 +749,10 @@ class _PatientTesseractHomeScreenState
         if (_isCompletedStatus(mission.missionStatus) ||
             _isCompletedStatus(mission.taskStatus)) {
           debugPrint('[UI FLOW] completed status confirmed');
+          _appendConversationMessage(
+            isUser: false,
+            text: '요청이 완료됐어요.',
+          );
           await _switchState(
             avatarState: ArmiAvatarState.confirm,
             title: '요청이 완료됐어요.',
@@ -605,6 +764,10 @@ class _PatientTesseractHomeScreenState
         if (_isFailedStatus(mission.missionStatus) ||
             _isFailedStatus(mission.taskStatus)) {
           debugPrint('[UI FLOW] failed status confirmed');
+          _appendConversationMessage(
+            isUser: false,
+            text: '요청을 처리하지 못했어요. 다시 한 번 요청해 주세요.',
+          );
           await _switchState(
             avatarState: ArmiAvatarState.confused,
             title: '요청을 처리하지 못했어요.',
@@ -1020,7 +1183,7 @@ class _PatientTesseractHomeScreenState
             height: buttonHeight,
             width: double.infinity,
             child: OutlinedButton.icon(
-              onPressed: _startVoiceFlow,
+              onPressed: _handleVoiceRequestPressed,
               icon: Icon(Icons.mic_rounded, size: buttonTextSize + 2),
               label: Text(
                 '음성으로 요청',
@@ -1437,6 +1600,24 @@ class _PatientTesseractHomeScreenState
             // ── Connection pill height ───────────────────────────────────────
             final connectionPillHeight =
                 (contentHeight * 0.055).clamp(38.0, 46.0);
+            final stageOffset = _isConversationMode
+                ? const Offset(-0.24, 0)
+                : Offset.zero;
+            final foregroundOffset = _isConversationMode
+                ? const Offset(-0.20, 0)
+                : Offset.zero;
+            final cardOffset = _isConversationMode
+                ? const Offset(-1.35, 0)
+                : Offset.zero;
+            final railOpacity = _isConversationMode ? 0.82 : 1.0;
+            final cardOpacity = 1.0;
+            final cardScale = _isConversationMode ? 0.98 : 1.0;
+            final conversationAvatarLeft =
+                contentWidth * 0.5 - avatarSize / 2;
+            final conversationAvatarTop =
+                contentHeight * 0.46 - avatarSize / 2;
+            final showDirectInputComposer =
+                _panelMode == _PanelMode.directInput;
 
             return Padding(
               padding: EdgeInsets.fromLTRB(hPad, vPad, hPad, vPad),
@@ -1459,21 +1640,26 @@ class _PatientTesseractHomeScreenState
                       // ── 1. Full-screen HUD background ───────────────────
                       // ArmiHudBackground 자체 애니메이션; accent + ring 중심만 전달
                       Positioned.fill(
-                        child: ArmiHudBackground(
-                          accent: accent,
-                          animationValue: _hudController.value,
-                          centerXFactor: hudCxf,
+                        child: AnimatedSlide(
+                          duration: const Duration(milliseconds: 340),
+                          curve: Curves.easeOutCubic,
+                          offset: stageOffset,
+                          child: ArmiHudBackground(
+                            accent: accent,
+                            animationValue: _hudController.value,
+                            centerXFactor: _isConversationMode ? 0.74 : hudCxf,
                           // x 양수 → 배경 이미지 오른쪽, y 양수 → 아래
                           // backgroundOffset:
                           // - x: contentWidth 비율 기반. 양수면 배경/HUD 이미지가 오른쪽으로 이동
                           // - y: contentHeight 비율 기반. 양수면 아래로 이동
                           // - 하드코딩 290px 대신 태블릿 크기에 맞는 적응형 값 사용
-                          backgroundOffset: Offset(
-                            contentWidth * 0.02,
-                            contentHeight * 0.015,
-                          ),
+                            backgroundOffset: Offset(
+                              contentWidth * 0.24,
+                              contentHeight * 0.08,
+                            ),
                           // backgroundScale: 배경 이미지 확대율
-                          backgroundScale: 1.10,
+                            backgroundScale: 1.35,
+                          ),
                         ),
                       ),
 
@@ -1490,10 +1676,10 @@ class _PatientTesseractHomeScreenState
                                 begin: Alignment.topLeft,
                                 end: Alignment.centerRight,
                                 colors: [
-                                  Color(0x99D7E9FF), // left: visible soft blue
-                                  Color(0x70C5DCFF), // left-mid: blue ambience
-                                  Color(0x38DCEBFF), // mid: fade
-                                  Color(0x12F3F9FF), // center: almost gone
+                                  Colors.transparent,
+                                  Colors.transparent,
+                                  Colors.transparent,
+                                  Colors.transparent,
                                   Colors.transparent,
                                 ],
                                 stops: [0.0, 0.18, 0.34, 0.48, 0.62],
@@ -1517,9 +1703,9 @@ class _PatientTesseractHomeScreenState
                                 center: Alignment(-0.72, -0.10),
                                 radius: 1.05,
                                 colors: [
-                                  Color(0x88BFD9FF),
-                                  Color(0x44D7E9FF),
-                                  Color(0x12F1F7FF),
+                                  Colors.transparent,
+                                  Colors.transparent,
+                                  Colors.transparent,
                                   Colors.transparent,
                                 ],
                                 stops: [0.0, 0.34, 0.62, 1.0],
@@ -1530,9 +1716,15 @@ class _PatientTesseractHomeScreenState
                       ),
 
                       // ── 3. Tesseract avatar — fixed, never moves ─────────
-                      Positioned(
-                        left: avatarLeft,
-                        top: avatarTop,
+                      AnimatedPositioned(
+                        duration: const Duration(milliseconds: 340),
+                        curve: Curves.easeOutCubic,
+                        left: _isConversationMode
+                            ? conversationAvatarLeft
+                            : avatarLeft,
+                        top: _isConversationMode
+                            ? conversationAvatarTop
+                            : avatarTop,
                         width: avatarSize,
                         height: avatarSize,
                         child: ArmiAvatarWebView(
@@ -1548,11 +1740,20 @@ class _PatientTesseractHomeScreenState
                         top: railTop,
                         width: railWidth,
                         height: railHeight,
-                        child: _leftNavigationRail(
-                          railWidth: railWidth,
-                          railHeight: railHeight,
-                          iconBtnSize: iconBtnSize,
-                          accent: accent,
+                        child: AnimatedSlide(
+                          duration: const Duration(milliseconds: 340),
+                          curve: Curves.easeOutCubic,
+                          offset: foregroundOffset,
+                          child: AnimatedOpacity(
+                            duration: const Duration(milliseconds: 260),
+                            opacity: railOpacity,
+                            child: _leftNavigationRail(
+                              railWidth: railWidth,
+                              railHeight: railHeight,
+                              iconBtnSize: iconBtnSize,
+                              accent: accent,
+                            ),
+                          ),
                         ),
                       ),
 
@@ -1563,13 +1764,27 @@ class _PatientTesseractHomeScreenState
                         top: leftPanelTop,
                         width: leftPanelWidth,
                         height: leftPanelHeight,
-                        child: _buildLeftPanel(
-                          titleSize: titleSize,
-                          bodySize: bodySize,
-                          labelSize: labelSize,
-                          buttonTextSize: buttonTextSize,
-                          buttonHeight: buttonHeight,
-                          accent: accent,
+                        child: AnimatedSlide(
+                          duration: const Duration(milliseconds: 340),
+                          curve: Curves.easeOutCubic,
+                          offset: cardOffset,
+                          child: AnimatedScale(
+                            duration: const Duration(milliseconds: 340),
+                            curve: Curves.easeOutCubic,
+                            scale: cardScale,
+                            child: AnimatedOpacity(
+                              duration: const Duration(milliseconds: 260),
+                              opacity: cardOpacity,
+                              child: _buildLeftPanel(
+                                titleSize: titleSize,
+                                bodySize: bodySize,
+                                labelSize: labelSize,
+                                buttonTextSize: buttonTextSize,
+                                buttonHeight: buttonHeight,
+                                accent: accent,
+                              ),
+                            ),
+                          ),
                         ),
                       ),
 
@@ -1579,9 +1794,14 @@ class _PatientTesseractHomeScreenState
                         // 연결됨은 로고 아래가 아니라 오른쪽에 Row로 배치됨
                         left: 28,
                         top: 26,
-                        child: _HeaderLeft(
-                          logoSize: logoSize,
-                          pillHeight: connectionPillHeight,
+                        child: AnimatedSlide(
+                          duration: const Duration(milliseconds: 340),
+                          curve: Curves.easeOutCubic,
+                          offset: foregroundOffset,
+                          child: _HeaderLeft(
+                            logoSize: logoSize,
+                            pillHeight: connectionPillHeight,
+                          ),
                         ),
                       ),
 
@@ -1596,6 +1816,23 @@ class _PatientTesseractHomeScreenState
                           textSize: buttonTextSize,
                         ),
                       ),
+                      if (_isConversationMode)
+                        ArmiConversationSheet(
+                          controller: _conversationSheetController,
+                          messages: _conversationMessages,
+                          onClose: _isBusy
+                              ? () {}
+                              : () {
+                                  unawaited(_exitConversationMode());
+                                },
+                          onExtentChanged: _onConversationSheetDragChanged,
+                          showDirectInputComposer: showDirectInputComposer,
+                          inputController: _textController,
+                          inputFocusNode: _textFocusNode,
+                          onSubmitDirectInput: () {
+                            unawaited(_submitDirectInput());
+                          },
+                        ),
                     ],
                   ),
                 ),

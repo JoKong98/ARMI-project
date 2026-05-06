@@ -1,0 +1,354 @@
+import 'dart:ui';
+
+import 'package:flutter/material.dart';
+
+import '../../theme/armi_colors.dart';
+
+class ArmiConversationMessage {
+  const ArmiConversationMessage({
+    required this.id,
+    required this.text,
+    required this.isUser,
+    required this.createdAt,
+  });
+
+  final String id;
+  final String text;
+  final bool isUser;
+  final DateTime createdAt;
+}
+
+class ArmiConversationSheet extends StatelessWidget {
+  const ArmiConversationSheet({
+    super.key,
+    required this.controller,
+    required this.messages,
+    required this.onClose,
+    required this.onExtentChanged,
+    required this.showDirectInputComposer,
+    required this.inputController,
+    required this.inputFocusNode,
+    required this.onSubmitDirectInput,
+  });
+
+  final DraggableScrollableController controller;
+  final List<ArmiConversationMessage> messages;
+  final VoidCallback onClose;
+  final ValueChanged<double> onExtentChanged;
+  final bool showDirectInputComposer;
+  final TextEditingController inputController;
+  final FocusNode inputFocusNode;
+  final VoidCallback onSubmitDirectInput;
+
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 320),
+      curve: Curves.easeOutCubic,
+      builder: (context, progress, child) {
+        return Opacity(
+          opacity: progress,
+          child: Transform.translate(
+            offset: Offset(0, (1 - progress) * 36),
+            child: child,
+          ),
+        );
+      },
+      child: NotificationListener<DraggableScrollableNotification>(
+        onNotification: (notification) {
+          onExtentChanged(notification.extent);
+          return false;
+        },
+        child: DraggableScrollableSheet(
+          controller: controller,
+          initialChildSize: 0.20,
+          minChildSize: 0.18,
+          maxChildSize: 0.60,
+          snap: true,
+          snapSizes: const [0.20, 0.60],
+          builder: (context, scrollController) {
+            final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+            final horizontalInset =
+                (MediaQuery.sizeOf(context).width * 0.05).clamp(34.0, 72.0);
+            return Padding(
+              padding: EdgeInsets.fromLTRB(
+                horizontalInset,
+                0,
+                horizontalInset,
+                bottomInset + 12,
+              ),
+              child: ClipRRect(
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(28)),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.38),
+                      borderRadius: const BorderRadius.vertical(
+                        top: Radius.circular(28),
+                      ),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.62),
+                      ),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x10000000),
+                          blurRadius: 18,
+                          offset: Offset(0, -6),
+                        ),
+                      ],
+                    ),
+                    child: CustomScrollView(
+                    controller: scrollController,
+                    slivers: [
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(18, 12, 14, 10),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Center(
+                                child: Container(
+                                  width: 54,
+                                  height: 5,
+                                  decoration: BoxDecoration(
+                                    color: ArmiColors.textMuted.withValues(
+                                      alpha: 0.32,
+                                    ),
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+                              Row(
+                                children: [
+                                  const Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          '대화 모드',
+                                          style: TextStyle(
+                                            fontSize: 18,
+                                            fontWeight: FontWeight.w800,
+                                            color: ArmiColors.textPrimary,
+                                          ),
+                                        ),
+                                        SizedBox(height: 4),
+                                        Text(
+                                          'ARMI와 나눈 대화를 텍스트로 확인할 수 있어요.',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600,
+                                            color: ArmiColors.textSecondary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  IconButton(
+                                    onPressed: onClose,
+                                    icon: const Icon(Icons.close_rounded),
+                                    color: ArmiColors.textSecondary,
+                                    tooltip: '대화 모드 닫기',
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      if (messages.isEmpty)
+                        const SliverToBoxAdapter(
+                          child: Padding(
+                            padding: EdgeInsets.fromLTRB(18, 12, 18, 18),
+                            child: Text(
+                              '대화를 시작하면 여기에서 텍스트로 확인할 수 있어요.',
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: ArmiColors.textSecondary,
+                              ),
+                            ),
+                          ),
+                        )
+                      else
+                        SliverPadding(
+                          padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+                          sliver: SliverList.builder(
+                            itemCount: messages.length,
+                            itemBuilder: (context, index) {
+                              final message = messages[index];
+                              return Padding(
+                                padding: const EdgeInsets.only(bottom: 10),
+                                child: Align(
+                                  alignment: message.isUser
+                                      ? Alignment.centerRight
+                                      : Alignment.centerLeft,
+                                  child: Container(
+                                    constraints: const BoxConstraints(
+                                      maxWidth: 420,
+                                    ),
+                                    padding: const EdgeInsets.fromLTRB(
+                                      14,
+                                      12,
+                                      14,
+                                      10,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: message.isUser
+                                          ? ArmiColors.primary.withValues(
+                                              alpha: 0.92,
+                                            )
+                                          : Colors.white.withValues(
+                                              alpha: 0.68,
+                                            ),
+                                      borderRadius: BorderRadius.circular(22),
+                                      border: Border.all(
+                                        color: message.isUser
+                                            ? ArmiColors.primaryDeep.withValues(
+                                                alpha: 0.18,
+                                              )
+                                            : Colors.white.withValues(
+                                                alpha: 0.46,
+                                              ),
+                                      ),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          message.isUser ? '환자' : 'ARMI',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                            color: message.isUser
+                                                ? Colors.white70
+                                                : ArmiColors.textMuted,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          message.text,
+                                          style: TextStyle(
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w600,
+                                            height: 1.42,
+                                            color: message.isUser
+                                                ? Colors.white
+                                                : ArmiColors.textPrimary,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 8),
+                                        Text(
+                                          _formatTime(message.createdAt),
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                            color: message.isUser
+                                                ? Colors.white70
+                                                : ArmiColors.textMuted,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      SliverToBoxAdapter(
+                        child: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 220),
+                          child: showDirectInputComposer
+                              ? Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    18,
+                                    4,
+                                    18,
+                                    22,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: DecoratedBox(
+                                          decoration: BoxDecoration(
+                                            color: Colors.white.withValues(
+                                              alpha: 0.72,
+                                            ),
+                                            borderRadius:
+                                                BorderRadius.circular(18),
+                                            border: Border.all(
+                                              color: ArmiColors.border
+                                                  .withValues(alpha: 0.8),
+                                            ),
+                                          ),
+                                          child: TextField(
+                                            controller: inputController,
+                                            focusNode: inputFocusNode,
+                                            minLines: 1,
+                                            maxLines: 3,
+                                            textInputAction:
+                                                TextInputAction.send,
+                                            onSubmitted: (_) =>
+                                                onSubmitDirectInput(),
+                                            decoration: const InputDecoration(
+                                              hintText: '필요한 내용을 직접 입력해 주세요.',
+                                              border: InputBorder.none,
+                                              contentPadding:
+                                                  EdgeInsets.symmetric(
+                                                horizontal: 16,
+                                                vertical: 14,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      FilledButton(
+                                        onPressed: onSubmitDirectInput,
+                                        style: FilledButton.styleFrom(
+                                          backgroundColor: ArmiColors.primary,
+                                          minimumSize: const Size(74, 52),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius:
+                                                BorderRadius.circular(18),
+                                          ),
+                                        ),
+                                        child: const Text(
+                                          '전송',
+                                          style: TextStyle(
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                )
+                              : const SizedBox(height: 16),
+                        ),
+                      ),
+                    ],
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  static String _formatTime(DateTime time) {
+    final hour = time.hour.toString().padLeft(2, '0');
+    final minute = time.minute.toString().padLeft(2, '0');
+    return '$hour:$minute';
+  }
+}
