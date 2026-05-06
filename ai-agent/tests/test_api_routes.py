@@ -1,7 +1,14 @@
 from __future__ import annotations
 
-from fastapi.testclient import TestClient
+from types import SimpleNamespace
 
+import pytest
+from fastapi import HTTPException
+from fastapi.testclient import TestClient
+from starlette.datastructures import Headers
+
+from app.api.routes_agent import _verify_internal_token
+from app.config import Settings
 from app.main import app
 from app.schemas.api import AgentHealthResponse, AgentPlanResponse
 from tests.test_agent_plan_delivery import AGENT_PLAN_PATH, base_request
@@ -96,3 +103,98 @@ def test_agent_plan_returns_contract_on_internal_error() -> None:
 class FailingGraph:
     def invoke(self, state: dict) -> dict:
         raise RuntimeError("forced graph failure")
+
+
+def test_verify_internal_token_accepts_matching_header_value() -> None:
+    request = _internal_request(
+        settings=SimpleNamespace(
+            spring_to_agent_token="spring-to-agent",
+            internal_api_token_header="X-Internal-Token",
+        ),
+        headers={"X-Internal-Token": "spring-to-agent"},
+    )
+
+    _verify_internal_token(request)
+
+
+def test_verify_internal_token_accepts_authorization_bearer_value() -> None:
+    request = _internal_request(
+        settings=SimpleNamespace(
+            spring_to_agent_token="spring-to-agent",
+            internal_api_token_header="Authorization",
+        ),
+        headers={"Authorization": "Bearer spring-to-agent"},
+    )
+
+    _verify_internal_token(request)
+
+
+def test_verify_internal_token_rejects_wrong_value() -> None:
+    request = _internal_request(
+        settings=SimpleNamespace(
+            spring_to_agent_token="spring-to-agent",
+            internal_api_token_header="X-Internal-Token",
+        ),
+        headers={"X-Internal-Token": "wrong-token"},
+    )
+
+    with pytest.raises(HTTPException) as exc_info:
+        _verify_internal_token(request)
+
+    assert exc_info.value.status_code == 401
+    assert exc_info.value.detail == "INVALID_INTERNAL_TOKEN"
+
+
+def test_verify_internal_token_fails_closed_when_token_is_not_configured() -> None:
+    request = _internal_request(
+        settings=SimpleNamespace(
+            spring_to_agent_token=None,
+            internal_api_token_header="X-Internal-Token",
+        ),
+        headers={"X-Internal-Token": "spring-to-agent"},
+    )
+
+    with pytest.raises(HTTPException) as exc_info:
+        _verify_internal_token(request)
+
+    assert exc_info.value.status_code == 503
+    assert exc_info.value.detail == "INTERNAL_TOKEN_NOT_CONFIGURED"
+
+
+def test_settings_use_directional_internal_tokens(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SPRING_TO_AGENT_TOKEN", "spring-to-agent")
+    monkeypatch.setenv("AGENT_TO_SPRING_TOKEN", "agent-to-spring")
+    monkeypatch.setenv("INTERNAL_API_TOKEN_HEADER", "X-Internal-Token")
+    monkeypatch.setenv("SPRING_API_KEY", "legacy-token")
+    monkeypatch.setenv("SPRING_API_KEY_HEADER", "X-Legacy-Token")
+
+    settings = Settings()
+
+    assert settings.spring_to_agent_token == "spring-to-agent"
+    assert settings.agent_to_spring_token == "agent-to-spring"
+    assert settings.internal_api_token_header == "X-Internal-Token"
+
+
+def test_settings_keep_legacy_token_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("SPRING_TO_AGENT_TOKEN", raising=False)
+    monkeypatch.delenv("AGENT_TO_SPRING_TOKEN", raising=False)
+    monkeypatch.delenv("INTERNAL_API_TOKEN_HEADER", raising=False)
+    monkeypatch.setenv("SPRING_API_KEY", "legacy-token")
+    monkeypatch.setenv("SPRING_API_KEY_HEADER", "X-Legacy-Token")
+
+    settings = Settings()
+
+    assert settings.spring_to_agent_token == "legacy-token"
+    assert settings.agent_to_spring_token == "legacy-token"
+    assert settings.internal_api_token_header == "X-Legacy-Token"
+
+
+def _internal_request(settings: SimpleNamespace, headers: dict[str, str]) -> SimpleNamespace:
+    return SimpleNamespace(
+        headers=Headers(headers),
+        app=SimpleNamespace(
+            state=SimpleNamespace(
+                agent_dependencies=SimpleNamespace(settings=settings),
+            ),
+        ),
+    )

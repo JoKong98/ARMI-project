@@ -49,6 +49,16 @@ class Settings:
     llm_provider: str = field(default_factory=lambda: os.getenv("LLM_PROVIDER", "mock"))
     llm_api_key: str | None = field(default_factory=lambda: os.getenv("LLM_API_KEY"))
     spring_base_url: str | None = field(default_factory=lambda: os.getenv("SPRING_BASE_URL"))
+    spring_to_agent_token: str | None = field(
+        default_factory=lambda: _env_first("SPRING_TO_AGENT_TOKEN", "SPRING_API_KEY")
+    )
+    agent_to_spring_token: str | None = field(
+        default_factory=lambda: _env_first("AGENT_TO_SPRING_TOKEN", "SPRING_API_KEY")
+    )
+    internal_api_token_header: str = field(
+        default_factory=lambda: _env_first("INTERNAL_API_TOKEN_HEADER", "SPRING_API_KEY_HEADER")
+        or "X-Internal-Token"
+    )
     spring_api_key: str | None = field(default_factory=lambda: os.getenv("SPRING_API_KEY"))
     spring_api_key_header: str = field(
         default_factory=lambda: os.getenv("SPRING_API_KEY_HEADER", "X-Internal-Token")
@@ -140,14 +150,14 @@ def build_dependencies(settings: Settings | None = None) -> AgentDependencies:
     else:
         context_client = HttpContextClient(
             spring_base_url=settings.spring_base_url,
-            api_key=settings.spring_api_key,
-            api_key_header=settings.spring_api_key_header,
+            api_key=settings.agent_to_spring_token,
+            api_key_header=settings.internal_api_token_header,
             timeout_seconds=settings.spring_tool_timeout_seconds,
         )
         object_policy_client = HttpObjectPolicyClient(
             spring_base_url=settings.spring_base_url,
-            api_key=settings.spring_api_key,
-            api_key_header=settings.spring_api_key_header,
+            api_key=settings.agent_to_spring_token,
+            api_key_header=settings.internal_api_token_header,
             timeout_seconds=settings.spring_tool_timeout_seconds,
         )
 
@@ -169,6 +179,14 @@ def _env_bool(name: str, default: bool) -> bool:
     if raw_value is None:
         return default
     return raw_value.lower() in {"1", "true", "yes", "on"}
+
+
+def _env_first(*names: str) -> str | None:
+    for name in names:
+        raw_value = os.getenv(name)
+        if raw_value is not None and raw_value.strip():
+            return raw_value
+    return None
 
 
 def _env_float(name: str, default: float) -> float:
