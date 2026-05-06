@@ -137,6 +137,12 @@ public class TabletRequestFacade {
 			publishMissionCreatedIfPresent(tabletId, session, newRequest, data, actionResults);
 		} catch (AgentClientException e) {
 			requestService.failRequest(newRequest);
+			publishRealtimeSafely(() -> realtimePublisher.publishTabletError(
+				tabletId,
+				newRequest.getRequestId(),
+				session.getSessionId(),
+				e.getMessage()
+			));
 			throw e;
 		}
 

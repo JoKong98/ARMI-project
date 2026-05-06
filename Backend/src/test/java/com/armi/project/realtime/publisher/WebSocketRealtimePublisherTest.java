@@ -117,6 +117,20 @@ class WebSocketRealtimePublisherTest {
 	}
 
 	@Test
+	@DisplayName("tablet error event delegates to tablet WebSocket publisher")
+	void publishTabletError_delegatesToTabletPublisher() {
+		publisher.publishTabletError(TABLET_ID, 7001L, 3001L, "Agent Plan failed.");
+
+		ArgumentCaptor<TabletEvent> payloadCaptor = ArgumentCaptor.forClass(TabletEvent.class);
+		verify(tabletWebSocketPublisher).error(eq(TABLET_ID), payloadCaptor.capture());
+		assertThat(payloadCaptor.getValue().eventType()).isEqualTo(WebSocketEventType.ERROR.name());
+		assertThat(payloadCaptor.getValue().requestId()).isEqualTo(7001L);
+		assertThat(payloadCaptor.getValue().sessionId()).isEqualTo(3001L);
+		assertThat(payloadCaptor.getValue().tabletId()).isEqualTo(TABLET_ID);
+		assertThat(payloadCaptor.getValue().message()).isEqualTo("Agent Plan failed.");
+	}
+
+	@Test
 	@DisplayName("MISSION_CANCELED mission event delegates to mission WebSocket publisher")
 	void publishToMission_missionCanceled_delegatesToMissionPublisher() {
 		OffsetDateTime occurredAt = OffsetDateTime.now();

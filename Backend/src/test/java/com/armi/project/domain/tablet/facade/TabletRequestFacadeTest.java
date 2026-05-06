@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.util.ReflectionTestUtils.setField;
@@ -17,6 +18,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -152,11 +154,14 @@ class TabletRequestFacadeTest {
 			org.mockito.ArgumentMatchers.any(),
 			org.mockito.ArgumentMatchers.any(AgentPlanActionExecutionContext.class)
 		);
-		verify(realtimePublisher).publishTabletRequestReceived("TAB-05", 7001L, 3001L, "RECEIVED");
-		verify(realtimePublisher).publishTabletChatMessageCreated("TAB-05", 3001L, 11001L, "USER", "bring juice");
-		verify(realtimePublisher).publishTabletAiResponse("TAB-05", 7001L, 3001L, "I will bring water.");
-		verify(realtimePublisher).publishTabletChatMessageCreated("TAB-05", 3001L, 11001L, "AI", "I will bring water.");
-		verify(realtimePublisher).publishTabletMissionCreated(
+		InOrder realtimeOrder = inOrder(realtimePublisher);
+		realtimeOrder.verify(realtimePublisher).publishTabletRequestReceived("TAB-05", 7001L, 3001L, "RECEIVED");
+		realtimeOrder.verify(realtimePublisher)
+			.publishTabletChatMessageCreated("TAB-05", 3001L, 11001L, "USER", "bring juice");
+		realtimeOrder.verify(realtimePublisher).publishTabletAiResponse("TAB-05", 7001L, 3001L, "I will bring water.");
+		realtimeOrder.verify(realtimePublisher)
+			.publishTabletChatMessageCreated("TAB-05", 3001L, 11001L, "AI", "I will bring water.");
+		realtimeOrder.verify(realtimePublisher).publishTabletMissionCreated(
 			"TAB-05",
 			5001L,
 			7001L,
@@ -281,6 +286,7 @@ class TabletRequestFacadeTest {
 
 		assertThat(newRequest.getRequestStatus()).isEqualTo(RequestStatus.FAILED);
 		verify(requestService).failRequest(newRequest);
+		verify(realtimePublisher).publishTabletError("TAB-05", 7001L, 3001L, "Agent Plan failed.");
 	}
 
 	@Test
