@@ -7,7 +7,9 @@ import '../features/api/armi_api_exception.dart';
 import '../features/api/armi_tablet_session_store.dart';
 import '../features/api/models/armi_api_models.dart';
 import '../features/api/repositories/spring_armi_api_repository.dart';
+import '../features/voice/armi_wake_word_engine.dart';
 import '../features/voice/armi_voice_engine.dart';
+import '../features/voice/mock_wake_word_engine.dart';
 import '../features/voice/native_android_voice_engine.dart';
 import '../theme/armi_colors.dart';
 import '../widgets/armi_avatar_webview.dart';
@@ -92,6 +94,7 @@ class _PatientTesseractHomeScreenState
     with SingleTickerProviderStateMixin {
   final SpringArmiApiRepository _repository = SpringArmiApiRepository();
   final ArmiVoiceEngine _voiceEngine = NativeAndroidVoiceEngine();
+  final ArmiWakeWordEngine _wakeWordEngine = MockWakeWordEngine();
   final GlobalKey<ArmiAvatarWebViewState> _avatarKey =
       GlobalKey<ArmiAvatarWebViewState>();
   final TextEditingController _textController = TextEditingController();
@@ -150,6 +153,7 @@ class _PatientTesseractHomeScreenState
   String _statusTitle = '무엇을 도와드릴까요?';
   String _statusSubtitle = '필요한 항목을 선택하거나 말씀해 주세요.';
   bool _isBusy = false;
+  bool _isWakeWordHandling = false;
 
   // ── Lifecycle ──────────────────────────────────────────────────────────────
   @override
@@ -159,6 +163,7 @@ class _PatientTesseractHomeScreenState
       vsync: this,
       duration: const Duration(seconds: 18),
     )..repeat();
+    unawaited(_initializeWakeWord());
   }
 
   @override
@@ -166,6 +171,7 @@ class _PatientTesseractHomeScreenState
     _hudController.dispose();
     _textController.dispose();
     _textFocusNode.dispose();
+    unawaited(_wakeWordEngine.dispose());
     unawaited(_voiceEngine.dispose());
     super.dispose();
   }
@@ -277,10 +283,66 @@ class _PatientTesseractHomeScreenState
     );
   }
 
-  Future<void> _startVoiceFlow() async {
+  Future<void> _initializeWakeWord() async {
+    try {
+      await _wakeWordEngine.initialize();
+      await _startWakeWordListening();
+    } catch (error, stackTrace) {
+      debugPrint('[ARMI WakeWord] initialize failed: $error');
+      debugPrintStack(stackTrace: stackTrace);
+    }
+  }
+
+  Future<void> _startWakeWordListening() async {
+    if (!mounted || _isBusy || _isWakeWordHandling || _wakeWordEngine.isListening) {
+      return;
+    }
+
+    try {
+      await _wakeWordEngine.startListening(
+        onWakeWordDetected: _handleWakeWordDetected,
+      );
+      debugPrint('[ARMI WakeWord] listening started');
+    } catch (error, stackTrace) {
+      debugPrint('[ARMI WakeWord] start failed: $error');
+      debugPrintStack(stackTrace: stackTrace);
+    }
+  }
+
+  Future<void> _handleWakeWordDetected() async {
+    if (!mounted || _isWakeWordHandling) {
+      return;
+    }
+
+    _isWakeWordHandling = true;
+    debugPrint('[ARMI WakeWord] detected');
+
+    try {
+      await _startVoiceFlow(
+        wakeWordPromptTitle: '네, 듣고 있어요.',
+        wakeWordPromptSubtitle: '필요한 것을 말씀해 주세요.',
+      );
+    } catch (error, stackTrace) {
+      debugPrint('[ARMI WakeWord] handling failed: $error');
+      debugPrintStack(stackTrace: stackTrace);
+    } finally {
+      _isWakeWordHandling = false;
+    }
+  }
+
+  Future<void> _startVoiceFlow({
+    String? wakeWordPromptTitle,
+    String? wakeWordPromptSubtitle,
+  }) async {
     if (_isBusy) return;
     _isBusy = true;
+    final shouldResumeWakeWord = _wakeWordEngine.isListening;
     try {
+      if (_wakeWordEngine.isListening) {
+        await _wakeWordEngine.stopListening();
+        debugPrint('[ARMI WakeWord] listening stopped for STT');
+      }
+
       await _switchState(
         avatarState: ArmiAvatarState.listening,
         title: '듣고 있어요',
@@ -320,6 +382,9 @@ class _PatientTesseractHomeScreenState
       );
     } finally {
       _isBusy = false;
+      if (mounted && shouldResumeWakeWord) {
+        await _startWakeWordListening();
+      }
     }
   }
 
