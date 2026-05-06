@@ -126,6 +126,6 @@ class MissionCancelFacadeTest {
 	}
 
 	private JwtAuthenticationPrincipal createTabletPrincipal() {
-		return new JwtAuthenticationPrincipal(TABLET_ID, TokenType.TABLET, TABLET_ID, 101L, 12L, null, null, null);
+		return new JwtAuthenticationPrincipal(TABLET_ID, TokenType.TABLET, TABLET_ID, 101L, 12L, null, null, null, null);
 	}
 }
