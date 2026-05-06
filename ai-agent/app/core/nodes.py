@@ -2147,6 +2147,7 @@ class GraphNodes:
         response_model_used = self._client_model_name(info_client)
         response_mode = RESPONSE_MODE_DETERMINISTIC
         timeout_fallback_used = False
+        fallback_reason: str | None = None
         llm_latency = 0
         llm_update: dict[str, int] = {}
 
@@ -2195,10 +2196,11 @@ class GraphNodes:
             llm_update = self._llm_count_update(state)
             response_text = self._safe_response_text(polished_text, response_text)
             response_mode = RESPONSE_MODE_RESPONSE_MODEL
-        except Exception:
+        except Exception as exc:
             llm_latency = self._elapsed_ms(llm_start)
             llm_update = self._llm_count_update(state)
             timeout_fallback_used = True
+            fallback_reason = f"{type(exc).__name__}: {exc}"
 
         response_text = self._limit_sentences(
             self._safe_response_text(response_text, fallback_response_text),
@@ -2220,6 +2222,7 @@ class GraphNodes:
                 "response_generation_mode": response_mode,
                 "response_model_elapsed_ms": llm_latency,
                 "response_timeout_fallback_used": timeout_fallback_used,
+                "response_fallback_reason": fallback_reason,
                 "latency": latency_update,
             },
             "finalAnswerLlmMs",

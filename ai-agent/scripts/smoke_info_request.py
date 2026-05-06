@@ -21,7 +21,13 @@ def main() -> None:
     parser.add_argument("--web-search-provider", help="Override WEB_SEARCH_PROVIDER, e.g. tavily")
     parser.add_argument("--ollama-base-url", help="Override OLLAMA_BASE_URL")
     parser.add_argument("--ollama-model", help="Override OLLAMA_MODEL")
-    parser.add_argument(
+    polish_group = parser.add_mutually_exclusive_group()
+    polish_group.add_argument(
+        "--polish",
+        action="store_true",
+        help="Set INFO_ANSWER_POLISH_ENABLED=true to run the final answer LLM polish step.",
+    )
+    polish_group.add_argument(
         "--no-polish",
         action="store_true",
         help="Set INFO_ANSWER_POLISH_ENABLED=false for faster search-only answer generation.",
@@ -33,7 +39,11 @@ def main() -> None:
     _set_if_present("WEB_SEARCH_PROVIDER", args.web_search_provider)
     _set_if_present("OLLAMA_BASE_URL", args.ollama_base_url)
     _set_if_present("OLLAMA_MODEL", args.ollama_model)
-    if args.no_polish:
+    if args.web_search_provider and args.web_search_provider.lower() != "mock":
+        os.environ["USE_MOCK_CLIENTS"] = "false"
+    if args.polish:
+        os.environ["INFO_ANSWER_POLISH_ENABLED"] = "true"
+    elif args.no_polish:
         os.environ["INFO_ANSWER_POLISH_ENABLED"] = "false"
 
     from app.config import Settings, build_dependencies
@@ -42,6 +52,7 @@ def main() -> None:
     from app.schemas.api import AgentPlanRequest, response_from_state
 
     dependencies = build_dependencies(Settings())
+    _fail_if_real_web_search_fell_back_to_mock(args.web_search_provider, dependencies)
     graph = compile_graph(dependencies)
     request = AgentPlanRequest.model_validate(
         {
@@ -73,8 +84,13 @@ def main() -> None:
         "llmProvider": dependencies.settings.llm_provider,
         "llmClient": type(dependencies.llm_client).__name__,
         "webSearchClient": type(dependencies.web_search_client).__name__,
+        "infoAnswerPolishEnabled": dependencies.settings.info_answer_polish_enabled,
         "responseGenerationMode": data["loopMeta"].get("responseGenerationMode"),
         "responseModelUsed": data["loopMeta"].get("responseModelUsed"),
+        "responseTimeoutFallbackUsed": data["loopMeta"].get("responseTimeoutFallbackUsed"),
+        "responseFallbackReason": data["loopMeta"].get("responseFallbackReason"),
+        "responseModelElapsedMs": data["loopMeta"].get("responseModelElapsedMs"),
+        "latency": data["loopMeta"].get("latency"),
         "responseText": data["responseText"],
         "search": _search_summary(search_result),
         "error": response.get("error") or data.get("error"),
@@ -85,6 +101,21 @@ def main() -> None:
 def _set_if_present(name: str, value: str | None) -> None:
     if value:
         os.environ[name] = value
+
+
+def _fail_if_real_web_search_fell_back_to_mock(
+    requested_provider: str | None,
+    dependencies: Any,
+) -> None:
+    if not requested_provider or requested_provider.lower() in {"mock", "auto"}:
+        return
+    client_name = type(dependencies.web_search_client).__name__
+    if client_name != "MockWebSearchClient":
+        return
+    raise SystemExit(
+        "WEB_SEARCH_PROVIDER was set to a real provider, but MockWebSearchClient was selected. "
+        "Check USE_MOCK_CLIENTS=false and provider API key env, e.g. TAVILY_API_KEY."
+    )
 
 
 def _search_summary(search_result: Any) -> dict[str, Any] | None:

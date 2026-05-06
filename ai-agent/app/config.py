@@ -145,7 +145,7 @@ class Settings:
         default_factory=lambda: _env_float("RESPONSE_MODEL_TIMEOUT_SECONDS", 2.5)
     )
     info_model_timeout_seconds: float = field(
-        default_factory=lambda: _env_float("INFO_MODEL_TIMEOUT_SECONDS", 2.5)
+        default_factory=lambda: _env_float("INFO_MODEL_TIMEOUT_SECONDS", 30.0)
     )
     reference_model_timeout_seconds: float = field(
         default_factory=lambda: _env_float("REFERENCE_MODEL_TIMEOUT_SECONDS", 5.0)
