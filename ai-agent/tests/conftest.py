@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import os
 import sys
+from datetime import UTC, datetime
 from typing import Any
 
 os.environ.setdefault("USE_MOCK_CLIENTS", "true")
@@ -29,13 +30,38 @@ class LocalTestClient:
 
     def get(self, path: str, *args: Any, **kwargs: Any) -> LocalResponse:
         del args, kwargs
-        if path == "/health":
+        if path in {"/health", "/internal/api/v1/agent/health"}:
+            graph_ready = getattr(self.app.state, "agent_graph", None) is not None
+            dependencies = getattr(self.app.state, "agent_dependencies", None)
+            model_ready = (
+                dependencies is not None and getattr(dependencies, "llm_client", None) is not None
+            )
+            tool_client_ready = (
+                dependencies is not None
+                and getattr(dependencies, "context_client", None) is not None
+                and getattr(dependencies, "object_policy_client", None) is not None
+            )
+            ready = bool(graph_ready and model_ready and tool_client_ready)
+            status = "READY" if ready else "NOT_READY"
             return LocalResponse(
-                200,
+                200 if ready else 503,
                 {
-                    "status": "UP",
-                    "service": "agent",
-                    "graphReady": getattr(self.app.state, "agent_graph", None) is not None,
+                    "success": ready,
+                    "data": {
+                        "agentStatus": status,
+                        "ready": ready,
+                        "version": self.app.version,
+                        "modelStatus": "READY" if model_ready else "NOT_READY",
+                        "toolClientStatus": "READY" if tool_client_ready else "NOT_READY",
+                        "schemaStatus": "READY",
+                        "checkedAt": datetime.now(UTC).isoformat(),
+                    },
+                    "error": None
+                    if ready
+                    else {
+                        "code": "AGENT_NOT_READY",
+                        "message": "Agent is not ready.",
+                    },
                 },
             )
         return LocalResponse(404, {"detail": "Not Found"})

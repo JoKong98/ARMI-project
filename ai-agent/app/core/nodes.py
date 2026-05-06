@@ -759,7 +759,7 @@ class GraphNodes:
                 "robot task payload build",
             ]
         if intent == Intent.RETURN_HOME.value:
-            return ["robot return-home payload build"]
+            return ["request record payload build", "robot return-home payload build"]
         if task_type == TaskType.INFO_REQUEST.value:
             entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
             if entities.get("info_kind") in {"CURRENT_TIME", "CURRENT_DATE"}:
@@ -944,7 +944,7 @@ class GraphNodes:
         if intent == Intent.DELIVER_OBJECT.value:
             return [ActionType.SAVE_REQUEST_MISSION.value, ActionType.INVOKE_CONTROL_PC.value]
         if intent == Intent.RETURN_HOME.value:
-            return [ActionType.INVOKE_CONTROL_PC.value]
+            return [ActionType.SAVE_REQUEST_MISSION.value, ActionType.INVOKE_CONTROL_PC.value]
         if intent == Intent.EMERGENCY_STOP.value:
             return [ActionType.INVOKE_CONTROL_PC.value]
         if intent == Intent.SAVE_STAFF_MESSAGE.value:

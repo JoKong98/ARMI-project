@@ -52,6 +52,8 @@ def test_router_path_delivery_payload_contract_matches_builder_shape() -> None:
     }
     assert data["payload"]["robotTaskPayload"] is not None
     assert data["payload"]["requestRecordPayload"] is not None
+    assert data["payload"]["robotTaskPayload"]["handoverTargetLocation"] == "PATIENT_REACHABLE_AREA"
+    assert "missionId" not in data["payload"]["robotTaskPayload"]
     assert data["payload"]["staffPayload"] is None
     assert data["payload"]["nurseCallPayload"] is None
     assert data["payload"]["systemControlPayload"] is None

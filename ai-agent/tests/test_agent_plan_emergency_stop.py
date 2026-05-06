@@ -22,6 +22,9 @@ def test_emergency_stop_uses_control_pc_action_type() -> None:
     assert "INVOKE_CONTROL_PC" in {item["actionType"] for item in data["actionPlan"]}
     assert "TRIGGER_EMERGENCY_STOP" not in {item["actionType"] for item in data["actionPlan"]}
     assert data["payload"]["systemControlPayload"] is not None
+    assert data["payload"]["systemControlPayload"]["controlType"] == "EMERGENCY_STOP"
+    assert data["payload"]["systemControlPayload"]["urgency"] == "EMERGENCY"
+    assert "missionId" not in data["payload"]["systemControlPayload"]
     stop_action = next(
         item for item in data["actionPlan"] if item["actionType"] == "INVOKE_CONTROL_PC"
     )
