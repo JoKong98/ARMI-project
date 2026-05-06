@@ -35,6 +35,7 @@ app:
       - /ws/**
       - /api/v1/tablets/auth/setup
       - /api/v1/staff/auth/login
+      - /api/v1/staff/auth/refresh
   cors:
     allowed-origins: []
     allowed-methods:

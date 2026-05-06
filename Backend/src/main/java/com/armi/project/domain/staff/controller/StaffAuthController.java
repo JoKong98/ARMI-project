@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.armi.project.common.response.ApiResponse;
 import com.armi.project.common.security.jwt.JwtAuthenticationPrincipal;
 import com.armi.project.domain.staff.dto.request.StaffLoginRequest;
+import com.armi.project.domain.staff.dto.request.StaffRefreshRequest;
 import com.armi.project.domain.staff.dto.response.StaffLoginResponse;
 import com.armi.project.domain.staff.dto.response.StaffLogoutResponse;
 import com.armi.project.domain.staff.facade.StaffAuthFacade;
@@ -32,6 +33,12 @@ public class StaffAuthController {
 	@Operation(summary = "의료진 로그인", description = "loginId와 password를 검증하고 의료진용 JWT를 발급합니다.")
 	public ResponseEntity<ApiResponse<StaffLoginResponse>> login(@Valid @RequestBody StaffLoginRequest request) {
 		return ResponseEntity.ok(ApiResponse.success(staffAuthFacade.login(request)));
+	}
+
+	@PostMapping("/refresh")
+	@Operation(summary = "의료진 토큰 재발급", description = "refresh token을 검증하고 의료진용 JWT를 재발급합니다.")
+	public ResponseEntity<ApiResponse<StaffLoginResponse>> refresh(@Valid @RequestBody StaffRefreshRequest request) {
+		return ResponseEntity.ok(ApiResponse.success(staffAuthFacade.refresh(request)));
 	}
 
 	@PostMapping("/logout")

@@ -13,6 +13,7 @@ import com.armi.project.common.security.refresh.StaffRefreshTokenSession;
 import com.armi.project.common.security.refresh.StaffRefreshTokenStore;
 import com.armi.project.domain.staff.converter.StaffAuthConverter;
 import com.armi.project.domain.staff.dto.request.StaffLoginRequest;
+import com.armi.project.domain.staff.dto.request.StaffRefreshRequest;
 import com.armi.project.domain.staff.dto.response.StaffLoginResponse;
 import com.armi.project.domain.staff.dto.response.StaffLogoutResponse;
 import com.armi.project.domain.staff.entity.Staff;
@@ -45,12 +46,30 @@ public class StaffAuthFacade {
 			staff.getLoginId(),
 			staff.getRole().name()
 		);
+
+		return issueTokenResponse(staff, accessToken);
+	}
+
+	public StaffLoginResponse refresh(StaffRefreshRequest request) {
+		StaffRefreshTokenStore refreshTokenStore = getRefreshTokenStore();
+		StaffRefreshTokenSession session = refreshTokenStore.findByToken(request.refreshToken())
+			.orElseThrow(() -> new BusinessException(StaffErrorCode.INVALID_REFRESH_TOKEN));
+		refreshTokenStore.delete(request.refreshToken());
+
+		Staff staff = staffService.getByLoginId(session.loginId());
+		String accessToken = jwtProvider.issueStaffToken(
+			staff.getStaffId(),
+			staff.getLoginId(),
+			staff.getRole().name()
+		);
+
+		return issueTokenResponse(staff, accessToken);
+	}
+
+	private StaffLoginResponse issueTokenResponse(Staff staff, String accessToken) {
 		String refreshToken = refreshTokenGenerator.generate();
 		long refreshExpiresIn = jwtProvider.getStaffRefreshExpirationSeconds();
-		StaffRefreshTokenStore refreshTokenStore = refreshTokenStoreProvider.getIfAvailable();
-		if (refreshTokenStore == null) {
-			throw new IllegalStateException("Staff refresh token store is not available");
-		}
+		StaffRefreshTokenStore refreshTokenStore = getRefreshTokenStore();
 		refreshTokenStore.save(
 			refreshToken,
 			new StaffRefreshTokenSession(staff.getStaffId(), staff.getLoginId(), staff.getRole().name()),
@@ -64,6 +83,14 @@ public class StaffAuthFacade {
 			refreshToken,
 			refreshExpiresIn
 		);
+	}
+
+	private StaffRefreshTokenStore getRefreshTokenStore() {
+		StaffRefreshTokenStore refreshTokenStore = refreshTokenStoreProvider.getIfAvailable();
+		if (refreshTokenStore == null) {
+			throw new IllegalStateException("Staff refresh token store is not available");
+		}
+		return refreshTokenStore;
 	}
 
 	public StaffLogoutResponse logout(JwtAuthenticationPrincipal principal) {

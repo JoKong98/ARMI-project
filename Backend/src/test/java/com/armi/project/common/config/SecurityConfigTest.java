@@ -103,6 +103,15 @@ class SecurityConfigTest {
 	}
 
 	@Test
+	@DisplayName("STAFF refresh path is accessible without auth")
+	void staffRefreshPathIsAccessibleWithoutAuth() throws Exception {
+		mockMvc.perform(post("/api/v1/staff/auth/refresh")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{}"))
+			.andExpect(status().isBadRequest());
+	}
+
+	@Test
 	@DisplayName("보호 경로는 인증 없이 호출 시 401 ApiResponse JSON 을 반환한다")
 	void protectedPathReturnsUnauthorizedJson() throws Exception {
 		mockMvc.perform(get("/test/protected"))

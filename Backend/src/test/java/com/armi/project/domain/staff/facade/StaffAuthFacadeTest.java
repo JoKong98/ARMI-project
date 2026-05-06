@@ -1,6 +1,7 @@
 package com.armi.project.domain.staff.facade;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
@@ -9,6 +10,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.util.ReflectionTestUtils.setField;
 
 import java.time.Instant;
+import java.util.Optional;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -19,6 +21,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import com.armi.project.common.exception.BusinessException;
 import com.armi.project.common.security.blacklist.StaffTokenBlacklistStore;
 import com.armi.project.common.security.jwt.JwtAuthenticationPrincipal;
 import com.armi.project.common.security.jwt.JwtProvider;
@@ -28,6 +31,7 @@ import com.armi.project.common.security.refresh.StaffRefreshTokenSession;
 import com.armi.project.common.security.refresh.StaffRefreshTokenStore;
 import com.armi.project.domain.staff.converter.StaffAuthConverter;
 import com.armi.project.domain.staff.dto.request.StaffLoginRequest;
+import com.armi.project.domain.staff.dto.request.StaffRefreshRequest;
 import com.armi.project.domain.staff.dto.response.StaffLoginResponse;
 import com.armi.project.domain.staff.dto.response.StaffLogoutResponse;
 import com.armi.project.domain.staff.entity.Staff;
@@ -86,6 +90,46 @@ class StaffAuthFacadeTest {
 		assertThat(response.expiresIn()).isEqualTo(3600L);
 		assertThat(response.refreshExpiresIn()).isEqualTo(604800L);
 		assertThat(response.staff().staffId()).isEqualTo(1L);
+	}
+
+	@Test
+	@DisplayName("Refresh rotates refresh token and issues new access token")
+	void refresh_rotatesRefreshTokenAndIssuesNewAccessToken() {
+		StaffAuthFacade facade = createFacade();
+		Staff staff = createStaff();
+		StaffRefreshTokenSession session = new StaffRefreshTokenSession(1L, "staff01", "NURSE");
+		when(refreshTokenStoreProvider.getIfAvailable()).thenReturn(refreshTokenStore);
+		when(refreshTokenStore.findByToken("old-refresh-token")).thenReturn(Optional.of(session));
+		when(staffService.getByLoginId("staff01")).thenReturn(staff);
+		when(jwtProvider.issueStaffToken(1L, "staff01", "NURSE")).thenReturn("new-access-token");
+		when(jwtProvider.getStaffExpirationSeconds()).thenReturn(3600L);
+		when(jwtProvider.getStaffRefreshExpirationSeconds()).thenReturn(604800L);
+		when(refreshTokenGenerator.generate()).thenReturn("new-refresh-token");
+
+		StaffLoginResponse response = facade.refresh(new StaffRefreshRequest("old-refresh-token"));
+
+		verify(refreshTokenStore).delete("old-refresh-token");
+		verify(refreshTokenStore).save(
+			eq("new-refresh-token"),
+			eq(new StaffRefreshTokenSession(1L, "staff01", "NURSE")),
+			eq(604800L)
+		);
+		assertThat(response.accessToken()).isEqualTo("new-access-token");
+		assertThat(response.refreshToken()).isEqualTo("new-refresh-token");
+	}
+
+	@Test
+	@DisplayName("Refresh throws when refresh token is invalid")
+	void refresh_invalidRefreshToken_throwsBusinessException() {
+		StaffAuthFacade facade = createFacade();
+		when(refreshTokenStoreProvider.getIfAvailable()).thenReturn(refreshTokenStore);
+		when(refreshTokenStore.findByToken("invalid-refresh-token")).thenReturn(Optional.empty());
+
+		assertThatThrownBy(() -> facade.refresh(new StaffRefreshRequest("invalid-refresh-token")))
+			.isInstanceOf(BusinessException.class);
+
+		verify(refreshTokenStore, never()).delete(any());
+		verify(refreshTokenStore, never()).save(any(), any(), org.mockito.ArgumentMatchers.anyLong());
 	}
 
 	@Test
