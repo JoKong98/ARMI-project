@@ -86,7 +86,7 @@ class TabletRequestControllerTest {
 
 	private UsernamePasswordAuthenticationToken authenticationToken() {
 		return new UsernamePasswordAuthenticationToken(
-			new JwtAuthenticationPrincipal("TAB-05", TokenType.TABLET, "TAB-05", 101L, 12L, null, null, null),
+			new JwtAuthenticationPrincipal("TAB-05", TokenType.TABLET, "TAB-05", 101L, 12L, null, null, null, null),
 			null
 		);
 	}

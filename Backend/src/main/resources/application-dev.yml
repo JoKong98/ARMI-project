@@ -20,6 +20,7 @@ app:
     secret: ${JWT_SECRET:change-me}
     tablet-expiration-seconds: ${JWT_TABLET_EXPIRATION_SECONDS:86400}
     staff-expiration-seconds: ${JWT_STAFF_EXPIRATION_SECONDS:86400}
+    staff-refresh-expiration-seconds: ${JWT_STAFF_REFRESH_EXPIRATION_SECONDS:604800}
   tablet-setup:
     setup-password: ${TABLET_SETUP_PASSWORD:change-me}
 
