@@ -61,7 +61,7 @@ src/main/java/com/armi/project
 | `common.exception` | 공통 예외, ErrorCode, ControllerAdvice |
 | `common.response` | 공통 API 응답 wrapper |
 | `common.runtime` | Redis runtime 상태 모델, store interface, Redis 구현체 |
-| `common.websocket` | WebSocket event envelope DTO, payload DTO, event type enum 계약 |
+| `common.websocket` | WebSocket STOMP config, destination rule, publisher contract/implementation, event envelope DTO, payload DTO, event type enum 계약 |
 | `common.security.internalapi` | Agent Tool API 내부 token 인증 |
 | `common.security.jwt` | Tablet/Staff JWT 발급과 검증 |
 | `common.security.websocket` | WebSocket CONNECT JWT 검증 interceptor |
@@ -70,7 +70,7 @@ src/main/java/com/armi/project
 
 아직 없는 top-level package:
 
-- `realtime`: WebSocket STOMP config, publisher, event DTO를 둘 예정
+- `controlpc`: gRPC client, proto/generated 연동, mapper를 둘 예정
 
 ## Common Package Map
 
@@ -152,9 +152,13 @@ src/main/java/com/armi/project
 
 | 파일 | 역할 |
 | --- | --- |
+| `config/WebSocketConfig` | STOMP endpoint `/ws`, broker prefix `/topic`, application prefix `/app` 설정 |
+| `destination/WebSocketDestinations` | `/topic/tablets/{tabletId}`, `/topic/missions/{missionId}`, staff topic destination 생성 규칙 |
 | `dto/WebSocketEvent` | `eventId`, `eventType`, `occurredAt`, `payload`를 담는 공통 WebSocket envelope DTO |
 | `dto/payload/*` | 태블릿, 미션, 간호사 호출, 의료진 문의 이벤트 payload DTO |
 | `enums/WebSocketEventType` | FE 분기용 WebSocket event type enum |
+| `publisher/WebSocketEventPublisher` | WebSocket 이벤트 발행 contract. 발행 실패 시 boolean false 반환 |
+| `publisher/SimpWebSocketEventPublisher` | `SimpMessagingTemplate` 기반 WebSocket publisher 구현체 |
 
 ## Agent Package Map
 
@@ -724,13 +728,14 @@ StaffPatientInquiryController
 | Domain service | `TabletServiceImplTest`, `PatientServiceImplTest`, `BedStationServiceImplTest`, `SessionServiceImplTest`, `MissionServiceImplTest`, `NurseCallServiceImplTest`, `PatientInquiryServiceImplTest`, `ChatMessageServiceImplTest` |
 | Facade | `TabletRequestFacadeTest`, `MissionStateFacadeTest`, `SessionMessagesFacadeTest`, `NurseCallFacadeTest`, `StaffNurseCallFacadeTest`, `StaffPatientInquiryFacadeTest` |
 | Controller | `TabletAuthControllerTest`, `TabletVoiceRegistrationControllerTest` |
+| WebSocket | `WebSocketConnectionTest`, `WebSocketDestinationsTest`, `SimpWebSocketEventPublisherTest` |
 
 ## Known Gaps
 
 아직 없는 구조:
 
-- `realtime` package
-- WebSocket publisher
+- Redis runtime store implementation
+- `controlpc` package
 - gRPC/protobuf dependency
 - Control PC stream event receiver
 - RobotActionLog service
