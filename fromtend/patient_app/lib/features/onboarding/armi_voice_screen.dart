@@ -42,6 +42,16 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
 
   _RegistrationState _state = _RegistrationState.idle;
   bool _hasMicPermission = false;
+
+  // 최초 자동 listen이 빈 결과로 끝났을 때 바로 failed로 보내지 않기 위한 플래그
+  bool _hasAutoListenAttempted = false;
+
+  // 너무 빨리 끝난 자동 listen을 1회만 재시도하기 위한 플래그
+  bool _hasRetriedEarlyAutoListen = false;
+
+  // listenOnce 중복 실행 방지
+  bool _isListeningInProgress = false;
+
   String _recognizedName = '';
 
   late final AnimationController _pulseCtrl;
@@ -111,13 +121,16 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
 
   Future<void> _initialize() async {
     await _requestPermission();
+
     try {
       await _voiceEngine.initialize();
     } catch (e) {
       debugPrint('Voice engine init error: $e');
     }
+
     if (!mounted) return;
-    await _speakPrompt();
+
+    await _speakPrompt(manual: false);
   }
 
   Future<void> _requestPermission() async {
@@ -127,7 +140,8 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
     setState(() => _hasMicPermission = status.isGranted);
   }
 
-  Future<void> _speakPrompt() async {
+  Future<void> _speakPrompt({bool manual = false}) async {
+    debugPrint('[VOICE REGISTRATION] speak prompt start manual=$manual');
     await _voiceEngine.stop();
     await _avatarKey.currentState?.setAvatarState(ArmiAvatarState.speaking);
     _setRegistrationState(_RegistrationState.speakingPrompt);
@@ -135,20 +149,41 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
     try {
       await _voiceEngine.speak('안녕하세요. 성함을 천천히 말씀해 주세요.');
     } catch (e) {
-      debugPrint('Voice registration TTS error: $e');
+      debugPrint('[VOICE REGISTRATION] TTS error: $e');
     }
 
+    debugPrint('[VOICE REGISTRATION] speak prompt done manual=$manual');
+
     if (!mounted || _state != _RegistrationState.speakingPrompt) return;
-    await _startListening();
+
+    // TTS 종료 후 짧게 쉬고 STT 시작 (오디오 포커스 해제 대기)
+    await Future.delayed(const Duration(milliseconds: 350));
+
+    if (!mounted || _state != _RegistrationState.speakingPrompt) return;
+
+    await _startListening(manual: manual);
   }
 
-  Future<void> _startListening() async {
+  Future<void> _startListening({bool manual = false}) async {
+    if (_isListeningInProgress) {
+      debugPrint('[VOICE REGISTRATION] listen skipped: already in progress');
+      return;
+    }
+
     if (!_hasMicPermission) {
       _showSnackBar('마이크 권한이 필요합니다.');
       return;
     }
 
+    _isListeningInProgress = true;
+
+    final listenStartedAt = DateTime.now();
+
+    debugPrint('[VOICE REGISTRATION] start listening manual=$manual');
+
     _setRegistrationState(_RegistrationState.listening);
+    debugPrint('[VOICE REGISTRATION] avatar currentState=${_avatarKey.currentState}');
+    debugPrint('[VOICE REGISTRATION] set avatar listening');
     await _avatarKey.currentState?.setAvatarState(ArmiAvatarState.listening);
     _startWaves();
 
@@ -157,15 +192,31 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
     try {
       recognized = await _voiceEngine.listenOnce(
         localeId: 'ko-KR',
-        listenFor: const Duration(seconds: 8),
+
+        // Flutter 쪽 요청 시간은 충분히 준다.
+        // 실제 “띠링 후 최소 5초 듣기”는 Android SpeechRecognizer intent timeout도 같이 맞춰야 한다.
+        listenFor: const Duration(seconds: 10),
       );
     } catch (e) {
-      debugPrint('Voice registration listen error: $e');
+      final eStr = e.toString();
+      if (eStr.contains('STT_CLIENT_ERROR') || eStr.contains('RECOGNIZER_BUSY')) {
+        debugPrint('[VOICE REGISTRATION] [STT] session error (client/busy): $e');
+      } else {
+        debugPrint('[VOICE REGISTRATION] listen error: $e');
+      }
+    } finally {
+      _isListeningInProgress = false;
     }
 
     if (!mounted || _state != _RegistrationState.listening) return;
 
     final trimmed = recognized?.trim() ?? '';
+    final elapsedMs = DateTime.now().difference(listenStartedAt).inMilliseconds;
+
+    debugPrint(
+      '[VOICE REGISTRATION] listen finished '
+      'elapsed=${elapsedMs}ms manual=$manual recognized="$trimmed"',
+    );
 
     if (trimmed.isNotEmpty) {
       setState(() => _recognizedName = trimmed);
@@ -174,6 +225,48 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
     }
 
     _stopWaves();
+
+    final isFirstAutoAttempt = !_hasAutoListenAttempted && !manual;
+    final endedTooEarly = elapsedMs < 2500;
+
+    // 자동 첫 listen이 2.5초도 안 돼서 빈 결과로 끝나면
+    // 사용자가 말할 기회가 없었다고 보고 딱 1회만 다시 듣는다.
+    if (isFirstAutoAttempt && endedTooEarly && !_hasRetriedEarlyAutoListen) {
+      debugPrint(
+        '[VOICE REGISTRATION] auto listen ended too early; retry once',
+      );
+
+      _hasRetriedEarlyAutoListen = true;
+
+      await _voiceEngine.stop();
+      await Future.delayed(const Duration(milliseconds: 1000));
+
+      if (!mounted) return;
+
+      await _startListening(manual: false);
+      return;
+    }
+
+    if (!manual) {
+      _hasAutoListenAttempted = true;
+    }
+
+    // 최초 자동 listen이 충분히 진행됐는데도 빈 결과면
+    // 바로 실패 화면을 띄우지 않고 idle로 복귀한다.
+    if (isFirstAutoAttempt) {
+      debugPrint(
+        '[VOICE REGISTRATION] first auto listen empty; returning to idle',
+      );
+
+      await _avatarKey.currentState?.setAvatarState(ArmiAvatarState.idle);
+      _setRegistrationState(_RegistrationState.idle);
+      _showSnackBar('잘 들리지 않았어요. 마이크 버튼을 눌러 다시 말씀해 주세요.');
+      return;
+    }
+
+    // 사용자가 직접 마이크를 눌러 시도한 경우에는 실패 화면을 보여준다.
+    debugPrint('[VOICE REGISTRATION] manual listen empty; showing failed');
+
     _setRegistrationState(_RegistrationState.failed);
     await _avatarKey.currentState?.setAvatarState(ArmiAvatarState.confused);
   }
@@ -182,13 +275,14 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
     _recognizedName = '';
     _stopWaves();
 
+    // 수동 재시도이므로 자동 listen 관련 상태는 건드리지 않는다.
     // listenOnce가 완료된 뒤 상태를 덮어쓰지 못하도록 먼저 idle로 변경
     _setRegistrationState(_RegistrationState.idle);
 
     await _voiceEngine.stop();
 
     if (mounted) setState(() {});
-    await _speakPrompt();
+    await _speakPrompt(manual: true);
   }
 
   Future<void> _continueWithName(String name) async {
@@ -216,16 +310,23 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
         request: const VoiceRegistrationCompleteReqDto(voiceRegistered: true),
       );
     } on ArmiApiException catch (e) {
-      debugPrint('[VOICE REGISTRATION] API ERROR ${e.statusCode} code=${e.code} ${e.message}');
+      debugPrint(
+        '[VOICE REGISTRATION] API ERROR '
+        '${e.statusCode} code=${e.code} ${e.message}',
+      );
+
       // 409 + ALREADY_REGISTERED: 이미 등록 완료 상태이므로 성공으로 간주
       final upperCode = (e.code ?? '').toUpperCase();
       final upperMessage = e.message.toUpperCase();
       final isAlreadyRegistered = e.statusCode == 409 &&
           (upperCode.contains('ALREADY_REGISTERED') ||
-           upperMessage.contains('ALREADY_REGISTERED') ||
-           upperMessage.contains('ALREADY REGISTERED'));
+              upperMessage.contains('ALREADY_REGISTERED') ||
+              upperMessage.contains('ALREADY REGISTERED'));
+
       if (isAlreadyRegistered) {
-        debugPrint('[VOICE REGISTRATION] ALREADY REGISTERED — treating as success');
+        debugPrint(
+          '[VOICE REGISTRATION] ALREADY REGISTERED — treating as success',
+        );
       } else {
         _showSnackBar('음성 등록 정보를 저장하지 못했습니다. 다시 시도해 주세요.');
         await _avatarKey.currentState?.setAvatarState(ArmiAvatarState.confused);
@@ -300,7 +401,7 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
         break;
       case _RegistrationState.idle:
       case _RegistrationState.failed:
-        unawaited(_speakPrompt());
+        unawaited(_speakPrompt(manual: true));
         break;
       default:
         break;
@@ -583,7 +684,6 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
                             ],
                           ),
                         ),
-
                         AnimatedSwitcher(
                           duration: const Duration(milliseconds: 200),
                           child: _isListening
@@ -608,7 +708,6 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
                                   height: h * 0.026,
                                 ),
                         ),
-
                         SizedBox(
                           width: double.infinity,
                           height: skipButtonH,

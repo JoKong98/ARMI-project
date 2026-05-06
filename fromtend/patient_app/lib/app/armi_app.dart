@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../features/onboarding/tablet_setup_screen.dart';
+import '../screens/armi_splash_screen.dart';
 import '../theme/armi_colors.dart';
 
 class ArmiApp extends StatelessWidget {
@@ -46,7 +46,7 @@ class ArmiApp extends StatelessWidget {
         ),
         useMaterial3: true,
       ),
-      home: const TabletSetupScreen(),
+      home: const ArmiSplashScreen(),
     );
   }
 }

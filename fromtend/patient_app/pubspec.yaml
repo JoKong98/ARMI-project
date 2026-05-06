@@ -21,6 +21,25 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^5.0.0
+  flutter_launcher_icons: ^0.14.4
+  flutter_native_splash: ^2.4.7
+
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: "assets/images/armi_icon.png"
+  adaptive_icon_background: "#EEF7FF"
+  adaptive_icon_foreground: "assets/images/armi_icon.png"
+  min_sdk_android: 23
+
+flutter_native_splash:
+  color: "#EEF7FF"
+  android: true
+  ios: false
+  web: false
+  fullscreen: true
+  android_12:
+    color: "#EEF7FF"
 
 flutter:
   uses-material-design: true
