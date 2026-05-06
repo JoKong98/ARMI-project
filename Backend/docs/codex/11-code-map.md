@@ -61,6 +61,7 @@ src/main/java/com/armi/project
 | `common.exception` | 공통 예외, ErrorCode, ControllerAdvice |
 | `common.response` | 공통 API 응답 wrapper |
 | `common.runtime` | Redis runtime 상태 모델, store interface, Redis 구현체 |
+| `common.websocket` | WebSocket event envelope DTO, payload DTO, event type enum 계약 |
 | `common.security.internalapi` | Agent Tool API 내부 token 인증 |
 | `common.security.jwt` | Tablet/Staff JWT 발급과 검증 |
 | `common.security.websocket` | WebSocket CONNECT JWT 검증 interceptor |
@@ -146,6 +147,14 @@ src/main/java/com/armi/project
 - Controller/Service/Facade에서 `RedisTemplate`을 직접 주입하지 않는다.
 - runtime 상태는 store interface를 통해 접근한다.
 - Redis 구현체는 `StringRedisTemplate` bean이 있을 때만 등록된다.
+
+### `common.websocket`
+
+| 파일 | 역할 |
+| --- | --- |
+| `dto/WebSocketEvent` | `eventId`, `eventType`, `occurredAt`, `payload`를 담는 공통 WebSocket envelope DTO |
+| `dto/payload/*` | 태블릿, 미션, 간호사 호출, 의료진 문의 이벤트 payload DTO |
+| `enums/WebSocketEventType` | FE 분기용 WebSocket event type enum |
 
 ## Agent Package Map
 
@@ -720,8 +729,7 @@ StaffPatientInquiryController
 
 아직 없는 구조:
 
-- WebSocket STOMP broker config
-- WebSocket event DTO/Enum
+- `realtime` package
 - WebSocket publisher
 - gRPC/protobuf dependency
 - Control PC stream event receiver
