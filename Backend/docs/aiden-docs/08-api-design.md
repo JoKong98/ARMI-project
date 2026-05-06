@@ -4,7 +4,7 @@
 
 이 문서는 REST API, Internal API, WebSocket, gRPC 설계 기준을 정리한다.
 
-Codex는 Controller, DTO, API path, 응답 구조, 외부 연동 contract를 작성하기 전에 이 문서를 확인한다.
+Codex, Gemini는 Controller, DTO, API path, 응답 구조, 외부 연동 contract를 작성하기 전에 이 문서를 확인한다.
 
 ## Read When
 
@@ -18,9 +18,9 @@ Codex는 Controller, DTO, API path, 응답 구조, 외부 연동 contract를 작
 
 중복 관리를 피하기 위해 아래 기준은 이 문서에 상세 반복하지 않는다.
 
-- PK/DB/Redis 명칭 기준: `.codex.local/05-db-redis-design.md`
-- enum/status/type 기준: `.codex.local/06-data-enum.md`
-- Spring Boot 중심 오케스트레이션과 책임 경계: `.codex.local/07-backend-architecture.md`
+- PK/DB/Redis 명칭 기준: `docs/aiden-docs/05-db-redis-design.md`
+- enum/status/type 기준: `docs/aiden-docs/06-data-enum.md`
+- Spring Boot 중심 오케스트레이션과 책임 경계: `docs/aiden-docs/07-backend-architecture.md`
 
 ## MVP Scope Summary
 
@@ -72,6 +72,35 @@ API 표기 기준:
 | --- | --- | --- | --- | --- |
 | 8 | 미션 실시간 상태 조회 | GET | `/api/v1/missions/{missionId}/state` | P0 |
 | 9 | 미션 취소 | POST | `/api/v1/missions/{missionId}/cancel` | P1 |
+
+#### Patient Request API Contract
+
+| 항목 | 내용 |
+| --- | --- |
+| API 명 | 환자 요청 생성 |
+| Method | POST |
+| Endpoint | `/api/v1/tablets/{tabletId}/requests` |
+| 호출 주체 | 환자 태블릿 |
+| 주요 에러 상황 | 세션 내 처리 중인 대화가 있을 때 409 반환 |
+
+에러 코드:
+- `ACTIVE_CONVERSATION_CONFLICT` (409): ?? ???? ?? ?? ?? ??(`RECEIVED`, `AI_PROCESSING`)? ???
+
+#### Nurse Call API Contract
+
+| 항목 | 내용 |
+| --- | --- |
+| API 명 | 간호사 호출 생성 |
+| Method | POST |
+| Endpoint | `/api/v1/tablets/{tabletId}/nurse-calls` |
+| 중복 정책 | 긴급 호출(EMERGENCY)이 활성 상태일 때만 신규 호출 차단 |
+
+에러 코드:
+- `ACTIVE_EMERGENCY_NURSE_CALL_CONFLICT` (409): ?? ?? ?? ?? ??? ??? ???
+
+?? ?? ?? ??:
+- `DELIVER_OBJECT`? Redis `robot_status:{robot_id}.robot_status == IDLE`? ?? ????.
+- `EXECUTING` ????? ?? ??? ?? ?? ??? `RETURNING_HOME` ?? ??? ?????, ?? `RETURN_HOME` ??? ?? ???? ?? ????.
 
 #### Mission Cancel API Contract
 
@@ -313,7 +342,7 @@ Internal API 원칙:
 
 - Internal API는 외부 client에 노출하지 않는다.
 - Client는 `/internal/**`를 직접 호출하지 않는다.
-- Internal API 보안과 네트워크 제한은 `.codex.local/07-backend-architecture.md`를 따른다.
+- Internal API 보안과 네트워크 제한은 `docs/aiden-docs/07-backend-architecture.md`를 따른다.
 
 ### Backend Outbound Agent API Contract
 
@@ -376,7 +405,7 @@ Internal API 원칙:
 - Tool 사용 여부는 Agent가 판단한다.
 - Spring Boot는 후보 물품명 기준 정책만 조회한다.
 - Agent가 정책 결과를 해석하고 최종 응답/계획을 생성한다.
-- `POLICY_BLOCKED`는 intent 값으로 사용하지 않는다. 자세한 enum 기준은 `.codex.local/06-data-enum.md`를 따른다.
+- `POLICY_BLOCKED`는 intent 값으로 사용하지 않는다. 자세한 enum 기준은 `docs/aiden-docs/06-data-enum.md`를 따른다.
 - 정책 차단 시 `agentState`, `missionStatus`, `errorCode`에서 `POLICY_BLOCKED`를 사용한다.
 - 정책 차단 시 `intent`는 `DELIVER_OBJECT` 또는 `UNKNOWN`을 유지한다.
 - 정책 차단 시 로봇 실행 actionPlan은 생성하지 않는다.
@@ -549,7 +578,7 @@ Channel: `/topic/staff/inquiries`
 | G2 | `StreamTaskEvents` | Control PC -> Spring Boot | 로봇 작업 진행 상태 이벤트 스트리밍. 진행률, 현재 단계, 실패 사유 수신 | P0 |
 | G3 | `Health` | Spring Boot -> Control PC | Control PC 준비 상태 확인. 작업 요청 전 사전 점검에 사용 | P1 |
 
-gRPC 세부 책임과 resilience 기준은 `.codex.local/07-backend-architecture.md`를 따른다.
+gRPC 세부 책임과 resilience 기준은 `docs/aiden-docs/07-backend-architecture.md`를 따른다.
 
 ## Development Priority
 

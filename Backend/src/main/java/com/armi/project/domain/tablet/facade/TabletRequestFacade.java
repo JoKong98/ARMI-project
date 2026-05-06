@@ -1,6 +1,7 @@
 package com.armi.project.domain.tablet.facade;
 
 import java.time.OffsetDateTime;
+import java.util.Optional;
 
 import org.springframework.stereotype.Component;
 
@@ -8,9 +9,12 @@ import com.armi.project.agent.client.AgentHealthClient;
 import com.armi.project.agent.client.AgentPlanClient;
 import com.armi.project.agent.dto.request.AgentPlanRequest;
 import com.armi.project.agent.dto.response.AgentPlanResponse;
+import com.armi.project.agent.dto.response.AgentPlanResponse.AgentState;
+import com.armi.project.agent.dto.response.AgentPlanResponse.ActionType;
 import com.armi.project.agent.exception.AgentClientException;
 import com.armi.project.agent.exception.AgentClientFailureType;
 import com.armi.project.agent.service.AgentPlanActionExecutionContext;
+import com.armi.project.agent.service.AgentPlanActionExecutionResult;
 import com.armi.project.agent.service.AgentPlanActionService;
 import com.armi.project.common.exception.BusinessException;
 import com.armi.project.common.exception.RequestErrorCode;
@@ -22,7 +26,7 @@ import com.armi.project.domain.bedstation.dto.response.BedStationHomeContext;
 import com.armi.project.domain.bedstation.service.BedStationService;
 import com.armi.project.domain.chatmessage.entity.ChatMessage;
 import com.armi.project.domain.chatmessage.service.ChatMessageService;
-import com.armi.project.domain.mission.service.MissionService;
+import com.armi.project.domain.mission.entity.MissionStatus;
 import com.armi.project.domain.patient.service.PatientService;
 import com.armi.project.domain.request.entity.Request;
 import com.armi.project.domain.request.entity.RequestStatus;
@@ -35,11 +39,14 @@ import com.armi.project.domain.tablet.dto.response.EmergencyStopResponse;
 import com.armi.project.domain.tablet.dto.response.PatientRequestCreateResponse;
 import com.armi.project.domain.tablet.exception.TabletErrorCode;
 import com.armi.project.domain.tablet.service.TabletService;
+import com.armi.project.realtime.publisher.RealtimePublisher;
 
 import lombok.RequiredArgsConstructor;
-
+import lombok.extern.slf4j.Slf4j;
+import java.util.List;
 @Component
 @RequiredArgsConstructor
+@Slf4j
 public class TabletRequestFacade {
 
 	private final TabletService tabletService;
@@ -47,13 +54,13 @@ public class TabletRequestFacade {
 	private final PatientService patientService;
 	private final SessionService sessionService;
 	private final RequestService requestService;
-	private final MissionService missionService;
 	private final ChatMessageService chatMessageService;
 	private final TabletRequestConverter tabletRequestConverter;
 	private final AgentHealthClient agentHealthClient;
 	private final AgentPlanClient agentPlanClient;
 	private final AgentPlanActionService agentPlanActionService;
 	private final RobotControlDispatchService robotControlDispatchService;
+	private final RealtimePublisher realtimePublisher;
 
 	public PatientRequestCreateResponse createRequest(
 		String tabletId,
@@ -70,15 +77,17 @@ public class TabletRequestFacade {
 
 		Session session = sessionService.getOrCreateSession(ctx.patientId(), tabletId, ctx.bedStationId());
 
-		if (requestService.hasActiveRequestByPatient(ctx.patientId())) {
-			throw new BusinessException(RequestErrorCode.REQUEST_ALREADY_IN_PROGRESS);
-		}
-
-		if (missionService.hasActiveMission(session.getSessionId())) {
-			throw new BusinessException(RequestErrorCode.MISSION_ALREADY_IN_PROGRESS);
+		if (requestService.hasActiveConversationRequest(session.getSessionId())) {
+			throw new BusinessException(RequestErrorCode.ACTIVE_CONVERSATION_CONFLICT);
 		}
 
 		Request newRequest = requestService.createRequest(session.getSessionId(), ctx.patientId());
+		publishRealtimeSafely(() -> realtimePublisher.publishTabletRequestReceived(
+			tabletId,
+			newRequest.getRequestId(),
+			session.getSessionId(),
+			newRequest.getRequestStatus().name()
+		));
 
 		ChatMessage chatMessage = chatMessageService.createUserMessage(
 			newRequest.getRequestId(),
@@ -86,6 +95,13 @@ public class TabletRequestFacade {
 			ctx.patientId(),
 			request.utterance()
 		);
+		publishRealtimeSafely(() -> realtimePublisher.publishTabletChatMessageCreated(
+			tabletId,
+			session.getSessionId(),
+			chatMessage.getChatMessageId(),
+			"USER",
+			chatMessage.getUserText()
+		));
 
 		try {
 			validateAgentReady();
@@ -93,16 +109,57 @@ public class TabletRequestFacade {
 			AgentPlanResponse response = agentPlanClient.call(
 				createAgentPlanRequest(tabletId, request, ctx, session, newRequest)
 			);
-			agentPlanActionService.execute(
-				response.data(),
+			AgentPlanResponse.AgentPlanData data = response.data();
+			publishRealtimeSafely(() -> realtimePublisher.publishTabletAiResponse(
+				tabletId,
+				newRequest.getRequestId(),
+				session.getSessionId(),
+				data.responseText()
+			));
+			ChatMessage respondedMessage = chatMessageService.respondToMessage(
+				chatMessage,
+				data.responseText(),
+				data.intent(),
+				data.taskType()
+			);
+			publishRealtimeSafely(() -> realtimePublisher.publishTabletChatMessageCreated(
+				tabletId,
+				session.getSessionId(),
+				respondedMessage.getChatMessageId(),
+				"AI",
+				respondedMessage.getAiResponseText()
+			));
+			List<AgentPlanActionExecutionResult> actionResults = agentPlanActionService.execute(
+				data,
 				new AgentPlanActionExecutionContext(newRequest, request.inputType())
 			);
+			completeRequestAfterAgentPlan(newRequest, data);
+			publishMissionCreatedIfPresent(tabletId, session, newRequest, data, actionResults);
 		} catch (AgentClientException e) {
 			requestService.failRequest(newRequest);
 			throw e;
 		}
 
 		return tabletRequestConverter.toResponse(newRequest, session, chatMessage);
+	}
+
+	private void completeRequestAfterAgentPlan(Request request, AgentPlanResponse.AgentPlanData data) {
+		if (data.actionPlan() != null && !data.actionPlan().isEmpty()) {
+			return;
+		}
+		if (data.agentState() == AgentState.FALLBACK) {
+			requestService.changeStatus(request, RequestStatus.FALLBACK);
+			return;
+		}
+		if (data.agentState() == AgentState.POLICY_BLOCKED) {
+			requestService.changeStatus(request, RequestStatus.POLICY_BLOCKED);
+			return;
+		}
+		if (data.agentState() == AgentState.ERROR) {
+			requestService.failRequest(request);
+			return;
+		}
+		requestService.changeStatus(request, RequestStatus.COMPLETED);
 	}
 
 	public EmergencyStopResponse emergencyStop(String tabletId, JwtAuthenticationPrincipal principal) {
@@ -124,6 +181,14 @@ public class TabletRequestFacade {
 		if (!result.success()) {
 			throwEmergencyStopException(result);
 		}
+		publishRealtimeSafely(() -> realtimePublisher.publishTabletSafetyStop(
+			tabletId,
+			result.missionId(),
+			context.robotId(),
+			RobotControlDispatchService.SAFETY_STOP_TASK_STATUS,
+			result.message(),
+			RobotControlDispatchService.EMERGENCY_STOP_ERROR_CODE
+		));
 
 		return new EmergencyStopResponse(
 			result.missionId(),
@@ -142,6 +207,49 @@ public class TabletRequestFacade {
 				AgentClientFailureType.AGENT_UNAVAILABLE,
 				"Agent가 현재 요청을 처리할 수 없습니다."
 			);
+		}
+	}
+
+	private void publishMissionCreatedIfPresent(
+		String tabletId,
+		Session session,
+		Request request,
+		AgentPlanResponse.AgentPlanData data,
+		List<AgentPlanActionExecutionResult> actionResults
+	) {
+		if (actionResults == null) {
+			return;
+		}
+		actionResults.stream()
+				.filter(result -> result.success() && ActionType.SAVE_REQUEST_MISSION == result.actionType())
+				.map(result -> parseLong(result.resultRefId()))
+				.flatMap(Optional::stream)
+				.findFirst()
+				.ifPresent(missionId -> publishRealtimeSafely(() -> realtimePublisher.publishTabletMissionCreated(
+						tabletId,
+						missionId,
+						request.getRequestId(),
+						session.getSessionId(),
+						data.intent().name(),
+						MissionStatus.READY
+				)));
+	}
+
+	private Optional<Long> parseLong(String value) {
+		if (value == null) {
+			return Optional.empty();
+		}
+		try {
+			return Optional.of(Long.parseLong(value));
+		} catch (NumberFormatException e) {
+			return Optional.empty();
+		}}
+
+	private void publishRealtimeSafely(Runnable publisher) {
+		try {
+			publisher.run();
+		} catch (RuntimeException e) {
+			log.warn("Realtime publish failed in tablet request flow.", e);
 		}
 	}
 

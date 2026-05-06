@@ -3,9 +3,11 @@ package com.armi.project.common.websocket.publisher;
 import java.time.OffsetDateTime;
 
 import com.armi.project.common.websocket.dto.payload.MissionCanceledEventPayload;
+import com.armi.project.common.websocket.dto.payload.MissionCreatedEventPayload;
 import com.armi.project.common.websocket.dto.payload.MissionEventPayload;
 import com.armi.project.common.websocket.dto.payload.NurseCallEventPayload;
 import com.armi.project.common.websocket.dto.payload.PatientInquiryEventPayload;
+import com.armi.project.common.websocket.dto.payload.SafetyStopEventPayload;
 import com.armi.project.common.websocket.dto.payload.TabletAiResponseEventPayload;
 import com.armi.project.common.websocket.dto.payload.TabletChatMessageEventPayload;
 import com.armi.project.common.websocket.dto.payload.TabletRequestEventPayload;
@@ -67,11 +69,35 @@ class TabletWebSocketPublisherTest {
 	@Test
 	@DisplayName("missionCreated는 tablet channel로 MISSION_CREATED 이벤트를 발행한다")
 	void missionCreated_publishesMissionCreatedEvent() {
-		MissionEventPayload payload = missionPayload(MissionStatus.READY);
+		MissionCreatedEventPayload payload = new MissionCreatedEventPayload(
+			1L,
+			2L,
+			3L,
+			TABLET_ID,
+			"DELIVER_OBJECT",
+			MissionStatus.READY,
+			"created"
+		);
 
 		publisher.missionCreated(TABLET_ID, payload);
 
 		verify(webSocketEventPublisher).publish(TABLET_DESTINATION, WebSocketEventType.MISSION_CREATED, payload);
+	}
+
+	@Test
+	@DisplayName("safetyStop은 tablet channel로 SAFETY_STOP 이벤트를 발행한다")
+	void safetyStop_publishesSafetyStopEvent() {
+		SafetyStopEventPayload payload = new SafetyStopEventPayload(
+			1L,
+			"ROBOT-01",
+			"SAFETY_STOP",
+			"stopped",
+			"ESTOP_TRIGGERED"
+		);
+
+		publisher.safetyStop(TABLET_ID, payload);
+
+		verify(webSocketEventPublisher).publish(TABLET_DESTINATION, WebSocketEventType.SAFETY_STOP, payload);
 	}
 
 	@Test

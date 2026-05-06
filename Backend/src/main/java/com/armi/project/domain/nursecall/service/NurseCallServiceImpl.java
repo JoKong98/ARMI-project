@@ -1,7 +1,6 @@
 package com.armi.project.domain.nursecall.service;
 
 import java.util.List;
-import java.util.Set;
 
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -20,11 +19,6 @@ import lombok.RequiredArgsConstructor;
 @Service
 @RequiredArgsConstructor
 public class NurseCallServiceImpl implements NurseCallService {
-
-	private static final Set<NurseCallStatus> ACTIVE_STATUSES = Set.of(
-		NurseCallStatus.PENDING,
-		NurseCallStatus.IN_PROGRESS
-	);
 
 	private final NurseCallRepository nurseCallRepository;
 
@@ -67,7 +61,21 @@ public class NurseCallServiceImpl implements NurseCallService {
 
 	@Override
 	@Transactional(readOnly = true)
+	public boolean hasActiveEmergencyNurseCall(Long patientId) {
+		return nurseCallRepository.existsByPatientIdAndPriorityAndNurseCallStatusIn(
+			patientId,
+			NurseCallPriority.EMERGENCY,
+			NurseCallActivePolicy.activeNurseCallStatuses()
+		);
+	}
+
+	@Override
+	@Deprecated
+	@Transactional(readOnly = true)
 	public boolean hasActiveNurseCall(Long patientId) {
-		return nurseCallRepository.existsByPatientIdAndNurseCallStatusIn(patientId, ACTIVE_STATUSES);
+		return nurseCallRepository.existsByPatientIdAndNurseCallStatusIn(
+			patientId,
+			NurseCallActivePolicy.activeNurseCallStatuses()
+		);
 	}
 }

@@ -8,7 +8,7 @@
 
 `02-project-structure.md`가 “앞으로 어디에 코드를 둘지”에 대한 규칙이라면, 이 문서는 “현재 어떤 코드가 어디에 있고 무엇을 담당하는지”에 대한 색인이다.
 
-Codex는 새 기능을 만들거나 기존 기능을 수정하기 전에 이 문서를 먼저 보고, 같은 역할의 클래스나 패키지를 중복 생성하지 않는다.
+Codex, Gemini는 새 기능을 만들거나 기존 기능을 수정하기 전에 이 문서를 먼저 보고, 같은 역할의 클래스나 패키지를 중복 생성하지 않는다.
 
 ## Read When
 
@@ -22,7 +22,7 @@ Codex는 새 기능을 만들거나 기존 기능을 수정하기 전에 이 문
 
 - 패키지, 클래스, API path, 주요 책임이 바뀌면 이 문서도 함께 수정한다.
 - 이 문서와 실제 코드가 충돌하면 실제 코드를 우선 확인한다.
-- 이 문서는 상세 설계서가 아니라 탐색용 색인이다. 상세 규칙은 각 `docs/codex` 문서를 따른다.
+- 이 문서는 상세 설계서가 아니라 탐색용 색인이다. 상세 규칙은 각 `docs/aiden-docs` 문서를 따른다.
 
 ## Current Root
 
@@ -130,7 +130,7 @@ src/main/java/com/armi/project
 | `model/UpdateMissionRuntimeStateCommand` | mission runtime update command |
 | `model/UpdateNurseCallRuntimeStateCommand` | nurse call runtime update command |
 | `model/RobotRuntimeState` | `robot_status:{robot_id}` 형태의 runtime 모델 |
-| `model/RobotRuntimeStatus` | Redis robot runtime 상태 enum. `IDLE`, `BUSY`, `RETURNING_HOME`, `STOPPED`, `ERROR` |
+| `model/RobotRuntimeStatus` | Redis robot runtime ?? enum. `IDLE`, `EXECUTING`, `RETURNING_HOME`, `STOPPED`, `ERROR`, `OFFLINE`, `UNKNOWN` |
 | `model/UpdateRobotRuntimeStateCommand` | robot runtime update command |
 | `store/TabletRuntimeStateStore` | tablet runtime 조회/저장/update contract |
 | `store/MissionRuntimeStateStore` | mission runtime 조회/저장/update contract |
@@ -309,6 +309,7 @@ Agent DTO:
 | `controlpc/dto/EmergencyStopDispatchCommand` | 내부 긴급정지 dispatch command |
 | `controlpc/dto/RobotControlDispatchResult` | Control PC dispatch 결과 |
 | `controlpc/service/RobotControlDispatchService` | Control PC 호출, Mission 전이, RobotActionLog 저장, optional runtime 갱신 |
+| `controlpc/policy/RobotAvailabilityPolicy` | 로봇 가용성 검증 정책 (작업/복귀 가능 여부 판단) |
 
 주의:
 
@@ -382,14 +383,15 @@ Agent DTO:
 
 | 종류 | 파일 |
 | --- | --- |
-| Service | `RequestService`, `RequestServiceImpl` |
+| Service | `RequestService`, `RequestServiceImpl`, `RequestActivePolicy` |
 | Repository | `RequestRepository` |
 | Entity/Enum | `Request`, `RequestStatus` |
 
 주요 method:
 
 - `createRequest(Long sessionId, Long patientId)`
-- `hasActiveRequestByPatient(Long patientId)`
+- `hasActiveConversationRequest(Long sessionId)`
+- `hasActiveRequestByPatient(Long patientId)` (Deprecated)
 - `Request.changeStatus(RequestStatus newStatus)`
 
 주의:
@@ -428,7 +430,7 @@ Agent DTO:
 | --- | --- |
 | Controller | `MissionStateController`, `MissionCancelController` |
 | Facade | `MissionStateFacade`, `MissionCancelFacade` |
-| Service | `MissionService`, `MissionServiceImpl` |
+| Service | `MissionService`, `MissionServiceImpl`, `MissionActivePolicy` |
 | Repository | `MissionRepository` |
 | Entity/Enum | `Mission`, `MissionStatus`, `TaskType`, `Intent`, `InputType` |
 | Converter | `MissionStateConverter` |
@@ -483,7 +485,7 @@ MissionCancelFacade
 | --- | --- |
 | Controller | `NurseCallController`, `StaffNurseCallController` |
 | Facade | `NurseCallFacade`, `StaffNurseCallFacade` |
-| Service | `NurseCallService`, `NurseCallServiceImpl` |
+| Service | `NurseCallService`, `NurseCallServiceImpl`, `NurseCallActivePolicy` |
 | Repository | `NurseCallRepository` |
 | Entity/Enum | `NurseCall`, `NurseCallPriority`, `NurseCallStatus` |
 | Converter | `NurseCallConverter` |
@@ -498,6 +500,7 @@ MissionCancelFacade
 - `updateNurseCallStatus(Long nurseCallId, NurseCallStatus status, Long staffId)`
 - `getNurseCallList(...)`
 - `hasActiveNurseCall(Long patientId)`
+- `hasActiveEmergencyNurseCall(Long patientId)`
 - `NurseCall.changeStatus(NurseCallStatus newStatus, Long staffId)`
 
 현재 흐름:
@@ -675,8 +678,8 @@ TabletHomeController
 -> PatientService.getHomeContext
 -> RobotService.getHomeContext
 -> SessionService.findActiveSession
--> MissionService.hasActiveMission
--> NurseCallService.hasActiveNurseCall
+-> MissionService.hasActiveMission(sessionId)
+-> NurseCallService.hasActiveNurseCall(patientId)
 -> TabletHomeConverter
 ```
 
@@ -689,8 +692,7 @@ TabletRequestController
 -> BedStationService.getHomeContextByTabletId
 -> PatientService.validateAdmittedStatus
 -> SessionService.getOrCreateSession
--> RequestService.hasActiveRequestByPatient
--> MissionService.hasActiveMission
+-> RequestService.hasActiveConversationRequest(sessionId)
 -> RequestService.createRequest
 -> ChatMessageService.createUserMessage
 -> AgentHealthClient.isAgentReady
@@ -699,6 +701,7 @@ TabletRequestController
 -> AgentPlanActionService.execute
 -> AgentPlanActionRouter
 -> AgentPlanActionExecutor implementations
+-> TabletRequestFacade.completeRequestAfterAgentPlan
 -> TabletRequestConverter
 ```
 

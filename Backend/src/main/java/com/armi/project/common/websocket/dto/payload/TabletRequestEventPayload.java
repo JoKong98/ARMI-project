@@ -4,6 +4,6 @@ public record TabletRequestEventPayload(
 	String tabletId,
 	Long requestId,
 	Long sessionId,
-	String message
+	String requestStatus
 ) {
 }

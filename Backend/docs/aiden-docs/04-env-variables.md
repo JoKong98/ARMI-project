@@ -4,7 +4,7 @@
 
 이 문서는 profile, 환경변수, secret, 설정 파일 관리 기준을 정리한다.
 
-Codex는 설정값, profile, `application.yml`, `.env` 계열 파일을 수정하기 전에 이 문서를 확인한다.
+Codex, Gemini는 설정값, profile, `application.yml`, `.env` 계열 파일을 수정하기 전에 이 문서를 확인한다.
 
 ## Read When
 

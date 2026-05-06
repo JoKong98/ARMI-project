@@ -32,11 +32,14 @@ public interface RequestService {
 	Request failRequest(Request request);
 
 	/**
-	 * 환자 기준으로 처리 중인 요청 존재 여부를 확인합니다.
+	 * 세션 기준으로 처리 중인 요청 존재 여부를 확인합니다.
 	 * AI_PROCESSING, PARSED, ACTION_PLANNED 상태를 활성으로 간주합니다.
 	 *
-	 * @param patientId 환자 ID
+	 * @param sessionId 세션 ID
 	 * @return 처리 중인 요청 존재 여부
 	 */
+	boolean hasActiveConversationRequest(Long sessionId);
+
+	@Deprecated
 	boolean hasActiveRequestByPatient(Long patientId);
 }

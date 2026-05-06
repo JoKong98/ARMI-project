@@ -4,7 +4,7 @@
 
 이 문서는 병상 케어 서비스의 제품 범위, MVP 기준, 안전 경계를 정리한다.
 
-Codex는 새로운 기능 추가, MVP 포함 여부 판단, 안전 정책, 의료/로봇 관련 동작을 구현하기 전에 이 문서를 확인한다.
+Codex, Gemini는 새로운 기능 추가, MVP 포함 여부 판단, 안전 정책, 의료/로봇 관련 동작을 구현하기 전에 이 문서를 확인한다.
 
 ## Read When
 
@@ -86,7 +86,7 @@ Backend 관점에서는 병상 환자 요청을 Spring Boot 중심의 오케스�
 - 진단, 처치, 치료 관련 판단
 - 환자 신체 직접 접촉을 전제로 한 작업
 
-Codex는 위 범위를 구현 요구로 추론하지 않는다. 필요한 경우 사람 호출, 수행 차단, fallback, 정책 차단으로 처리한다.
+Codex, Gemini는 위 범위를 구현 요구로 추론하지 않는다. 필요한 경우 사람 호출, 수행 차단, fallback, 정책 차단으로 처리한다.
 
 ## Core Scenarios
 
@@ -242,7 +242,7 @@ MVP:
 - Agent는 긴급 정지 의도를 판단하고 `systemControlPayload`를 생성한다.
 - 실제 긴급 정지 실행은 Spring Boot가 Control PC에 요청한다.
 - 긴급 정지는 일반 로봇 작업보다 높은 우선순위로 처리한다.
-- EmergencyStop 처리 구조는 `docs/codex/07-backend-architecture.md`와 `docs/codex/06-data-enum.md`를 따른다.
+- EmergencyStop 처리 구조는 `docs/aiden-docs/07-backend-architecture.md`와 `docs/aiden-docs/06-data-enum.md`를 따른다.
 
 ## Exception Handling Scenarios
 

@@ -1,7 +1,5 @@
 package com.armi.project.domain.request.service;
 
-import java.util.Set;
-
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -14,12 +12,6 @@ import lombok.RequiredArgsConstructor;
 @Service
 @RequiredArgsConstructor
 public class RequestServiceImpl implements RequestService {
-
-	private static final Set<RequestStatus> ACTIVE_STATUSES = Set.of(
-		RequestStatus.AI_PROCESSING,
-		RequestStatus.PARSED,
-		RequestStatus.ACTION_PLANNED
-	);
 
 	private final RequestRepository requestRepository;
 
@@ -44,7 +36,20 @@ public class RequestServiceImpl implements RequestService {
 
 	@Override
 	@Transactional(readOnly = true)
+	public boolean hasActiveConversationRequest(Long sessionId) {
+		return requestRepository.existsBySessionIdAndRequestStatusIn(
+			sessionId,
+			RequestActivePolicy.activeConversationStatuses()
+		);
+	}
+
+	@Override
+	@Deprecated
+	@Transactional(readOnly = true)
 	public boolean hasActiveRequestByPatient(Long patientId) {
-		return requestRepository.existsByPatientIdAndRequestStatusIn(patientId, ACTIVE_STATUSES);
+		return requestRepository.existsByPatientIdAndRequestStatusIn(
+			patientId,
+			RequestActivePolicy.activeConversationStatuses()
+		);
 	}
 }

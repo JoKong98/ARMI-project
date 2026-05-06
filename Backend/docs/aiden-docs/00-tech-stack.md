@@ -4,7 +4,7 @@
 
 이 문서는 Backend에서 사용하는 기술 스택, 빌드 도구, 런타임 기준을 정리한다.
 
-Codex는 의존성 추가, 설정 변경, 빌드 오류 수정 전에 이 문서를 확인한다.
+Codex, Gemini는 의존성 추가, 설정 변경, 빌드 오류 수정 전에 이 문서를 확인한다.
 
 ## Read When
 
@@ -107,7 +107,7 @@ Redis 사용 원칙:
 
 - Redis는 영구 저장소가 아니다.
 - 영속 데이터는 PostgreSQL에 저장한다.
-- Redis key, TTL, value shape는 `docs/codex/05-db-redis-design.md`를 따른다.
+- Redis key, TTL, value shape는 `docs/aiden-docs/05-db-redis-design.md`를 따른다.
 
 ## Internal HTTP API for AI Agent
 

@@ -29,6 +29,8 @@ secret, token, password, private key, 실제 운영 credential을 코드/문서/
 | --- | --- |
 | `AGENTS.md` | Codex 작업 진입점 / 문서 라우터 |
 | `.codex/config.toml` | Codex 프로젝트 설정 / MCP 설정 |
+| `GEMINI.md` | Codex 작업 진입점 / 문서 라우터 |
+| `.gemini/setting.json` | codex 프로젝트 설정 / MCP 설정 |
 | `docs/codex/*.md` | Backend 구현 규칙, 계약, 설계 문서 |
 
 ---
@@ -45,6 +47,43 @@ Backend 코드를 작성하거나 수정하기 전에는 기본적으로 아래 
 6. `docs/codex/18-tool-usage-rules.md`
 
 작업이 문서 작성, PR 작성, 단순 질의처럼 코드 수정이 아닌 경우에는 해당 작업에 필요한 라우팅 문서만 읽어도 된다.
+
+---
+
+## Write Action Safety Rule
+
+사용자가 명시적으로 요청하지 않는 한 아래 명령은 절대 실행하지 않는다.
+
+- git add
+- git commit
+- git reset
+- git restore
+- git checkout
+- git switch
+- git rebase
+- git merge
+- git stash
+- 파일 생성/수정/삭제 명령
+
+사용자가 "계획", "분석", "정리", "커밋 메시지 작성"을 요청한 경우에는 read-only 명령만 사용한다.
+
+허용되는 read-only 명령:
+- git status
+- git diff
+- git diff --stat
+- git diff --name-only
+- git log
+- git show
+- git reflog
+- rg
+- fd
+- rtk git diff
+- rtk ./gradlew test
+
+구현 파일을 열기 전에는 Serena MCP로 관련 symbol/class/method를 먼저 찾는다.
+
+Windows PowerShell 환경에서는 `&&`를 사용하지 않는다.
+명령은 한 줄씩 실행하거나 PowerShell 문법에 맞게 작성한다.
 
 ---
 
@@ -323,6 +362,7 @@ Redis runtime / WebSocket realtime 작업이면 추가로 읽는다.
 규칙:
 
 - 구현 파일을 열기 전에 Serena MCP로 관련 symbol/class/method를 먼저 찾는다.
+- DTO, enum, payload처럼 작은 파일은 전체 조회할 수 있지만, Facade, Service, Executor, Controller, 긴 Test 파일은 가능한 한 필요한 symbol 또는 라인 범위만 조회한다.
 - `git diff`, test log, docker output처럼 긴 출력은 RTK 사용을 우선한다.
 - 특히 `git diff`, `git diff --cached`, `./gradlew test`, `./gradlew bootJar`, `docker compose logs`는 plain command보다 `rtk` prefix를 먼저 고려한다.
 - 긴 출력은 전체 원문을 바로 읽지 말고 RTK 요약으로 핵심 변경점, 실패 원인, 위험 구간부터 확인한다.
@@ -338,6 +378,9 @@ Redis runtime / WebSocket realtime 작업이면 추가로 읽는다.
 - 구현 파일을 열기 전 symbol/class/method를 찾아야 할 때
 - 대량 검색, 구조 기반 검색, 일괄 수정 도구를 선택할 때
 
+반드시 읽지 않는 경우:
+
+- 우리 aiden-docs/ 에 있는 참고 문서들을 읽거나 수정할 때
 ---
 
 ### Git / commit / PR / review
@@ -409,8 +452,20 @@ Redis runtime / WebSocket realtime 작업이면 추가로 읽는다.
 
 ## 코드 수정 후 확인 사항
 
-수정 후 가능한 범위에서 아래를 실행한다.
+수정 후에는 `docs/codex/17-test-build-rules.md` 기준에 따라 검증한다.
 
-```bash
-./gradlew test
-./gradlew bootJar
+기본 순서:
+
+1. 변경 파일 확인
+   - `rtk git diff --name-only`
+   - `rtk git diff --stat`
+
+2. 컴파일 확인
+   - `./gradlew compileJava`
+
+3. 관련 테스트 실행
+   - `./gradlew test --tests "*관련테스트명*"`
+
+4. 전체 검증이 필요한 경우에만 실행
+   - `rtk ./gradlew test`
+   - `rtk ./gradlew bootJar`

@@ -68,5 +68,8 @@ public interface NurseCallService {
 	 * @param patientId 확인할 환자 ID
 	 * @return 활성 간호사 호출 존재 여부
 	 */
+	boolean hasActiveEmergencyNurseCall(Long patientId);
+
+	@Deprecated
 	boolean hasActiveNurseCall(Long patientId);
 }

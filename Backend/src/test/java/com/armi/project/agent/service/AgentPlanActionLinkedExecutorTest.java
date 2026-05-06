@@ -56,7 +56,7 @@ class AgentPlanActionLinkedExecutorTest {
 		NurseCallService nurseCallService = mock(NurseCallService.class);
 		PatientInquiryService patientInquiryService = mock(PatientInquiryService.class);
 		RobotControlDispatchService robotControlDispatchService = createFailingRobotControlDispatchService();
-		when(nurseCallService.hasActiveNurseCall(101L)).thenReturn(false);
+		when(nurseCallService.hasActiveEmergencyNurseCall(101L)).thenReturn(false);
 		when(nurseCallService.createNurseCall(5008L, 101L, NurseCallPriority.NORMAL))
 			.thenReturn(createNurseCall());
 		when(patientInquiryService.createPatientInquiry(

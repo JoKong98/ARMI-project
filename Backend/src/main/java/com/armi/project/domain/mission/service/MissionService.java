@@ -120,5 +120,8 @@ public interface MissionService {
 	 * @param sessionId 확인할 세션 ID
 	 * @return 활성 미션 존재 여부
 	 */
+	boolean hasActiveDeliveryMission(Long sessionId);
+
+	@Deprecated
 	boolean hasActiveMission(Long sessionId);
 }

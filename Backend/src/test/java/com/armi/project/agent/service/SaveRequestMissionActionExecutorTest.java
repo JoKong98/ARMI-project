@@ -3,6 +3,7 @@ package com.armi.project.agent.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.util.ReflectionTestUtils.setField;
@@ -90,6 +91,20 @@ class SaveRequestMissionActionExecutorTest {
 
 		assertThatThrownBy(() -> executor.execute(createData(), wrongAction, context))
 			.isInstanceOf(AgentClientException.class);
+	}
+
+	@Test
+	@DisplayName("SAVE_REQUEST_MISSION returns failure when active delivery mission exists")
+	void execute_activeDeliveryMission_returnsFailure() {
+		SaveRequestMissionActionExecutor executor = new SaveRequestMissionActionExecutor(requestService, missionService);
+		AgentPlanActionExecutionContext context = new AgentPlanActionExecutionContext(createRequest(), InputType.VOICE);
+		when(missionService.hasActiveDeliveryMission(3001L)).thenReturn(true);
+
+		AgentPlanActionExecutionResult result = executor.execute(createData(), createAction(), context);
+
+		assertThat(result.success()).isFalse();
+		assertThat(result.errorCode()).isEqualTo("ACTIVE_DELIVERY_MISSION_CONFLICT");
+		verify(missionService, never()).createMission(any(), any(), any(), any(), any());
 	}
 
 	@Test
