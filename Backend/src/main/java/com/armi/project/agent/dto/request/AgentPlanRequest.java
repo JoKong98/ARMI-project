@@ -1,7 +1,8 @@
 package com.armi.project.agent.dto.request;
 
 import java.time.OffsetDateTime;
-import java.util.List;
+
+import com.fasterxml.jackson.annotation.JsonFormat;
 
 public record AgentPlanRequest(
 	Long requestId,
@@ -11,34 +12,17 @@ public record AgentPlanRequest(
 	Long patientId,
 	String inputType,
 	String utterance,
-	String quickButtonCode,
-	Boolean hasActiveMission,
-	Boolean hasActiveNurseCall,
-	AgentPlanActiveMissionSummary activeMissionSummary,
-	List<AgentPlanConversationMessage> conversationHistory,
+	String quickActionCode,
 	AgentPlanMetadata metadata
 ) {
 
-	public record AgentPlanActiveMissionSummary(
-		Long missionId,
-		String taskType,
-		String intent,
-		String missionStatus,
-		String requestedTarget
-	) {
-	}
-
-	public record AgentPlanConversationMessage(
-		String speaker,
-		String text,
-		OffsetDateTime createdAt
-	) {
-	}
-
 	public record AgentPlanMetadata(
-		String roomId,
-		String bedId,
-		String deviceId
+		Long bedStationId,
+		String roomCode,
+		String bedNumber,
+		String deviceId,
+		@JsonFormat(shape = JsonFormat.Shape.STRING)
+		OffsetDateTime requestedAt
 	) {
 	}
 }

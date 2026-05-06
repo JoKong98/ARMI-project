@@ -128,12 +128,12 @@ class TabletRequestFacadeTest {
 		assertThat(payload.tabletId()).isEqualTo("TAB-05");
 		assertThat(payload.patientId()).isEqualTo(101L);
 		assertThat(payload.utterance()).isEqualTo("bring juice");
-		assertThat(payload.hasActiveMission()).isFalse();
-		assertThat(payload.hasActiveNurseCall()).isFalse();
-		assertThat(payload.activeMissionSummary()).isNull();
-		assertThat(payload.conversationHistory()).isEmpty();
-		assertThat(payload.metadata().roomId()).isEqualTo("ROOM-501");
-		assertThat(payload.metadata().bedId()).isEqualTo("BED-A");
+		assertThat(payload.quickActionCode()).isNull();
+		assertThat(payload.metadata().bedStationId()).isEqualTo(12L);
+		assertThat(payload.metadata().roomCode()).isEqualTo("501");
+		assertThat(payload.metadata().bedNumber()).isEqualTo("A");
+		assertThat(payload.metadata().deviceId()).isEqualTo("ROBOT-01");
+		assertThat(payload.metadata().requestedAt()).isNotNull();
 		verify(agentPlanActionService).execute(
 			org.mockito.ArgumentMatchers.any(),
 			org.mockito.ArgumentMatchers.any(AgentPlanActionExecutionContext.class)
