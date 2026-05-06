@@ -62,13 +62,16 @@ class AgentPlanClientTest {
 			.andExpect(jsonPath("$.patientId").value(101))
 			.andExpect(jsonPath("$.inputType").value("VOICE"))
 			.andExpect(jsonPath("$.utterance").value("물 말고 주스"))
+			.andExpect(jsonPath("$.quickActionCode").value("JUICE"))
 			.andExpect(jsonPath("$.quickButtonCode").doesNotExist())
-			.andExpect(jsonPath("$.hasActiveMission").value(false))
-			.andExpect(jsonPath("$.hasActiveNurseCall").value(false))
-			.andExpect(jsonPath("$.conversationHistory").isArray())
-			.andExpect(jsonPath("$.metadata.roomId").value("ROOM-501"))
-			.andExpect(jsonPath("$.metadata.bedId").value("BED-01"))
+			.andExpect(jsonPath("$.hasActiveMission").doesNotExist())
+			.andExpect(jsonPath("$.hasActiveNurseCall").doesNotExist())
+			.andExpect(jsonPath("$.conversationHistory").doesNotExist())
+			.andExpect(jsonPath("$.metadata.bedStationId").value(12))
+			.andExpect(jsonPath("$.metadata.roomCode").value("501"))
+			.andExpect(jsonPath("$.metadata.bedNumber").value("A"))
 			.andExpect(jsonPath("$.metadata.deviceId").value("DEVICE-001"))
+			.andExpect(jsonPath("$.metadata.requestedAt").value("2026-05-06T12:30:00+09:00"))
 			.andRespond(withSuccess("""
 				{
 				  "success": true,
@@ -351,15 +354,13 @@ class AgentPlanClientTest {
 			101L,
 			"VOICE",
 			"물 말고 주스",
-			null,
-			false,
-			false,
-			null,
-			java.util.List.of(),
+			"JUICE",
 			new AgentPlanRequest.AgentPlanMetadata(
-				"ROOM-501",
-				"BED-01",
-				"DEVICE-001"
+				12L,
+				"501",
+				"A",
+				"DEVICE-001",
+				java.time.OffsetDateTime.parse("2026-05-06T12:30:00+09:00")
 			)
 		);
 	}

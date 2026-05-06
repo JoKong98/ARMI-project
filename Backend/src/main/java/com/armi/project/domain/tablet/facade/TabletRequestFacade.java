@@ -1,6 +1,6 @@
 package com.armi.project.domain.tablet.facade;
 
-import java.util.List;
+import java.time.OffsetDateTime;
 
 import org.springframework.stereotype.Component;
 
@@ -161,14 +161,12 @@ public class TabletRequestFacade {
 			request.inputType().name(),
 			request.utterance(),
 			request.quickActionCode(),
-			false,
-			false,
-			null,
-			List.of(),
 			new AgentPlanRequest.AgentPlanMetadata(
-				"ROOM-" + ctx.roomCode(),
-				"BED-" + ctx.bedNumber(),
-				ctx.robotId()
+				ctx.bedStationId(),
+				ctx.roomCode(),
+				ctx.bedNumber(),
+				ctx.robotId(),
+				OffsetDateTime.now()
 			)
 		);
 	}
