@@ -8,15 +8,11 @@ import java.util.HexFormat;
 import java.util.Objects;
 import java.util.Optional;
 
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.stereotype.Component;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-@Component
-@ConditionalOnBean(StringRedisTemplate.class)
 public class RedisStaffRefreshTokenStore implements StaffRefreshTokenStore {
 
 	private static final String KEY_PREFIX = "staff_auth:refresh:";
