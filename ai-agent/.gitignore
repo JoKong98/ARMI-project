@@ -4,6 +4,7 @@ __pycache__/
 .ruff_cache/
 pytest-cache-files-*/
 .tmp/
+outputs/
 .env
 .venv/
 venv/

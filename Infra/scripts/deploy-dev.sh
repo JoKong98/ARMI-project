@@ -49,7 +49,7 @@ echo "[5/7] Build Docker images"
 docker compose --env-file "$ENV_FILE" build
 
 echo "[6/7] Restart containers"
-docker compose --env-file "$ENV_FILE" up -d
+docker compose --env-file "$ENV_FILE" up -d --remove-orphans
 
 echo "[7/7] Check backend health"
 

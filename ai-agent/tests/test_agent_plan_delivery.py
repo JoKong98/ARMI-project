@@ -29,8 +29,9 @@ def base_request(utterance: str) -> dict:
 def test_delivery_phone_success() -> None:
     response = client.post(AGENT_PLAN_PATH, json=base_request("휴대폰 줘"))
     assert response.status_code == 200
-    data = response.json()
-    AgentPlanResponse.model_validate(data)
+    body = response.json()
+    AgentPlanResponse.model_validate(body)
+    data = body["data"]
 
     assert data["agentState"] == "SUCCESS"
     assert data["taskType"] == "ROBOT_ACTION"

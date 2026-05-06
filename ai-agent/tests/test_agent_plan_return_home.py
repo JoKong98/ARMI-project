@@ -12,23 +12,19 @@ client = TestClient(app)
 def test_return_home_builds_robot_task_without_object_policy() -> None:
     response = client.post(AGENT_PLAN_PATH, json=base_request("제자리로 돌아가"))
     assert response.status_code == 200
-    data = response.json()
-    AgentPlanResponse.model_validate(data)
+    body = response.json()
+    AgentPlanResponse.model_validate(body)
+    data = body["data"]
 
     assert data["agentState"] == "SUCCESS"
     assert data["taskType"] == "ROBOT_ACTION"
     assert data["intent"] == "RETURN_HOME"
-    assert data["actionPlan"] == [
-        {
-            "actionType": "INVOKE_CONTROL_PC",
-            "actionCategory": "COMMAND",
-            "executionMode": "ASYNC",
-            "payloadRef": "robotTaskPayload",
-            "timeoutMs": None,
-            "retryPolicy": None,
-        }
-    ]
-    assert data["payload"]["robotTaskPayload"]["taskType"] == "RETURN_HOME"
-    assert data["payload"]["robotTaskPayload"]["command"] == "RETURN_HOME"
+    assert data["actionPlan"][0]["actionType"] == "INVOKE_CONTROL_PC"
+    assert data["actionPlan"][0]["executionMode"] == "ASYNC"
+    assert data["actionPlan"][0]["timeoutMs"] == 30000
+    assert data["actionPlan"][0]["retryPolicy"] == {"retryable": True, "maxRetry": 1}
+    assert data["actionPlan"][0]["required"] is True
+    assert data["payload"]["robotTaskPayload"]["taskType"] == "ROBOT_ACTION"
+    assert data["payload"]["robotTaskPayload"]["intent"] == "RETURN_HOME"
     assert data["payload"]["requestRecordPayload"] is None
     assert "GET_OBJECT_POLICY" not in data["loopMeta"]["usedTools"]
