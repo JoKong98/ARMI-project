@@ -1,11 +1,13 @@
 package com.armi.project.domain.mission.converter;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 
 import org.springframework.stereotype.Component;
 
 import com.armi.project.common.runtime.model.MissionRuntimeState;
+import com.armi.project.domain.mission.dto.response.CancelMissionResponse;
 import com.armi.project.domain.mission.dto.response.MissionStateResponse;
 import com.armi.project.domain.mission.dto.response.MissionStateResponse.MissionStepResponse;
 import com.armi.project.domain.mission.entity.Mission;
@@ -44,6 +46,23 @@ public class MissionStateConverter {
 			robotAvailable,
 			nurseCallEnabled,
 			emergencyStopEnabled
+		);
+	}
+
+	public CancelMissionResponse toCancelResponse(
+		Mission mission,
+		String tabletId,
+		String previousStatus,
+		OffsetDateTime canceledAt
+	) {
+		return new CancelMissionResponse(
+			mission.getMissionId(),
+			mission.getRequestId(),
+			mission.getSessionId(),
+			tabletId,
+			previousStatus,
+			mission.getMissionStatus().name(),
+			canceledAt
 		);
 	}
 

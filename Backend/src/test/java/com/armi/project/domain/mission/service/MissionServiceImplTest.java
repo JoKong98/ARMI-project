@@ -3,6 +3,7 @@ package com.armi.project.domain.mission.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.util.ReflectionTestUtils.setField;
 
@@ -114,6 +115,85 @@ class MissionServiceImplTest {
 			.isInstanceOf(BusinessException.class)
 			.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 				.isEqualTo(MissionErrorCode.MISSION_NOT_FOUND));
+	}
+
+	@Test
+	@DisplayName("markReady transitions mission from RECEIVED to READY via AI_PROCESSING")
+	void markReady_success() {
+		Mission mission = createMission(1L);
+
+		when(missionRepository.findById(1L)).thenReturn(Optional.of(mission));
+		when(missionRepository.save(mission)).thenReturn(mission);
+
+		Mission result = missionService.markReady(1L);
+
+		assertThat(result.getMissionStatus()).isEqualTo(MissionStatus.READY);
+	}
+
+	@Test
+	@DisplayName("markInProgress transitions mission from READY to IN_PROGRESS")
+	void markInProgress_success() {
+		Mission mission = createMission(1L);
+		mission.changeStatus(MissionStatus.AI_PROCESSING);
+		mission.changeStatus(MissionStatus.READY);
+
+		when(missionRepository.findById(1L)).thenReturn(Optional.of(mission));
+		when(missionRepository.save(mission)).thenReturn(mission);
+
+		Mission result = missionService.markInProgress(1L);
+
+		assertThat(result.getMissionStatus()).isEqualTo(MissionStatus.IN_PROGRESS);
+	}
+
+	@Test
+	@DisplayName("cancelMission transitions mission to CANCELED and saves failReason")
+	void cancelMission_success() {
+		Mission mission = createMission(1L);
+		mission.changeStatus(MissionStatus.AI_PROCESSING);
+		mission.changeStatus(MissionStatus.READY);
+
+		when(missionRepository.findById(1L)).thenReturn(Optional.of(mission));
+		when(missionRepository.save(mission)).thenReturn(mission);
+
+		Mission result = missionService.cancelMission(1L, "취소 사유");
+
+		assertThat(result.getMissionStatus()).isEqualTo(MissionStatus.CANCELED);
+		assertThat(result.getFailReason()).isEqualTo("취소 사유");
+	}
+
+	@Test
+	@DisplayName("cancelMission entity overload cancels mission and saves failReason")
+	void cancelMission_entityOverload_success() {
+		Mission mission = createMission(1L);
+		mission.changeStatus(MissionStatus.AI_PROCESSING);
+		mission.changeStatus(MissionStatus.READY);
+
+		when(missionRepository.save(mission)).thenReturn(mission);
+
+		Mission result = missionService.cancelMission(mission, "emergency stop");
+
+		assertThat(result.getMissionStatus()).isEqualTo(MissionStatus.CANCELED);
+		assertThat(result.getFailReason()).isEqualTo("emergency stop");
+	}
+
+	@Test
+	@DisplayName("findLatestInProgressMission returns latest in-progress mission for session")
+	void findLatestInProgressMission_success() {
+		Mission mission = createMission(1L);
+		mission.changeStatus(MissionStatus.AI_PROCESSING);
+		mission.changeStatus(MissionStatus.READY);
+		mission.changeStatus(MissionStatus.IN_PROGRESS);
+
+		when(missionRepository.findTopBySessionIdAndMissionStatusOrderByUpdatedAtDesc(3001L, MissionStatus.IN_PROGRESS))
+			.thenReturn(Optional.of(mission));
+
+		Optional<Mission> result = missionService.findLatestInProgressMission(3001L);
+
+		assertThat(result).contains(mission);
+		verify(missionRepository).findTopBySessionIdAndMissionStatusOrderByUpdatedAtDesc(
+			3001L,
+			MissionStatus.IN_PROGRESS
+		);
 	}
 
 	private Mission createMission(Long missionId) {
