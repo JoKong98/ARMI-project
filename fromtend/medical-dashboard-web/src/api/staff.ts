@@ -53,6 +53,8 @@ export type StaffInquiryDto = {
   resolvedAt?: string;
 };
 
+export type StaffInquiryStatus = 'CHECKED';
+
 type StaffInquiryListResponse =
   | StaffInquiryDto[]
   | {
@@ -203,5 +205,15 @@ export async function updateStaffNurseCallStatus(
   return apiClient.patch<StaffNurseCallDto | null>(
     `/api/v1/staff/nurse-calls/${nurseCallId}/status`,
     { nurseCallStatus },
+  );
+}
+
+export async function updateStaffInquiryStatus(
+  patientInquiryId: number,
+  inquiryStatus: StaffInquiryStatus,
+): Promise<StaffInquiryDto | null> {
+  return apiClient.patch<StaffInquiryDto | null>(
+    `/api/v1/staff/inquiries/${patientInquiryId}/status`,
+    { inquiryStatus },
   );
 }
