@@ -18,6 +18,12 @@ public interface NurseCallRepository extends JpaRepository<NurseCall, Long> {
 
 	boolean existsByPatientIdAndNurseCallStatusIn(Long patientId, Set<NurseCallStatus> statuses);
 
+	boolean existsByPatientIdAndPriorityAndNurseCallStatusIn(
+		Long patientId,
+		NurseCallPriority priority,
+		Set<NurseCallStatus> statuses
+	);
+
 	Optional<NurseCall> findTopByPatientIdAndNurseCallStatusInOrderByCreatedAtDesc(
 		Long patientId,
 		Set<NurseCallStatus> statuses
