@@ -29,8 +29,8 @@ secret, token, password, private key, 실제 운영 credential을 코드/문서/
 | --- | --- |
 | `AGENTS.md` | Codex 작업 진입점 / 문서 라우터 |
 | `.codex/config.toml` | Codex 프로젝트 설정 / MCP 설정 |
-| `GEMINI.md` | Codex 작업 진입점 / 문서 라우터 |
-| `.gemini/setting.json` | codex 프로젝트 설정 / MCP 설정 |
+| `GEMINI.md` | Gemini CLI 작업 진입점 / 문서 라우터 |
+| `.gemini/setting.json` | Gemini CLI 프로젝트 설정 / MCP 설정 |
 | `docs/codex/*.md` | Backend 구현 규칙, 계약, 설계 문서 |
 
 ---
@@ -65,24 +65,29 @@ Backend 코드를 작성하거나 수정하기 전에는 기본적으로 아래 
 - git stash
 - 파일 생성/수정/삭제 명령
 
-사용자가 "계획", "분석", "정리", "커밋 메시지 작성"을 요청한 경우에는 read-only 명령만 사용한다.
+사용자가 "계획", "분석", "정리", "커밋 메시지 작성", "PR 작성", "리뷰"를 요청한 경우에는 read-only 명령만 사용한다.
 
-허용되는 read-only 명령:
-- git status
-- git diff
-- git diff --stat
-- git diff --name-only
-- git log
-- git show
-- git reflog
-- rg
-- fd
-- rtk git diff
-- rtk ./gradlew test
+허용되는 read-only / 검증 명령:
+
+- `git status`
+- `git log`
+- `git show`
+- `git reflog`
+- `rg`
+- `fd`
+- `jq`
+- `rtk git diff`
+- `rtk git diff --cached`
+- `rtk git diff --stat`
+- `rtk git diff --name-only`
+- `./gradlew compileJava`
+- `./gradlew test --tests "*관련테스트명*"`
+- `rtk ./gradlew test`
+- `rtk ./gradlew bootJar`
 
 구현 파일을 열기 전에는 Serena MCP로 관련 symbol/class/method를 먼저 찾는다.
 
-Windows PowerShell 환경에서는 `&&`를 사용하지 않는다.
+Windows PowerShell 환경에서는 `&&`를 사용하지 않는다.  
 명령은 한 줄씩 실행하거나 PowerShell 문법에 맞게 작성한다.
 
 ---
@@ -350,12 +355,14 @@ Redis runtime / WebSocket realtime 작업이면 추가로 읽는다.
 
 - `docs/codex/17-test-build-rules.md`
 - `docs/codex/00-tech-stack.md`
+- `docs/codex/18-tool-usage-rules.md`
 
 규칙:
 
 - 변경 범위와 관련된 테스트를 우선 실행한다.
 - 전체 테스트는 PR 전 검증 또는 명시 요청 시 실행한다.
 - 실패 로그는 전체를 출력하지 말고 실패 테스트명, 원인, 관련 stack trace 중심으로 확인한다.
+- 전체 테스트, bootJar, 긴 실패 로그는 RTK를 우선 사용한다.
 
 반드시 읽는 경우:
 
@@ -371,18 +378,41 @@ Redis runtime / WebSocket realtime 작업이면 추가로 읽는다.
 
 - `docs/codex/18-tool-usage-rules.md`
 
-규칙:
+기본 규칙:
 
 - 구현 파일을 열기 전에 Serena MCP로 관련 symbol/class/method를 먼저 찾는다.
-- DTO, enum, payload처럼 작은 파일은 전체 조회할 수 있지만, Facade, Service, Executor, Controller, 긴 Test 파일은 가능한 한 필요한 symbol 또는 라인 범위만 조회한다.
-- `git diff`, test log, docker output처럼 긴 출력은 RTK 사용을 우선한다.
-- 특히 `git diff`, `git diff --cached`, `./gradlew test`, `./gradlew bootJar`, `docker compose logs`는 plain command보다 `rtk` prefix를 먼저 고려한다.
-- 긴 출력은 전체 원문을 바로 읽지 말고 RTK 요약으로 핵심 변경점, 실패 원인, 위험 구간부터 확인한다.
-- 예시: `rtk git diff --cached`, `rtk ./gradlew test`, `rtk docker compose logs backend`
-- 세부 기준은 `docs/codex/18-tool-usage-rules.md`를 따른다.
+- DTO, enum, payload처럼 작은 파일은 전체 조회할 수 있다.
+- Facade, Service, Executor, Controller, 긴 Test 파일은 가능한 한 필요한 symbol 또는 라인 범위만 조회한다.
 - 파일 검색은 `rg`, 파일 탐색은 `fd`, JSON 확인은 `jq`를 우선한다.
 - Repomix는 명시적으로 요청받은 구조 분석 작업에서만 사용한다.
 - ast-grep은 구조 기반 검색 또는 안전한 일괄 수정이 필요할 때만 사용한다.
+
+#### RTK 사용 강제 기준
+
+긴 출력이 예상되는 명령은 plain command보다 RTK를 우선한다.
+
+RTK를 우선 사용할 명령:
+
+- `rtk git diff`
+- `rtk git diff --cached`
+- `rtk git diff --stat`
+- `rtk git diff --name-only`
+- `rtk ./gradlew test`
+- `rtk ./gradlew bootJar`
+- `rtk docker compose logs backend`
+- `rtk docker compose logs nginx`
+
+규칙:
+
+- 긴 출력은 원문 전체를 바로 읽지 않는다.
+- RTK 요약으로 변경 요약, 실패 원인, 위험 구간을 먼저 확인한다.
+- 필요한 경우에만 원문에서 특정 파일, 라인, 테스트명 중심으로 다시 확인한다.
+- `rg` 결과가 길어지면 전체 출력을 계속 읽지 말고 검색어, 경로, 패턴을 더 좁힌다.
+- `Get-Content`로 긴 파일 전체를 열지 않는다.
+- 긴 파일은 Serena symbol 탐색, `rg`, `Select-String`, `-TotalCount`, `-Skip` 등을 사용해 필요한 범위만 확인한다.
+- 짧은 검색은 RTK보다 `rg`, `fd`, `jq`를 우선한다.
+- 관련 테스트 하나만 실행하는 경우에는 plain Gradle 명령을 사용할 수 있다.
+- plain Gradle 명령의 실패 로그가 길어지면 즉시 RTK로 다시 요약한다.
 
 반드시 읽는 경우:
 
@@ -392,7 +422,8 @@ Redis runtime / WebSocket realtime 작업이면 추가로 읽는다.
 
 반드시 읽지 않는 경우:
 
-- 우리 aiden-docs/ 에 있는 참고 문서들을 읽거나 수정할 때
+- `docs/aiden-docs/`에 있는 참고 문서를 단순히 읽거나 수정할 때
+
 ---
 
 ### Git / commit / PR / review
@@ -405,6 +436,8 @@ Redis runtime / WebSocket realtime 작업이면 추가로 읽는다.
 
 - commit message, PR/MR 본문, review comment는 프로젝트 컨벤션을 따른다.
 - Jira 이슈 번호가 필요한 경우 기존 컨벤션 형식을 따른다.
+- git diff가 길어질 경우 RTK로 변경 요약을 먼저 확인한다.
+- 사용자가 명시적으로 요청하지 않는 한 git add/commit/push는 실행하지 않는다.
 
 반드시 읽는 경우:
 
@@ -429,7 +462,7 @@ Redis runtime / WebSocket realtime 작업이면 추가로 읽는다.
 | enum / status / type | `06-data-enum.md` |
 | 책임 경계와 서비스 흐름 | `07-backend-architecture.md` |
 | API / WebSocket / gRPC 계약 | `08-api-design.md` |
-| Git / PR / review | `10-git-pr-review.md` |
+| Git / PR / review | `10-git-pr-commit-review.md` |
 | 현재 코드 위치와 구현 색인 | `11-code-map.md` |
 | B Runtime / Control PC 현재 상태 | `12-b-runtime-controlpc-check.md` |
 | B Runtime / Control PC 구현 순서 | `13-b-runtime-controlpc-implementation-order.md` |
@@ -438,6 +471,7 @@ Redis runtime / WebSocket realtime 작업이면 추가로 읽는다.
 | Control PC gRPC 계약 | `16-controlpc-grpc-contract.md` |
 | Test / Build | `17-test-build-rules.md` |
 | 외부 도구 사용 | `18-tool-usage-rules.md` |
+| FE 외부 공개 계약 | `19-frontend-external-contract.md` |
 
 문서와 실제 코드가 충돌하면 기존 코드를 먼저 확인한다.  
 동작 변경이 필요하면 충돌 내용을 설명한 뒤 수정한다.
@@ -464,20 +498,58 @@ Redis runtime / WebSocket realtime 작업이면 추가로 읽는다.
 
 ## 코드 수정 후 확인 사항
 
-수정 후에는 `docs/codex/17-test-build-rules.md` 기준에 따라 검증한다.
+수정 후에는 `docs/codex/17-test-build-rules.md`와 `docs/codex/18-tool-usage-rules.md` 기준에 따라 검증한다.
 
 기본 순서:
 
 1. 변경 파일 확인
+
    - `rtk git diff --name-only`
    - `rtk git diff --stat`
 
-2. 컴파일 확인
+2. 변경 내용 요약 확인
+
+   - `rtk git diff`
+
+3. 컴파일 확인
+
    - `./gradlew compileJava`
 
-3. 관련 테스트 실행
+4. 관련 테스트 실행
+
    - `./gradlew test --tests "*관련테스트명*"`
 
-4. 전체 검증이 필요한 경우에만 실행
+5. 관련 테스트 실패 로그가 길 경우
+
+   - `rtk ./gradlew test --tests "*관련테스트명*"`
+
+6. 전체 검증이 필요한 경우에만 실행
+
    - `rtk ./gradlew test`
    - `rtk ./gradlew bootJar`
+
+검증 결과를 보고할 때는 전체 로그를 나열하지 않는다.  
+아래 항목 중심으로 요약한다.
+
+1. 실행한 명령
+2. 성공 / 실패 여부
+3. 실패한 테스트 클래스 또는 메서드
+4. 첫 번째 root cause
+5. 관련 파일
+6. 다음에 재실행할 최소 명령
+
+---
+
+## Codex 응답 기준
+
+Codex는 작업 결과를 보고할 때 아래 순서를 따른다.
+
+1. 결론
+2. 변경 파일
+3. 핵심 변경 사항
+4. 검증 결과
+5. 남은 위험 또는 TODO
+
+불필요하게 긴 로그, 전체 diff, 전체 파일 내용을 그대로 붙이지 않는다.
+
+긴 출력이 필요한 경우에도 먼저 RTK 요약을 사용하고, 필요한 부분만 발췌한다.
