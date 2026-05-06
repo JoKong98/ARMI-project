@@ -72,7 +72,7 @@ public class InternalApiAuthenticationFilter extends OncePerRequestFilter {
 	}
 
 	private boolean isValidToken(String token) {
-		String expectedToken = agentProperties.internalToken();
+		String expectedToken = agentProperties.inboundToken();
 		if (expectedToken == null || expectedToken.isBlank()) {
 			return false;
 		}

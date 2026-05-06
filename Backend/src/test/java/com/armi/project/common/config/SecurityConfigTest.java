@@ -246,7 +246,7 @@ class SecurityConfigTest {
 	@DisplayName("Agent Tool API는 올바른 내부 토큰으로 호출 시 접근할 수 있다")
 	void agentToolPathWithValidInternalTokenIsAccessible() throws Exception {
 		mockMvc.perform(get("/internal/api/v1/agent-tools/test")
-				.header(InternalApiConstants.HEADER_NAME, "test-internal-token"))
+				.header(InternalApiConstants.HEADER_NAME, "test-inbound-token"))
 			.andExpect(status().isOk())
 			.andExpect(content().string("agent-tool"));
 	}
