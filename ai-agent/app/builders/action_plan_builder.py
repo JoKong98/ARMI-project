@@ -94,6 +94,14 @@ def build_action_plan(state: dict[str, Any]) -> list[dict[str, Any]]:
             state,
             [
                 _action(
+                    action_type=ActionType.SAVE_REQUEST_MISSION,
+                    category=ActionCategory.SAVE,
+                    execution_mode=ExecutionMode.SYNC,
+                    payload_ref=PayloadRef.REQUEST_RECORD_PAYLOAD,
+                    timeout_ms=3000,
+                    retry_policy={"retryable": True, "max_retry": 1},
+                ),
+                _action(
                     action_type=ActionType.SAVE_STAFF_MESSAGE,
                     category=ActionCategory.SAVE,
                     execution_mode=ExecutionMode.SYNC,
@@ -108,6 +116,14 @@ def build_action_plan(state: dict[str, Any]) -> list[dict[str, Any]]:
         return _numbered_actions(
             state,
             [
+                _action(
+                    action_type=ActionType.SAVE_REQUEST_MISSION,
+                    category=ActionCategory.SAVE,
+                    execution_mode=ExecutionMode.SYNC,
+                    payload_ref=PayloadRef.REQUEST_RECORD_PAYLOAD,
+                    timeout_ms=3000,
+                    retry_policy={"retryable": True, "max_retry": 1},
+                ),
                 _action(
                     action_type=ActionType.TRIGGER_NURSE_CALL,
                     category=ActionCategory.EVENT,

@@ -103,7 +103,11 @@ def test_staff_payload_contract() -> None:
     assert staff_payload["content"]
     assert staff_payload["originalUtterance"]
     assert staff_payload["targetRole"]
-    assert data["actionPlan"][0]["actionType"] == "SAVE_STAFF_MESSAGE"
+    assert [item["actionType"] for item in data["actionPlan"]] == [
+        "SAVE_REQUEST_MISSION",
+        "SAVE_STAFF_MESSAGE",
+    ]
+    assert data["payload"]["requestRecordPayload"]["missionType"] == "SAVE_STAFF_MESSAGE"
 
 
 def test_nurse_call_payload_contract() -> None:
@@ -114,7 +118,11 @@ def test_nurse_call_payload_contract() -> None:
     assert nurse_call_payload["intent"] == "CALL_NURSE"
     assert nurse_call_payload["urgency"]
     assert nurse_call_payload["originalUtterance"]
-    assert data["actionPlan"][0]["actionType"] == "TRIGGER_NURSE_CALL"
+    assert [item["actionType"] for item in data["actionPlan"]] == [
+        "SAVE_REQUEST_MISSION",
+        "TRIGGER_NURSE_CALL",
+    ]
+    assert data["payload"]["requestRecordPayload"]["missionType"] == "CALL_NURSE"
 
 
 def test_emergency_stop_contract() -> None:

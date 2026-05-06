@@ -17,7 +17,11 @@ def spring_plan_request(utterance: str) -> dict:
         "patientId": 101,
         "inputType": "VOICE",
         "utterance": utterance,
-        "quickActionCode": None,
+        "quickButtonCode": None,
+        "hasActiveMission": False,
+        "hasActiveNurseCall": False,
+        "activeMissionSummary": None,
+        "conversationHistory": [],
         "metadata": {
             "bedStationId": 12,
             "roomCode": "501",

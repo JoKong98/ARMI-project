@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from pydantic import Field, model_validator
+from pydantic import AliasChoices, Field, model_validator
 
 from app.schemas.actions import ActionPlanItem
 from app.schemas.base import CamelModel
@@ -29,7 +29,19 @@ class AgentPlanRequest(CamelModel):
     input_type: Channel = Channel.VOICE
     utterance: str | None = None
     text: str | None = None
-    quick_action_code: str | None = None
+    quick_action_code: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "quickActionCode",
+            "quickButtonCode",
+            "quick_action_code",
+            "quick_button_code",
+        ),
+    )
+    has_active_mission: bool | None = None
+    has_active_nurse_call: bool | None = None
+    active_mission_summary: dict[str, Any] | None = None
+    conversation_history: list[dict[str, Any]] = Field(default_factory=list)
     context_window_size: int = Field(default=5, ge=0)
     channel: Channel | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
