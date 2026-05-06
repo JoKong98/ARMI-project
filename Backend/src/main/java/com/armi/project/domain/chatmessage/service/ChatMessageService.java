@@ -3,6 +3,8 @@ package com.armi.project.domain.chatmessage.service;
 import java.util.List;
 
 import com.armi.project.domain.chatmessage.entity.ChatMessage;
+import com.armi.project.domain.mission.entity.Intent;
+import com.armi.project.domain.mission.entity.TaskType;
 
 public interface ChatMessageService {
 
@@ -16,6 +18,8 @@ public interface ChatMessageService {
 	 * @return 저장된 ChatMessage 엔티티
 	 */
 	ChatMessage createUserMessage(Long requestId, Long sessionId, Long patientId, String userText);
+
+	ChatMessage respondToMessage(ChatMessage chatMessage, String aiResponseText, Intent intent, TaskType taskType);
 
 	/**
 	 * 세션 ID 기준으로 대화 이력을 조회합니다.
