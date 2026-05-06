@@ -8,10 +8,23 @@ class SessionMessagesResDto {
   final List<ChatMessageItemDto> chatMessages;
 
   factory SessionMessagesResDto.fromJson(Map<String, dynamic> json) {
+    int asInt(dynamic value) {
+      if (value is int) return value;
+      if (value is num) return value.toInt();
+      return 0;
+    }
+
+    final messages = json['chatMessages'];
+
     return SessionMessagesResDto(
-      sessionId: json['sessionId'] as int? ?? 0,
-      chatMessages: (json['chatMessages'] as List<dynamic>? ?? const [])
-          .map((item) => ChatMessageItemDto.fromJson(item as Map<String, dynamic>))
+      sessionId: asInt(json['sessionId']),
+      chatMessages: (messages is List ? messages : const <dynamic>[])
+          .whereType<Map>()
+          .map(
+            (item) => ChatMessageItemDto.fromJson(
+              Map<String, dynamic>.from(item),
+            ),
+          )
           .toList(),
     );
   }
@@ -34,18 +47,24 @@ class ChatMessageItemDto {
   });
 
   final int chatMessageId;
-  final int requestId;
+  final int? requestId;
   final String speaker;
   final String text;
-  final String createdAt;
+  final String? createdAt;
 
   factory ChatMessageItemDto.fromJson(Map<String, dynamic> json) {
+    int? asNullableInt(dynamic value) {
+      if (value is int) return value;
+      if (value is num) return value.toInt();
+      return null;
+    }
+
     return ChatMessageItemDto(
-      chatMessageId: json['chatMessageId'] as int? ?? 0,
-      requestId: json['requestId'] as int? ?? 0,
+      chatMessageId: asNullableInt(json['chatMessageId']) ?? 0,
+      requestId: asNullableInt(json['requestId']),
       speaker: json['speaker'] as String? ?? '',
       text: json['text'] as String? ?? '',
-      createdAt: json['createdAt'] as String? ?? '',
+      createdAt: json['createdAt'] as String?,
     );
   }
 

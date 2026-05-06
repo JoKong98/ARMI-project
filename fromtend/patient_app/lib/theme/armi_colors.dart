@@ -3,17 +3,17 @@ import 'package:flutter/material.dart';
 class ArmiColors {
   const ArmiColors._();
 
-  static const Color pageBackground = Color(0xFFF3F8F5);
+  static const Color pageBackground = Color(0xFFF4F9FF);
   static const Color background = Color(0xFFFFFFFF);
-  static const Color backgroundSoft = Color(0xFFF7FBF8);
+  static const Color backgroundSoft = Color(0xFFF8FBFF);
   static const Color surface = Color(0xFFFFFFFF);
-  static const Color surfaceSoft = Color(0xFFF5FAF7);
+  static const Color surfaceSoft = Color(0xFFF5FAFF);
 
-  static const Color primary = Color(0xFF27935A);
-  static const Color primaryDeep = Color(0xFF1A6B3F);
-  static const Color primaryLight = Color(0xFFA8DEC0);
-  static const Color primaryTint = Color(0xFFE9F7EF);
-  static const Color iconCircle = Color(0xFFDFF2E8);
+  static const Color primary = Color(0xFF78B6FF);
+  static const Color primaryDeep = Color(0xFF2F80D8);
+  static const Color primaryLight = Color(0xFFB9DCFF);
+  static const Color primaryTint = Color(0xFFEEF7FF);
+  static const Color iconCircle = Color(0xFFDDEEFF);
 
   static const Color clinicalBlue = Color(0xFF0277BD);
   static const Color clinicalBlueSoft = Color(0xFFE1F5FE);
@@ -30,8 +30,8 @@ class ArmiColors {
   static const Color textSecondary = Color(0xFF4D6070);
   static const Color textMuted = Color(0xFF7A8FA0);
 
-  static const Color border = Color(0xFFCBE4D5);
-  static const Color shadow = Color(0xFF0D3B22);
+  static const Color border = Color(0xFFB9DCFF);
+  static const Color shadow = Color(0xFF2F80D8);
 }
 
 extension ArmiColorOpacity on Color {

@@ -256,7 +256,7 @@ class MockArmiApiRepository implements ArmiApiRepository {
       sessionId: sessionId,
       chatMessages: List<ChatMessageItemDto>.from(
         _sessionMessages[sessionId] ?? const [],
-      )..sort((a, b) => a.createdAt.compareTo(b.createdAt)),
+      )..sort((a, b) => (a.createdAt ?? '').compareTo(b.createdAt ?? '')),
     );
   }
 

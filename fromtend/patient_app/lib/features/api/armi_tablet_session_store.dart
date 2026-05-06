@@ -20,6 +20,7 @@ class ArmiTabletSessionStore {
   static bool hasActiveSession = false;
   static bool hasActiveMission = false;
   static bool hasActiveNurseCall = false;
+  static int? sessionId;
 
   static bool get hasSession {
     return tabletId != null &&
@@ -65,5 +66,6 @@ class ArmiTabletSessionStore {
     hasActiveSession = false;
     hasActiveMission = false;
     hasActiveNurseCall = false;
+    sessionId = null;
   }
 }

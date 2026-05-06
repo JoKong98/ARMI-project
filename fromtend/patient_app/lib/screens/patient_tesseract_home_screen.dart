@@ -163,8 +163,11 @@ class _PatientTesseractHomeScreenState
   bool _isEnteringConversationMode = false;
   bool _isConversationSheetSnapping = false;
   bool _isCancelingMission = false;
+  bool _isLoadingConversationMessages = false;
   int? _activeMissionId;
   String? _activeMissionStatus;
+  int? _activeSessionId;
+  int? _loadedConversationSessionId;
   _ConversationPanelState _conversationPanelState =
       _ConversationPanelState.collapsed;
   final List<ArmiConversationMessage> _conversationMessages = [];
@@ -173,6 +176,7 @@ class _PatientTesseractHomeScreenState
   @override
   void initState() {
     super.initState();
+    _activeSessionId = ArmiTabletSessionStore.sessionId;
     _hudController = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 18),
@@ -289,6 +293,90 @@ class _PatientTesseractHomeScreenState
   void _clearActiveMission() {
     _activeMissionId = null;
     _activeMissionStatus = null;
+  }
+
+  DateTime _parseConversationCreatedAt(String? value) {
+    final parsed = value == null ? null : DateTime.tryParse(value);
+    return parsed ?? DateTime.now();
+  }
+
+  void _mergeConversationMessages(
+    List<ArmiConversationMessage> incoming,
+  ) {
+    if (incoming.isEmpty) {
+      return;
+    }
+
+    final merged = List<ArmiConversationMessage>.from(_conversationMessages);
+
+    for (final message in incoming) {
+      final hasDuplicate = merged.any((existing) {
+        if (existing.id == message.id) {
+          return true;
+        }
+
+        return existing.isUser == message.isUser &&
+            existing.text == message.text &&
+            existing.createdAt.difference(message.createdAt).inSeconds.abs() <
+                5;
+      });
+
+      if (!hasDuplicate) {
+        merged.add(message);
+      }
+    }
+
+    merged.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    _conversationMessages
+      ..clear()
+      ..addAll(merged);
+  }
+
+  Future<void> _loadSessionMessagesIfNeeded({bool force = false}) async {
+    final sessionId = _activeSessionId ?? ArmiTabletSessionStore.sessionId;
+
+    if (sessionId == null || sessionId <= 0) {
+      return;
+    }
+
+    if (_isLoadingConversationMessages) {
+      return;
+    }
+
+    if (!force && _loadedConversationSessionId == sessionId) {
+      return;
+    }
+
+    _isLoadingConversationMessages = true;
+
+    try {
+      final sessionMessages = await _repository.fetchSessionMessages(sessionId);
+      final mapped = sessionMessages.chatMessages
+          .map(
+            (message) => ArmiConversationMessage(
+              id: 'server-${message.chatMessageId}',
+              text: message.text,
+              isUser: message.speaker.toUpperCase() == 'USER',
+              createdAt: _parseConversationCreatedAt(message.createdAt),
+            ),
+          )
+          .toList();
+
+      if (!mounted) {
+        _mergeConversationMessages(mapped);
+        _loadedConversationSessionId = sessionId;
+        return;
+      }
+
+      setState(() {
+        _mergeConversationMessages(mapped);
+        _loadedConversationSessionId = sessionId;
+      });
+    } catch (error) {
+      debugPrint('[SESSION MESSAGES] load failed: $error');
+    } finally {
+      _isLoadingConversationMessages = false;
+    }
   }
 
   Future<void> _autoCancelCurrentRequestAfterFailure({
@@ -447,6 +535,7 @@ class _PatientTesseractHomeScreenState
 
   Future<void> _enterConversationMode({bool animated = true}) async {
     if (_isConversationMode || _isEnteringConversationMode) {
+      unawaited(_loadSessionMessagesIfNeeded());
       return;
     }
 
@@ -456,6 +545,8 @@ class _PatientTesseractHomeScreenState
         _isConversationMode = true;
       });
     }
+
+    unawaited(_loadSessionMessagesIfNeeded());
 
     if (animated) {
       await Future<void>.delayed(const Duration(milliseconds: 440));
@@ -593,14 +684,14 @@ class _PatientTesseractHomeScreenState
       return;
     }
 
-    _conversationMessages.add(
+    _mergeConversationMessages([
       ArmiConversationMessage(
         id: DateTime.now().microsecondsSinceEpoch.toString(),
         text: trimmed,
         isUser: isUser,
         createdAt: DateTime.now(),
       ),
-    );
+    ]);
 
     if (mounted) {
       setState(() {});
@@ -907,6 +998,17 @@ class _PatientTesseractHomeScreenState
           quickActionCode: quickActionCode,
         ),
       );
+
+      if (mounted) {
+        setState(() {
+          _activeSessionId = created.sessionId > 0 ? created.sessionId : null;
+        });
+      } else {
+        _activeSessionId = created.sessionId > 0 ? created.sessionId : null;
+      }
+      ArmiTabletSessionStore.sessionId = _activeSessionId;
+      unawaited(_loadSessionMessagesIfNeeded(force: true));
+
       debugPrint('[UI FLOW] request created only, not completed');
       _appendConversationMessage(
         isUser: false,
@@ -921,6 +1023,11 @@ class _PatientTesseractHomeScreenState
 
       final status = await _repository.fetchRequestStatus(created.requestId);
       debugPrint('[UI FLOW] request status loaded');
+
+      if (status.sessionId > 0) {
+        _activeSessionId = status.sessionId;
+        ArmiTabletSessionStore.sessionId = status.sessionId;
+      }
 
       if (_isCompletedStatus(status.requestStatus)) {
         if (mounted) {
@@ -969,11 +1076,15 @@ class _PatientTesseractHomeScreenState
           setState(() {
             _activeMissionId = missionId;
             _activeMissionStatus = mission.missionStatus;
+            _activeSessionId = mission.sessionId > 0 ? mission.sessionId : _activeSessionId;
           });
         } else {
           _activeMissionId = missionId;
           _activeMissionStatus = mission.missionStatus;
+          _activeSessionId = mission.sessionId > 0 ? mission.sessionId : _activeSessionId;
         }
+        ArmiTabletSessionStore.sessionId = _activeSessionId;
+        unawaited(_loadSessionMessagesIfNeeded(force: true));
 
         if (_isCompletedStatus(mission.missionStatus) ||
             _isCompletedStatus(mission.taskStatus)) {
