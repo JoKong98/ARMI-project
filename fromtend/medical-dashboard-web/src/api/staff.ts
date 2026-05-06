@@ -18,6 +18,12 @@ export type StaffNurseCallDto = {
   cancelEnabled?: boolean;
 };
 
+export type NurseCallStatus =
+  | 'PENDING'
+  | 'IN_PROGRESS'
+  | 'RESOLVED'
+  | 'CANCELED';
+
 type StaffNurseCallListResponse =
   | StaffNurseCallDto[]
   | {
@@ -94,4 +100,14 @@ export async function getStaffNurseCalls(params?: {
   }
 
   return [];
+}
+
+export async function updateStaffNurseCallStatus(
+  nurseCallId: number,
+  nurseCallStatus: NurseCallStatus,
+): Promise<StaffNurseCallDto | null> {
+  return apiClient.patch<StaffNurseCallDto | null>(
+    `/api/v1/staff/nurse-calls/${nurseCallId}/status`,
+    { nurseCallStatus },
+  );
 }

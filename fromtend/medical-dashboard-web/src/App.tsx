@@ -6,9 +6,30 @@ import { MOCK_ROUND_MEMOS } from './mock/roundMemos';
 import Header from './components/Header';
 import RequestQueuePage from './features/request-queue/RequestQueuePage';
 import RoundMemoPage from './features/round-memo/RoundMemoPage';
-import { getStaffNurseCalls, mapStaffNurseCallToRequest } from './api';
+import {
+  getStaffNurseCalls,
+  mapStaffNurseCallToRequest,
+  type NurseCallStatus,
+  updateStaffNurseCallStatus,
+} from './api';
 
 const MOCK_STAFF = '담당 간호사';
+
+function mapRequestStatusToNurseCallStatus(
+  status: RequestItem['status'],
+): NurseCallStatus {
+  switch (status) {
+    case 'IN_PROGRESS':
+      return 'IN_PROGRESS';
+    case 'RESOLVED':
+      return 'RESOLVED';
+    case 'CANCELED':
+      return 'CANCELED';
+    case 'PENDING':
+    default:
+      return 'PENDING';
+  }
+}
 
 export default function App() {
   const [requests, setRequests] = useState<RequestItem[]>(MOCK_REQUESTS);
@@ -65,35 +86,59 @@ export default function App() {
     };
   }, []);
 
-  const handleRespond = (id: string) => {
-    setRequests(prev =>
-      prev.map(r =>
-        r.id === id
-          ? {
-              ...r,
-              status: 'IN_PROGRESS',
-              assignedStaff: MOCK_STAFF,
-              responseStartedAt: new Date().toISOString(),
-            }
-          : r,
-      ),
-    );
-    setSelectedRequestId(id);
+  const handleUpdateRequestStatus = async (
+    id: string,
+    nextStatus: RequestItem['status'],
+    notes?: string,
+  ) => {
+    const nurseCallId = Number(id);
+
+    if (!Number.isFinite(nurseCallId)) {
+      console.warn('[ARMI Medical Web] Invalid nurseCallId.', id);
+      return;
+    }
+
+    try {
+      await updateStaffNurseCallStatus(
+        nurseCallId,
+        mapRequestStatusToNurseCallStatus(nextStatus),
+      );
+
+      setRequests(prev =>
+        prev.map(r =>
+          r.id === id
+            ? {
+                ...r,
+                status: nextStatus,
+                assignedStaff:
+                  nextStatus === 'IN_PROGRESS'
+                    ? MOCK_STAFF
+                    : r.assignedStaff,
+                responseStartedAt:
+                  nextStatus === 'IN_PROGRESS'
+                    ? new Date().toISOString()
+                    : r.responseStartedAt,
+                resolvedAt:
+                  nextStatus === 'RESOLVED'
+                    ? new Date().toISOString()
+                    : r.resolvedAt,
+                notes: nextStatus === 'RESOLVED' ? notes || r.notes : r.notes,
+              }
+            : r,
+        ),
+      );
+      setSelectedRequestId(id);
+    } catch (error) {
+      console.warn('[ARMI Medical Web] Failed to update nurse call status.', error);
+    }
   };
 
-  const handleComplete = (id: string, notes: string) => {
-    setRequests(prev =>
-      prev.map(r =>
-        r.id === id
-          ? {
-              ...r,
-              status: 'RESOLVED',
-              resolvedAt: new Date().toISOString(),
-              notes: notes || r.notes,
-            }
-          : r,
-      ),
-    );
+  const handleRespond = async (id: string) => {
+    await handleUpdateRequestStatus(id, 'IN_PROGRESS');
+  };
+
+  const handleComplete = async (id: string, notes: string) => {
+    await handleUpdateRequestStatus(id, 'RESOLVED', notes);
   };
 
   const handleMemoCheck = (id: string) => {
