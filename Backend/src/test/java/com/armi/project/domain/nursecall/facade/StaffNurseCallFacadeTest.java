@@ -79,6 +79,7 @@ class StaffNurseCallFacadeTest {
 			12L,
 			null,
 			null,
+			null,
 			null
 		);
 
@@ -175,7 +176,8 @@ class StaffNurseCallFacadeTest {
 			null,
 			1L,
 			"staff01",
-			"NURSE"
+			"NURSE",
+			null
 		);
 	}
 }

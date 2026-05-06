@@ -12,6 +12,7 @@ import com.armi.project.domain.prohibiteditem.repository.ProhibitedItemRepositor
 import com.armi.project.domain.request.repository.RequestRepository;
 import com.armi.project.domain.robot.repository.RobotRepository;
 import com.armi.project.domain.session.repository.SessionRepository;
+import com.armi.project.domain.staff.repository.StaffRepository;
 import com.armi.project.domain.tablet.repository.TabletRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -68,6 +69,9 @@ class SecurityConfigTest {
 
 	@MockitoBean
 	ProhibitedItemRepository prohibitedItemRepository;
+
+	@MockitoBean
+	StaffRepository staffRepository;
 
 	@Autowired
 	JwtProvider jwtProvider;

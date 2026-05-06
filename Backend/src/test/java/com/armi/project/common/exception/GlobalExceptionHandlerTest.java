@@ -11,6 +11,7 @@ import com.armi.project.domain.request.repository.RequestRepository;
 import com.armi.project.domain.robot.repository.RobotRepository;
 import com.armi.project.domain.session.repository.SessionRepository;
 import com.armi.project.domain.tablet.repository.TabletRepository;
+import com.armi.project.domain.staff.repository.StaffRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -68,6 +69,9 @@ class GlobalExceptionHandlerTest {
 
 	@MockitoBean
 	ProhibitedItemRepository prohibitedItemRepository;
+
+	@MockitoBean
+	StaffRepository staffRepository;
 
 	@Autowired
 	void setUp(WebApplicationContext context) {

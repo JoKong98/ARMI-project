@@ -38,6 +38,7 @@ import com.armi.project.domain.robot.repository.RobotRepository;
 import com.armi.project.domain.session.repository.SessionRepository;
 import com.armi.project.domain.tablet.entity.Tablet;
 import com.armi.project.domain.tablet.repository.TabletRepository;
+import com.armi.project.domain.staff.repository.StaffRepository;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -80,6 +81,9 @@ class TabletVoiceRegistrationControllerTest {
 
 	@MockitoBean
 	private ProhibitedItemRepository prohibitedItemRepository;
+
+	@MockitoBean
+	StaffRepository staffRepository;
 
 	@Autowired
 	void setUp(WebApplicationContext context) {
