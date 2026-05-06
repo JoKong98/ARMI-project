@@ -7,6 +7,7 @@ interface Props {
   item: RequestItem | null;
   onRespond: (id: string) => void;
   onComplete: (id: string, notes: string) => void;
+  onEmergencyStopRobot: (robotId?: string) => void;
 }
 
 function formatTime(iso: string) {
@@ -33,7 +34,12 @@ function InfoRow({ label, children }: { label: string; children: React.ReactNode
   );
 }
 
-export default function RequestDetail({ item, onRespond, onComplete }: Props) {
+export default function RequestDetail({
+  item,
+  onRespond,
+  onComplete,
+  onEmergencyStopRobot,
+}: Props) {
   const [noteInput, setNoteInput] = useState('');
 
   if (!item) {
@@ -52,6 +58,8 @@ export default function RequestDetail({ item, onRespond, onComplete }: Props) {
     onComplete(item.id, noteInput);
     setNoteInput('');
   };
+
+  const canStopRobot = Boolean(item.robotId) && item.status === 'IN_PROGRESS';
 
   return (
     <div className="flex flex-col h-full">
@@ -183,12 +191,22 @@ export default function RequestDetail({ item, onRespond, onComplete }: Props) {
           </button>
         )}
         {item.status === 'IN_PROGRESS' && (
-          <button
-            onClick={handleComplete}
-            className="w-full py-3.5 rounded-xl bg-slate-800 text-white font-semibold text-base hover:bg-slate-900 active:bg-black transition-colors"
-          >
-            도움 완료
-          </button>
+          <div className="flex gap-3">
+            {canStopRobot && (
+              <button
+                onClick={() => onEmergencyStopRobot(item.robotId)}
+                className="flex-1 py-3.5 rounded-xl bg-red-50 border border-red-200 text-red-600 font-semibold text-base hover:bg-red-100 active:bg-red-200 transition-colors"
+              >
+                긴급정지
+              </button>
+            )}
+            <button
+              onClick={handleComplete}
+              className="flex-1 py-3.5 rounded-xl bg-slate-800 text-white font-semibold text-base hover:bg-slate-900 active:bg-black transition-colors"
+            >
+              도움 완료
+            </button>
+          </div>
         )}
         {item.status === 'RESOLVED' && (
           <div className="w-full py-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold text-base text-center">

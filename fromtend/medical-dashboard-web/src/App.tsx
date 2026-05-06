@@ -7,6 +7,7 @@ import Header from './components/Header';
 import RequestQueuePage from './features/request-queue/RequestQueuePage';
 import RoundMemoPage from './features/round-memo/RoundMemoPage';
 import {
+  emergencyStopRobot,
   getStaffInquiries,
   getStaffNurseCalls,
   mapStaffInquiryToRoundMemo,
@@ -200,6 +201,25 @@ export default function App() {
     await handleUpdateRequestStatus(id, 'RESOLVED', notes);
   };
 
+  const handleEmergencyStopRobot = async (robotId?: string) => {
+    if (!robotId) {
+      console.warn(
+        '[ARMI Medical Web] Cannot stop robot: robotId is missing.',
+      );
+      return;
+    }
+
+    try {
+      await emergencyStopRobot(robotId);
+      console.info(
+        '[ARMI Medical Web] Robot emergency stop requested.',
+        robotId,
+      );
+    } catch (error) {
+      console.warn('[ARMI Medical Web] Failed to stop robot.', error);
+    }
+  };
+
   const handleMemoCheck = async (id: string) => {
     const patientInquiryId = Number(id);
 
@@ -260,6 +280,7 @@ export default function App() {
             onSelect={setSelectedRequestId}
             onRespond={handleRespond}
             onComplete={handleComplete}
+            onEmergencyStopRobot={handleEmergencyStopRobot}
           />
         ) : (
           <RoundMemoPage

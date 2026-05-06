@@ -4,6 +4,7 @@ import type { RoundMemo, InquiryStatus } from '../types/roundMemo';
 
 export type StaffNurseCallDto = {
   nurseCallId?: number;
+  robotId?: string;
   nurseCallStatus?: string;
   priority?: string;
   patientId?: number;
@@ -104,6 +105,7 @@ export function mapStaffNurseCallToRequest(
 
   return {
     id: String(dto.nurseCallId ?? crypto.randomUUID()),
+    robotId: dto.robotId,
     missionId: dto.missionId,
     patientId: dto.patientId,
     patientName: dto.patientName ?? '환자 정보 없음',
@@ -215,5 +217,12 @@ export async function updateStaffInquiryStatus(
   return apiClient.patch<StaffInquiryDto | null>(
     `/api/v1/staff/inquiries/${patientInquiryId}/status`,
     { inquiryStatus },
+  );
+}
+
+export async function emergencyStopRobot(robotId: string): Promise<void> {
+  await apiClient.post<void>(
+    `/api/v1/robots/${encodeURIComponent(robotId)}/emergency-stop`,
+    {},
   );
 }

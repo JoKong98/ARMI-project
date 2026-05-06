@@ -17,6 +17,7 @@ export type RequestStatus = 'PENDING' | 'IN_PROGRESS' | 'RESOLVED' | 'CANCELED';
 export interface RequestItem {
   /** nurseCallId — 서버는 Long, 프론트는 string으로 처리 */
   id: string;
+  robotId?: string;
   missionId?: number;
   patientId?: number;
   patientName: string;
