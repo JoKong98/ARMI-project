@@ -2,15 +2,20 @@ package com.armi.project.domain.nursecall.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.util.ReflectionTestUtils.setField;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -102,5 +107,29 @@ class NurseCallServiceImplTest {
 			.isInstanceOf(BusinessException.class)
 			.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 				.isEqualTo(NurseCallErrorCode.NOT_FOUND));
+	}
+
+	@Test
+	@DisplayName("active emergency nurse call only matches EMERGENCY calls in active statuses")
+	void hasActiveEmergencyNurseCall_usesEmergencyOnlyPolicy() {
+		when(nurseCallRepository.existsByPatientIdAndPriorityAndNurseCallStatusIn(
+			any(),
+			any(),
+			any()
+		)).thenReturn(true);
+
+		boolean result = nurseCallService.hasActiveEmergencyNurseCall(101L);
+
+		ArgumentCaptor<Set<NurseCallStatus>> statusCaptor = ArgumentCaptor.forClass(Set.class);
+		assertThat(result).isTrue();
+		verify(nurseCallRepository).existsByPatientIdAndPriorityAndNurseCallStatusIn(
+			eq(101L),
+			eq(NurseCallPriority.EMERGENCY),
+			statusCaptor.capture()
+		);
+		assertThat(statusCaptor.getValue()).containsExactlyInAnyOrder(
+			NurseCallStatus.PENDING,
+			NurseCallStatus.IN_PROGRESS
+		);
 	}
 }
