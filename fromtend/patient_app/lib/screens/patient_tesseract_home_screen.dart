@@ -176,6 +176,8 @@ class _PatientTesseractHomeScreenState
   int _conversationCollapseRequestId = 0;
   int _conversationExpandRequestId = 0;
   int _conversationMessageCount = 0;
+  /// 직접입력 모드 활성 여부. _panelMode와 독립적으로 composer 표시를 제어한다.
+  bool _isDirectInputModeActive = false;
   Timer? _conversationVoiceRestartTimer;
   bool _isConversationVoiceLoopActive = false;
   bool _shouldKeepListeningInConversation = false;
@@ -743,6 +745,7 @@ class _PatientTesseractHomeScreenState
   Future<void> _forceResetHome() async {
     _isRobotMissionFlowActive = false;
     _isNurseCallFlowActive = false;
+    _isDirectInputModeActive = false;
     _selectedAction = null;
     _clearActiveMission();
     _textController.clear();
@@ -847,6 +850,7 @@ class _PatientTesseractHomeScreenState
     if (mounted) {
       setState(() {
         _isConversationMode = false;
+        _isDirectInputModeActive = false;
         _conversationPanelState = _ConversationPanelState.collapsed;
       });
     }
@@ -1112,7 +1116,7 @@ class _PatientTesseractHomeScreenState
           mounted &&
           _isConversationMode &&
           _shouldKeepListeningInConversation &&
-          _panelMode != _PanelMode.directInput) {
+          !_isDirectInputModeActive) {
         _scheduleConversationVoiceRestart(
           delay: const Duration(milliseconds: 500),
         );
@@ -1132,7 +1136,7 @@ class _PatientTesseractHomeScreenState
     } catch (error) {
       debugPrint('[ARMI TTS] speak failed: $error');
     } finally {
-      if (mounted && _isConversationMode && _panelMode != _PanelMode.directInput) {
+      if (mounted && _isConversationMode && !_isDirectInputModeActive) {
         await _setAvatarState(ArmiAvatarState.idle);
       }
     }
@@ -1179,7 +1183,7 @@ class _PatientTesseractHomeScreenState
     await _speakAssistantMessage(message);
     if (!mounted || !_isConversationMode) return;
     if (!_shouldKeepListeningInConversation) return;
-    if (_panelMode == _PanelMode.directInput) return;
+    if (_isDirectInputModeActive) return;
     _scheduleConversationVoiceRestart(delay: restartDelay);
   }
 
@@ -1191,7 +1195,7 @@ class _PatientTesseractHomeScreenState
     if (!mounted) return;
     if (!_isConversationMode) return;
     if (!_shouldKeepListeningInConversation) return;
-    if (_panelMode == _PanelMode.directInput) return;
+    if (_isDirectInputModeActive) return;
     if (_isRobotMissionFlowActive || _isNurseCallFlowActive) {
       debugPrint('[UI FLOW] skip voice restart: flow active');
       return;
@@ -1201,7 +1205,7 @@ class _PatientTesseractHomeScreenState
       if (!_isConversationMode) return;
       if (!_shouldKeepListeningInConversation) return;
       if (_isConversationVoiceLoopActive || _isBusy) return;
-      if (_panelMode == _PanelMode.directInput) return;
+      if (_isDirectInputModeActive) return;
       unawaited(_startVoiceFlow(isFollowUp: true));
     });
   }
@@ -1309,6 +1313,7 @@ class _PatientTesseractHomeScreenState
   }
 
   Future<void> _openDirectInput() async {
+    _isDirectInputModeActive = true;
     _textController.clear();
     await _switchState(
       avatarState: ArmiAvatarState.idle,
@@ -1336,6 +1341,8 @@ class _PatientTesseractHomeScreenState
     final isSearch =
         text.contains('날씨') || text.contains('뉴스') || text.contains('정보');
     _isBusy = true;
+    // 입력창을 즉시 비워 연속 입력 UX를 제공한다.
+    _textController.clear();
     try {
       _appendConversationMessage(
         isUser: true,
@@ -1350,6 +1357,14 @@ class _PatientTesseractHomeScreenState
       );
     } finally {
       _isBusy = false;
+      // 직접입력 모드가 유지 중이면 입력창에 포커스를 다시 돌려준다.
+      if (_isDirectInputModeActive && mounted) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _isDirectInputModeActive) {
+            _textFocusNode.requestFocus();
+          }
+        });
+      }
     }
   }
 
@@ -1547,11 +1562,13 @@ class _PatientTesseractHomeScreenState
           avatarState: ArmiAvatarState.idle,
           title: '대화할 준비가 됐어요.',
           subtitle: '필요한 게 있으면 이어서 말씀해 주세요.',
-          panelMode: _PanelMode.voice,
+          panelMode: _isDirectInputModeActive ? _PanelMode.directInput : _PanelMode.voice,
         );
-        await _speakLatestAssistantMessageThenRestart(
-          restartDelay: const Duration(milliseconds: 700),
-        );
+        if (!_isDirectInputModeActive) {
+          await _speakLatestAssistantMessageThenRestart(
+            restartDelay: const Duration(milliseconds: 700),
+          );
+        }
         return;
       }
 
@@ -2484,8 +2501,7 @@ class _PatientTesseractHomeScreenState
                 contentWidth * 0.5 - avatarSize / 2;
             final conversationAvatarTop =
                 contentHeight * 0.46 - avatarSize / 2;
-            final showDirectInputComposer =
-                _panelMode == _PanelMode.directInput;
+            final showDirectInputComposer = _isDirectInputModeActive;
 
             return Padding(
               padding: EdgeInsets.fromLTRB(hPad, vPad, hPad, vPad),
