@@ -80,7 +80,7 @@ class NurseCallFacadeTest {
 
 		when(bedStationService.getHomeContextByTabletId("TAB-05")).thenReturn(createHomeContext());
 		when(sessionService.findActiveSession("TAB-05")).thenReturn(Optional.of(session));
-		when(nurseCallService.hasActiveNurseCall(101L)).thenReturn(false);
+		when(nurseCallService.hasActiveEmergencyNurseCall(101L)).thenReturn(false);
 		when(requestService.createRequest(session.getSessionId(), 101L)).thenReturn(newRequest);
 		when(missionService.createMission(
 			newRequest.getRequestId(),
@@ -124,12 +124,12 @@ class NurseCallFacadeTest {
 
 		when(bedStationService.getHomeContextByTabletId("TAB-05")).thenReturn(createHomeContext());
 		when(sessionService.findActiveSession("TAB-05")).thenReturn(Optional.of(createSession()));
-		when(nurseCallService.hasActiveNurseCall(101L)).thenReturn(true);
+		when(nurseCallService.hasActiveEmergencyNurseCall(101L)).thenReturn(true);
 
 		assertThatThrownBy(() -> facade.createNurseCall("TAB-05", request, createPrincipal("TAB-05")))
 			.isInstanceOf(BusinessException.class)
 			.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
-				.isEqualTo(NurseCallErrorCode.ALREADY_ACTIVE));
+				.isEqualTo(NurseCallErrorCode.ACTIVE_EMERGENCY_NURSE_CALL_CONFLICT));
 	}
 
 	@Test
@@ -153,7 +153,7 @@ class NurseCallFacadeTest {
 
 		when(bedStationService.getHomeContextByTabletId("TAB-05")).thenReturn(createHomeContext());
 		when(sessionService.findActiveSession("TAB-05")).thenReturn(Optional.of(createSession()));
-		when(nurseCallService.hasActiveNurseCall(101L)).thenReturn(false);
+		when(nurseCallService.hasActiveEmergencyNurseCall(101L)).thenReturn(false);
 		when(missionService.findMission(999L)).thenReturn(Optional.empty());
 
 		assertThatThrownBy(() -> facade.createNurseCall("TAB-05", request, createPrincipal("TAB-05")))
@@ -205,6 +205,6 @@ class NurseCallFacadeTest {
 	}
 
 	private JwtAuthenticationPrincipal createPrincipal(String tabletId) {
-		return new JwtAuthenticationPrincipal(tabletId, TokenType.TABLET, tabletId, 101L, 12L, null, null, null);
+		return new JwtAuthenticationPrincipal(tabletId, TokenType.TABLET, tabletId, 101L, 12L, null, null, null, null);
 	}
 }

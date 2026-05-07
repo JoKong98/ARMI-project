@@ -1,12 +1,15 @@
 package com.armi.project.common.security.jwt;
 
 import com.armi.project.common.config.JsonAuthenticationEntryPoint;
+import com.armi.project.common.exception.AuthErrorCode;
 import com.armi.project.common.exception.BusinessException;
+import com.armi.project.common.security.blacklist.StaffTokenBlacklistStore;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -29,6 +32,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
 	private final JwtProvider jwtProvider;
 	private final JsonAuthenticationEntryPoint authenticationEntryPoint;
+	private final ObjectProvider<StaffTokenBlacklistStore> blacklistStoreProvider;
 
 	@Override
 	protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
@@ -41,6 +45,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
 		try {
 			JwtClaims claims = jwtProvider.validateToken(bearerToken.substring(BEARER_PREFIX.length()));
+			if (isBlacklisted(claims)) {
+				throw new BusinessException(AuthErrorCode.INVALID_TOKEN);
+			}
 			JwtAuthenticationPrincipal principal = JwtAuthenticationPrincipal.from(claims);
 			UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
 				principal,
@@ -54,6 +61,18 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 			SecurityContextHolder.clearContext();
 			authenticationEntryPoint.commence(request, response, new BadCredentialsException(ex.getMessage(), ex));
 		}
+	}
+
+	private boolean isBlacklisted(JwtClaims claims) {
+		if (claims.tokenType() != TokenType.STAFF) {
+			return false;
+		}
+		String jti = claims.getJti();
+		if (jti == null) {
+			return false;
+		}
+		StaffTokenBlacklistStore store = blacklistStoreProvider.getIfAvailable();
+		return store != null && store.isBlacklisted(jti);
 	}
 
 	private List<SimpleGrantedAuthority> toAuthorities(JwtAuthenticationPrincipal principal) {

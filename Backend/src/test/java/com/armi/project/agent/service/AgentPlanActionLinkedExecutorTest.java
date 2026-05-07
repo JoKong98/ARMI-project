@@ -1,7 +1,11 @@
 package com.armi.project.agent.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.util.ReflectionTestUtils.setField;
 
@@ -10,6 +14,7 @@ import java.util.Map;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 import com.armi.project.agent.dto.response.AgentPlanResponse.ActionCategory;
 import com.armi.project.agent.dto.response.AgentPlanResponse.ActionType;
@@ -26,6 +31,11 @@ import com.armi.project.agent.dto.response.AgentPlanResponse.RobotTaskPayload;
 import com.armi.project.agent.dto.response.AgentPlanResponse.StaffPayload;
 import com.armi.project.agent.dto.response.AgentPlanResponse.SystemControlPayload;
 import com.armi.project.agent.dto.response.AgentPlanResponse.Urgency;
+import com.armi.project.agent.exception.AgentClientException;
+import com.armi.project.controlpc.dto.EmergencyStopDispatchCommand;
+import com.armi.project.controlpc.dto.RobotControlDispatchResult;
+import com.armi.project.controlpc.dto.RobotTaskDispatchCommand;
+import com.armi.project.controlpc.service.RobotControlDispatchService;
 import com.armi.project.domain.mission.entity.InputType;
 import com.armi.project.domain.mission.entity.Intent;
 import com.armi.project.domain.mission.entity.TaskType;
@@ -45,7 +55,8 @@ class AgentPlanActionLinkedExecutorTest {
 	void router_routesLinkedActionExecutors() {
 		NurseCallService nurseCallService = mock(NurseCallService.class);
 		PatientInquiryService patientInquiryService = mock(PatientInquiryService.class);
-		when(nurseCallService.hasActiveNurseCall(101L)).thenReturn(false);
+		RobotControlDispatchService robotControlDispatchService = createFailingRobotControlDispatchService();
+		when(nurseCallService.hasActiveEmergencyNurseCall(101L)).thenReturn(false);
 		when(nurseCallService.createNurseCall(5008L, 101L, NurseCallPriority.NORMAL))
 			.thenReturn(createNurseCall());
 		when(patientInquiryService.createPatientInquiry(
@@ -57,7 +68,7 @@ class AgentPlanActionLinkedExecutorTest {
 		)).thenReturn(createPatientInquiry());
 
 		AgentPlanActionRouter router = new AgentPlanActionRouter(List.of(
-			new RobotControlActionExecutor(),
+			new RobotControlActionExecutor(robotControlDispatchService),
 			new StaffMessageActionExecutor(patientInquiryService),
 			new NurseCallActionExecutor(nurseCallService)
 		));
@@ -65,7 +76,7 @@ class AgentPlanActionLinkedExecutorTest {
 		assertThat(router.route(
 			createData(createPayload()),
 			createAction(ActionType.INVOKE_CONTROL_PC, ActionCategory.COMMAND, PayloadRef.robotTaskPayload),
-			null
+			createContext()
 		).errorCode()).isEqualTo("CONTROL_PC_EXECUTOR_NOT_CONNECTED");
 		assertThat(router.route(
 			createData(createPayload()),
@@ -82,7 +93,9 @@ class AgentPlanActionLinkedExecutorTest {
 	@Test
 	@DisplayName("Robot control executor accepts systemControlPayload")
 	void robotControlExecutor_acceptsSystemControlPayload() {
-		AgentPlanActionRouter router = new AgentPlanActionRouter(List.of(new RobotControlActionExecutor()));
+		AgentPlanActionRouter router = new AgentPlanActionRouter(List.of(
+			new RobotControlActionExecutor(createFailingRobotControlDispatchService())
+		));
 
 		AgentPlanActionExecutionResult result = router.route(
 			createData(createPayload()),
@@ -92,6 +105,103 @@ class AgentPlanActionLinkedExecutorTest {
 
 		assertThat(result.success()).isFalse();
 		assertThat(result.errorCode()).isEqualTo("CONTROL_PC_EXECUTOR_NOT_CONNECTED");
+	}
+
+	@Test
+	@DisplayName("Robot control executor rejects DELIVER_OBJECT without targetObject")
+	void robotControlExecutor_rejectsDeliverObjectWithoutTargetObject() {
+		RobotControlActionExecutor executor = new RobotControlActionExecutor(createFailingRobotControlDispatchService());
+
+		assertThatThrownBy(() -> executor.execute(
+			createData(createPayload(createRobotTaskPayload(Intent.DELIVER_OBJECT, null, "PATIENT_REACHABLE_AREA"))),
+			createAction(ActionType.INVOKE_CONTROL_PC, ActionCategory.COMMAND, PayloadRef.robotTaskPayload),
+			createContext()
+		)).isInstanceOf(AgentClientException.class)
+			.hasMessageContaining("robotTaskPayload.targetObject");
+	}
+
+	@Test
+	@DisplayName("Robot control executor rejects DELIVER_OBJECT without handoverTargetLocation")
+	void robotControlExecutor_rejectsDeliverObjectWithoutHandoverTargetLocation() {
+		RobotControlActionExecutor executor = new RobotControlActionExecutor(createFailingRobotControlDispatchService());
+
+		assertThatThrownBy(() -> executor.execute(
+			createData(createPayload(createRobotTaskPayload(Intent.DELIVER_OBJECT, "water", null))),
+			createAction(ActionType.INVOKE_CONTROL_PC, ActionCategory.COMMAND, PayloadRef.robotTaskPayload),
+			createContext()
+		)).isInstanceOf(AgentClientException.class)
+			.hasMessageContaining("robotTaskPayload.handoverTargetLocation");
+	}
+
+	@Test
+	@DisplayName("Robot control executor dispatches RETURN_HOME without target fields")
+	void robotControlExecutor_dispatchesReturnHomeWithoutTarget() {
+		RobotControlDispatchService robotControlDispatchService = mock(RobotControlDispatchService.class);
+		when(robotControlDispatchService.dispatchRobotTask(any(RobotTaskDispatchCommand.class)))
+			.thenReturn(new RobotControlDispatchResult(true, 5008L, "RECEIVED", null, "accepted"));
+		RobotControlActionExecutor executor = new RobotControlActionExecutor(robotControlDispatchService);
+
+		AgentPlanActionExecutionResult result = executor.execute(
+			createData(createPayload(createRobotTaskPayload(Intent.RETURN_HOME, null, null))),
+			createAction(ActionType.INVOKE_CONTROL_PC, ActionCategory.COMMAND, PayloadRef.robotTaskPayload),
+			createContext()
+		);
+
+		ArgumentCaptor<RobotTaskDispatchCommand> commandCaptor =
+			ArgumentCaptor.forClass(RobotTaskDispatchCommand.class);
+		assertThat(result.success()).isTrue();
+		verify(robotControlDispatchService).dispatchRobotTask(commandCaptor.capture());
+		assertThat(commandCaptor.getValue().intent()).isEqualTo(Intent.RETURN_HOME);
+		assertThat(commandCaptor.getValue().targetObject()).isNull();
+		assertThat(commandCaptor.getValue().deliveryZone()).isNull();
+	}
+
+	@Test
+	@DisplayName("Robot control executor dispatches EMERGENCY_STOP with systemControlPayload metadata")
+	void robotControlExecutor_dispatchesEmergencyStop() {
+		RobotControlDispatchService robotControlDispatchService = mock(RobotControlDispatchService.class);
+		when(robotControlDispatchService.emergencyStop(any(EmergencyStopDispatchCommand.class)))
+			.thenReturn(new RobotControlDispatchResult(true, 5008L, "SAFETY_STOP", null, "accepted"));
+		RobotControlActionExecutor executor = new RobotControlActionExecutor(robotControlDispatchService);
+
+		AgentPlanActionExecutionResult result = executor.execute(
+			createData(createPayload()),
+			createAction(ActionType.INVOKE_CONTROL_PC, ActionCategory.COMMAND, PayloadRef.systemControlPayload),
+			null
+		);
+
+		ArgumentCaptor<EmergencyStopDispatchCommand> commandCaptor =
+			ArgumentCaptor.forClass(EmergencyStopDispatchCommand.class);
+		assertThat(result.success()).isTrue();
+		verify(robotControlDispatchService).emergencyStop(commandCaptor.capture());
+		assertThat(commandCaptor.getValue().robotId()).isEqualTo("ROBOT-01");
+		assertThat(commandCaptor.getValue().tabletId()).isEqualTo("TAB-05");
+		assertThat(commandCaptor.getValue().sessionId()).isEqualTo(3001L);
+		assertThat(commandCaptor.getValue().patientId()).isEqualTo(101L);
+	}
+
+	@Test
+	@DisplayName("Robot control executor rejects non-emergency systemControlPayload")
+	void robotControlExecutor_rejectsNonEmergencySystemControlPayload() {
+		RobotControlActionExecutor executor = new RobotControlActionExecutor(createFailingRobotControlDispatchService());
+
+		assertThatThrownBy(() -> executor.execute(
+			createData(createPayload(new SystemControlPayload(
+				TaskType.SYSTEM_CONTROL,
+				Intent.RETURN_HOME,
+				"RETURN_HOME",
+				"invalid",
+				Urgency.NORMAL,
+				"return",
+				101L,
+				3001L,
+				7001L,
+				Map.of("deviceId", "ROBOT-01")
+			))),
+			createAction(ActionType.INVOKE_CONTROL_PC, ActionCategory.COMMAND, PayloadRef.systemControlPayload),
+			null
+		)).isInstanceOf(AgentClientException.class)
+			.hasMessageContaining("EMERGENCY_STOP");
 	}
 
 	private AgentPlanData createData(AgentPlanPayload payload) {
@@ -119,18 +229,7 @@ class AgentPlanActionLinkedExecutorTest {
 
 	private AgentPlanPayload createPayload() {
 		return new AgentPlanPayload(
-			new RobotTaskPayload(
-				TaskType.ROBOT_ACTION,
-				Intent.DELIVER_OBJECT,
-				"water",
-				null,
-				null,
-				Urgency.NORMAL,
-				101L,
-				3001L,
-				7001L,
-				Map.of()
-			),
+			createRobotTaskPayload(Intent.DELIVER_OBJECT, "water", "PATIENT_REACHABLE_AREA"),
 			null,
 			new StaffPayload(
 				TaskType.STAFF_MESSAGE,
@@ -170,9 +269,63 @@ class AgentPlanActionLinkedExecutorTest {
 				101L,
 				3001L,
 				7001L,
-				Map.of()
+				Map.of("deviceId", "ROBOT-01", "tabletId", "TAB-05")
 			)
 		);
+	}
+
+	private AgentPlanPayload createPayload(RobotTaskPayload robotTaskPayload) {
+		AgentPlanPayload payload = createPayload();
+		return new AgentPlanPayload(
+			robotTaskPayload,
+			null,
+			payload.staffPayload(),
+			payload.nurseCallPayload(),
+			payload.systemControlPayload()
+		);
+	}
+
+	private AgentPlanPayload createPayload(SystemControlPayload systemControlPayload) {
+		AgentPlanPayload payload = createPayload();
+		return new AgentPlanPayload(
+			payload.robotTaskPayload(),
+			null,
+			payload.staffPayload(),
+			payload.nurseCallPayload(),
+			systemControlPayload
+		);
+	}
+
+	private RobotTaskPayload createRobotTaskPayload(Intent intent, String targetObject, String handoverTargetLocation) {
+		return new RobotTaskPayload(
+			TaskType.ROBOT_ACTION,
+			intent,
+			targetObject,
+			null,
+			handoverTargetLocation,
+			Urgency.NORMAL,
+			101L,
+			3001L,
+			7001L,
+			Map.of("deviceId", "ROBOT-01")
+		);
+	}
+
+	private RobotControlDispatchService createFailingRobotControlDispatchService() {
+		RobotControlDispatchService robotControlDispatchService = mock(RobotControlDispatchService.class);
+		lenient().when(robotControlDispatchService.dispatchRobotTask(any(RobotTaskDispatchCommand.class)))
+			.thenReturn(RobotControlDispatchResult.failure(
+				5008L,
+				"CONTROL_PC_EXECUTOR_NOT_CONNECTED",
+				"Control PC executor is not connected."
+			));
+		lenient().when(robotControlDispatchService.emergencyStop(any(EmergencyStopDispatchCommand.class)))
+			.thenReturn(RobotControlDispatchResult.failure(
+				5008L,
+				"CONTROL_PC_EXECUTOR_NOT_CONNECTED",
+				"Control PC executor is not connected."
+			));
+		return robotControlDispatchService;
 	}
 
 	private AgentPlanAction createAction(ActionType actionType, ActionCategory actionCategory, PayloadRef payloadRef) {

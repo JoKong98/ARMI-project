@@ -19,7 +19,7 @@ public enum RequestStatus {
 
 	static {
 		RECEIVED.nextStates.addAll(List.of(AI_PROCESSING, FAILED, POLICY_BLOCKED));
-		AI_PROCESSING.nextStates.addAll(List.of(PARSED, FAILED, FALLBACK, POLICY_BLOCKED));
+		AI_PROCESSING.nextStates.addAll(List.of(PARSED, COMPLETED, FAILED, FALLBACK, POLICY_BLOCKED));
 		PARSED.nextStates.addAll(List.of(ACTION_PLANNED, FAILED, FALLBACK, POLICY_BLOCKED));
 		ACTION_PLANNED.nextStates.addAll(List.of(COMPLETED, FAILED, POLICY_BLOCKED));
 	}

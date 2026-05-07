@@ -4,17 +4,21 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.util.ReflectionTestUtils.setField;
 
 import java.util.List;
+import java.util.Optional;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -22,10 +26,17 @@ import com.armi.project.agent.client.AgentHealthClient;
 import com.armi.project.agent.client.AgentPlanClient;
 import com.armi.project.agent.dto.request.AgentPlanRequest;
 import com.armi.project.agent.dto.response.AgentPlanResponse;
+import com.armi.project.agent.dto.response.AgentPlanResponse.ActionType;
 import com.armi.project.agent.exception.AgentClientException;
 import com.armi.project.agent.exception.AgentClientFailureType;
 import com.armi.project.agent.service.AgentPlanActionExecutionContext;
+import com.armi.project.agent.service.AgentPlanActionExecutionResult;
 import com.armi.project.agent.service.AgentPlanActionService;
+import com.armi.project.common.exception.BusinessException;
+import com.armi.project.common.exception.RequestErrorCode;
+import com.armi.project.controlpc.service.RobotControlDispatchService;
+import com.armi.project.controlpc.dto.EmergencyStopDispatchCommand;
+import com.armi.project.controlpc.dto.RobotControlDispatchResult;
 import com.armi.project.common.security.jwt.JwtAuthenticationPrincipal;
 import com.armi.project.common.security.jwt.TokenType;
 import com.armi.project.domain.bedstation.dto.response.BedStationHomeContext;
@@ -35,7 +46,6 @@ import com.armi.project.domain.chatmessage.service.ChatMessageService;
 import com.armi.project.domain.mission.entity.InputType;
 import com.armi.project.domain.mission.entity.Intent;
 import com.armi.project.domain.mission.entity.TaskType;
-import com.armi.project.domain.mission.service.MissionService;
 import com.armi.project.domain.patient.service.PatientService;
 import com.armi.project.domain.request.entity.Request;
 import com.armi.project.domain.request.entity.RequestStatus;
@@ -44,9 +54,11 @@ import com.armi.project.domain.session.entity.Session;
 import com.armi.project.domain.session.service.SessionService;
 import com.armi.project.domain.tablet.converter.TabletRequestConverter;
 import com.armi.project.domain.tablet.dto.request.PatientRequestCreateRequest;
+import com.armi.project.domain.tablet.dto.response.EmergencyStopResponse;
 import com.armi.project.domain.tablet.dto.response.PatientRequestCreateResponse;
 import com.armi.project.domain.tablet.entity.Tablet;
 import com.armi.project.domain.tablet.service.TabletService;
+import com.armi.project.realtime.publisher.RealtimePublisher;
 
 @ExtendWith(MockitoExtension.class)
 class TabletRequestFacadeTest {
@@ -67,9 +79,6 @@ class TabletRequestFacadeTest {
 	private RequestService requestService;
 
 	@Mock
-	private MissionService missionService;
-
-	@Mock
 	private ChatMessageService chatMessageService;
 
 	@Mock
@@ -80,6 +89,12 @@ class TabletRequestFacadeTest {
 
 	@Mock
 	private AgentPlanActionService agentPlanActionService;
+
+	@Mock
+	private RobotControlDispatchService robotControlDispatchService;
+
+	@Mock
+	private RealtimePublisher realtimePublisher;
 
 	@Test
 	@DisplayName("Creates patient request and calls Agent Plan")
@@ -96,7 +111,18 @@ class TabletRequestFacadeTest {
 			return newRequest;
 		});
 		when(agentHealthClient.isAgentReady()).thenReturn(true);
-		when(agentPlanClient.call(any(AgentPlanRequest.class))).thenReturn(createAgentPlanResponse());
+		AgentPlanResponse agentPlanResponse = createAgentPlanResponse();
+		when(agentPlanClient.call(any(AgentPlanRequest.class))).thenReturn(agentPlanResponse);
+		stubAiResponse(chatMessage, agentPlanResponse.data());
+		when(agentPlanActionService.execute(
+			eq(agentPlanResponse.data()),
+			org.mockito.ArgumentMatchers.any(AgentPlanActionExecutionContext.class)
+		)).thenReturn(List.of(AgentPlanActionExecutionResult.success(
+			"ACT-001",
+			ActionType.SAVE_REQUEST_MISSION,
+			"5001",
+			"saved"
+		)));
 
 		PatientRequestCreateResponse response = facade.createRequest(
 			"TAB-05",
@@ -118,16 +144,119 @@ class TabletRequestFacadeTest {
 		assertThat(payload.tabletId()).isEqualTo("TAB-05");
 		assertThat(payload.patientId()).isEqualTo(101L);
 		assertThat(payload.utterance()).isEqualTo("bring juice");
-		assertThat(payload.hasActiveMission()).isFalse();
-		assertThat(payload.hasActiveNurseCall()).isFalse();
-		assertThat(payload.activeMissionSummary()).isNull();
-		assertThat(payload.conversationHistory()).isEmpty();
-		assertThat(payload.metadata().roomId()).isEqualTo("ROOM-501");
-		assertThat(payload.metadata().bedId()).isEqualTo("BED-A");
+		assertThat(payload.quickActionCode()).isNull();
+		assertThat(payload.metadata().bedStationId()).isEqualTo(12L);
+		assertThat(payload.metadata().roomCode()).isEqualTo("501");
+		assertThat(payload.metadata().bedNumber()).isEqualTo("A");
+		assertThat(payload.metadata().deviceId()).isEqualTo("ROBOT-01");
+		assertThat(payload.metadata().requestedAt()).isNotNull();
 		verify(agentPlanActionService).execute(
 			org.mockito.ArgumentMatchers.any(),
 			org.mockito.ArgumentMatchers.any(AgentPlanActionExecutionContext.class)
 		);
+		InOrder realtimeOrder = inOrder(realtimePublisher);
+		realtimeOrder.verify(realtimePublisher).publishTabletRequestReceived("TAB-05", 7001L, 3001L, "RECEIVED");
+		realtimeOrder.verify(realtimePublisher)
+			.publishTabletChatMessageCreated("TAB-05", 3001L, 11001L, "USER", "bring juice");
+		realtimeOrder.verify(realtimePublisher).publishTabletAiResponse("TAB-05", 7001L, 3001L, "I will bring water.");
+		realtimeOrder.verify(realtimePublisher)
+			.publishTabletChatMessageCreated("TAB-05", 3001L, 11001L, "AI", "I will bring water.");
+		realtimeOrder.verify(realtimePublisher).publishTabletMissionCreated(
+			"TAB-05",
+			5001L,
+			7001L,
+			3001L,
+			Intent.DELIVER_OBJECT.name(),
+			com.armi.project.domain.mission.entity.MissionStatus.READY
+		);
+	}
+
+	@Test
+	@DisplayName("Mission created event is skipped when SAVE_REQUEST_MISSION result has no valid mission id")
+	void createRequest_invalidMissionResult_skipsMissionCreatedEvent() {
+		TabletRequestFacade facade = createFacade();
+		PatientRequestCreateRequest request = new PatientRequestCreateRequest(InputType.VOICE, "bring juice", null);
+		Session session = createSession();
+		Request newRequest = createRequest();
+		ChatMessage chatMessage = createChatMessage(newRequest.getRequestId(), session.getSessionId(), "bring juice");
+		AgentPlanResponse agentPlanResponse = createAgentPlanResponse();
+
+		stubRequestCreation(session, newRequest, chatMessage, "bring juice");
+		when(requestService.changeStatus(newRequest, RequestStatus.AI_PROCESSING)).thenAnswer(invocation -> {
+			newRequest.changeStatus(RequestStatus.AI_PROCESSING);
+			return newRequest;
+		});
+		when(agentHealthClient.isAgentReady()).thenReturn(true);
+		when(agentPlanClient.call(any(AgentPlanRequest.class))).thenReturn(agentPlanResponse);
+		stubAiResponse(chatMessage, agentPlanResponse.data());
+		when(agentPlanActionService.execute(
+			eq(agentPlanResponse.data()),
+			org.mockito.ArgumentMatchers.any(AgentPlanActionExecutionContext.class)
+		)).thenReturn(List.of(
+			AgentPlanActionExecutionResult.failure(
+				"ACT-001",
+				ActionType.SAVE_REQUEST_MISSION,
+				"SAVE_FAILED",
+				"failed"
+			),
+			AgentPlanActionExecutionResult.success(
+				"ACT-002",
+				ActionType.SAVE_REQUEST_MISSION,
+				null,
+				"missing mission id"
+			),
+			AgentPlanActionExecutionResult.success(
+				"ACT-003",
+				ActionType.SAVE_REQUEST_MISSION,
+				"not-number",
+				"invalid mission id"
+			)
+		));
+
+		PatientRequestCreateResponse response = facade.createRequest(
+			"TAB-05",
+			request,
+			createPrincipal("TAB-05")
+		);
+
+		assertThat(response.requestId()).isEqualTo(7001L);
+		verify(realtimePublisher, never()).publishTabletMissionCreated(any(), any(), any(), any(), any(), any());
+	}
+
+	@Test
+	@DisplayName("Realtime publish failure does not break patient request handling")
+	void createRequest_realtimePublishFailure_doesNotBreakRequestHandling() {
+		TabletRequestFacade facade = createFacade();
+		PatientRequestCreateRequest request = new PatientRequestCreateRequest(InputType.VOICE, "bring juice", null);
+		Session session = createSession();
+		Request newRequest = createRequest();
+		ChatMessage chatMessage = createChatMessage(newRequest.getRequestId(), session.getSessionId(), "bring juice");
+		AgentPlanResponse agentPlanResponse = createAgentPlanResponse();
+
+		stubRequestCreation(session, newRequest, chatMessage, "bring juice");
+		doThrow(new RuntimeException("websocket down"))
+			.when(realtimePublisher)
+			.publishTabletRequestReceived("TAB-05", 7001L, 3001L, "RECEIVED");
+		when(requestService.changeStatus(newRequest, RequestStatus.AI_PROCESSING)).thenAnswer(invocation -> {
+			newRequest.changeStatus(RequestStatus.AI_PROCESSING);
+			return newRequest;
+		});
+		when(agentHealthClient.isAgentReady()).thenReturn(true);
+		when(agentPlanClient.call(any(AgentPlanRequest.class))).thenReturn(agentPlanResponse);
+		stubAiResponse(chatMessage, agentPlanResponse.data());
+		when(agentPlanActionService.execute(
+			eq(agentPlanResponse.data()),
+			org.mockito.ArgumentMatchers.any(AgentPlanActionExecutionContext.class)
+		)).thenReturn(List.of());
+
+		PatientRequestCreateResponse response = facade.createRequest(
+			"TAB-05",
+			request,
+			createPrincipal("TAB-05")
+		);
+
+		assertThat(response.requestId()).isEqualTo(7001L);
+		verify(agentPlanClient).call(any(AgentPlanRequest.class));
 	}
 
 	@Test
@@ -157,8 +286,7 @@ class TabletRequestFacadeTest {
 
 		assertThat(newRequest.getRequestStatus()).isEqualTo(RequestStatus.FAILED);
 		verify(requestService).failRequest(newRequest);
-		verify(missionService, never()).createAgentPlanMission(any(), any(), any());
-		verify(missionService, never()).failMission(any(), any());
+		verify(realtimePublisher).publishTabletError("TAB-05", 7001L, 3001L, "Agent Plan failed.");
 	}
 
 	@Test
@@ -182,6 +310,7 @@ class TabletRequestFacadeTest {
 		});
 		when(agentHealthClient.isAgentReady()).thenReturn(true);
 		when(agentPlanClient.call(any(AgentPlanRequest.class))).thenReturn(agentPlanResponse);
+		stubAiResponse(chatMessage, agentPlanResponse.data());
 		stubFailRequest(newRequest);
 		when(agentPlanActionService.execute(
 			eq(agentPlanResponse.data()),
@@ -224,6 +353,78 @@ class TabletRequestFacadeTest {
 		verify(agentPlanActionService, never()).execute(any(), any());
 	}
 
+	@Test
+	@DisplayName("Emergency stop returns stopped mission response")
+	void emergencyStop_success() {
+		TabletRequestFacade facade = createFacade();
+		Session session = createSession();
+		stubEmergencyStopContext(session);
+		when(robotControlDispatchService.emergencyStop(any(EmergencyStopDispatchCommand.class)))
+			.thenReturn(RobotControlDispatchResult.success(5008L, new com.armi.project.controlpc.dto.ControlSubmitResult(
+				true,
+				"SUCCESS",
+				RobotControlDispatchService.SAFETY_STOP_TASK_STATUS,
+				RobotControlDispatchService.EMERGENCY_STOP_ERROR_CODE,
+				"accepted",
+				null,
+				null,
+				null,
+				null,
+				0,
+				0L
+			)));
+
+		EmergencyStopResponse response = facade.emergencyStop("TAB-05", createPrincipal("TAB-05"));
+
+		ArgumentCaptor<EmergencyStopDispatchCommand> captor =
+			ArgumentCaptor.forClass(EmergencyStopDispatchCommand.class);
+		assertThat(response.missionId()).isEqualTo(5008L);
+		assertThat(response.robotId()).isEqualTo("ROBOT-01");
+		assertThat(response.missionStatus()).isEqualTo("CANCELED");
+		assertThat(response.taskStatus()).isEqualTo(RobotControlDispatchService.SAFETY_STOP_TASK_STATUS);
+		assertThat(response.errorCode()).isEqualTo(RobotControlDispatchService.EMERGENCY_STOP_ERROR_CODE);
+		assertThat(response.failReason()).isEqualTo(RobotControlDispatchService.EMERGENCY_STOP_FAIL_REASON);
+		verify(robotControlDispatchService).emergencyStop(captor.capture());
+		verify(realtimePublisher).publishTabletSafetyStop(
+			"TAB-05",
+			5008L,
+			"ROBOT-01",
+			RobotControlDispatchService.SAFETY_STOP_TASK_STATUS,
+			"accepted",
+			RobotControlDispatchService.EMERGENCY_STOP_ERROR_CODE
+		);
+		assertThat(captor.getValue().tabletId()).isEqualTo("TAB-05");
+		assertThat(captor.getValue().robotId()).isEqualTo("ROBOT-01");
+		assertThat(captor.getValue().sessionId()).isEqualTo(3001L);
+	}
+
+	@Test
+	@DisplayName("Emergency stop maps missing active mission to RequestErrorCode")
+	void emergencyStop_activeMissionNotFound_mapsErrorCode() {
+		assertEmergencyStopFailureMapping(
+			RobotControlDispatchService.ACTIVE_MISSION_NOT_FOUND_ERROR_CODE,
+			RequestErrorCode.ACTIVE_MISSION_NOT_FOUND
+		);
+	}
+
+	@Test
+	@DisplayName("Emergency stop maps missing robot id to RequestErrorCode")
+	void emergencyStop_robotIdNotFound_mapsErrorCode() {
+		assertEmergencyStopFailureMapping(
+			RobotControlDispatchService.ROBOT_ID_NOT_FOUND_ERROR_CODE,
+			RequestErrorCode.ROBOT_ID_NOT_FOUND
+		);
+	}
+
+	@Test
+	@DisplayName("Emergency stop maps Control PC failure to RequestErrorCode")
+	void emergencyStop_controlPcFailure_mapsErrorCode() {
+		assertEmergencyStopFailureMapping(
+			RobotControlDispatchService.CONTROL_PC_CLIENT_EXCEPTION_ERROR_CODE,
+			RequestErrorCode.CONTROL_PC_REQUEST_FAILED
+		);
+	}
+
 	private void stubRequestCreation(
 		Session session,
 		Request newRequest,
@@ -233,10 +434,26 @@ class TabletRequestFacadeTest {
 		when(tabletService.getActiveTablet("TAB-05")).thenReturn(Tablet.create("TAB-05", "HW-TAB-05"));
 		when(bedStationService.getHomeContextByTabletId("TAB-05")).thenReturn(createHomeContext());
 		when(sessionService.getOrCreateSession(101L, "TAB-05", 12L)).thenReturn(session);
-		when(requestService.hasActiveRequestByPatient(101L)).thenReturn(false);
-		when(missionService.hasActiveMission(3001L)).thenReturn(false);
+		when(requestService.hasActiveConversationRequest(3001L)).thenReturn(false);
 		when(requestService.createRequest(3001L, 101L)).thenReturn(newRequest);
 		when(chatMessageService.createUserMessage(7001L, 3001L, 101L, utterance)).thenReturn(chatMessage);
+	}
+
+	private void stubEmergencyStopContext(Session session) {
+		when(tabletService.getActiveTablet("TAB-05")).thenReturn(Tablet.create("TAB-05", "HW-TAB-05"));
+		when(bedStationService.getHomeContextByTabletId("TAB-05")).thenReturn(createHomeContext());
+		when(sessionService.findActiveSession("TAB-05")).thenReturn(Optional.ofNullable(session));
+	}
+
+	private void assertEmergencyStopFailureMapping(String dispatchErrorCode, RequestErrorCode expectedErrorCode) {
+		TabletRequestFacade facade = createFacade();
+		stubEmergencyStopContext(createSession());
+		when(robotControlDispatchService.emergencyStop(any(EmergencyStopDispatchCommand.class)))
+			.thenReturn(RobotControlDispatchResult.failure(null, dispatchErrorCode, "failed"));
+
+		assertThatThrownBy(() -> facade.emergencyStop("TAB-05", createPrincipal("TAB-05")))
+			.isInstanceOf(BusinessException.class)
+			.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode()).isEqualTo(expectedErrorCode));
 	}
 
 	private void stubFailRequest(Request newRequest) {
@@ -246,6 +463,14 @@ class TabletRequestFacadeTest {
 		});
 	}
 
+	private void stubAiResponse(ChatMessage chatMessage, AgentPlanResponse.AgentPlanData data) {
+		when(chatMessageService.respondToMessage(chatMessage, data.responseText(), data.intent(), data.taskType()))
+			.thenAnswer(invocation -> {
+				chatMessage.respond(data.responseText(), data.intent(), data.taskType());
+				return chatMessage;
+			});
+	}
+
 	private TabletRequestFacade createFacade() {
 		return new TabletRequestFacade(
 			tabletService,
@@ -253,12 +478,13 @@ class TabletRequestFacadeTest {
 			patientService,
 			sessionService,
 			requestService,
-			missionService,
 			chatMessageService,
 			new TabletRequestConverter(),
 			agentHealthClient,
 			agentPlanClient,
-			agentPlanActionService
+			agentPlanActionService,
+			robotControlDispatchService,
+			realtimePublisher
 		);
 	}
 
@@ -312,6 +538,6 @@ class TabletRequestFacadeTest {
 	}
 
 	private JwtAuthenticationPrincipal createPrincipal(String tabletId) {
-		return new JwtAuthenticationPrincipal(tabletId, TokenType.TABLET, tabletId, 101L, 12L, null, null, null);
+		return new JwtAuthenticationPrincipal(tabletId, TokenType.TABLET, tabletId, 101L, 12L, null, null, null, null);
 	}
 }

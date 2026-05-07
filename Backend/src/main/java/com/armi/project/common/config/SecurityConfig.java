@@ -10,6 +10,8 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.crypto.factory.PasswordEncoderFactories;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.util.matcher.AntPathRequestMatcher;
@@ -29,6 +31,11 @@ public class SecurityConfig {
 	private final InternalApiAuthenticationFilter internalApiAuthenticationFilter;
 
 	@Bean
+	public PasswordEncoder passwordEncoder() {
+		return PasswordEncoderFactories.createDelegatingPasswordEncoder();
+	}
+
+	@Bean
 	public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
 		RequestMatcher[] publicPathMatchers = securityProperties.publicPaths().stream()
 			.map(AntPathRequestMatcher::new)
@@ -45,10 +52,12 @@ public class SecurityConfig {
 				if (publicPathMatchers.length > 0) {
 					auth.requestMatchers(publicPathMatchers).permitAll();
 				}
+				auth.requestMatchers("/ws", "/ws/**").permitAll();
 				auth.requestMatchers(InternalApiConstants.AGENT_TOOL_PATH_PATTERN)
 					.hasRole(InternalApiConstants.ROLE_NAME);
 				auth.requestMatchers("/api/v1/staff/**").hasRole("STAFF");
 				auth.requestMatchers("/api/v1/tablets/**").hasRole("TABLET");
+				auth.requestMatchers("/api/v1/requests/**").hasRole("TABLET");
 				auth.anyRequest().authenticated();
 			})
 			.exceptionHandling(handling -> handling

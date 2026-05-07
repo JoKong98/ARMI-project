@@ -14,6 +14,7 @@ from app.config import AgentDependencies, Settings, build_dependencies
 from app.core.graph import compile_graph
 from app.core.state import initial_agent_state
 from app.schemas.api import AgentPlanRequest, response_from_state
+from app.validators.object_policy_validator import validate_object_policy_response
 
 
 def test_build_dependencies_uses_mock_clients_when_spring_base_url_missing() -> None:
@@ -75,6 +76,51 @@ def test_get_object_policy_failure_falls_back_without_action_plan() -> None:
     assert all(value is None for value in response["payload"].values())
     assert response["error"]["code"] == "OBJECT_POLICY_LOOKUP_FAILED"
     assert "GET_OBJECT_POLICY" in response["loopMeta"]["usedTools"]
+
+
+def test_spring_object_policy_not_blocked_maps_to_allowed() -> None:
+    result = validate_object_policy_response(
+        {
+            "success": True,
+            "data": {
+                "requestId": 7001,
+                "candidateObject": "phone",
+                "policy": "NOT_BLOCKED",
+                "handoverAllowed": True,
+                "matchedProhibitedItemId": None,
+                "matchedItemName": None,
+                "category": None,
+                "blockReason": None,
+            },
+            "error": None,
+        }
+    )
+
+    assert result.validation == "ALLOWED"
+    assert result.matched_object is not None
+    assert result.matched_object["displayName"] == "phone"
+
+
+def test_spring_object_policy_blocked_maps_to_policy_blocked() -> None:
+    result = validate_object_policy_response(
+        {
+            "success": True,
+            "data": {
+                "requestId": 7001,
+                "candidateObject": "medicine",
+                "policy": "BLOCKED",
+                "handoverAllowed": False,
+                "matchedProhibitedItemId": 12,
+                "matchedItemName": "medicine",
+                "category": "MEDICATION",
+                "blockReason": "MEDICATION_DELIVERY_NOT_ALLOWED",
+            },
+            "error": None,
+        }
+    )
+
+    assert result.validation == "DANGEROUS"
+    assert result.error_code == "POLICY_BLOCKED"
 
 
 def _request(utterance: str) -> AgentPlanRequest:

@@ -1,0 +1,891 @@
+# Code Map
+
+최종 업데이트: 2026-05-06
+
+## Purpose
+
+이 문서는 현재 Backend 코드의 실제 위치와 역할을 빠르게 찾기 위한 코드 맵이다.
+
+`02-project-structure.md`가 “앞으로 어디에 코드를 둘지”에 대한 규칙이라면, 이 문서는 “현재 어떤 코드가 어디에 있고 무엇을 담당하는지”에 대한 색인이다.
+
+Codex, Gemini는 새 기능을 만들거나 기존 기능을 수정하기 전에 이 문서를 먼저 보고, 같은 역할의 클래스나 패키지를 중복 생성하지 않는다.
+
+## Read When
+
+- 기존 기능을 수정할 때
+- 새 Controller, Facade, Service, Repository, Entity, DTO를 만들 때
+- 기능이 어느 도메인에 속하는지 판단할 때
+- Agent, Redis runtime, WebSocket, Control PC 연동 위치를 결정할 때
+- 이미 구현된 API와 미구현 API를 구분해야 할 때
+
+## Update Rules
+
+- 패키지, 클래스, API path, 주요 책임이 바뀌면 이 문서도 함께 수정한다.
+- 이 문서와 실제 코드가 충돌하면 실제 코드를 우선 확인한다.
+- 이 문서는 상세 설계서가 아니라 탐색용 색인이다. 상세 규칙은 각 `docs/aiden-docs` 문서를 따른다.
+
+## Current Root
+
+```text
+src/main/java/com/armi/project
+├── ProjectApplication.java
+├── agent
+├── common
+├── controlpc
+├── domain
+└── realtime
+```
+
+현재 base package는 `com.armi.project`다.
+
+`com.armi.backend`, `global` 패키지를 새로 만들지 않는다.
+
+## Build / Resource Map
+
+| 영역 | 파일 | 역할 |
+| --- | --- | --- |
+| Gradle 설정 | `build.gradle.kts` | Spring Boot 3.4.4, Java 21, JPA, Redis, Security, WebSocket, Flyway, JWT, Swagger 의존성 |
+| Gradle 프로젝트명 | `settings.gradle.kts` | `rootProject.name = "project"` |
+| 공통 설정 | `src/main/resources/application.yml` | local profile 기본값, JPA, security public path, agent 기본 URL/timeout |
+| local profile | `src/main/resources/application-local.yml` | local PostgreSQL/Redis 접속 정보 |
+| prod profile | `src/main/resources/application-prod.yml` | 운영 환경변수 기반 DB/Redis/JWT/Agent 설정 |
+| test profile | `src/main/resources/application-test.yml` | 테스트용 auto config 제외 및 테스트 secret |
+| DB migration | `src/main/resources/db/migration` | `V1__init_schema.sql`, `V2__dev_seed_data.sql`, `V3__add_patient_demographics.sql` |
+
+현재 gRPC/protobuf dependency는 없다. Control PC 연동을 구현할 때 `build.gradle.kts`에 추가해야 한다.
+
+## Top-level Package Map
+
+| Package | 역할 |
+| --- | --- |
+| `agent` | FastAPI Agent 연동 client, Agent가 호출하는 Tool API, Agent DTO/예외/service |
+| `common.config` | Security, CORS, Swagger, JWT 설정 |
+| `common.exception` | 공통 예외, ErrorCode, ControllerAdvice |
+| `common.response` | 공통 API 응답 wrapper |
+| `common.runtime` | Redis runtime 상태 모델, store interface, Redis 구현체 |
+| `common.websocket` | WebSocket STOMP config, destination rule, publisher contract/implementation, event envelope DTO, payload DTO, event type enum 계약 |
+| `common.security.internalapi` | Agent Tool API 내부 token 인증 |
+| `common.security.jwt` | Tablet/Staff JWT 발급과 검증 |
+| `common.security.websocket` | WebSocket CONNECT JWT 검증 interceptor |
+| `controlpc` | Control PC client/fake, command/result/event DTO, WebSocket payload mapper |
+| `domain` | 실제 비즈니스 도메인 |
+| `realtime` | 도메인/facade/service가 바라보는 실시간 발행 추상화와 WebSocket adapter |
+
+## Common Package Map
+
+### `common.config`
+
+| 파일 | 역할 |
+| --- | --- |
+| `SecurityConfig` | JWT filter, internal API filter, path별 권한, stateless security 설정 |
+| `CorsConfig`, `CorsProperties` | CORS 설정 |
+| `JwtConfig`, `JwtProperties` | JWT 설정 properties 등록 |
+| `SecurityProperties` | public path 등 security properties |
+| `TabletSetupProperties` | 태블릿 setup password 설정 |
+| `SwaggerConfig` | OpenAPI/Swagger 설정 |
+| `JsonAuthenticationEntryPoint` | 인증 실패 JSON 응답 |
+| `JsonAccessDeniedHandler` | 인가 실패 JSON 응답 |
+
+### `common.exception`
+
+| 파일 | 역할 |
+| --- | --- |
+| `BusinessException` | 도메인/비즈니스 예외 wrapper |
+| `ErrorCode` | ErrorCode interface |
+| `GlobalExceptionHandler` | 공통 예외 응답 처리 |
+| `CommonErrorCode` | 공통 HTTP/validation/server error |
+| `SecurityErrorCode` | 인증/인가 error |
+| `AuthErrorCode` | 인증 관련 error |
+| `RequestErrorCode` | 요청 흐름 관련 error |
+
+도메인별 error code는 각 `domain/{domain}/exception` 아래에 있다.
+
+### `common.response`
+
+| 파일 | 역할 |
+| --- | --- |
+| `ApiResponse` | 성공 응답 wrapper |
+| `ErrorResponse` | 에러 응답 wrapper와 field error |
+
+### `common.security`
+
+| 파일 | 역할 |
+| --- | --- |
+| `internalapi/InternalApiAuthenticationFilter` | `/internal/api/v1/agent-tools/**` 요청의 내부 token 검증 |
+| `internalapi/InternalApiConstants` | `X-Internal-Token`, `INTERNAL_API`, Agent Tool path 상수 |
+| `jwt/JwtProvider` | tablet/staff token 발급과 token validation |
+| `jwt/JwtAuthenticationFilter` | REST 요청 JWT 인증 |
+| `jwt/JwtAuthenticationPrincipal` | 인증 principal |
+| `jwt/JwtClaims`, `JwtConstants`, `TokenType` | JWT claim과 token type |
+| `websocket/JwtChannelInterceptor` | STOMP CONNECT 시 tablet token 검증 |
+
+### `common.runtime`
+
+| 파일 | 역할 |
+| --- | --- |
+| `model/TabletRuntimeState` | `tablet_runtime:{tablet_id}` 형태의 runtime 모델 |
+| `model/MissionRuntimeState` | `mission_state:{mission_id}` 형태의 runtime 모델 |
+| `model/NurseCallRuntimeState` | `nurse_call_state:{nurse_call_id}` 형태의 runtime 모델 |
+| `model/UpdateTabletRuntimeStateCommand` | tablet runtime update command |
+| `model/UpdateMissionRuntimeStateCommand` | mission runtime update command |
+| `model/UpdateNurseCallRuntimeStateCommand` | nurse call runtime update command |
+| `model/RobotRuntimeState` | `robot_status:{robot_id}` 형태의 runtime 모델 |
+| `model/RobotRuntimeStatus` | Redis robot runtime ?? enum. `IDLE`, `EXECUTING`, `RETURNING_HOME`, `STOPPED`, `ERROR`, `OFFLINE`, `UNKNOWN` |
+| `model/UpdateRobotRuntimeStateCommand` | robot runtime update command |
+| `store/TabletRuntimeStateStore` | tablet runtime 조회/저장/update contract |
+| `store/MissionRuntimeStateStore` | mission runtime 조회/저장/update contract |
+| `store/NurseCallRuntimeStateStore` | nurse call runtime 조회/저장/update contract |
+| `store/RobotRuntimeStateStore` | robot runtime 조회/update contract |
+| `redis/RedisTabletRuntimeStateStore` | `tablet_runtime:{tablet_id}` Redis JSON 구현체 |
+| `redis/RedisMissionRuntimeStateStore` | `mission_state:{mission_id}` Redis JSON 구현체. terminal 상태 TTL 적용 |
+| `redis/RedisNurseCallRuntimeStateStore` | `nurse_call_state:{nurse_call_id}` Redis JSON 구현체. terminal 상태 TTL 적용 |
+| `redis/RedisRobotRuntimeStateStore` | `robot_status:{robot_id}` Redis JSON 구현체. 5분 TTL 적용 |
+
+주의:
+
+- Controller/Service/Facade에서 `RedisTemplate`을 직접 주입하지 않는다.
+- runtime 상태는 store interface를 통해 접근한다.
+- Redis 구현체는 `StringRedisTemplate` bean이 있을 때만 등록된다.
+
+### `common.websocket`
+
+| 파일 | 역할 |
+| --- | --- |
+| `config/WebSocketConfig` | STOMP endpoint `/ws`, broker prefix `/topic`, application prefix `/app` 설정. inbound channel에 `JwtChannelInterceptor` 등록 |
+| `destination/WebSocketDestinations` | `/topic/tablets/{tabletId}`, `/topic/missions/{missionId}`, staff topic destination 생성 규칙 |
+| `dto/WebSocketEvent` | `eventId`, `eventType`, `occurredAt`, `payload`를 담는 공통 WebSocket envelope DTO |
+| `dto/payload/*` | 태블릿, 미션 채널, 간호사 호출, 의료진 문의 이벤트 payload DTO |
+| `dto/payload/MissionProgressEventPayload` | `/topic/missions/{missionId}` 진행 이벤트 payload |
+| `dto/payload/MissionCompletedEventPayload` | `/topic/missions/{missionId}` 완료 이벤트 payload |
+| `dto/payload/MissionFailedEventPayload` | `/topic/missions/{missionId}` 실패 이벤트 payload |
+| `dto/payload/SafetyStopEventPayload` | `/topic/missions/{missionId}` 안전정지 이벤트 payload |
+| `dto/payload/MissionCanceledEventPayload` | `/topic/missions/{missionId}` 및 `/topic/tablets/{tabletId}` 미션 취소 이벤트 payload |
+| `enums/WebSocketEventType` | FE 분기용 WebSocket event type enum. `MISSION_PROGRESS`, `MISSION_COMPLETED`, `MISSION_FAILED`, `SAFETY_STOP`, `MISSION_CANCELED` 포함 |
+| `publisher/WebSocketEventPublisher` | `SimpMessagingTemplate` 기반 공통 WebSocket event envelope 발행 wrapper. 발행 실패 시 boolean false 반환 |
+| `publisher/TabletWebSocketPublisher` | `/topic/tablets/{tabletId}` 채널 전용 WebSocket event publisher. `REQUEST_RECEIVED`, `AI_RESPONSE`, `CHAT_MESSAGE_CREATED`, `MISSION_CREATED`, `MISSION_CANCELED`, `ERROR` 발행 지원 |
+| `publisher/MissionWebSocketPublisher` | `/topic/missions/{missionId}` 채널 전용 WebSocket event publisher. `MISSION_PROGRESS`, `MISSION_COMPLETED`, `MISSION_FAILED`, `SAFETY_STOP`, `MISSION_CANCELED` 발행 지원 |
+| `publisher/SimpWebSocketEventPublisher` | 기존 이름 호출 호환용 subclass. Spring bean으로 등록하지 않음 |
+
+주의:
+
+- staff 전용 publisher 클래스는 아직 없다.
+- `StaffNurseCallWebSocketPublisher`, `StaffInquiryWebSocketPublisher`는 존재하지 않는다.
+- 대신 `WebSocketEventPublisher`가 `publishToStaffNurseCalls(...)`, `publishToStaffInquiries(...)`로 staff destination 발행을 지원한다.
+- 도메인 흐름 연결과 staff 전용 publisher 추가 여부는 후속 작업에서 결정한다.
+- `MISSION_CANCELED`는 미션 상태가 `CANCELED`로 전이되었음을 알리는 상태 이벤트다.
+- `SAFETY_STOP`은 Control PC/Robot 안전정지 상황 이벤트다. `MISSION_CANCELED`와 의미를 합치지 않는다.
+
+## Realtime Package Map
+
+### `realtime`
+
+| 파일 | 역할 |
+| --- | --- |
+| `event/TabletEvent` | 도메인 계층용 태블릿 실시간 이벤트 record. 태블릿 채널 미션 취소 이벤트 전달에 사용 |
+| `event/MissionEvent` | 도메인 계층용 미션 실시간 이벤트 record. 미션 취소 이벤트 전달에 사용 |
+| `event/NurseCallEvent` | 도메인 계층용 간호사 호출 실시간 이벤트 record. 현재 필드 없음 |
+| `event/InquiryEvent` | 도메인 계층용 문의 실시간 이벤트 record. 현재 필드 없음 |
+| `publisher/RealtimePublisher` | 도메인/facade/service가 바라보는 실시간 발행 추상 인터페이스 |
+| `publisher/WebSocketRealtimePublisher` | `RealtimePublisher` 구현체. 도메인 이벤트를 WebSocket event type/payload로 변환하고 `common.websocket.publisher.*`에 위임 |
+
+현재 상태:
+
+- `WebSocketRealtimePublisher`가 `RealtimePublisher` 구현체로 등록되어 있다.
+- 도메인/facade/service는 topic 문자열을 직접 만들지 않고 `RealtimePublisher` contract를 바라본다.
+- `WebSocketRealtimePublisher`는 `SimpMessagingTemplate`을 직접 사용하지 않는다.
+- 실제 WebSocket envelope 발행은 기존 `MissionWebSocketPublisher`, `TabletWebSocketPublisher`, `WebSocketEventPublisher`에 위임한다.
+- 미션 취소 이벤트는 다음 흐름으로 발행된다.
+
+```text
+MissionCancelFacade
+-> RealtimePublisher
+-> WebSocketRealtimePublisher
+-> MissionWebSocketPublisher / TabletWebSocketPublisher
+-> WebSocketEventPublisher
+```
+
+주의:
+
+- `WebSocketRealtimePublisher`는 새 WebSocket 발행 시스템이 아니라 adapter다.
+- WebSocket topic 문자열은 `common.websocket.destination.WebSocketDestinations`와 전용 publisher를 통해 관리한다.
+- `MISSION_CANCELED`와 `SAFETY_STOP`은 별도 이벤트 의미를 유지한다.
+
+## Control PC Package Map
+
+| Package/File | 역할 |
+| --- | --- |
+| `client/ControlPcClient` | Spring Boot -> Control PC 작업 요청/긴급정지/health contract |
+| `client/FakeControlPcClient` | local/dev/test profile용 Control PC fake 구현 |
+| `dto/ControlTaskCommand` | Control PC 작업 요청 command |
+| `dto/EmergencyStopCommand` | Control PC 긴급정지 command |
+| `dto/ControlSubmitResult` | Control PC 작업 요청/긴급정지 최종 응답 DTO |
+| `dto/ControlHealthResult` | Control PC health 응답 DTO |
+| `dto/ControlPcTaskEvent` | Control PC task stream 이벤트 입력 DTO |
+| `mapper/ControlPcMissionWebSocketMapper` | Control PC task event를 미션 WebSocket event type/payload로 변환 |
+| `mapper/MappedMissionWebSocketEvent` | mapper가 반환하는 WebSocket event type과 payload 묶음 |
+
+## Agent Package Map
+
+| Package/File | 역할 |
+| --- | --- |
+| `client/AgentPlanClient` | Spring Boot -> FastAPI Agent `POST /internal/api/v1/agent/plan` 호출 |
+| `client/AgentHealthClient` | Spring Boot -> FastAPI Agent `GET /internal/api/v1/agent/health` 호출 |
+| `config/AgentClientConfig` | Agent RestClient 설정 |
+| `config/AgentProperties` | Agent baseUrl, internalToken, timeout 설정 |
+| `controller/AgentContextToolController` | Agent -> Spring `POST /internal/api/v1/agent-tools/context` |
+| `controller/AgentObjectPolicyToolController` | Agent -> Spring `POST /internal/api/v1/agent-tools/object-policy` |
+| `service/AgentContextToolService` | Agent context tool service contract |
+| `service/AgentContextToolServiceImpl` | 이전 대화, active mission, active nurse call, tablet runtime 조회 |
+| `service/AgentObjectPolicyToolService` | 물품 정책 tool service contract |
+| `service/AgentObjectPolicyToolServiceImpl` | `prohibited_items` 기준 `BLOCKED`, `NOT_BLOCKED`, `UNKNOWN` 반환 |
+| `service/AgentPlanActionService` | Agent actionPlan 순차 실행, required action 실패 검증, 실행 결과 context 저장 |
+| `service/AgentPlanActionRouter` | `ActionType`별 `AgentPlanActionExecutor` 매핑과 라우팅 |
+| `service/SaveRequestMissionActionExecutor` | `SAVE_REQUEST_MISSION` action으로 mission 생성 및 request 상태 변경 |
+| `service/StaffMessageActionExecutor` | `SAVE_STAFF_MESSAGE` action으로 patient inquiry 생성 |
+| `service/NurseCallActionExecutor` | `TRIGGER_NURSE_CALL` action으로 nurse call 생성 |
+| `service/RobotControlActionExecutor` | `INVOKE_CONTROL_PC` action 검증 후 `RobotControlDispatchService`를 통해 `ControlPcClient` 호출 |
+| `service/AgentPlanActionExecutionContext` | request/inputType과 action 실행 결과를 후속 action에서 참조하기 위한 context |
+| `exception/AgentClientException` | Agent outbound client 예외 |
+| `exception/AgentClientFailureType` | Agent client failure type |
+| `exception/AgentToolErrorCode` | Agent Tool API error code |
+
+Agent DTO:
+
+- request: `AgentPlanRequest`, `AgentContextToolRequest`, `AgentObjectPolicyToolRequest`
+- response: `AgentPlanResponse`, `AgentHealthResponse`, `AgentContextToolResponse`, `AgentObjectPolicyToolResponse`
+
+주의:
+
+- `AgentPlanClient`, `AgentHealthClient`는 Backend Controller가 아니다. Backend가 FastAPI Agent를 호출하는 outbound client다.
+- Agent Tool API만 Backend가 제공하는 internal API다.
+- ActionPlan Router/Executor는 `agent.service` 아래에 있다.
+- `INVOKE_CONTROL_PC` executor는 `RobotControlDispatchService`를 통해 `ControlPcClient` contract를 호출한다. local/dev/test에서는 `FakeControlPcClient`가 주입된다.
+
+## Domain Code Map
+
+### `domain.tablet`
+
+역할: 환자 태블릿 홈, setup 인증, 음성 등록, 요청 생성의 진입점.
+
+| 종류 | 파일 |
+| --- | --- |
+| Controller | `TabletAuthController`, `TabletHomeController`, `TabletVoiceRegistrationController`, `TabletRequestController` |
+| Facade | `TabletAuthFacade`, `TabletHomeFacade`, `TabletVoiceRegistrationFacade`, `TabletRequestFacade` |
+| Service | `TabletService`, `TabletServiceImpl` |
+| Repository | `TabletRepository` |
+| Entity/Enum | `Tablet`, `TabletStatus`, `VoiceState` |
+| Converter | `TabletAuthConverter`, `TabletHomeConverter`, `TabletVoiceRegistrationConverter`, `TabletRequestConverter` |
+| Request DTO | `TabletSetupRequest`, `VoiceRegistrationCompleteRequest`, `PatientRequestCreateRequest` |
+| Response DTO | `TabletSetupResponse`, `TabletHomeResponse`, `VoiceRegistrationCompleteResponse`, `PatientRequestCreateResponse` |
+
+현재 흐름:
+
+- setup 인증: hardwareId/password 확인 후 tablet JWT 발급
+- 홈 조회: tablet -> bed station -> patient/robot/session/mission/nurse call context 조립
+- 음성 등록 완료: tablet 접근 검증 후 patient voice registration 완료 처리
+- 환자 요청 생성: request 생성, chat message user_text 저장 후 Agent health/plan 호출과 actionPlan 실행까지 연결
+- 로봇 긴급 정지: 태블릿 기준 active mission 조회 후 Control PC 긴급정지 호출과 Mission `CANCELED` 처리
+
+주의:
+
+- 환자 요청 생성에서 WebSocket 발행과 Redis runtime 갱신은 아직 후속 작업이다.
+- `INVOKE_CONTROL_PC` action은 `ControlPcClient` contract로 연결되며, local/dev/test에서는 `FakeControlPcClient`를 사용한다.
+- `DELIVER_OBJECT`, `RETURN_HOME`은 `SAVE_REQUEST_MISSION` 결과 missionId를 사용하고,
+  `EMERGENCY_STOP`은 active missionId를 조회해 Control PC를 호출하는 정책이다.
+
+## Control PC Package Map
+
+| Package/File | 역할 |
+| --- | --- |
+| `controlpc/client/ControlPcClient` | Spring이 Control PC 호출에 사용하는 client contract |
+| `controlpc/client/FakeControlPcClient` | local/dev/test profile용 fake Control PC client |
+| `controlpc/dto/ControlTaskCommand` | `PICK_AND_DELIVER`, `RETURN_HOME` 명령 DTO |
+| `controlpc/dto/EmergencyStopCommand` | active mission 긴급 정지 명령 DTO |
+| `controlpc/dto/ControlSubmitResult` | Control PC 작업 접수/결과 응답 DTO |
+| `controlpc/dto/ControlHealthResult` | Control PC readiness 응답 DTO |
+| `controlpc/dto/ControlTaskType` | Control PC 작업 유형. 현재 `PICK_AND_DELIVER`, `RETURN_HOME` |
+| `controlpc/dto/PointCommand` | Control PC 좌표 전달 DTO |
+| `controlpc/dto/RobotTaskDispatchCommand` | 내부 로봇 작업 dispatch command |
+| `controlpc/dto/EmergencyStopDispatchCommand` | 내부 긴급정지 dispatch command |
+| `controlpc/dto/RobotControlDispatchResult` | Control PC dispatch 결과 |
+| `controlpc/service/RobotControlDispatchService` | Control PC 호출, Mission 전이, RobotActionLog 저장, optional runtime 갱신 |
+| `controlpc/policy/RobotAvailabilityPolicy` | 로봇 가용성 검증 정책 (작업/복귀 가능 여부 판단) |
+
+주의:
+
+- 실제 gRPC/protobuf dependency와 stub 구현은 아직 없다.
+- gRPC 구현체가 추가되어도 Agent executor는 `ControlPcClient` contract만 호출한다.
+- `SubmitTask success=true`는 명령 접수 성공이며 작업 완료는 Control PC event stream으로 판단한다.
+
+### `domain.bedstation`
+
+역할: tablet 기준 병상, 환자, 로봇 매핑 context 조회.
+
+| 종류 | 파일 |
+| --- | --- |
+| Service | `BedStationService`, `BedStationServiceImpl` |
+| Repository | `BedStationRepository` |
+| Entity/Enum | `BedStation`, `BedStationStatus` |
+| DTO | `BedStationSetupContext`, `BedStationHomeContext` |
+| Exception | `BedStationErrorCode` |
+
+주요 method:
+
+- `getBedStationContextByTabletId(String tabletId)`
+- `getHomeContextByTabletId(String tabletId)`
+- `BedStationRepository.findByTabletId(String tabletId)`
+
+### `domain.patient`
+
+역할: 환자 기준 정보와 입원/음성 등록 상태 관리.
+
+| 종류 | 파일 |
+| --- | --- |
+| Service | `PatientService`, `PatientServiceImpl` |
+| Repository | `PatientRepository` |
+| Entity/Enum | `Patient`, `PatientStatus`, `Sex` |
+| DTO | `PatientHomeContext` |
+| Exception | `PatientErrorCode` |
+
+주요 method:
+
+- `getHomeContext(Long patientId)`
+- `validateAdmittedStatus(Long patientId)`
+- `completeVoiceRegistration(Long patientId)`
+
+현재 `Patient`는 `age`, `sex`, `voiceRegistered`를 포함한다.
+
+### `domain.session`
+
+역할: 환자 상호작용 session 관리와 세션 대화 내역 조회.
+
+| 종류 | 파일 |
+| --- | --- |
+| Controller | `SessionMessagesController` |
+| Facade | `SessionMessagesFacade` |
+| Service | `SessionService`, `SessionServiceImpl` |
+| Repository | `SessionRepository` |
+| Entity | `Session` |
+| Converter | `SessionMessagesConverter` |
+| Response DTO | `SessionMessagesResponse` |
+| Exception | `SessionErrorCode` |
+
+주요 method:
+
+- `findActiveSession(String tabletId)`
+- `getSession(Long sessionId)`
+- `getOrCreateSession(Long patientId, String tabletId, Long bedStationId)`
+- `SessionRepository.findTopByTabletIdAndEndedAtIsNullOrderByStartedAtDesc(String tabletId)`
+
+### `domain.request`
+
+역할: 사용자 요청 대표 상태 저장.
+
+| 종류 | 파일 |
+| --- | --- |
+| Service | `RequestService`, `RequestServiceImpl`, `RequestActivePolicy` |
+| Repository | `RequestRepository` |
+| Entity/Enum | `Request`, `RequestStatus` |
+| Fallback 조회 | `RequestStatusController`, `RequestStatusFacade`, `RequestStatusConverter`, `RequestStatusResponse` |
+
+주요 method:
+
+- `createRequest(Long sessionId, Long patientId)`
+- `hasActiveConversationRequest(Long sessionId)`
+- `hasActiveRequestByPatient(Long patientId)` (Deprecated)
+- `Request.changeStatus(RequestStatus newStatus)`
+
+주의:
+
+- 사용자 원문은 `requests`가 아니라 `chat_messages.user_text`에 저장한다.
+- 요청 상태 조회 API `GET /api/v1/requests/{requestId}`가 구현되어 있다.
+
+### `domain.chatmessage`
+
+역할: 사용자 원문과 AI 응답 저장, 세션 대화 조회, Agent context 조회용 대화 추출.
+
+| 종류 | 파일 |
+| --- | --- |
+| Service | `ChatMessageService`, `ChatMessageServiceImpl` |
+| Repository | `ChatMessageRepository` |
+| Entity | `ChatMessage` |
+
+주요 method:
+
+- `createUserMessage(Long requestId, Long sessionId, Long patientId, String userText)`
+- `getMessagesBySessionId(Long sessionId)`
+- `ChatMessage.respond(String aiResponseText, Intent intent, TaskType taskType)`
+- `ChatMessageRepository.findBySessionIdOrderByCreatedAtAsc(Long sessionId)`
+- `ChatMessageRepository.findCompletedContextMessages(...)`
+
+주의:
+
+- `chat_messages.request_id`는 unique다.
+- AI 응답 갱신 흐름은 entity method는 있으나 환자 요청 생성 flow에는 아직 연결되지 않았다.
+
+### `domain.mission`
+
+역할: Agent가 분해한 실행 단위, 미션 상태 조회, 미션 취소 처리.
+
+| 종류 | 파일 |
+| --- | --- |
+| Controller | `MissionStateController`, `MissionCancelController` |
+| Facade | `MissionStateFacade`, `MissionCancelFacade` |
+| Service | `MissionService`, `MissionServiceImpl`, `MissionActivePolicy` |
+| Repository | `MissionRepository` |
+| Entity/Enum | `Mission`, `MissionStatus`, `TaskType`, `Intent`, `InputType` |
+| Converter | `MissionStateConverter` |
+| Response DTO | `MissionStateResponse` |
+| Exception | `MissionErrorCode` |
+
+주요 method:
+
+- `createMission(Long requestId, Long sessionId, TaskType taskType, Intent intent, InputType inputType)`
+- `createAgentPlanMission(Long requestId, Long sessionId, InputType inputType)`
+- `changeStatus(Mission mission, MissionStatus status)`
+- `failMission(Mission mission, String reason)`
+- `getMission(Long missionId)`
+- `findMission(Long missionId)`
+- `hasActiveMission(Long sessionId)`
+- `Mission.changeStatus(MissionStatus newStatus)`
+- `Mission.fail(String failReason)`
+- `MissionRepository.findTopBySessionIdAndMissionStatusInOrderByUpdatedAtDesc(...)`
+
+상태 조회 흐름:
+
+- `MissionStateController` -> `MissionStateFacade`
+- `MissionStateFacade`는 `MissionRuntimeStateStore`를 우선 조회한다.
+- runtime state가 없거나 만료되면 mission 상태에 따라 오류를 반환한다.
+
+미션 취소 흐름:
+
+- `MissionCancelController` -> `MissionCancelFacade`
+- `MissionCancelFacade`는 미션 상태를 `CANCELED`로 전이한다.
+- 취소 이벤트는 `RealtimePublisher`를 통해 발행한다.
+- 실제 WebSocket 발행은 `WebSocketRealtimePublisher`가 기존 mission/tablet WebSocket publisher에 위임한다.
+
+```text
+MissionCancelFacade
+-> RealtimePublisher
+-> WebSocketRealtimePublisher
+-> MissionWebSocketPublisher / TabletWebSocketPublisher
+-> WebSocketEventPublisher
+```
+
+주의:
+
+- 실제 Redis 연결이 있는 profile에서는 `RedisMissionRuntimeStateStore`가 `mission_state:{mission_id}`를 조회한다.
+- 미션 취소 이벤트는 `MISSION_CANCELED`로 발행한다.
+- Emergency Stop으로 active mission이 `CANCELED` 처리될 수 있어도 `MISSION_CANCELED`와 `SAFETY_STOP`은 별도 의미를 유지한다.
+
+### `domain.nursecall`
+
+역할: 환자 태블릿 간호사 호출 생성, 의료진 호출 목록/상태 변경.
+
+| 종류 | 파일 |
+| --- | --- |
+| Controller | `NurseCallController`, `StaffNurseCallController` |
+| Facade | `NurseCallFacade`, `StaffNurseCallFacade` |
+| Service | `NurseCallService`, `NurseCallServiceImpl`, `NurseCallActivePolicy` |
+| Repository | `NurseCallRepository` |
+| Entity/Enum | `NurseCall`, `NurseCallPriority`, `NurseCallStatus` |
+| Converter | `NurseCallConverter` |
+| Request DTO | `CreateNurseCallRequest`, `NurseCallStatusUpdateRequest` |
+| Response DTO | `CreateNurseCallResponse`, `NurseCallListResponse`, `NurseCallListItemContext`, `NurseCallStatusUpdateResponse` |
+| Exception | `NurseCallErrorCode` |
+
+주요 method:
+
+- `createNurseCall(Long missionId, Long patientId, NurseCallPriority priority)`
+- `getNurseCall(Long nurseCallId)`
+- `updateNurseCallStatus(Long nurseCallId, NurseCallStatus status, Long staffId)`
+- `getNurseCallList(...)`
+- `hasActiveNurseCall(Long patientId)`
+- `hasActiveEmergencyNurseCall(Long patientId)`
+- `NurseCall.changeStatus(NurseCallStatus newStatus, Long staffId)`
+
+현재 흐름:
+
+- 환자 태블릿 직접 호출로 nurse call 생성 가능
+- missionId가 없으면 `NurseCallFacade`가 request/mission/chat message 흐름을 준비한다.
+- 의료진 목록/상태 변경 API가 구현되어 있다.
+
+주의:
+
+- nurse call runtime store 갱신과 WebSocket 발행은 아직 없다.
+
+### `domain.patientinquiry`
+
+역할: 의료진 화면에서 환자 문의/불편사항 목록 조회, 상태 변경, 메모 저장.
+
+| 종류 | 파일 |
+| --- | --- |
+| Controller | `StaffPatientInquiryController` |
+| Facade | `StaffPatientInquiryFacade` |
+| Service | `PatientInquiryService`, `PatientInquiryServiceImpl` |
+| Repository | `PatientInquiryRepository` |
+| Entity/Enum | `PatientInquiry`, `InquiryStatus`, `InquiryCategory` |
+| Converter | `PatientInquiryConverter` |
+| Request DTO | `PatientInquiryStatusUpdateRequest`, `PatientInquiryMemoUpdateRequest` |
+| Response DTO | `PatientInquiryListResponse`, `PatientInquiryListItemContext`, `PatientInquiryStatusUpdateResponse`, `PatientInquiryMemoUpdateResponse` |
+| Exception | `PatientInquiryErrorCode` |
+
+주요 method:
+
+- `createPatientInquiry(Long missionId, Long patientId, String rawText, String content, InquiryCategory category)`
+- `getPatientInquiryList(...)`
+- `updatePatientInquiryStatus(Long patientInquiryId, InquiryStatus status, Long staffId)`
+- `updatePatientInquiryMemo(Long patientInquiryId, String memoText)`
+- `PatientInquiry.changeStatus(InquiryStatus newStatus, Long staffId)`
+- `PatientInquiry.updateMemo(String memoText)`
+
+주의:
+
+- `SAVE_STAFF_MESSAGE` action 실행 시 `PatientInquiryService.createPatientInquiry(...)`로 환자 문의를 생성한다.
+- actionPlan 안에서 앞선 `SAVE_REQUEST_MISSION` 성공 결과의 missionId를 사용해 문의를 mission에 연결한다.
+- 현재는 의료진 조회/상태/메모 API 중심이다.
+
+### `domain.prohibiteditem`
+
+역할: Agent 물품 정책 조회 기준 데이터.
+
+| 종류 | 파일 |
+| --- | --- |
+| Repository | `ProhibitedItemRepository` |
+| Entity/Enum | `ProhibitedItem`, `ProhibitedItemCategory`, `ProhibitedItemStatus` |
+
+주요 method:
+
+- `ProhibitedItemRepository.findByItemNameAndProhibitedItemStatus(...)`
+
+현재 사용처:
+
+- `AgentObjectPolicyToolServiceImpl`
+
+주의:
+
+- 관리자용 금지 물품 CRUD는 없다.
+
+### `domain.robot`
+
+역할: 로봇 기준 정보 조회와 사용 가능 여부 판단.
+
+| 종류 | 파일 |
+| --- | --- |
+| Service | `RobotService`, `RobotServiceImpl` |
+| Repository | `RobotRepository` |
+| Entity/Enum | `Robot`, `RobotStatus` |
+| DTO | `RobotHomeContext` |
+
+주요 method:
+
+- `isRobotAvailable(String robotId)`
+- `getHomeContext(String robotId)`
+- `RobotRepository.findBySerialNumber(String serialNumber)`
+
+### `domain.robotactionlog`
+
+역할: Control PC/로봇 실행 결과와 오류 로그 저장 구조.
+
+| 종류 | 파일 |
+| --- | --- |
+| Repository | `RobotActionLogRepository` |
+| Entity/Enum | `RobotActionLog`, `RobotActionType`, `RobotActionResult`, `RobotTaskStatus`, `RobotErrorCode` |
+
+주요 method:
+
+- `RobotActionLog.create(Long missionId, String robotId, RobotActionType actionType)`
+- `RobotActionLog.recordResult(...)`
+- `RobotActionLog.recordError(...)`
+
+주의:
+
+- 저장용 Service와 gRPC event 연동은 아직 없다.
+
+### `domain.staff`
+
+역할: 의료진/관리자 계정 기준 정보.
+
+| 종류 | 파일 |
+| --- | --- |
+| Repository | `StaffRepository` |
+| Entity/Enum | `Staff`, `StaffRole` |
+| Exception | `StaffErrorCode` |
+
+주요 method:
+
+- `StaffRepository.findByLoginId(String loginId)`
+
+주의:
+
+- Staff 로그인 API나 StaffService는 아직 없다.
+
+## API Map
+
+### Backend Provided API
+
+| Method | Endpoint | Controller | Current state |
+| --- | --- | --- | --- |
+| `POST` | `/api/v1/tablets/auth/setup` | `TabletAuthController` | 구현됨 |
+| `GET` | `/api/v1/tablets/{tabletId}/home` | `TabletHomeController` | 구현됨 |
+| `PATCH` | `/api/v1/tablets/{tabletId}/voice-registration` | `TabletVoiceRegistrationController` | 구현됨 |
+| `POST` | `/api/v1/tablets/{tabletId}/requests` | `TabletRequestController` | 기본 저장 흐름만 구현 |
+| `POST` | `/api/v1/tablets/{tabletId}/emergency-stop` | `TabletRequestController` | 구현됨 |
+| `POST` | `/api/v1/tablets/{tabletId}/nurse-calls` | `NurseCallController` | 구현됨 |
+| `GET` | `/api/v1/sessions/{sessionId}/messages` | `SessionMessagesController` | 구현됨 |
+| `GET` | `/api/v1/missions/{missionId}/state` | `MissionStateController` | 구현됨. Redis runtime store 구현체 추가됨 |
+| `GET` | `/api/v1/requests/{requestId}` | `RequestStatusController` | 구현됨. tablet token 인증 필요 |
+| `POST` | `/api/v1/missions/{missionId}/cancel` | `MissionCancelController` | 구현됨. `MISSION_CANCELED` WebSocket 발행 연결됨 |
+| `GET` | `/api/v1/staff/nurse-calls` | `StaffNurseCallController` | 구현됨 |
+| `PATCH` | `/api/v1/staff/nurse-calls/{nurseCallId}/status` | `StaffNurseCallController` | 구현됨 |
+| `GET` | `/api/v1/staff/inquiries` | `StaffPatientInquiryController` | 구현됨 |
+| `PATCH` | `/api/v1/staff/inquiries/{patientInquiryId}/status` | `StaffPatientInquiryController` | 구현됨 |
+| `PATCH` | `/api/v1/staff/inquiries/{patientInquiryId}/memo` | `StaffPatientInquiryController` | 구현됨 |
+| `POST` | `/internal/api/v1/agent-tools/context` | `AgentContextToolController` | 구현됨 |
+| `POST` | `/internal/api/v1/agent-tools/object-policy` | `AgentObjectPolicyToolController` | 구현됨 |
+
+### Missing Backend API
+
+현재 기준 이번 태블릿 WebSocket dev 연동 범위에서 추가로 빠진 필수 backend API는 없다.
+
+### Backend Outbound Agent API
+
+| Method | Endpoint | Client | Direction |
+| --- | --- | --- | --- |
+| `POST` | `/internal/api/v1/agent/plan` | `AgentPlanClient` | Spring Boot -> FastAPI Agent |
+| `GET` | `/internal/api/v1/agent/health` | `AgentHealthClient` | Spring Boot -> FastAPI Agent |
+
+## Main Flow Map
+
+### 태블릿 setup 인증
+
+```text
+TabletAuthController
+-> TabletAuthFacade
+-> TabletService.getActiveTablet
+-> BedStationService.getBedStationContextByTabletId
+-> JwtProvider.issueTabletToken
+-> TabletAuthConverter
+```
+
+### 환자 홈 조회
+
+```text
+TabletHomeController
+-> TabletHomeFacade
+-> TabletService.getActiveTablet
+-> BedStationService.getHomeContextByTabletId
+-> PatientService.getHomeContext
+-> RobotService.getHomeContext
+-> SessionService.findActiveSession
+-> MissionService.hasActiveMission(sessionId)
+-> NurseCallService.hasActiveNurseCall(patientId)
+-> TabletHomeConverter
+```
+
+### 환자 요청 생성
+
+```text
+TabletRequestController
+-> TabletRequestFacade
+-> TabletService.getActiveTablet
+-> BedStationService.getHomeContextByTabletId
+-> PatientService.validateAdmittedStatus
+-> SessionService.getOrCreateSession
+-> RequestService.hasActiveConversationRequest(sessionId)
+-> RequestService.createRequest
+-> ChatMessageService.createUserMessage
+-> AgentHealthClient.isAgentReady
+-> RequestService.changeStatus(AI_PROCESSING)
+-> AgentPlanClient.call
+-> AgentPlanActionService.execute
+-> AgentPlanActionRouter
+-> AgentPlanActionExecutor implementations
+-> TabletRequestFacade.completeRequestAfterAgentPlan
+-> TabletRequestConverter
+```
+
+현재 Agent Plan 호출과 actionPlan 실행은 연결되어 있다.
+
+actionPlan 실행 세부 흐름:
+
+```text
+AgentPlanActionService
+-> AgentPlanActionRouter
+-> SaveRequestMissionActionExecutor
+   -> MissionService.createMission
+   -> RequestService.changeStatus(PARSED)
+   -> RequestService.changeStatus(ACTION_PLANNED)
+-> StaffMessageActionExecutor
+   -> PatientInquiryService.createPatientInquiry
+-> NurseCallActionExecutor
+   -> NurseCallService.createNurseCall
+-> RobotControlActionExecutor
+   -> RobotControlDispatchService
+   -> ControlPcClient
+   -> Mission READY/IN_PROGRESS 전이 또는 긴급정지 CANCELED 전이
+   -> RobotActionLogRepository
+```
+
+후속 action은 `AgentPlanActionExecutionContext`에 저장된 이전 성공 결과를 참조한다. 현재 `SAVE_STAFF_MESSAGE`,
+`TRIGGER_NURSE_CALL`은 `SAVE_REQUEST_MISSION`의 resultRefId를 missionId로 사용한다. `INVOKE_CONTROL_PC`도
+`DELIVER_OBJECT`, `RETURN_HOME`에서는 같은 방식으로 missionId를 참조하고, `EMERGENCY_STOP`에서는 runtime/DB 기준
+active missionId를 조회해야 한다.
+
+### Agent context tool
+
+```text
+AgentContextToolController
+-> AgentContextToolServiceImpl
+-> SessionRepository
+-> ChatMessageRepository.findCompletedContextMessages
+-> TabletRuntimeStateStore optional lookup
+-> MissionRuntimeStateStore optional lookup
+-> NurseCallRuntimeStateStore optional lookup
+-> MissionRepository / NurseCallRepository fallback lookup
+```
+
+### Agent object policy tool
+
+```text
+AgentObjectPolicyToolController
+-> AgentObjectPolicyToolServiceImpl
+-> SessionRepository access validation
+-> ProhibitedItemRepository.findByItemNameAndProhibitedItemStatus
+-> BLOCKED / NOT_BLOCKED / UNKNOWN response
+```
+
+### 미션 상태 조회
+
+```text
+MissionStateController
+-> MissionStateFacade
+-> MissionService.getMission
+-> MissionRuntimeStateStore optional lookup
+-> TabletRuntimeStateStore optional access check
+-> RobotService.getHomeContext
+-> MissionStateConverter
+```
+
+### 미션 취소
+
+```text
+MissionCancelController
+-> MissionCancelFacade
+-> MissionService.findMission / getMission
+-> Mission.changeStatus(CANCELED) 또는 MissionService 상태 전이
+-> RealtimePublisher
+-> WebSocketRealtimePublisher
+-> MissionWebSocketPublisher.publishCanceled
+-> TabletWebSocketPublisher.missionCanceled
+-> WebSocketEventPublisher
+```
+
+현재 미션 취소 flow는 `MISSION_CANCELED` WebSocket event 발행까지 연결되어 있다.
+
+주의:
+
+- 미션 취소는 DB Mission 상태가 `CANCELED`로 전이되었음을 알리는 상태 이벤트다.
+- Emergency Stop으로 active mission이 `CANCELED` 처리될 수 있어도, `SAFETY_STOP`과 `MISSION_CANCELED`는 별도 이벤트 의미를 유지한다.
+
+### 간호사 호출 생성
+
+```text
+NurseCallController
+-> NurseCallFacade
+-> TabletService / BedStationService / PatientService
+-> SessionService
+-> NurseCallService.hasActiveNurseCall
+-> MissionService 또는 RequestService/ChatMessageService/MissionService
+-> NurseCallService.createNurseCall
+-> NurseCallConverter
+```
+
+### 의료진 호출 목록/상태 변경
+
+```text
+StaffNurseCallController
+-> StaffNurseCallFacade
+-> NurseCallService
+-> NurseCallConverter
+```
+
+### 의료진 문의 목록/상태/메모
+
+```text
+StaffPatientInquiryController
+-> StaffPatientInquiryFacade
+-> PatientInquiryService
+-> PatientInquiryConverter
+```
+
+## Test Map
+
+현재 테스트는 단위 테스트와 일부 Spring MVC/Security 테스트 중심이다.
+
+| 영역 | 주요 테스트 |
+| --- | --- |
+| Application | `ProjectApplicationTest` |
+| Agent client/tool | `AgentPlanClientTest`, `AgentHealthClientTest`, `AgentContextToolControllerTest`, `AgentContextToolServiceImplTest` |
+| Agent action execution | `AgentPlanActionServiceTest`, `AgentPlanActionRouterTest`, `AgentPlanActionExecutorTest`, `AgentPlanActionLinkedExecutorTest`, `NurseCallActionExecutorTest`, `StaffMessageActionExecutorTest` |
+| Security/CORS/JWT | `SecurityConfigTest`, `CorsConfigTest`, `JwtProviderTest`, `JwtChannelInterceptorTest` |
+| Exception | `GlobalExceptionHandlerTest` |
+| Entity state machine | `RequestStatusTest`, `RequestTest`, `MissionStatusTest`, `MissionTest`, `NurseCallTest` |
+| Domain service | `TabletServiceImplTest`, `PatientServiceImplTest`, `BedStationServiceImplTest`, `SessionServiceImplTest`, `MissionServiceImplTest`, `NurseCallServiceImplTest`, `PatientInquiryServiceImplTest`, `ChatMessageServiceImplTest` |
+| Facade | `TabletRequestFacadeTest`, `MissionStateFacadeTest`, `MissionCancelFacadeTest`, `SessionMessagesFacadeTest`, `NurseCallFacadeTest`, `StaffNurseCallFacadeTest`, `StaffPatientInquiryFacadeTest` |
+| Controller | `TabletAuthControllerTest`, `TabletVoiceRegistrationControllerTest` |
+| WebSocket | `WebSocketConnectionTest`, `WebSocketDestinationsTest`, `SimpWebSocketEventPublisherTest`, `WebSocketEventPublisherTest`, `TabletWebSocketPublisherTest`, `MissionWebSocketPublisherTest`, `WebSocketRealtimePublisherTest` |
+| Control PC | `FakeControlPcClientTest`, `ControlPcMissionWebSocketMapperTest`, `RobotControlDispatchServiceTest` |
+| Redis Runtime | `RedisMissionRuntimeStateStoreTest`, `RedisTabletRuntimeStateStoreTest`, `RedisNurseCallRuntimeStateStoreTest`, `RedisRobotRuntimeStateStoreTest` |
+
+최근 검증된 WebSocket/Realtime 관련 테스트:
+
+```text
+./gradlew compileJava
+./gradlew test --tests "*MissionWebSocketPublisherTest"
+./gradlew test --tests "*WebSocketRealtimePublisherTest"
+./gradlew test --tests "*MissionCancelFacadeTest"
+./gradlew test --tests "*WebSocketEventPublisherTest"
+./gradlew test --tests "*ControlPcMissionWebSocketMapperTest"
+```
+
+## Known Gaps
+
+아직 없는 구조:
+
+- gRPC/protobuf dependency
+- Real gRPC Control PC client implementation
+- Control PC stream event receiver
+- Control PC stream event 수신 flow에서 MissionState Redis 갱신 연결
+- Control PC stream event 수신 flow에서 mission WebSocket publisher 호출 연결
+- StreamTaskEvents 기반 최종 결과/하드웨어 오류/진행 이벤트 RobotActionLog 저장
+- `GET /api/v1/requests/{requestId}`
+- 환자 요청 생성 이후 Redis runtime 갱신과 WebSocket 발행
+- Agent `responseText`의 ChatMessage 저장
+- nurse call runtime store 갱신과 WebSocket 발행
+- patient inquiry WebSocket 발행
+- staff nurse-call/inquiry 전용 publisher 클래스. 현재는 공통 `WebSocketEventPublisher`의 staff topic 메서드만 존재
+- Staff 로그인/API flow
+
+완료된 구조:
+
+- `RealtimePublisher` 구현체 `WebSocketRealtimePublisher` 구현됨
+- `MISSION_CANCELED` enum 추가됨
+- `MissionCanceledEventPayload` 추가됨
+- `MissionWebSocketPublisher.publishCanceled(...)` 추가됨
+- `TabletWebSocketPublisher`의 미션 취소 이벤트 발행 지원 추가됨
+- `MissionCancelFacade`의 취소 이벤트가 `RealtimePublisher`를 통해 실제 WebSocket publisher로 연결됨
+
+## Duplicate Prevention Rules
+
+- `common`과 별개로 `global` 패키지를 만들지 않는다.
+- `patientinquiry`와 별개로 `inquiry` 패키지를 만들지 않는다.
+- `chatmessage`, `bedstation`, `robotactionlog`, `prohibiteditem`, `nursecall`처럼 현재 붙여 쓰는 도메인명을 유지한다.
+- Runtime 관련 코드는 현재 `common.runtime`을 먼저 확인한다.
+- Agent Plan API를 Backend Controller로 만들지 않는다. 현재 구조에서는 `AgentPlanClient`가 outbound 호출한다.
+- Agent Tool API는 `agent.controller` 아래 기존 Controller를 확장한다.
+- WebSocket topic 문자열은 비즈니스 Facade/Service에 직접 흩뿌리지 않는다. `RealtimePublisher` contract와 `common.websocket.publisher.*`를 먼저 확인한다.
+- 도메인/facade/service에서 직접 `SimpMessagingTemplate`을 사용하지 않는다.
+- 도메인 실시간 이벤트를 WebSocket으로 연결해야 할 때는 `realtime.publisher.WebSocketRealtimePublisher`를 먼저 확인한다.
+- gRPC stub을 Facade/Service에서 직접 사용하지 않는다. `controlpc` client contract를 먼저 만든다.
+- Entity를 API response로 직접 반환하지 않는다. 기존 converter/DTO 패턴을 따른다.
