@@ -6,6 +6,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public record JwtProperties(
 	String secret,
 	long tabletExpirationSeconds,
-	long staffExpirationSeconds
+	long staffExpirationSeconds,
+	long staffRefreshExpirationSeconds
 ) {
 }

@@ -1,0 +1,177 @@
+package com.armi.project.realtime.publisher;
+
+import java.time.OffsetDateTime;
+
+import org.springframework.stereotype.Component;
+
+import com.armi.project.common.websocket.dto.payload.MissionCanceledEventPayload;
+import com.armi.project.common.websocket.dto.payload.MissionCreatedEventPayload;
+import com.armi.project.common.websocket.dto.payload.SafetyStopEventPayload;
+import com.armi.project.common.websocket.dto.payload.TabletAiResponseEventPayload;
+import com.armi.project.common.websocket.dto.payload.TabletChatMessageEventPayload;
+import com.armi.project.common.websocket.dto.payload.TabletRequestEventPayload;
+import com.armi.project.common.websocket.enums.WebSocketEventType;
+import com.armi.project.common.websocket.publisher.MissionWebSocketPublisher;
+import com.armi.project.common.websocket.publisher.TabletWebSocketPublisher;
+import com.armi.project.domain.mission.entity.MissionStatus;
+import com.armi.project.realtime.event.InquiryEvent;
+import com.armi.project.realtime.event.MissionEvent;
+import com.armi.project.realtime.event.NurseCallEvent;
+import com.armi.project.realtime.event.TabletEvent;
+
+import lombok.RequiredArgsConstructor;
+
+@Component
+@RequiredArgsConstructor
+public class WebSocketRealtimePublisher implements RealtimePublisher {
+
+	private final MissionWebSocketPublisher missionWebSocketPublisher;
+	private final TabletWebSocketPublisher tabletWebSocketPublisher;
+
+	@Override
+	public void publishTabletRequestReceived(String tabletId, Long requestId, Long sessionId, String requestStatus) {
+		tabletWebSocketPublisher.requestReceived(
+			tabletId,
+			new TabletRequestEventPayload(tabletId, requestId, sessionId, requestStatus)
+		);
+	}
+
+	@Override
+	public void publishTabletAiResponse(String tabletId, Long requestId, Long sessionId, String responseText) {
+		tabletWebSocketPublisher.aiResponse(
+			tabletId,
+			new TabletAiResponseEventPayload(tabletId, requestId, sessionId, responseText)
+		);
+	}
+
+	@Override
+	public void publishTabletChatMessageCreated(
+		String tabletId,
+		Long sessionId,
+		Long chatMessageId,
+		String senderType,
+		String content
+	) {
+		tabletWebSocketPublisher.chatMessageCreated(
+			tabletId,
+			new TabletChatMessageEventPayload(tabletId, sessionId, chatMessageId, senderType, content)
+		);
+	}
+
+	@Override
+	public void publishTabletMissionCreated(
+		String tabletId,
+		Long missionId,
+		Long requestId,
+		Long sessionId,
+		String intent,
+		MissionStatus missionStatus
+	) {
+		tabletWebSocketPublisher.missionCreated(
+			tabletId,
+			new MissionCreatedEventPayload(
+				missionId,
+				requestId,
+				sessionId,
+				tabletId,
+				intent,
+				missionStatus,
+				"미션이 생성되었습니다."
+			)
+		);
+	}
+
+	@Override
+	public void publishTabletSafetyStop(
+		String tabletId,
+		Long missionId,
+		String robotId,
+		String taskStatus,
+		String statusMessage,
+		String errorCode
+	) {
+		tabletWebSocketPublisher.safetyStop(
+			tabletId,
+			new SafetyStopEventPayload(missionId, robotId, taskStatus, statusMessage, errorCode)
+		);
+	}
+
+	@Override
+	public void publishTabletError(String tabletId, Long requestId, Long sessionId, String message) {
+		tabletWebSocketPublisher.error(
+			tabletId,
+			new TabletEvent(
+				WebSocketEventType.ERROR.name(),
+				null,
+				requestId,
+				sessionId,
+				tabletId,
+				null,
+				null,
+				message,
+				OffsetDateTime.now()
+			)
+		);
+	}
+
+	@Override
+	public void publishToTablet(String tabletId, TabletEvent event) {
+		if (event == null || WebSocketEventType.MISSION_CANCELED != resolveEventType(event.eventType())) {
+			return;
+		}
+		tabletWebSocketPublisher.missionCanceled(tabletId, toMissionCanceledPayload(event));
+	}
+
+	@Override
+	public void publishToMission(Long missionId, MissionEvent event) {
+		if (event == null || WebSocketEventType.MISSION_CANCELED != resolveEventType(event.eventType())) {
+			return;
+		}
+		missionWebSocketPublisher.publishCanceled(missionId, toMissionCanceledPayload(event));
+	}
+
+	@Override
+	public void publishNurseCallEvent(NurseCallEvent event) {
+	}
+
+	@Override
+	public void publishInquiryEvent(InquiryEvent event) {
+	}
+
+	private WebSocketEventType resolveEventType(String eventType) {
+		if (eventType == null) {
+			return null;
+		}
+		try {
+			return WebSocketEventType.valueOf(eventType);
+		} catch (IllegalArgumentException e) {
+			return null;
+		}
+	}
+
+	private MissionCanceledEventPayload toMissionCanceledPayload(MissionEvent event) {
+		return new MissionCanceledEventPayload(
+			event.missionId(),
+			event.requestId(),
+			event.sessionId(),
+			event.tabletId(),
+			MissionStatus.CANCELED,
+			event.cancelReason(),
+			event.message(),
+			event.occurredAt()
+		);
+	}
+
+	private MissionCanceledEventPayload toMissionCanceledPayload(TabletEvent event) {
+		return new MissionCanceledEventPayload(
+			event.missionId(),
+			event.requestId(),
+			event.sessionId(),
+			event.tabletId(),
+			MissionStatus.CANCELED,
+			event.cancelReason(),
+			event.message(),
+			event.occurredAt()
+		);
+	}
+}

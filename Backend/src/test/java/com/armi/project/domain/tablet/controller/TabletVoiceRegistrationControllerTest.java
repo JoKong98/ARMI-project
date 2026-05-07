@@ -21,6 +21,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
+import com.armi.project.common.security.refresh.StaffRefreshTokenStore;
 import com.armi.project.common.security.jwt.JwtConstants;
 import com.armi.project.domain.chatmessage.repository.ChatMessageRepository;
 import com.armi.project.common.security.jwt.JwtProvider;
@@ -38,6 +39,7 @@ import com.armi.project.domain.robot.repository.RobotRepository;
 import com.armi.project.domain.session.repository.SessionRepository;
 import com.armi.project.domain.tablet.entity.Tablet;
 import com.armi.project.domain.tablet.repository.TabletRepository;
+import com.armi.project.domain.staff.repository.StaffRepository;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -80,6 +82,12 @@ class TabletVoiceRegistrationControllerTest {
 
 	@MockitoBean
 	private ProhibitedItemRepository prohibitedItemRepository;
+
+	@MockitoBean
+	StaffRepository staffRepository;
+
+	@MockitoBean
+	StaffRefreshTokenStore staffRefreshTokenStore;
 
 	@Autowired
 	void setUp(WebApplicationContext context) {

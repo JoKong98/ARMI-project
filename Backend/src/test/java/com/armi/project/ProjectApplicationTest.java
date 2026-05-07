@@ -1,5 +1,6 @@
 package com.armi.project;
 
+import com.armi.project.common.security.refresh.StaffRefreshTokenStore;
 import com.armi.project.domain.chatmessage.repository.ChatMessageRepository;
 import com.armi.project.domain.bedstation.repository.BedStationRepository;
 import com.armi.project.domain.mission.repository.MissionRepository;
@@ -10,6 +11,7 @@ import com.armi.project.domain.prohibiteditem.repository.ProhibitedItemRepositor
 import com.armi.project.domain.request.repository.RequestRepository;
 import com.armi.project.domain.robot.repository.RobotRepository;
 import com.armi.project.domain.session.repository.SessionRepository;
+import com.armi.project.domain.staff.repository.StaffRepository;
 import com.armi.project.domain.tablet.repository.TabletRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -52,6 +54,12 @@ class ProjectApplicationTest {
 
 	@MockitoBean
 	ProhibitedItemRepository prohibitedItemRepository;
+
+	@MockitoBean
+	StaffRepository staffRepository;
+
+	@MockitoBean
+	StaffRefreshTokenStore staffRefreshTokenStore;
 
 	@Test
 	void contextLoads() {

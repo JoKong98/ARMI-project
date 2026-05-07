@@ -7,7 +7,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties(prefix = "app.agent")
 public record AgentProperties(
 	String baseUrl,
-	String internalToken,
+	String outboundToken,
+	String inboundToken,
 	Duration connectTimeout,
 	Duration readTimeout
 ) {

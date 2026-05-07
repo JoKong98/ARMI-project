@@ -7,6 +7,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.armi.project.domain.chatmessage.entity.ChatMessage;
 import com.armi.project.domain.chatmessage.repository.ChatMessageRepository;
+import com.armi.project.domain.mission.entity.Intent;
+import com.armi.project.domain.mission.entity.TaskType;
 
 import lombok.RequiredArgsConstructor;
 
@@ -20,6 +22,18 @@ public class ChatMessageServiceImpl implements ChatMessageService {
 	@Transactional
 	public ChatMessage createUserMessage(Long requestId, Long sessionId, Long patientId, String userText) {
 		return chatMessageRepository.save(ChatMessage.create(requestId, sessionId, patientId, userText));
+	}
+
+	@Override
+	@Transactional
+	public ChatMessage respondToMessage(
+		ChatMessage chatMessage,
+		String aiResponseText,
+		Intent intent,
+		TaskType taskType
+	) {
+		chatMessage.respond(aiResponseText, intent, taskType);
+		return chatMessageRepository.save(chatMessage);
 	}
 
 	@Override

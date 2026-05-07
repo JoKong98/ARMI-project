@@ -51,7 +51,7 @@ class NurseCallActionExecutorTest {
 		AgentPlanActionExecutionContext context = createContextWithMissionResult();
 		NurseCall nurseCall = createNurseCall(9001L, 5008L, 101L, NurseCallPriority.HIGH);
 
-		when(nurseCallService.hasActiveNurseCall(101L)).thenReturn(false);
+		when(nurseCallService.hasActiveEmergencyNurseCall(101L)).thenReturn(false);
 		when(nurseCallService.createNurseCall(5008L, 101L, NurseCallPriority.HIGH)).thenReturn(nurseCall);
 
 		AgentPlanActionExecutionResult result = executor.execute(
@@ -72,7 +72,7 @@ class NurseCallActionExecutorTest {
 		NurseCallActionExecutor executor = new NurseCallActionExecutor(nurseCallService);
 		AgentPlanActionExecutionContext context = createContextWithMissionResult();
 
-		when(nurseCallService.hasActiveNurseCall(101L)).thenReturn(true);
+		when(nurseCallService.hasActiveEmergencyNurseCall(101L)).thenReturn(true);
 
 		AgentPlanActionExecutionResult result = executor.execute(
 			createData(createNurseCallPayload(Urgency.EMERGENCY)),
@@ -81,7 +81,7 @@ class NurseCallActionExecutorTest {
 		);
 
 		assertThat(result.success()).isFalse();
-		assertThat(result.errorCode()).isEqualTo("NURSE_CALL_ALREADY_ACTIVE");
+		assertThat(result.errorCode()).isEqualTo("ACTIVE_EMERGENCY_NURSE_CALL_CONFLICT");
 		verify(nurseCallService, never()).createNurseCall(
 			org.mockito.ArgumentMatchers.any(),
 			org.mockito.ArgumentMatchers.any(),

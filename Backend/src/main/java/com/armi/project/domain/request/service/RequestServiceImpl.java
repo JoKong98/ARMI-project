@@ -1,10 +1,10 @@
 package com.armi.project.domain.request.service;
 
-import java.util.Set;
-
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.armi.project.common.exception.BusinessException;
+import com.armi.project.common.exception.CommonErrorCode;
 import com.armi.project.domain.request.entity.Request;
 import com.armi.project.domain.request.entity.RequestStatus;
 import com.armi.project.domain.request.repository.RequestRepository;
@@ -15,13 +15,14 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class RequestServiceImpl implements RequestService {
 
-	private static final Set<RequestStatus> ACTIVE_STATUSES = Set.of(
-		RequestStatus.AI_PROCESSING,
-		RequestStatus.PARSED,
-		RequestStatus.ACTION_PLANNED
-	);
-
 	private final RequestRepository requestRepository;
+
+	@Override
+	@Transactional(readOnly = true)
+	public Request getRequest(Long requestId) {
+		return requestRepository.findById(requestId)
+			.orElseThrow(() -> new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND));
+	}
 
 	@Override
 	@Transactional
@@ -44,7 +45,20 @@ public class RequestServiceImpl implements RequestService {
 
 	@Override
 	@Transactional(readOnly = true)
+	public boolean hasActiveConversationRequest(Long sessionId) {
+		return requestRepository.existsBySessionIdAndRequestStatusIn(
+			sessionId,
+			RequestActivePolicy.activeConversationStatuses()
+		);
+	}
+
+	@Override
+	@Deprecated
+	@Transactional(readOnly = true)
 	public boolean hasActiveRequestByPatient(Long patientId) {
-		return requestRepository.existsByPatientIdAndRequestStatusIn(patientId, ACTIVE_STATUSES);
+		return requestRepository.existsByPatientIdAndRequestStatusIn(
+			patientId,
+			RequestActivePolicy.activeConversationStatuses()
+		);
 	}
 }

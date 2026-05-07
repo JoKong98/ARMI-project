@@ -30,7 +30,11 @@
       "PowerShell(Test-Path *)",
       "Bash(./gradlew test *)",
       "Read(//mnt/c/Users/SSAFY/Desktop/S14P31A208/**)",
-      "Bash(./gradlew compileJava -q)"
+      "Bash(./gradlew compileJava -q)",
+      "Bash(git fetch *)",
+      "Bash(./gradlew build *)",
+      "Bash(xargs grep *)",
+      "Bash(./gradlew clean *)"
     ]
   }
 }

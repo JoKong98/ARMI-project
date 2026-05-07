@@ -36,6 +36,7 @@ class AgentHealthClientTest {
 		AgentProperties agentProperties = new AgentProperties(
 			"http://agent.test",
 			"internal-token",
+			"internal-token",
 			null,
 			null
 		);
@@ -150,6 +151,7 @@ class AgentHealthClientTest {
 		AgentProperties agentProperties = new AgentProperties(
 			" ",
 			"internal-token",
+			"internal-token",
 			null,
 			null
 		);
@@ -166,6 +168,7 @@ class AgentHealthClientTest {
 		AgentProperties agentProperties = new AgentProperties(
 			"http://agent.test",
 			" ",
+			"internal-token",
 			null,
 			null
 		);

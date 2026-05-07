@@ -21,7 +21,7 @@ class JwtProviderTest {
 
 	@BeforeEach
 	void setUp() {
-		JwtProperties properties = new JwtProperties(SECRET, EXPIRATION_SECONDS, EXPIRATION_SECONDS);
+		JwtProperties properties = new JwtProperties(SECRET, EXPIRATION_SECONDS, EXPIRATION_SECONDS, 604800L);
 		jwtProvider = new JwtProvider(properties);
 	}
 
@@ -59,6 +59,7 @@ class JwtProviderTest {
 		assertThat(((Number) claims.get("staffId")).longValue()).isEqualTo(1L);
 		assertThat(claims.get("loginId", String.class)).isEqualTo("staff01");
 		assertThat(claims.get("staffRole", String.class)).isEqualTo("NURSE");
+		assertThat(claims.getId()).isNotBlank();
 	}
 
 	@Test
@@ -72,6 +73,19 @@ class JwtProviderTest {
 		assertThat(claims.tokenType()).isEqualTo(TokenType.TABLET);
 		assertThat(claims.getStringClaim("tabletId")).isEqualTo("TAB-001");
 		assertThat(claims.getLongClaim("patientId")).isEqualTo(1L);
+	}
+
+	@Test
+	@DisplayName("STAFF token exposes standard jti through JwtClaims")
+	void validateStaffToken_returnsStandardJti() {
+		String token = jwtProvider.issueStaffToken(1L, "staff01", "NURSE");
+
+		Claims rawClaims = parseToken(token);
+		JwtClaims claims = jwtProvider.validateToken(token);
+
+		assertThat(rawClaims.getId()).isNotBlank();
+		assertThat(claims.getJti()).isEqualTo(rawClaims.getId());
+		assertThat(claims.getRemainingSeconds()).isPositive();
 	}
 
 	@Test

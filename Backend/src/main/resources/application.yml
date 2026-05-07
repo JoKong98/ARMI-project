@@ -34,6 +34,8 @@ app:
       - /ws
       - /ws/**
       - /api/v1/tablets/auth/setup
+      - /api/v1/staff/auth/login
+      - /api/v1/staff/auth/refresh
   cors:
     allowed-origins: []
     allowed-methods:
@@ -50,6 +52,7 @@ app:
     max-age: 3600
   agent:
     base-url: ${AGENT_BASE_URL:http://localhost:8000}
-    internal-token: ${AGENT_INTERNAL_TOKEN:local-internal-token}
+    outbound-token: ${AGENT_OUTBOUND_TOKEN:local-outbound-token}
+    inbound-token: ${AGENT_INBOUND_TOKEN:local-inbound-token}
     connect-timeout: ${AGENT_CONNECT_TIMEOUT:2s}
     read-timeout: ${AGENT_READ_TIMEOUT:5s}

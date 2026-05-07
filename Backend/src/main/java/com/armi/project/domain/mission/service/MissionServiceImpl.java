@@ -1,7 +1,6 @@
 package com.armi.project.domain.mission.service;
 
 import java.util.Optional;
-import java.util.Set;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,13 +19,6 @@ import lombok.RequiredArgsConstructor;
 @Service
 @RequiredArgsConstructor
 public class MissionServiceImpl implements MissionService {
-
-	private static final Set<MissionStatus> ACTIVE_STATUSES = Set.of(
-		MissionStatus.RECEIVED,
-		MissionStatus.AI_PROCESSING,
-		MissionStatus.READY,
-		MissionStatus.IN_PROGRESS
-	);
 
 	private final MissionRepository missionRepository;
 
@@ -57,6 +49,13 @@ public class MissionServiceImpl implements MissionService {
 	}
 
 	@Override
+	@Transactional
+	public Mission cancelMission(Mission mission, String reason) {
+		mission.cancel(reason);
+		return missionRepository.save(mission);
+	}
+
+	@Override
 	@Transactional(readOnly = true)
 	public Mission getMission(Long missionId) {
 		return missionRepository.findById(missionId)
@@ -70,8 +69,57 @@ public class MissionServiceImpl implements MissionService {
 	}
 
 	@Override
+	@Transactional
+	public Mission markReady(Long missionId) {
+		Mission mission = getMission(missionId);
+		mission.changeStatus(MissionStatus.AI_PROCESSING);
+		mission.changeStatus(MissionStatus.READY);
+		return missionRepository.save(mission);
+	}
+
+	@Override
+	@Transactional
+	public Mission markInProgress(Long missionId) {
+		Mission mission = getMission(missionId);
+		mission.changeStatus(MissionStatus.IN_PROGRESS);
+		return missionRepository.save(mission);
+	}
+
+	@Override
+	@Transactional
+	public Mission cancelMission(Long missionId, String failReason) {
+		Mission mission = getMission(missionId);
+		mission.cancel(failReason);
+		return missionRepository.save(mission);
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public Optional<Mission> findLatestInProgressMission(Long sessionId) {
+		return missionRepository.findTopBySessionIdAndMissionStatusOrderByUpdatedAtDesc(
+			sessionId,
+			MissionStatus.IN_PROGRESS
+		);
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public boolean hasActiveDeliveryMission(Long sessionId) {
+		return missionRepository.existsBySessionIdAndTaskTypeAndIntentAndMissionStatusIn(
+			sessionId,
+			TaskType.ROBOT_ACTION,
+			Intent.DELIVER_OBJECT,
+			MissionActivePolicy.activeMissionStatuses()
+		);
+	}
+
+	@Override
+	@Deprecated
 	@Transactional(readOnly = true)
 	public boolean hasActiveMission(Long sessionId) {
-		return missionRepository.existsBySessionIdAndMissionStatusIn(sessionId, ACTIVE_STATUSES);
+		return missionRepository.existsBySessionIdAndMissionStatusIn(
+			sessionId,
+			MissionActivePolicy.activeMissionStatuses()
+		);
 	}
 }
