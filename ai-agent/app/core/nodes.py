@@ -201,6 +201,18 @@ class GraphNodes:
                 "problemDefinitionLlmMs",
                 node_start,
             )
+        deterministic_update = self._deterministic_router_update(state)
+        if deterministic_update is not None:
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    **deterministic_update,
+                    "latency": {"problemDefinitionLlmMs": 0},
+                },
+                "problemDefinitionLlmMs",
+                node_start,
+            )
         router_input = build_router_input(state)
         router_messages = build_json_messages(INTENT_ROUTER_PROMPT, router_input)
         raw_result, trace_entry, llm_error = self._call_llm_json_with_trace(
@@ -1021,6 +1033,80 @@ class GraphNodes:
             "context_required": RuntimeTool.GET_RECENT_CONTEXT.value in required_tools,
             "route_override_applied": route_override_applied,
             "route_override_reason": route_override_reason,
+            "task_intent_pair_repaired": pair_guard.repaired,
+            "task_intent_pair_error": pair_guard.reason if pair_guard.fallback_required else None,
+        }
+        if pair_fallback_update:
+            return {**update, **pair_fallback_update}
+        if self._router_policy_block_required({**state, **update}):
+            return {
+                **update,
+                **self._policy_block_update({**state, **update}, "POLICY_BLOCKED"),
+            }
+        return update
+
+    def _deterministic_router_update(self, state: dict[str, Any]) -> dict[str, Any] | None:
+        normalized_text = str(state.get("normalized_text") or state.get("utterance") or "")
+        if self._has_context_reference(normalized_text):
+            return None
+
+        decision = route_override_for_text(normalized_text, state.get("entities", {}))
+        if decision is None:
+            return None
+
+        task_type = decision.task_type
+        intent = decision.intent
+        entities = dict(decision.entities)
+        required_tools = self._required_tools_for_router_result(
+            state,
+            {
+                "intent": intent,
+                "taskType": task_type,
+            },
+        )
+        required_actions = self._required_actions_for_intent(intent)
+        urgency = self._urgency_for_router_result({"intent": intent, "entities": entities})
+
+        pair_guard = guard_task_intent_pair(task_type, intent)
+        pair_fallback_update: dict[str, Any] = {}
+        if pair_guard.fallback_required:
+            task_type = pair_guard.task_type
+            intent = pair_guard.intent
+            entities = {}
+            required_tools = []
+            required_actions = []
+            urgency = "NORMAL"
+            pair_fallback_update = self._fallback_update(
+                state,
+                "INVALID_TASK_INTENT_PAIR",
+                "taskType-intent 조합이 허용되지 않습니다.",
+                validation="ERROR",
+            )
+        elif pair_guard.repaired:
+            task_type = pair_guard.task_type
+            intent = pair_guard.intent
+            required_actions = []
+
+        update = {
+            "problem_type": task_type,
+            "problem_definition": decision.problem_definition,
+            "task_type": task_type,
+            "intent": intent,
+            "intent_confidence": self._route_confidence(intent, entities),
+            "urgency": urgency,
+            "entities": entities,
+            "required_tools": required_tools,
+            "required_actions": required_actions,
+            "requires_spring_action": bool(required_actions),
+            "requires_confirmation": False,
+            "confirmation_question": None,
+            "replace_active_robot_mission": bool(state.get("replace_active_robot_mission", False)),
+            "required_outcome": decision.required_outcome,
+            "constraints": ["Agent is planner; Spring executes actionPlan."],
+            "detected_intent": intent,
+            "context_required": RuntimeTool.GET_RECENT_CONTEXT.value in required_tools,
+            "route_override_applied": True,
+            "route_override_reason": decision.reason,
             "task_intent_pair_repaired": pair_guard.repaired,
             "task_intent_pair_error": pair_guard.reason if pair_guard.fallback_required else None,
         }

@@ -57,17 +57,16 @@ def build_response_text(state: dict[str, Any]) -> str:
     intent = state.get("intent")
     if intent == Intent.DELIVER_OBJECT.value:
         target_object = state.get("entities", {}).get("target_object", "요청하신 물품")
-        particle = _object_particle(target_object)
-        return f"{target_object}{particle} 가져올 수 있도록 요청을 준비할게요."
+        return f"{target_object} 요청 확인했어요. 가져올 수 있도록 준비할게요."
 
     if intent == Intent.RETURN_HOME.value:
-        return "로봇팔 복귀 요청을 전달할게요."
+        return "로봇을 제자리로 돌릴 수 있도록 요청을 전달할게요."
 
     if intent == Intent.EMERGENCY_STOP.value:
         return "멈춤 요청을 바로 전달할게요."
 
     if intent == Intent.SAVE_STAFF_MESSAGE.value:
-        return "의료진이 확인할 수 있도록 말씀하신 내용을 정리해둘게요."
+        return "말씀하신 내용을 의료진이 확인할 수 있도록 정리해둘게요."
 
     if intent == Intent.CALL_NURSE.value:
         return "간호사 호출 요청을 전달할게요. 잠시만 기다려주세요."
@@ -84,16 +83,6 @@ def build_response_text(state: dict[str, Any]) -> str:
 
 def build_info_answer_draft(search_results: Any) -> str | None:
     return _search_answer(search_results)
-
-
-def _object_particle(text: Any) -> str:
-    value = str(text or "").strip()
-    if not value:
-        return "을"
-    code = ord(value[-1])
-    if 0xAC00 <= code <= 0xD7A3:
-        return "을" if (code - 0xAC00) % 28 else "를"
-    return "을"
 
 
 def _search_answer(search_results: Any) -> str | None:

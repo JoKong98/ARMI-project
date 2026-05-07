@@ -44,7 +44,20 @@ STAFF_MESSAGE_KEYWORDS = (
     "알려 줘야 해",
 )
 INFO_KEYWORDS = ("날씨", "뉴스", "오늘 날짜", "날짜", "시간", "정보")
-INFO_REQUEST_KEYWORDS = ("알려", "말해", "검색", "뭐야", "뭔지", "몇 시", "몇시", "며칠")
+INFO_REQUEST_KEYWORDS = (
+    "알려",
+    "말해",
+    "검색",
+    "뭐야",
+    "뭔지",
+    "몇 시",
+    "몇시",
+    "며칠",
+    "어때",
+    "궁금",
+    "보여줘",
+    "찾아줘",
+)
 CURRENT_TIME_KEYWORDS = ("지금 몇 시", "지금 몇시", "몇 시야", "몇시야", "현재 시간")
 CURRENT_DATE_KEYWORDS = ("오늘 날짜", "오늘 며칠", "며칠이야", "무슨 날짜")
 SMALL_TALK_KEYWORDS = (
@@ -249,9 +262,11 @@ def is_info_request_text(text: str) -> bool:
     normalized = normalize_text(text)
     if is_current_time_request(normalized) or is_current_date_request(normalized):
         return True
-    return any(keyword in normalized for keyword in INFO_KEYWORDS) and any(
-        keyword in normalized for keyword in INFO_REQUEST_KEYWORDS
-    )
+    if not any(keyword in normalized for keyword in INFO_KEYWORDS):
+        return False
+    if any(keyword in normalized for keyword in INFO_REQUEST_KEYWORDS):
+        return True
+    return _looks_like_short_info_query(normalized)
 
 
 def is_current_time_request(text: str) -> bool:
@@ -280,3 +295,9 @@ def normalize_text(text: str) -> str:
     # .lower()를 추가하여 대소문자를 통일하고, 양 끝의 불필요한 문자를 제거합니다.
     normalized = text.lower().strip(" .,!?\t\r\n")
     return " ".join(normalized.split())
+
+
+def _looks_like_short_info_query(text: str) -> bool:
+    if not text or len(text.split()) > 3:
+        return False
+    return any(text == keyword or text.endswith(f" {keyword}") for keyword in INFO_KEYWORDS)
