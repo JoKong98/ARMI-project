@@ -25,6 +25,8 @@ import com.armi.project.common.websocket.dto.payload.MissionCreatedEventPayload;
 import com.armi.project.common.websocket.dto.payload.NurseCallEventPayload;
 import com.armi.project.common.websocket.dto.payload.PatientInquiryEventPayload;
 import com.armi.project.common.websocket.dto.payload.SafetyStopEventPayload;
+import com.armi.project.common.websocket.dto.payload.SessionChatMessageEventPayload;
+import com.armi.project.common.websocket.dto.payload.SessionConfirmationRequiredEventPayload;
 import com.armi.project.common.websocket.dto.payload.TabletAiResponseEventPayload;
 import com.armi.project.common.websocket.dto.payload.TabletChatMessageEventPayload;
 import com.armi.project.common.websocket.dto.payload.TabletRequestEventPayload;
@@ -94,6 +96,34 @@ class WebSocketRealtimePublisherTest {
 	}
 
 	@Test
+	@DisplayName("session chat message event delegates to tablet session WebSocket publisher")
+	void publishSessionChatMessage_delegatesToTabletPublisher() {
+		OffsetDateTime createdAt = OffsetDateTime.parse("2026-05-07T09:00:00+09:00");
+
+		publisher.publishSessionChatMessage(
+			TABLET_ID,
+			3001L,
+			11001L,
+			"AI",
+			"content",
+			"INFO_REQUEST",
+			null,
+			createdAt
+		);
+
+		ArgumentCaptor<SessionChatMessageEventPayload> payloadCaptor =
+			ArgumentCaptor.forClass(SessionChatMessageEventPayload.class);
+		verify(tabletWebSocketPublisher).publishSessionChatMessage(eq(TABLET_ID), eq(3001L), payloadCaptor.capture());
+		assertThat(payloadCaptor.getValue().sessionId()).isEqualTo(3001L);
+		assertThat(payloadCaptor.getValue().chatMessageId()).isEqualTo(11001L);
+		assertThat(payloadCaptor.getValue().speaker()).isEqualTo("AI");
+		assertThat(payloadCaptor.getValue().text()).isEqualTo("content");
+		assertThat(payloadCaptor.getValue().intent()).isEqualTo("INFO_REQUEST");
+		assertThat(payloadCaptor.getValue().missionId()).isNull();
+		assertThat(payloadCaptor.getValue().createdAt()).isEqualTo(createdAt);
+	}
+
+	@Test
 	@DisplayName("tablet mission created event delegates to tablet WebSocket publisher")
 	void publishTabletMissionCreated_delegatesToTabletPublisher() {
 		publisher.publishTabletMissionCreated(
@@ -129,6 +159,34 @@ class WebSocketRealtimePublisherTest {
 		assertThat(payloadCaptor.getValue().message()).isEqualTo("물을 가져다드릴까요?");
 		assertThat(payloadCaptor.getValue().intent()).isEqualTo("DELIVER_OBJECT");
 		assertThat(payloadCaptor.getValue().confirmationRequired()).isTrue();
+	}
+
+	@Test
+	@DisplayName("session confirmation required event delegates to tablet session WebSocket publisher")
+	void publishSessionConfirmationRequired_delegatesToTabletPublisher() {
+		OffsetDateTime createdAt = OffsetDateTime.parse("2026-05-07T09:00:00+09:00");
+
+		publisher.publishSessionConfirmationRequired(
+			TABLET_ID,
+			3001L,
+			"AI",
+			"Which drink would you like?",
+			"DELIVER_OBJECT",
+			null,
+			true,
+			createdAt
+		);
+
+		ArgumentCaptor<SessionConfirmationRequiredEventPayload> payloadCaptor =
+			ArgumentCaptor.forClass(SessionConfirmationRequiredEventPayload.class);
+		verify(tabletWebSocketPublisher).publishSessionConfirmationRequired(eq(TABLET_ID), eq(3001L), payloadCaptor.capture());
+		assertThat(payloadCaptor.getValue().sessionId()).isEqualTo(3001L);
+		assertThat(payloadCaptor.getValue().message().speaker()).isEqualTo("AI");
+		assertThat(payloadCaptor.getValue().message().text()).isEqualTo("Which drink would you like?");
+		assertThat(payloadCaptor.getValue().intent()).isEqualTo("DELIVER_OBJECT");
+		assertThat(payloadCaptor.getValue().missionStatus()).isNull();
+		assertThat(payloadCaptor.getValue().requiresConfirmation()).isTrue();
+		assertThat(payloadCaptor.getValue().createdAt()).isEqualTo(createdAt);
 	}
 
 	@Test
