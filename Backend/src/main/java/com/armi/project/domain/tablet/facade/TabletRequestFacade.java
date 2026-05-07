@@ -98,31 +98,31 @@ public class TabletRequestFacade {
 			newRequest.getRequestStatus().name()
 		));
 
-		ChatMessage chatMessage = chatMessageService.createUserMessage(
-			newRequest.getRequestId(),
-			session.getSessionId(),
-			ctx.patientId(),
-			request.utterance()
-		);
-		publishRealtimeSafely(() -> realtimePublisher.publishTabletChatMessageCreated(
-			tabletId,
-			session.getSessionId(),
-			chatMessage.getChatMessageId(),
-			"USER",
-			chatMessage.getUserText()
-		));
-		publishRealtimeSafely(() -> realtimePublisher.publishSessionChatMessage(
-			tabletId,
-			session.getSessionId(),
-			chatMessage.getChatMessageId(),
-			"USER",
-			chatMessage.getUserText(),
-			null,
-			null,
-			chatMessage.getCreatedAt()
-		));
-
+		ChatMessage chatMessage;
 		try {
+			chatMessage = chatMessageService.createUserMessage(
+				newRequest.getRequestId(),
+				session.getSessionId(),
+				ctx.patientId(),
+				request.utterance()
+			);
+			publishRealtimeSafely(() -> realtimePublisher.publishTabletChatMessageCreated(
+				tabletId,
+				session.getSessionId(),
+				chatMessage.getChatMessageId(),
+				"USER",
+				chatMessage.getUserText()
+			));
+			publishRealtimeSafely(() -> realtimePublisher.publishSessionChatMessage(
+				tabletId,
+				session.getSessionId(),
+				chatMessage.getChatMessageId(),
+				"USER",
+				chatMessage.getUserText(),
+				null,
+				null,
+				chatMessage.getCreatedAt()
+			));
 			validateAgentReady();
 			requestService.changeStatus(newRequest, RequestStatus.AI_PROCESSING);
 			AgentPlanResponse response = agentPlanClient.call(
@@ -192,6 +192,9 @@ public class TabletRequestFacade {
 				session.getSessionId(),
 				e.getMessage()
 			));
+			throw e;
+		} catch (Exception e) {
+			requestService.failRequest(newRequest);
 			throw e;
 		}
 

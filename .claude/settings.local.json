@@ -1,0 +1,25 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(grep -E \"\\\\.\\(java\\)$\")",
+      "Bash(./gradlew build *)",
+      "Bash(java -version)",
+      "Bash(/usr/libexec/java_home *)",
+      "Bash(JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home ./gradlew build)",
+      "Bash(JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home ./gradlew test)",
+      "Bash(JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home ./gradlew test --tests \"com.armi.project.domain.mission.entity.MissionTest\" --tests \"com.armi.project.domain.mission.service.MissionServiceImplTest\" --tests \"com.armi.project.agent.service.SaveRequestMissionActionExecutorTest\" -q)",
+      "Bash(JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home ./gradlew test --tests \"com.armi.project.domain.mission.entity.MissionTest\" --tests \"com.armi.project.domain.mission.service.MissionServiceImplTest\" --tests \"com.armi.project.agent.service.SaveRequestMissionActionExecutorTest\")",
+      "Bash(git log *)",
+      "Bash(grep -E \"\\\\.\\(java|xml\\)$\")",
+      "Bash(xargs ls *)",
+      "Bash(xargs cat *)",
+      "Bash(git *)",
+      "Bash(./gradlew compileJava -q)",
+      "Bash(./gradlew compileJava --stacktrace)",
+      "Bash(./gradlew compileJava --info)",
+      "Bash(./gradlew compileJava)",
+      "Bash(./gradlew -version)",
+      "Bash(JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home ./gradlew compileJava)"
+    ]
+  }
+}
