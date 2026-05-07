@@ -1,10 +1,18 @@
 package com.armi.project.domain.nursecall.facade;
 
+import java.time.OffsetDateTime;
+
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.armi.project.common.exception.BusinessException;
+import com.armi.project.common.runtime.model.UpdateNurseCallRuntimeStateCommand;
+import com.armi.project.common.runtime.model.UpdateTabletRuntimeStateCommand;
+import com.armi.project.common.runtime.store.NurseCallRuntimeStateStore;
+import com.armi.project.common.runtime.store.TabletRuntimeStateStore;
 import com.armi.project.common.security.jwt.JwtAuthenticationPrincipal;
+import com.armi.project.common.websocket.enums.WebSocketEventType;
 import com.armi.project.domain.bedstation.dto.response.BedStationHomeContext;
 import com.armi.project.domain.bedstation.service.BedStationService;
 import com.armi.project.domain.chatmessage.service.ChatMessageService;
@@ -27,11 +35,15 @@ import com.armi.project.domain.session.entity.Session;
 import com.armi.project.domain.session.service.SessionService;
 import com.armi.project.domain.tablet.exception.TabletErrorCode;
 import com.armi.project.domain.tablet.service.TabletService;
+import com.armi.project.realtime.event.NurseCallEvent;
+import com.armi.project.realtime.publisher.RealtimePublisher;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 @Component
 @RequiredArgsConstructor
+@Slf4j
 public class NurseCallFacade {
 
 	private final TabletService tabletService;
@@ -43,6 +55,9 @@ public class NurseCallFacade {
 	private final NurseCallService nurseCallService;
 	private final ChatMessageService chatMessageService;
 	private final NurseCallConverter nurseCallConverter;
+	private final RealtimePublisher realtimePublisher;
+	private final ObjectProvider<TabletRuntimeStateStore> tabletRuntimeStateStoreProvider;
+	private final ObjectProvider<NurseCallRuntimeStateStore> nurseCallRuntimeStateStoreProvider;
 
 	@Transactional
 	public CreateNurseCallResponse createNurseCall(
@@ -70,6 +85,23 @@ public class NurseCallFacade {
 			context.patientId(),
 			priority
 		);
+		updateNurseCallRuntimeState(nurseCall, context.bedStationId());
+		updateTabletRuntimeState(tabletId, session, mission, nurseCall);
+		realtimePublisher.publishNurseCallEvent(new NurseCallEvent(
+			WebSocketEventType.NURSE_CALL_CREATED.name(),
+			tabletId,
+			nurseCall.getNurseCallId(),
+			mission.getMissionId(),
+			mission.getRequestId(),
+			session.getSessionId(),
+			context.patientId(),
+			nurseCall.getNurseCallStatus(),
+			nurseCall.getPriority(),
+			nurseCall.getCreatedAt(),
+			nurseCall.getResolvedAt(),
+			nurseCall.isCancelable(),
+			"간호사 호출이 생성되었습니다."
+		));
 
 		return nurseCallConverter.toCreateResponse(nurseCall, mission);
 	}
@@ -130,5 +162,52 @@ public class NurseCallFacade {
 			patientId,
 			request.requestText()
 		);
+	}
+
+	private void updateNurseCallRuntimeState(NurseCall nurseCall, Long bedStationId) {
+		NurseCallRuntimeStateStore store = nurseCallRuntimeStateStoreProvider.getIfAvailable();
+		if (store == null) {
+			return;
+		}
+		safeRuntimeUpdate("nurse call create runtime update", () -> store.update(new UpdateNurseCallRuntimeStateCommand(
+			nurseCall.getNurseCallId(),
+			nurseCall.getMissionId(),
+			nurseCall.getPatientId(),
+			bedStationId,
+			nurseCall.getPriority(),
+			nurseCall.getNurseCallStatus(),
+			nurseCall.getResolvedBy(),
+			nurseCall.getCreatedAt(),
+			nurseCall.getResolvedAt(),
+			OffsetDateTime.now()
+		)));
+	}
+
+	private void updateTabletRuntimeState(String tabletId, Session session, Mission mission, NurseCall nurseCall) {
+		TabletRuntimeStateStore store = tabletRuntimeStateStoreProvider.getIfAvailable();
+		if (store == null) {
+			return;
+		}
+		safeRuntimeUpdate("nurse call create tablet runtime update", () -> store.update(new UpdateTabletRuntimeStateCommand(
+			tabletId,
+			session.getPatientId(),
+			session.getBedStationId(),
+			null,
+			session.getSessionId(),
+			mission.getMissionId(),
+			nurseCall.getNurseCallId(),
+			true,
+			true,
+			true,
+			OffsetDateTime.now()
+		)));
+	}
+
+	private void safeRuntimeUpdate(String operation, Runnable update) {
+		try {
+			update.run();
+		} catch (RuntimeException e) {
+			log.warn("Redis runtime update 실패를 무시합니다. operation={}", operation, e);
+		}
 	}
 }

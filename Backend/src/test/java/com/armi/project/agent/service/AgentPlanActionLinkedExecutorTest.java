@@ -47,6 +47,9 @@ import com.armi.project.domain.patientinquiry.entity.PatientInquiry;
 import com.armi.project.domain.patientinquiry.service.PatientInquiryService;
 import com.armi.project.domain.request.entity.Request;
 import com.armi.project.domain.request.entity.RequestStatus;
+import com.armi.project.domain.session.entity.Session;
+import com.armi.project.domain.session.service.SessionService;
+import com.armi.project.realtime.publisher.RealtimePublisher;
 
 class AgentPlanActionLinkedExecutorTest {
 
@@ -55,6 +58,8 @@ class AgentPlanActionLinkedExecutorTest {
 	void router_routesLinkedActionExecutors() {
 		NurseCallService nurseCallService = mock(NurseCallService.class);
 		PatientInquiryService patientInquiryService = mock(PatientInquiryService.class);
+		SessionService sessionService = mock(SessionService.class);
+		RealtimePublisher realtimePublisher = mock(RealtimePublisher.class);
 		RobotControlDispatchService robotControlDispatchService = createFailingRobotControlDispatchService();
 		when(nurseCallService.hasActiveEmergencyNurseCall(101L)).thenReturn(false);
 		when(nurseCallService.createNurseCall(5008L, 101L, NurseCallPriority.NORMAL))
@@ -66,10 +71,11 @@ class AgentPlanActionLinkedExecutorTest {
 			"I have a question.",
 			InquiryCategory.PATIENT_QUESTION
 		)).thenReturn(createPatientInquiry());
+		when(sessionService.getSession(3001L)).thenReturn(createSession());
 
 		AgentPlanActionRouter router = new AgentPlanActionRouter(List.of(
 			new RobotControlActionExecutor(robotControlDispatchService),
-			new StaffMessageActionExecutor(patientInquiryService),
+			new StaffMessageActionExecutor(patientInquiryService, sessionService, realtimePublisher),
 			new NurseCallActionExecutor(nurseCallService)
 		));
 
@@ -373,5 +379,11 @@ class AgentPlanActionLinkedExecutorTest {
 		);
 		setField(patientInquiry, "patientInquiryId", 3001L);
 		return patientInquiry;
+	}
+
+	private Session createSession() {
+		Session session = Session.create(101L, "TAB-05", 12L);
+		setField(session, "sessionId", 3001L);
+		return session;
 	}
 }

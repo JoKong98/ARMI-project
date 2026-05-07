@@ -4,7 +4,10 @@ import org.springframework.messaging.simp.SimpMessagingTemplate;
 
 public class SimpWebSocketEventPublisher extends WebSocketEventPublisher {
 
-	public SimpWebSocketEventPublisher(SimpMessagingTemplate messagingTemplate) {
-		super(messagingTemplate);
+	public SimpWebSocketEventPublisher(
+		SimpMessagingTemplate messagingTemplate,
+		WebSocketPayloadFlattener webSocketPayloadFlattener
+	) {
+		super(messagingTemplate, webSocketPayloadFlattener);
 	}
 }

@@ -25,8 +25,18 @@ public interface RealtimePublisher {
 		Long missionId,
 		Long requestId,
 		Long sessionId,
+		String taskType,
 		String intent,
 		MissionStatus missionStatus
+	);
+
+	void publishTabletConfirmationRequired(
+		String tabletId,
+		Long requestId,
+		Long sessionId,
+		Long chatMessageId,
+		String message,
+		String intent
 	);
 
 	void publishTabletSafetyStop(

@@ -4,6 +4,7 @@ import com.armi.project.common.websocket.destination.WebSocketDestinations;
 import com.armi.project.common.websocket.dto.WebSocketEvent;
 import com.armi.project.common.websocket.enums.WebSocketEventType;
 import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -16,6 +17,7 @@ import org.springframework.stereotype.Component;
 public class WebSocketEventPublisher {
 
 	private final SimpMessagingTemplate messagingTemplate;
+	private final WebSocketPayloadFlattener webSocketPayloadFlattener;
 
 	public boolean publish(String destination, WebSocketEventType type, Object payload) {
 		WebSocketEvent<Object> event = new WebSocketEvent<>(
@@ -29,7 +31,8 @@ public class WebSocketEventPublisher {
 
 	public boolean publish(String destination, WebSocketEvent<?> event) {
 		try {
-			messagingTemplate.convertAndSend(destination, event);
+			Map<String, Object> flatPayload = webSocketPayloadFlattener.flatten(event);
+			messagingTemplate.convertAndSend(destination, flatPayload);
 			return true;
 		} catch (RuntimeException e) {
 			log.warn(
