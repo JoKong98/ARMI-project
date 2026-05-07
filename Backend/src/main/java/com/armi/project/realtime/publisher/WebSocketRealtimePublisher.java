@@ -5,7 +5,10 @@ import java.time.OffsetDateTime;
 import org.springframework.stereotype.Component;
 
 import com.armi.project.common.websocket.dto.payload.MissionCanceledEventPayload;
+import com.armi.project.common.websocket.dto.payload.ConfirmationRequiredEventPayload;
 import com.armi.project.common.websocket.dto.payload.MissionCreatedEventPayload;
+import com.armi.project.common.websocket.dto.payload.NurseCallEventPayload;
+import com.armi.project.common.websocket.dto.payload.PatientInquiryEventPayload;
 import com.armi.project.common.websocket.dto.payload.SafetyStopEventPayload;
 import com.armi.project.common.websocket.dto.payload.TabletAiResponseEventPayload;
 import com.armi.project.common.websocket.dto.payload.TabletChatMessageEventPayload;
@@ -64,6 +67,7 @@ public class WebSocketRealtimePublisher implements RealtimePublisher {
 		Long missionId,
 		Long requestId,
 		Long sessionId,
+		String taskType,
 		String intent,
 		MissionStatus missionStatus
 	) {
@@ -74,10 +78,26 @@ public class WebSocketRealtimePublisher implements RealtimePublisher {
 				requestId,
 				sessionId,
 				tabletId,
+				taskType,
 				intent,
 				missionStatus,
 				"미션이 생성되었습니다."
 			)
+		);
+	}
+
+	@Override
+	public void publishTabletConfirmationRequired(
+		String tabletId,
+		Long requestId,
+		Long sessionId,
+		Long chatMessageId,
+		String message,
+		String intent
+	) {
+		tabletWebSocketPublisher.confirmationRequired(
+			tabletId,
+			new ConfirmationRequiredEventPayload(sessionId, requestId, chatMessageId, message, intent, true)
 		);
 	}
 
@@ -132,10 +152,43 @@ public class WebSocketRealtimePublisher implements RealtimePublisher {
 
 	@Override
 	public void publishNurseCallEvent(NurseCallEvent event) {
+		WebSocketEventType type = event == null ? null : resolveEventType(event.eventType());
+		if (type == null || event.tabletId() == null) {
+			return;
+		}
+
+		NurseCallEventPayload payload = new NurseCallEventPayload(
+			event.nurseCallId(),
+			event.missionId(),
+			event.requestId(),
+			event.sessionId(),
+			event.patientId(),
+			event.nurseCallStatus(),
+			event.priority(),
+			event.createdAt(),
+			event.resolvedAt(),
+			event.cancelEnabled(),
+			event.message()
+		);
+		if (type == WebSocketEventType.NURSE_CALL_CREATED) {
+			tabletWebSocketPublisher.nurseCallCreated(event.tabletId(), payload);
+			return;
+		}
+		if (type == WebSocketEventType.NURSE_CALL_STATUS_CHANGED) {
+			tabletWebSocketPublisher.nurseCallStatusChanged(event.tabletId(), payload);
+		}
 	}
 
 	@Override
 	public void publishInquiryEvent(InquiryEvent event) {
+		WebSocketEventType type = event == null ? null : resolveEventType(event.eventType());
+		if (type != WebSocketEventType.INQUIRY_SAVED || event.tabletId() == null) {
+			return;
+		}
+		tabletWebSocketPublisher.inquirySaved(
+			event.tabletId(),
+			new PatientInquiryEventPayload(event.patientInquiryId(), event.inquiryStatus(), event.message())
+		);
 	}
 
 	private WebSocketEventType resolveEventType(String eventType) {

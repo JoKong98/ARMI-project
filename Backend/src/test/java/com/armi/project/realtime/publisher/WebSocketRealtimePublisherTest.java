@@ -20,19 +20,27 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 
 import com.armi.project.common.websocket.dto.payload.MissionCanceledEventPayload;
+import com.armi.project.common.websocket.dto.payload.ConfirmationRequiredEventPayload;
 import com.armi.project.common.websocket.dto.payload.MissionCreatedEventPayload;
+import com.armi.project.common.websocket.dto.payload.NurseCallEventPayload;
+import com.armi.project.common.websocket.dto.payload.PatientInquiryEventPayload;
 import com.armi.project.common.websocket.dto.payload.SafetyStopEventPayload;
 import com.armi.project.common.websocket.dto.payload.TabletAiResponseEventPayload;
 import com.armi.project.common.websocket.dto.payload.TabletChatMessageEventPayload;
 import com.armi.project.common.websocket.dto.payload.TabletRequestEventPayload;
 import com.armi.project.common.websocket.enums.WebSocketEventType;
+import com.armi.project.domain.nursecall.entity.NurseCallPriority;
+import com.armi.project.domain.nursecall.entity.NurseCallStatus;
+import com.armi.project.domain.patientinquiry.entity.InquiryStatus;
 import com.armi.project.common.websocket.publisher.MissionWebSocketPublisher;
 import com.armi.project.common.websocket.publisher.TabletWebSocketPublisher;
 import com.armi.project.common.websocket.publisher.WebSocketEventPublisher;
 import com.armi.project.common.websocket.publisher.WebSocketPayloadFlattener;
 import com.armi.project.domain.mission.entity.MissionStatus;
 import com.armi.project.realtime.event.MissionEvent;
+import com.armi.project.realtime.event.NurseCallEvent;
 import com.armi.project.realtime.event.TabletEvent;
+import com.armi.project.realtime.event.InquiryEvent;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 @ExtendWith(MockitoExtension.class)
@@ -69,7 +77,7 @@ class WebSocketRealtimePublisherTest {
 
 		ArgumentCaptor<TabletAiResponseEventPayload> payloadCaptor = ArgumentCaptor.forClass(TabletAiResponseEventPayload.class);
 		verify(tabletWebSocketPublisher).aiResponse(eq(TABLET_ID), payloadCaptor.capture());
-		assertThat(payloadCaptor.getValue().responseText()).isEqualTo("response");
+		assertThat(payloadCaptor.getValue().message()).isEqualTo("response");
 	}
 
 	@Test
@@ -81,21 +89,130 @@ class WebSocketRealtimePublisherTest {
 			ArgumentCaptor.forClass(TabletChatMessageEventPayload.class);
 		verify(tabletWebSocketPublisher).chatMessageCreated(eq(TABLET_ID), payloadCaptor.capture());
 		assertThat(payloadCaptor.getValue().chatMessageId()).isEqualTo(11001L);
-		assertThat(payloadCaptor.getValue().senderType()).isEqualTo("USER");
-		assertThat(payloadCaptor.getValue().content()).isEqualTo("content");
+		assertThat(payloadCaptor.getValue().speaker()).isEqualTo("USER");
+		assertThat(payloadCaptor.getValue().text()).isEqualTo("content");
 	}
 
 	@Test
 	@DisplayName("tablet mission created event delegates to tablet WebSocket publisher")
 	void publishTabletMissionCreated_delegatesToTabletPublisher() {
-		publisher.publishTabletMissionCreated(TABLET_ID, MISSION_ID, 7001L, 3001L, "DELIVER_OBJECT", MissionStatus.READY);
+		publisher.publishTabletMissionCreated(
+			TABLET_ID,
+			MISSION_ID,
+			7001L,
+			3001L,
+			"ROBOT_ACTION",
+			"DELIVER_OBJECT",
+			MissionStatus.READY
+		);
 
 		ArgumentCaptor<MissionCreatedEventPayload> payloadCaptor =
 			ArgumentCaptor.forClass(MissionCreatedEventPayload.class);
 		verify(tabletWebSocketPublisher).missionCreated(eq(TABLET_ID), payloadCaptor.capture());
 		assertThat(payloadCaptor.getValue().missionId()).isEqualTo(MISSION_ID);
+		assertThat(payloadCaptor.getValue().taskType()).isEqualTo("ROBOT_ACTION");
 		assertThat(payloadCaptor.getValue().intent()).isEqualTo("DELIVER_OBJECT");
 		assertThat(payloadCaptor.getValue().missionStatus()).isEqualTo(MissionStatus.READY);
+	}
+
+	@Test
+	@DisplayName("tablet confirmation required event delegates to tablet WebSocket publisher")
+	void publishTabletConfirmationRequired_delegatesToTabletPublisher() {
+		publisher.publishTabletConfirmationRequired(TABLET_ID, 7001L, 3001L, 11001L, "물을 가져다드릴까요?", "DELIVER_OBJECT");
+
+		ArgumentCaptor<ConfirmationRequiredEventPayload> payloadCaptor =
+			ArgumentCaptor.forClass(ConfirmationRequiredEventPayload.class);
+		verify(tabletWebSocketPublisher).confirmationRequired(eq(TABLET_ID), payloadCaptor.capture());
+		assertThat(payloadCaptor.getValue().requestId()).isEqualTo(7001L);
+		assertThat(payloadCaptor.getValue().sessionId()).isEqualTo(3001L);
+		assertThat(payloadCaptor.getValue().chatMessageId()).isEqualTo(11001L);
+		assertThat(payloadCaptor.getValue().message()).isEqualTo("물을 가져다드릴까요?");
+		assertThat(payloadCaptor.getValue().intent()).isEqualTo("DELIVER_OBJECT");
+		assertThat(payloadCaptor.getValue().confirmationRequired()).isTrue();
+	}
+
+	@Test
+	@DisplayName("NURSE_CALL_CREATED event delegates to tablet WebSocket publisher")
+	void publishNurseCallEvent_created_delegatesToTabletPublisher() {
+		NurseCallEvent event = new NurseCallEvent(
+			WebSocketEventType.NURSE_CALL_CREATED.name(),
+			TABLET_ID,
+			9001L,
+			MISSION_ID,
+			7001L,
+			3001L,
+			101L,
+			NurseCallStatus.PENDING,
+			NurseCallPriority.EMERGENCY,
+			OffsetDateTime.parse("2026-05-07T09:00:00+09:00"),
+			null,
+			true,
+			"간호사 호출이 생성되었습니다."
+		);
+
+		publisher.publishNurseCallEvent(event);
+
+		ArgumentCaptor<NurseCallEventPayload> payloadCaptor = ArgumentCaptor.forClass(NurseCallEventPayload.class);
+		verify(tabletWebSocketPublisher).nurseCallCreated(eq(TABLET_ID), payloadCaptor.capture());
+		assertThat(payloadCaptor.getValue().nurseCallId()).isEqualTo(9001L);
+		assertThat(payloadCaptor.getValue().missionId()).isEqualTo(MISSION_ID);
+		assertThat(payloadCaptor.getValue().requestId()).isEqualTo(7001L);
+		assertThat(payloadCaptor.getValue().sessionId()).isEqualTo(3001L);
+		assertThat(payloadCaptor.getValue().patientId()).isEqualTo(101L);
+		assertThat(payloadCaptor.getValue().nurseCallStatus()).isEqualTo(NurseCallStatus.PENDING);
+		assertThat(payloadCaptor.getValue().priority()).isEqualTo(NurseCallPriority.EMERGENCY);
+		assertThat(payloadCaptor.getValue().cancelEnabled()).isTrue();
+	}
+
+	@Test
+	@DisplayName("NURSE_CALL_STATUS_CHANGED event delegates to tablet WebSocket publisher")
+	void publishNurseCallEvent_statusChanged_delegatesToTabletPublisher() {
+		NurseCallEvent event = new NurseCallEvent(
+			WebSocketEventType.NURSE_CALL_STATUS_CHANGED.name(),
+			TABLET_ID,
+			9001L,
+			MISSION_ID,
+			7001L,
+			3001L,
+			101L,
+			NurseCallStatus.RESOLVED,
+			NurseCallPriority.HIGH,
+			OffsetDateTime.parse("2026-05-07T09:00:00+09:00"),
+			OffsetDateTime.parse("2026-05-07T09:05:00+09:00"),
+			false,
+			"간호사 호출 상태가 변경되었습니다."
+		);
+
+		publisher.publishNurseCallEvent(event);
+
+		ArgumentCaptor<NurseCallEventPayload> payloadCaptor = ArgumentCaptor.forClass(NurseCallEventPayload.class);
+		verify(tabletWebSocketPublisher).nurseCallStatusChanged(eq(TABLET_ID), payloadCaptor.capture());
+		assertThat(payloadCaptor.getValue().nurseCallStatus()).isEqualTo(NurseCallStatus.RESOLVED);
+		assertThat(payloadCaptor.getValue().priority()).isEqualTo(NurseCallPriority.HIGH);
+		assertThat(payloadCaptor.getValue().resolvedAt())
+			.isEqualTo(OffsetDateTime.parse("2026-05-07T09:05:00+09:00"));
+		assertThat(payloadCaptor.getValue().cancelEnabled()).isFalse();
+	}
+
+	@Test
+	@DisplayName("INQUIRY_SAVED event delegates to tablet WebSocket publisher")
+	void publishInquiryEvent_saved_delegatesToTabletPublisher() {
+		InquiryEvent event = new InquiryEvent(
+			WebSocketEventType.INQUIRY_SAVED.name(),
+			TABLET_ID,
+			3001L,
+			InquiryStatus.PENDING,
+			"문의가 저장되었습니다."
+		);
+
+		publisher.publishInquiryEvent(event);
+
+		ArgumentCaptor<PatientInquiryEventPayload> payloadCaptor =
+			ArgumentCaptor.forClass(PatientInquiryEventPayload.class);
+		verify(tabletWebSocketPublisher).inquirySaved(eq(TABLET_ID), payloadCaptor.capture());
+		assertThat(payloadCaptor.getValue().patientInquiryId()).isEqualTo(3001L);
+		assertThat(payloadCaptor.getValue().inquiryStatus()).isEqualTo(InquiryStatus.PENDING);
+		assertThat(payloadCaptor.getValue().message()).isEqualTo("문의가 저장되었습니다.");
 	}
 
 	@Test

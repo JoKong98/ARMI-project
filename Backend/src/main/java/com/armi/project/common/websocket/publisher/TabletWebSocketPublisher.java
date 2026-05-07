@@ -1,6 +1,7 @@
 package com.armi.project.common.websocket.publisher;
 
 import com.armi.project.common.websocket.destination.WebSocketDestinations;
+import com.armi.project.common.websocket.dto.payload.ConfirmationRequiredEventPayload;
 import com.armi.project.common.websocket.dto.payload.MissionCanceledEventPayload;
 import com.armi.project.common.websocket.dto.payload.MissionCreatedEventPayload;
 import com.armi.project.common.websocket.dto.payload.MissionEventPayload;
@@ -30,6 +31,10 @@ public class TabletWebSocketPublisher {
 
 	public boolean chatMessageCreated(String tabletId, TabletChatMessageEventPayload payload) {
 		return publish(tabletId, WebSocketEventType.CHAT_MESSAGE_CREATED, payload);
+	}
+
+	public boolean confirmationRequired(String tabletId, ConfirmationRequiredEventPayload payload) {
+		return publish(tabletId, WebSocketEventType.CONFIRMATION_REQUIRED, payload);
 	}
 
 	public boolean missionCreated(String tabletId, MissionCreatedEventPayload payload) {
