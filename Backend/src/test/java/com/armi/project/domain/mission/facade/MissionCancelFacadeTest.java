@@ -1,7 +1,9 @@
 package com.armi.project.domain.mission.facade;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -22,7 +24,9 @@ import org.springframework.messaging.simp.SimpMessagingTemplate;
 
 import com.armi.project.common.runtime.model.MissionRuntimeState;
 import com.armi.project.common.runtime.model.RobotRuntimeStatus;
+import com.armi.project.common.runtime.model.UpdateMissionRuntimeStateCommand;
 import com.armi.project.common.runtime.model.UpdateRobotRuntimeStateCommand;
+import com.armi.project.common.runtime.model.UpdateTabletRuntimeStateCommand;
 import com.armi.project.common.runtime.store.MissionRuntimeStateStore;
 import com.armi.project.common.runtime.store.RobotRuntimeStateStore;
 import com.armi.project.common.runtime.store.TabletRuntimeStateStore;
@@ -86,6 +90,9 @@ class MissionCancelFacadeTest {
 	@Mock
 	private RobotRuntimeStateStore robotRuntimeStateStore;
 
+	@Mock
+	private TabletRuntimeStateStore tabletRuntimeStateStore;
+
 	@Test
 	@DisplayName("mission cancel publishes MISSION_CANCELED realtime event")
 	void cancel_success_publishesMissionCanceledEvent() {
@@ -100,6 +107,7 @@ class MissionCancelFacadeTest {
 		when(missionService.cancelMission(MISSION_ID, CANCEL_REASON)).thenReturn(canceledMission);
 		when(missionRuntimeStateStoreProvider.getIfAvailable()).thenReturn(missionRuntimeStateStore);
 		when(robotRuntimeStateStoreProvider.getIfAvailable()).thenReturn(robotRuntimeStateStore);
+		when(tabletRuntimeStateStoreProvider.getIfAvailable()).thenReturn(tabletRuntimeStateStore);
 		when(missionRuntimeStateStore.findByMissionId(MISSION_ID)).thenReturn(Optional.of(new MissionRuntimeState(
 			MISSION_ID,
 			REQUEST_ID,
@@ -145,6 +153,43 @@ class MissionCancelFacadeTest {
 		assertThat(runtimeCaptor.getValue().currentMissionId()).isEqualTo(MISSION_ID);
 		assertThat(runtimeCaptor.getValue().lastTaskStatus()).isEqualTo(RobotTaskStatus.CANCELED);
 		assertThat(runtimeCaptor.getValue().lastErrorCode()).isNull();
+		ArgumentCaptor<UpdateMissionRuntimeStateCommand> missionRuntimeCaptor =
+			ArgumentCaptor.forClass(UpdateMissionRuntimeStateCommand.class);
+		verify(missionRuntimeStateStore).update(missionRuntimeCaptor.capture());
+		assertThat(missionRuntimeCaptor.getValue().missionStatus()).isEqualTo(MissionStatus.CANCELED);
+		assertThat(missionRuntimeCaptor.getValue().failReason()).isEqualTo(CANCEL_REASON);
+		ArgumentCaptor<UpdateTabletRuntimeStateCommand> tabletRuntimeCaptor =
+			ArgumentCaptor.forClass(UpdateTabletRuntimeStateCommand.class);
+		verify(tabletRuntimeStateStore).update(tabletRuntimeCaptor.capture());
+		assertThat(tabletRuntimeCaptor.getValue().tabletId()).isEqualTo(TABLET_ID);
+		assertThat(tabletRuntimeCaptor.getValue().sessionId()).isEqualTo(SESSION_ID);
+		assertThat(tabletRuntimeCaptor.getValue().missionId()).isNull();
+		assertThat(tabletRuntimeCaptor.getValue().hasActiveSession()).isTrue();
+		assertThat(tabletRuntimeCaptor.getValue().hasActiveMission()).isFalse();
+	}
+
+	@Test
+	@DisplayName("Redis runtime update failure does not break mission cancellation")
+	void cancel_runtimeUpdateFailure_doesNotBreakCancellation() {
+		Mission mission = createMission(MissionStatus.READY);
+		Mission canceledMission = createMission(MissionStatus.CANCELED);
+		setField(canceledMission, "failReason", CANCEL_REASON);
+		Session session = createSession();
+		MissionCancelFacade facade = createFacade();
+
+		when(missionService.getMission(MISSION_ID)).thenReturn(mission);
+		when(sessionRepository.findById(SESSION_ID)).thenReturn(Optional.of(session));
+		when(missionService.cancelMission(MISSION_ID, CANCEL_REASON)).thenReturn(canceledMission);
+		when(missionRuntimeStateStoreProvider.getIfAvailable()).thenReturn(missionRuntimeStateStore);
+		doThrow(new RuntimeException("redis down"))
+			.when(missionRuntimeStateStore)
+			.update(any(UpdateMissionRuntimeStateCommand.class));
+		when(realtimePublisherProvider.getIfAvailable()).thenReturn(realtimePublisher);
+
+		CancelMissionResponse response = facade.cancel(MISSION_ID, new CancelMissionRequest(CANCEL_REASON), createTabletPrincipal());
+
+		assertThat(response.missionStatus()).isEqualTo(MissionStatus.CANCELED.name());
+		verify(realtimePublisher, times(1)).publishToMission(eq(MISSION_ID), org.mockito.ArgumentMatchers.any(MissionEvent.class));
 	}
 
 	@Test

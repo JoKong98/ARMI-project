@@ -21,6 +21,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.beans.factory.ObjectProvider;
 
 import com.armi.project.agent.client.AgentHealthClient;
 import com.armi.project.agent.client.AgentPlanClient;
@@ -34,6 +35,10 @@ import com.armi.project.agent.service.AgentPlanActionExecutionResult;
 import com.armi.project.agent.service.AgentPlanActionService;
 import com.armi.project.common.exception.BusinessException;
 import com.armi.project.common.exception.RequestErrorCode;
+import com.armi.project.common.runtime.model.UpdateMissionRuntimeStateCommand;
+import com.armi.project.common.runtime.model.UpdateTabletRuntimeStateCommand;
+import com.armi.project.common.runtime.store.MissionRuntimeStateStore;
+import com.armi.project.common.runtime.store.TabletRuntimeStateStore;
 import com.armi.project.controlpc.service.RobotControlDispatchService;
 import com.armi.project.controlpc.dto.EmergencyStopDispatchCommand;
 import com.armi.project.controlpc.dto.RobotControlDispatchResult;
@@ -96,6 +101,18 @@ class TabletRequestFacadeTest {
 	@Mock
 	private RealtimePublisher realtimePublisher;
 
+	@Mock
+	private ObjectProvider<TabletRuntimeStateStore> tabletRuntimeStateStoreProvider;
+
+	@Mock
+	private ObjectProvider<MissionRuntimeStateStore> missionRuntimeStateStoreProvider;
+
+	@Mock
+	private TabletRuntimeStateStore tabletRuntimeStateStore;
+
+	@Mock
+	private MissionRuntimeStateStore missionRuntimeStateStore;
+
 	@Test
 	@DisplayName("Creates patient request and calls Agent Plan")
 	void createRequest_callsAgentPlan_success() {
@@ -113,6 +130,8 @@ class TabletRequestFacadeTest {
 		when(agentHealthClient.isAgentReady()).thenReturn(true);
 		AgentPlanResponse agentPlanResponse = createAgentPlanResponse();
 		when(agentPlanClient.call(any(AgentPlanRequest.class))).thenReturn(agentPlanResponse);
+		when(tabletRuntimeStateStoreProvider.getIfAvailable()).thenReturn(tabletRuntimeStateStore);
+		when(missionRuntimeStateStoreProvider.getIfAvailable()).thenReturn(missionRuntimeStateStore);
 		stubAiResponse(chatMessage, agentPlanResponse.data());
 		when(agentPlanActionService.execute(
 			eq(agentPlanResponse.data()),
@@ -166,9 +185,80 @@ class TabletRequestFacadeTest {
 			5001L,
 			7001L,
 			3001L,
+			TaskType.ROBOT_ACTION.name(),
 			Intent.DELIVER_OBJECT.name(),
 			com.armi.project.domain.mission.entity.MissionStatus.READY
 		);
+		ArgumentCaptor<UpdateTabletRuntimeStateCommand> tabletRuntimeCaptor =
+			ArgumentCaptor.forClass(UpdateTabletRuntimeStateCommand.class);
+		verify(tabletRuntimeStateStore, org.mockito.Mockito.times(2)).update(tabletRuntimeCaptor.capture());
+		assertThat(tabletRuntimeCaptor.getAllValues())
+			.anySatisfy(command -> {
+				assertThat(command.tabletId()).isEqualTo("TAB-05");
+				assertThat(command.sessionId()).isEqualTo(3001L);
+				assertThat(command.hasActiveSession()).isTrue();
+			})
+			.anySatisfy(command -> {
+				assertThat(command.tabletId()).isEqualTo("TAB-05");
+				assertThat(command.missionId()).isEqualTo(5001L);
+				assertThat(command.hasActiveMission()).isTrue();
+			});
+		ArgumentCaptor<UpdateMissionRuntimeStateCommand> missionRuntimeCaptor =
+			ArgumentCaptor.forClass(UpdateMissionRuntimeStateCommand.class);
+		verify(missionRuntimeStateStore).update(missionRuntimeCaptor.capture());
+		assertThat(missionRuntimeCaptor.getValue().missionId()).isEqualTo(5001L);
+		assertThat(missionRuntimeCaptor.getValue().requestId()).isEqualTo(7001L);
+		assertThat(missionRuntimeCaptor.getValue().sessionId()).isEqualTo(3001L);
+		assertThat(missionRuntimeCaptor.getValue().tabletId()).isEqualTo("TAB-05");
+		assertThat(missionRuntimeCaptor.getValue().missionStatus())
+			.isEqualTo(com.armi.project.domain.mission.entity.MissionStatus.READY);
+	}
+
+	@Test
+	@DisplayName("Agent가 재질문을 요구하면 CONFIRMATION_REQUIRED 이벤트를 발행한다")
+	void createRequest_confirmationRequired_publishesRealtimeEvent() {
+		TabletRequestFacade facade = createFacade();
+		PatientRequestCreateRequest request = new PatientRequestCreateRequest(InputType.VOICE, "물 좀 가져다줘", null);
+		Session session = createSession();
+		Request newRequest = createRequest();
+		ChatMessage chatMessage = createChatMessage(newRequest.getRequestId(), session.getSessionId(), "물 좀 가져다줘");
+		AgentPlanResponse agentPlanResponse = createConfirmationAgentPlanResponse();
+
+		stubRequestCreation(session, newRequest, chatMessage, "물 좀 가져다줘");
+		when(requestService.changeStatus(newRequest, RequestStatus.AI_PROCESSING)).thenAnswer(invocation -> {
+			newRequest.changeStatus(RequestStatus.AI_PROCESSING);
+			return newRequest;
+		});
+		when(requestService.changeStatus(newRequest, RequestStatus.COMPLETED)).thenAnswer(invocation -> {
+			newRequest.changeStatus(RequestStatus.COMPLETED);
+			return newRequest;
+		});
+		when(agentHealthClient.isAgentReady()).thenReturn(true);
+		when(agentPlanClient.call(any(AgentPlanRequest.class))).thenReturn(agentPlanResponse);
+		stubAiResponse(chatMessage, agentPlanResponse.data());
+		when(agentPlanActionService.execute(
+			eq(agentPlanResponse.data()),
+			org.mockito.ArgumentMatchers.any(AgentPlanActionExecutionContext.class)
+		)).thenReturn(List.of());
+
+		facade.createRequest("TAB-05", request, createPrincipal("TAB-05"));
+
+		InOrder realtimeOrder = inOrder(realtimePublisher);
+		realtimeOrder.verify(realtimePublisher).publishTabletRequestReceived("TAB-05", 7001L, 3001L, "RECEIVED");
+		realtimeOrder.verify(realtimePublisher)
+			.publishTabletChatMessageCreated("TAB-05", 3001L, 11001L, "USER", "물 좀 가져다줘");
+		realtimeOrder.verify(realtimePublisher).publishTabletAiResponse("TAB-05", 7001L, 3001L, "어떤 음료를 원하시나요?");
+		realtimeOrder.verify(realtimePublisher)
+			.publishTabletChatMessageCreated("TAB-05", 3001L, 11001L, "AI", "어떤 음료를 원하시나요?");
+		realtimeOrder.verify(realtimePublisher).publishTabletConfirmationRequired(
+			"TAB-05",
+			7001L,
+			3001L,
+			11001L,
+			"어떤 음료를 원하시나요?",
+			Intent.DELIVER_OBJECT.name()
+		);
+		verify(realtimePublisher, never()).publishTabletMissionCreated(any(), any(), any(), any(), any(), any(), any());
 	}
 
 	@Test
@@ -220,7 +310,7 @@ class TabletRequestFacadeTest {
 		);
 
 		assertThat(response.requestId()).isEqualTo(7001L);
-		verify(realtimePublisher, never()).publishTabletMissionCreated(any(), any(), any(), any(), any(), any());
+		verify(realtimePublisher, never()).publishTabletMissionCreated(any(), any(), any(), any(), any(), any(), any());
 	}
 
 	@Test
@@ -237,6 +327,43 @@ class TabletRequestFacadeTest {
 		doThrow(new RuntimeException("websocket down"))
 			.when(realtimePublisher)
 			.publishTabletRequestReceived("TAB-05", 7001L, 3001L, "RECEIVED");
+		when(requestService.changeStatus(newRequest, RequestStatus.AI_PROCESSING)).thenAnswer(invocation -> {
+			newRequest.changeStatus(RequestStatus.AI_PROCESSING);
+			return newRequest;
+		});
+		when(agentHealthClient.isAgentReady()).thenReturn(true);
+		when(agentPlanClient.call(any(AgentPlanRequest.class))).thenReturn(agentPlanResponse);
+		stubAiResponse(chatMessage, agentPlanResponse.data());
+		when(agentPlanActionService.execute(
+			eq(agentPlanResponse.data()),
+			org.mockito.ArgumentMatchers.any(AgentPlanActionExecutionContext.class)
+		)).thenReturn(List.of());
+
+		PatientRequestCreateResponse response = facade.createRequest(
+			"TAB-05",
+			request,
+			createPrincipal("TAB-05")
+		);
+
+		assertThat(response.requestId()).isEqualTo(7001L);
+		verify(agentPlanClient).call(any(AgentPlanRequest.class));
+	}
+
+	@Test
+	@DisplayName("Redis runtime update failure does not break patient request handling")
+	void createRequest_runtimeUpdateFailure_doesNotBreakRequestHandling() {
+		TabletRequestFacade facade = createFacade();
+		PatientRequestCreateRequest request = new PatientRequestCreateRequest(InputType.VOICE, "bring juice", null);
+		Session session = createSession();
+		Request newRequest = createRequest();
+		ChatMessage chatMessage = createChatMessage(newRequest.getRequestId(), session.getSessionId(), "bring juice");
+		AgentPlanResponse agentPlanResponse = createAgentPlanResponse();
+
+		stubRequestCreation(session, newRequest, chatMessage, "bring juice");
+		when(tabletRuntimeStateStoreProvider.getIfAvailable()).thenReturn(tabletRuntimeStateStore);
+		doThrow(new RuntimeException("redis down"))
+			.when(tabletRuntimeStateStore)
+			.update(any(UpdateTabletRuntimeStateCommand.class));
 		when(requestService.changeStatus(newRequest, RequestStatus.AI_PROCESSING)).thenAnswer(invocation -> {
 			newRequest.changeStatus(RequestStatus.AI_PROCESSING);
 			return newRequest;
@@ -484,7 +611,9 @@ class TabletRequestFacadeTest {
 			agentPlanClient,
 			agentPlanActionService,
 			robotControlDispatchService,
-			realtimePublisher
+			realtimePublisher,
+			tabletRuntimeStateStoreProvider,
+			missionRuntimeStateStoreProvider
 		);
 	}
 
@@ -531,6 +660,33 @@ class TabletRequestFacadeTest {
 				List.of(),
 				new AgentPlanResponse.AgentPlanPayload(null, null, null, null, null),
 				new AgentPlanResponse.AgentPlanLoopMeta(1, List.of(), "done", 10L),
+				null
+			),
+			null
+		);
+	}
+
+	private AgentPlanResponse createConfirmationAgentPlanResponse() {
+		return new AgentPlanResponse(
+			true,
+			new AgentPlanResponse.AgentPlanData(
+				7001L,
+				"request-7001",
+				3001L,
+				101L,
+				AgentPlanResponse.AgentState.SUCCESS,
+				TaskType.ROBOT_ACTION,
+				Intent.DELIVER_OBJECT,
+				0.94,
+				AgentPlanResponse.Urgency.NORMAL,
+				"Patient asked for water.",
+				false,
+				true,
+				"어떤 음료를 원하시나요?",
+				"어떤 음료를 원하시나요?",
+				List.of(),
+				new AgentPlanResponse.AgentPlanPayload(null, null, null, null, null),
+				new AgentPlanResponse.AgentPlanLoopMeta(1, List.of(), "confirmation", 10L),
 				null
 			),
 			null
