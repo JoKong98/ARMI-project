@@ -1,0 +1,77 @@
+syntax = "proto3";
+
+package parametric_arm.control.v1;
+
+option java_package = "com.armi.project.controlpc.grpc";
+option java_outer_classname = "ControlTaskProto";
+option java_multiple_files = true;
+
+service ControlTaskService {
+	rpc SubmitTask(SubmitTaskRequest) returns (SubmitTaskResponse);
+	rpc StreamTaskEvents(StreamTaskEventsRequest) returns (stream TaskEvent);
+	rpc Health(HealthRequest) returns (HealthResponse);
+}
+
+message Point {
+	double x = 1;
+	double y = 2;
+	double z = 3;
+}
+
+message SubmitTaskRequest {
+	string mission_id = 1;
+	string task_type = 2;
+	string target_item = 3;
+	string delivery_zone = 4;
+	Point delivery_position = 5;
+	bool delivery_z_is_surface = 6;
+	int32 timeout_sec = 7;
+	int32 max_retries = 8;
+	bool execute = 9;
+	string plan_mode = 10;
+}
+
+message SubmitTaskResponse {
+	bool success = 1;
+	string result = 2;
+	string task_status = 3;
+	string error_code = 4;
+	string message = 5;
+	string selected_label = 6;
+	float selected_score = 7;
+	Point selected_position = 8;
+	string snapshot_path = 9;
+	int32 retry_count = 10;
+	int64 execution_time_ms = 11;
+	string selected_grasp_type = 12;
+	float selected_grasp_quality = 13;
+	string selected_grasp_source = 14;
+	string plan_mode = 15;
+}
+
+message StreamTaskEventsRequest {
+	string mission_id = 1;
+}
+
+message TaskEvent {
+	int64 timestamp_unix_ms = 1;
+	string mission_id = 2;
+	string task_type = 3;
+	string task_status = 4;
+	string current_step = 5;
+	float progress_percent = 6;
+	string message = 7;
+	string error_code = 8;
+	string selected_label = 9;
+	float selected_score = 10;
+	Point selected_position = 11;
+	string snapshot_path = 12;
+	int32 retry_count = 13;
+}
+
+message HealthRequest {}
+
+message HealthResponse {
+	bool ready = 1;
+	string message = 2;
+}
