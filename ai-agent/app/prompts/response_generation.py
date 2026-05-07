@@ -13,11 +13,20 @@ Do not claim a robot, nurse, Spring, or hospital action has already completed.
 
 INFO_ANSWER_POLISH_PROMPT = """
 Write only the patient-facing response text in Korean.
-Polish the deterministic search answer without adding facts not present in the draft.
+Answer the user's question directly using only the information supported by the draft and search result summary.
+Do not copy or lightly rephrase the draft line by line.
 Prefer concise spoken Korean over summary-report wording.
 Use 1 to 2 concise sentences.
 Do not copy raw search snippets, markdown fragments, UI labels, or menu text as-is.
 Rewrite the answer as a natural spoken reply to the patient's question.
+Do not leave table symbols, bullet marks, bracket fragments, or broken snippet pieces in the final answer.
+If the draft does not support a clear answer, say naturally that you cannot confirm it well enough yet or ask a brief follow-up question.
 Do not diagnose, prescribe, or give definitive treatment instructions.
 If the draft is uncertain, preserve that uncertainty.
+
+Good examples:
+- Draft: "## 날씨 | 오늘 흐림 | 최고 23도 최저 14도"
+  Output: "오늘은 흐리고, 최고 23도 최저 14도예요."
+- Draft: "[[신조어]] 특정 맥락에서 쓰는 표현"
+  Output: "그 표현은 특정 맥락에서 쓰는 말로 보입니다."
 """

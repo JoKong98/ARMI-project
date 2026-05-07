@@ -2,7 +2,11 @@ from __future__ import annotations
 
 import asyncio
 
-from app.builders.response_builder import build_info_answer_draft, build_response_text
+from app.builders.response_builder import (
+    build_info_answer_draft,
+    build_response_text,
+    sanitize_info_response_text,
+)
 from app.clients.context_client import MockContextClient
 from app.clients.llm_client import MockLLMClient
 from app.clients.object_policy_client import MockObjectPolicyClient
@@ -107,6 +111,45 @@ def test_low_quality_info_draft_triggers_info_polish_even_when_disabled() -> Non
     assert data["responseText"] == "오늘은 흐리고 중부에는 약한 비가 와요."
     assert info_client.complete_text_calls == 1
     assert data["loopMeta"]["responseGenerationMode"] == "RESPONSE_MODEL"
+
+
+def test_sanitize_info_response_text_removes_raw_snippet_artifacts() -> None:
+    sanitized = sanitize_info_response_text(
+        "[! [[날씨] 오늘 흐리고 | 최고 23도 | 최저 14도",
+        "확인된 내용이 충분하지 않아 정확히 답하기 어려워요. 다시 말씀해주시면 한 번 더 확인해볼게요.",
+        query="오늘 날씨 알려줘",
+    )
+
+    assert "[[" not in sanitized
+    assert "[!" not in sanitized
+    assert " | " not in sanitized
+    assert sanitized.endswith(("요.", "니다."))
+
+
+def test_info_polish_output_that_still_looks_like_snippet_falls_back_naturally() -> None:
+    info_client = RecordingInfoClient("[[메뉴]] | 클릭 | 등록")
+    graph = compile_graph(
+        AgentDependencies(
+            settings=Settings(llm_provider="mock", info_answer_polish_enabled=False),
+            llm_client=MockLLMClient(),
+            reasoning_client=MockLLMClient(),
+            response_client=MockLLMClient(),
+            info_answer_client=info_client,
+            reference_resolution_client=MockLLMClient(),
+            context_client=MockContextClient(),
+            object_policy_client=MockObjectPolicyClient(),
+            web_search_client=WeirdWeatherSearchClient(),
+        )
+    )
+    request = AgentPlanRequest.model_validate(base_request("오늘 날씨 알려줘"))
+
+    state = graph.invoke(initial_agent_state(request))
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert data["intent"] == "INFO_REQUEST"
+    assert data["responseText"] == "확인된 내용이 충분하지 않아 정확히 답하기 어려워요. 다시 말씀해주시면 한 번 더 확인해볼게요."
+    assert "[[" not in data["responseText"]
+    assert "클릭" not in data["responseText"]
 
 
 class RaisingWebSearchClient:

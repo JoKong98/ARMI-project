@@ -22,6 +22,7 @@ from app.builders.response_builder import (
     BANNED_COMPLETION_CLAIMS,
     build_info_answer_draft,
     info_answer_needs_polish,
+    sanitize_info_response_text,
     search_results_need_polish,
     build_response_text,
     safe_response_text,
@@ -2476,6 +2477,12 @@ class GraphNodes:
             for item in recent_context
         )
 
+    def _info_request_query_text(self, state: dict[str, Any]) -> str:
+        entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+        return self._coerce_optional_string(entities.get("query")) or str(
+            state.get("utterance") or ""
+        )
+
     @staticmethod
     def _search_result_corpus(search_results: dict[str, Any]) -> str:
         if not isinstance(search_results, dict):
@@ -3199,7 +3206,11 @@ class GraphNodes:
 
         if not should_polish:
             response_text = self._limit_sentences(
-                self._safe_response_text(response_text, fallback_response_text),
+                sanitize_info_response_text(
+                    response_text,
+                    fallback_response_text,
+                    query=self._info_request_query_text(state),
+                ),
                 max_sentences=2,
             )
             return self._with_latency(
@@ -3244,14 +3255,22 @@ class GraphNodes:
         llm_trace_update = self._llm_trace_update(state, trace_entry)
         llm_latency = max(1, int(trace_entry.get("elapsedMs", 0) or 0))
         if llm_error is None and polished_text is not None:
-            response_text = self._safe_response_text(polished_text, response_text)
+            response_text = sanitize_info_response_text(
+                polished_text,
+                response_text,
+                query=self._info_request_query_text(state),
+            )
             response_mode = RESPONSE_MODE_RESPONSE_MODEL
         else:
             timeout_fallback_used = True
             fallback_reason = trace_entry.get("errorMessage")
 
         response_text = self._limit_sentences(
-            self._safe_response_text(response_text, fallback_response_text),
+            sanitize_info_response_text(
+                response_text,
+                fallback_response_text,
+                query=self._info_request_query_text(state),
+            ),
             max_sentences=2,
         )
         latency_update = {

@@ -167,6 +167,35 @@ def safe_response_text(response_text: Any, fallback_response_text: str) -> str:
     return cleaned
 
 
+def sanitize_info_response_text(
+    response_text: Any,
+    fallback_response_text: str,
+    *,
+    query: str = "",
+) -> str:
+    cleaned = safe_response_text(response_text, fallback_response_text).strip()
+    if not cleaned:
+        return _info_response_unavailable_text()
+
+    sanitized = _sanitize_info_surface_text(cleaned)
+    if not sanitized:
+        return _info_response_unavailable_text()
+
+    formatted = (
+        _format_info_answer_for_speech(sanitized, query=query)
+        if info_answer_needs_polish(sanitized)
+        else sanitized
+    )
+    formatted = _sanitize_info_surface_text(formatted)
+    if not formatted:
+        return _info_response_unavailable_text()
+
+    limited = _ensure_info_sentence_ending(_limit_info_answer(formatted))
+    if _still_looks_like_raw_snippet(limited):
+        return _info_response_unavailable_text()
+    return limited
+
+
 def unwrap_response_text(response_text: str) -> str:
     text = response_text.strip()
     parsed_text = _parse_response_text_json(text)
@@ -218,6 +247,73 @@ def _replace_completion_claims(text: str, fallback_response_text: str) -> str:
     for claim, replacement in COMPLETION_CLAIM_REPLACEMENTS.items():
         cleaned = cleaned.replace(claim, replacement)
     return cleaned.strip()
+
+
+def _sanitize_info_surface_text(text: str) -> str:
+    normalized = unwrap_response_text(text)
+    normalized = normalized.replace("\r", " ").replace("\n", " ")
+    normalized = re.sub(r"\[\[\s*([^\]]+?)\s*\]\]", r"\1", normalized)
+    normalized = re.sub(r"\[!\s*", "", normalized)
+    normalized = re.sub(r"^\s*#+\s*", "", normalized)
+    normalized = re.sub(r"[|·•]+", " ", normalized)
+    normalized = normalized.replace("[", " ").replace("]", " ")
+    normalized = re.sub(r"\s+", " ", normalized).strip(" -:;,/")
+    if not normalized:
+        return ""
+    if not _still_looks_like_raw_snippet(normalized) and re.search(r"[.!?](?:\s|$)", normalized):
+        return normalized.strip()
+
+    fragments = _split_search_fragments(normalized)
+    cleaned_fragments = []
+    for fragment in fragments:
+        cleaned = _clean_info_response_fragment(fragment)
+        if cleaned:
+            cleaned_fragments.append(cleaned)
+    if not cleaned_fragments:
+        return ""
+    normalized = " ".join(cleaned_fragments)
+    normalized = re.sub(r"\s+", " ", normalized).strip(" -:;,/")
+    return normalized
+
+
+def _clean_info_response_fragment(fragment: str) -> str | None:
+    text = re.sub(r"^\s*#+\s*", "", fragment.strip())
+    text = re.sub(r"\s+", " ", text).strip(" -:;,./")
+    if not text:
+        return None
+    if any(keyword in text for keyword in SEARCH_UI_ARTIFACT_KEYWORDS):
+        return None
+    if _looks_like_ui_fragment(text):
+        return None
+    return text
+
+
+def _still_looks_like_raw_snippet(text: str) -> bool:
+    normalized = text.strip()
+    if not normalized:
+        return True
+    if any(token in normalized for token in ("[", "]", "[!", "[[")):
+        return True
+    if normalized.startswith("##"):
+        return True
+    if any(keyword in normalized for keyword in SEARCH_UI_ARTIFACT_KEYWORDS):
+        return True
+    if re.search(r"(?:^|\s)(?:클릭|탭|버튼|메뉴|등록|삭제)(?:\s|$)", normalized):
+        return True
+    return False
+
+
+def _info_response_unavailable_text() -> str:
+    return "확인된 내용이 충분하지 않아 정확히 답하기 어려워요. 다시 말씀해주시면 한 번 더 확인해볼게요."
+
+
+def _ensure_info_sentence_ending(text: str) -> str:
+    normalized = text.strip()
+    if not normalized:
+        return normalized
+    if normalized.endswith((".", "!", "?")):
+        return normalized
+    return normalized + "."
 
 
 def _info_request_error_response(state: dict[str, Any]) -> str:
