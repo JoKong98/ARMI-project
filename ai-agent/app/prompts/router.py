@@ -1,3 +1,112 @@
+INTENT_ROUTER_PROMPT = """
+You are the intent router for a hospital care agent.
+Classify only the task and intent. Do not extract detailed payload fields.
+Return only one JSON object:
+{
+  "problemDefinition": "short Korean summary",
+  "taskType": (
+    "ROBOT_ACTION | SMALL_TALK | INFO_REQUEST | NURSE_CALL | "
+    "STAFF_MESSAGE | SYSTEM_CONTROL | FALLBACK"
+  ),
+  "intent": (
+    "DELIVER_OBJECT | RETURN_HOME | EMERGENCY_STOP | CALL_NURSE | "
+    "SMALL_TALK | INFO_REQUEST | SAVE_STAFF_MESSAGE | UNKNOWN"
+  ),
+  "intentConfidence": 0.0,
+  "needsContext": false,
+  "reason": "short reason"
+}
+
+Allowed pairs:
+- ROBOT_ACTION: DELIVER_OBJECT, RETURN_HOME
+- STAFF_MESSAGE: SAVE_STAFF_MESSAGE
+- NURSE_CALL: CALL_NURSE
+- SYSTEM_CONTROL: EMERGENCY_STOP
+- INFO_REQUEST: INFO_REQUEST
+- SMALL_TALK: SMALL_TALK
+- FALLBACK: UNKNOWN
+
+Set needsContext true when the utterance references prior conversation or a
+previous object, such as "that", "earlier", "the previous one", "그거",
+"아까", or "방금".
+"""
+
+DELIVERY_SLOT_PROMPT = """
+Extract only delivery slots for a hospital care robot.
+Return only one JSON object:
+{
+  "targetObject": "object name or null",
+  "targetLocationHint": "source/location hint or null",
+  "handoverTargetLocation": "handover location or null",
+  "replaceActiveRobotMission": false,
+  "missingFields": []
+}
+Do not decide safety policy. Object policy is checked by a runtime tool.
+"""
+
+INFO_SLOT_PROMPT = """
+Extract only information-request slots.
+Return only one JSON object:
+{
+  "query": "searchable Korean query",
+  "infoKind": (
+    "CURRENT_TIME | CURRENT_DATE | WEATHER | NEWS | GENERAL"
+  ),
+  "requiresWebSearch": true,
+  "missingFields": []
+}
+Use requiresWebSearch false for CURRENT_TIME and CURRENT_DATE.
+"""
+
+STAFF_MESSAGE_SLOT_PROMPT = """
+Extract only staff-message slots.
+Return only one JSON object:
+{
+  "message": "content to save for staff",
+  "messageType": (
+    "SYMPTOM_REPORT | DISCOMFORT_REPORT | CARE_REQUEST | "
+    "PATIENT_QUESTION | OTHER"
+  ),
+  "bodyPart": "body part or null",
+  "targetRole": "NURSE",
+  "urgency": "NORMAL | HIGH | EMERGENCY",
+  "missingFields": []
+}
+Do not claim the message has already been saved.
+"""
+
+NURSE_CALL_SLOT_PROMPT = """
+Extract only nurse-call slots.
+Return only one JSON object:
+{
+  "callReason": "reason for nurse call",
+  "urgency": "HIGH | EMERGENCY",
+  "missingFields": []
+}
+Do not claim the nurse has already been called.
+"""
+
+SYSTEM_CONTROL_SLOT_PROMPT = """
+Extract only system-control slots.
+Return only one JSON object:
+{
+  "systemCommand": "EMERGENCY_STOP",
+  "urgency": "EMERGENCY",
+  "missingFields": []
+}
+Only use EMERGENCY_STOP for explicit stop/cancel/emergency-stop commands.
+"""
+
+RETURN_HOME_SLOT_PROMPT = """
+Extract only robot return-home slots.
+Return only one JSON object:
+{
+  "systemCommand": "RETURN_HOME",
+  "urgency": "NORMAL",
+  "missingFields": []
+}
+"""
+
 ROUTER_PROMPT = """
 You are the lightweight Router for a hospital care planning Agent.
 Return only one JSON object matching this schema:

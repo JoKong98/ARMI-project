@@ -158,21 +158,15 @@ def test_small_talk_requests_do_not_create_actions(utterance: str) -> None:
 
 
 @pytest.mark.parametrize(
-    ("utterance", "expected_task_type", "expected_intent"),
+    "utterance",
     [
-        (
-            "오른쪽 팔이 불편한데 기록해줘",
-            TaskType.STAFF_MESSAGE.value,
-            Intent.SAVE_STAFF_MESSAGE.value,
-        ),
-        ("휴대폰 좀 줘", TaskType.ROBOT_ACTION.value, Intent.DELIVER_OBJECT.value),
-        ("노트북 가져다줘", TaskType.FALLBACK.value, Intent.UNKNOWN.value),
+        "오른쪽 팔이 불편한데 기록해줘",
+        "휴대폰 좀 줘",
+        "노트북 가져다줘",
     ],
 )
-def test_keyword_route_override_beats_high_confidence_llm_misclassification(
+def test_router_remains_llm_first_for_high_confidence_classification(
     utterance: str,
-    expected_task_type: str,
-    expected_intent: str,
 ) -> None:
     graph = compile_graph(
         AgentDependencies(
@@ -186,11 +180,14 @@ def test_keyword_route_override_beats_high_confidence_llm_misclassification(
     state = graph.invoke(initial_agent_state(_request(utterance)))
     response = response_from_state(state).model_dump(by_alias=True)["data"]
 
-    assert response["taskType"] == expected_task_type
-    assert response["intent"] == expected_intent
+    assert response["taskType"] == TaskType.NURSE_CALL.value
+    assert response["intent"] == Intent.CALL_NURSE.value
     assert response["loopMeta"]["fastPathUsed"] is False
-    if utterance in {"휴대폰 좀 줘", "노트북 가져다줘"}:
-        assert "GET_OBJECT_POLICY" in response["loopMeta"]["usedTools"]
+    assert "GET_OBJECT_POLICY" not in response["loopMeta"]["usedTools"]
+    assert [item["schemaName"] for item in response["loopMeta"]["llmTrace"][:2]] == [
+        "router",
+        "nurse_call_slots",
+    ]
 
 
 def test_payload_build_does_not_override_router_intent() -> None:
@@ -397,6 +394,21 @@ class AlwaysNurseCallLLM:
         schema_name: str | None = None,
     ) -> dict[str, Any]:
         del messages
+        if schema_name == "router":
+            return {
+                "problemDefinition": "LLM이 높은 confidence로 간호사 호출로 분류했다.",
+                "taskType": TaskType.NURSE_CALL.value,
+                "intent": Intent.CALL_NURSE.value,
+                "intentConfidence": 1.0,
+                "needsContext": False,
+                "reason": "test LLM-first classification",
+            }
+        if schema_name == "nurse_call_slots":
+            return {
+                "callReason": "LLM classified nurse call",
+                "urgency": "HIGH",
+                "missingFields": [],
+            }
         if schema_name == "reflection":
             return {"isProblemSolved": True, "shouldRetry": False}
         return {}

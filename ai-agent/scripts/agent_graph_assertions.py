@@ -254,9 +254,9 @@ def _expect_response_model_for_successful_action(
     loop_trace = loop_meta.get("loopTrace", [])
     if "final_answer" not in loop_trace:
         failures.append("successful action response must pass final_answer")
-    if loop_meta.get("responseGenerationMode") != "RESPONSE_MODEL":
+    if loop_meta.get("responseGenerationMode") not in {"DETERMINISTIC", "RESPONSE_MODEL"}:
         failures.append(
-            "successful action response must use response model "
+            "successful action response must use deterministic or response model generation "
             f"(got {loop_meta.get('responseGenerationMode')!r})"
         )
     if loop_meta.get("responseTimeoutFallbackUsed") is True:

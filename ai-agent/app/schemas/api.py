@@ -70,6 +70,7 @@ class LoopMeta(CamelModel):
     final_reason: FinalReason
     elapsed_ms: int
     loop_trace: list[str] = Field(default_factory=list)
+    llm_trace: list[dict[str, Any]] = Field(default_factory=list)
     latency: dict[str, Any] = Field(default_factory=dict)
     llm_call_count: int = 0
     runtime_tool_call_count: int = 0
@@ -177,6 +178,7 @@ def response_from_state(state: dict[str, Any]) -> AgentPlanResponse:
                 "final_reason": _final_reason_from_state(state),
                 "elapsed_ms": state.get("elapsed_ms", 0),
                 "loop_trace": state.get("loop_trace", []),
+                "llm_trace": state.get("llm_trace", []),
                 "latency": state.get("latency", {}),
                 "llm_call_count": state.get("llm_call_count", 0),
                 "runtime_tool_call_count": state.get("runtime_tool_call_count", 0),
