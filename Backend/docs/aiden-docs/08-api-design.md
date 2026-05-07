@@ -535,8 +535,8 @@ domain / facade / service
 | `MISSION_FAILED` | `/topic/tablets/{tabletId}`, `/topic/missions/{missionId}` | O | O | 미연결 | 실패/하드웨어 오류 mapping 필요 |
 | `MISSION_CANCELED` | `/topic/tablets/{tabletId}`, `/topic/missions/{missionId}` | O | O | O | `MissionCancelFacade -> RealtimePublisher -> WebSocketRealtimePublisher` 경유 |
 | `SAFETY_STOP` | `/topic/missions/{missionId}` | O | O | 미연결 | Emergency Stop 발생 이벤트. active mission 중단 원인이 될 수 있음 |
-| `NURSE_CALL_CREATED` | `/topic/tablets/{tabletId}`, `/topic/staff/nurse-calls` | O | O | O | `NurseCallFacade -> RealtimePublisher -> WebSocketRealtimePublisher` 경유. |
-| `NURSE_CALL_STATUS_CHANGED` | `/topic/tablets/{tabletId}`, `/topic/staff/nurse-calls` | O | O | O | `StaffNurseCallFacade -> RealtimePublisher -> WebSocketRealtimePublisher` 경유. |
+| `NURSE_CALL_CREATED` | `/topic/tablets/{tabletId}`, `/topic/staff/nurse-calls` | O | O | O | `NurseCallFacade -> RealtimePublisher -> WebSocketRealtimePublisher` 경유. 의료진 채널에는 병상 정보 포함. |
+| `NURSE_CALL_STATUS_CHANGED` | `/topic/tablets/{tabletId}`, `/topic/staff/nurse-calls` | O | O | O | `StaffNurseCallFacade -> RealtimePublisher -> WebSocketRealtimePublisher` 경유. 의료진 채널에는 처리자 정보 포함. |
 | `INQUIRY_SAVED` | `/topic/tablets/{tabletId}` | O | O | O | `StaffMessageActionExecutor -> RealtimePublisher -> WebSocketRealtimePublisher` 경유 |
 | `INQUIRY_CREATED` | `/topic/staff/inquiries` | O | O | 미연결 | 의료진에게 신규 문의 생성 알림 |
 | `INQUIRY_STATUS_CHANGED` | `/topic/staff/inquiries` | O | O | 미연결 | 의료진 문의 상태 변경 |
@@ -766,5 +766,5 @@ gRPC 세부 책임과 resilience 기준은 `docs/aiden-docs/07-backend-architect
 - WebSocket topic 문자열을 Facade/Service에 직접 작성하지 않는다.
 - `WebSocketRealtimePublisher`에서 `SimpMessagingTemplate`을 직접 사용하지 않는다.
 - `MISSION_CANCELED`와 `SAFETY_STOP`을 같은 이벤트로 처리하지 않는다.
-�� `SimpMessagingTemplate`을 직접 사용하지 않는다.
+�� `SimpMessagingTemplate`을 직접 사용하지 않는다.
 - `MISSION_CANCELED`와 `SAFETY_STOP`을 같은 이벤트로 처리하지 않는다.
