@@ -111,6 +111,16 @@ public class TabletRequestFacade {
 			"USER",
 			chatMessage.getUserText()
 		));
+		publishRealtimeSafely(() -> realtimePublisher.publishSessionChatMessage(
+			tabletId,
+			session.getSessionId(),
+			chatMessage.getChatMessageId(),
+			"USER",
+			chatMessage.getUserText(),
+			null,
+			null,
+			chatMessage.getCreatedAt()
+		));
 
 		try {
 			validateAgentReady();
@@ -138,6 +148,16 @@ public class TabletRequestFacade {
 				"AI",
 				respondedMessage.getAiResponseText()
 			));
+			publishRealtimeSafely(() -> realtimePublisher.publishSessionChatMessage(
+				tabletId,
+				session.getSessionId(),
+				respondedMessage.getChatMessageId(),
+				"AI",
+				respondedMessage.getAiResponseText(),
+				data.intent().name(),
+				null,
+				respondedMessage.getRespondedAt()
+			));
 			if (Boolean.TRUE.equals(data.requiresConfirmation())) {
 				publishRealtimeSafely(() -> realtimePublisher.publishTabletConfirmationRequired(
 					tabletId,
@@ -146,6 +166,16 @@ public class TabletRequestFacade {
 					respondedMessage.getChatMessageId(),
 					data.confirmationQuestion(),
 					data.intent().name()
+				));
+				publishRealtimeSafely(() -> realtimePublisher.publishSessionConfirmationRequired(
+					tabletId,
+					session.getSessionId(),
+					"AI",
+					data.confirmationQuestion(),
+					data.intent().name(),
+					null,
+					true,
+					respondedMessage.getRespondedAt()
 				));
 			}
 			List<AgentPlanActionExecutionResult> actionResults = agentPlanActionService.execute(

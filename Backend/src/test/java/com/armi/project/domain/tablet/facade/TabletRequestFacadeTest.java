@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.inOrder;
@@ -177,9 +178,29 @@ class TabletRequestFacadeTest {
 		realtimeOrder.verify(realtimePublisher).publishTabletRequestReceived("TAB-05", 7001L, 3001L, "RECEIVED");
 		realtimeOrder.verify(realtimePublisher)
 			.publishTabletChatMessageCreated("TAB-05", 3001L, 11001L, "USER", "bring juice");
+		realtimeOrder.verify(realtimePublisher).publishSessionChatMessage(
+			eq("TAB-05"),
+			eq(3001L),
+			eq(11001L),
+			eq("USER"),
+			eq("bring juice"),
+			isNull(),
+			isNull(),
+			org.mockito.ArgumentMatchers.any()
+		);
 		realtimeOrder.verify(realtimePublisher).publishTabletAiResponse("TAB-05", 7001L, 3001L, "I will bring water.");
 		realtimeOrder.verify(realtimePublisher)
 			.publishTabletChatMessageCreated("TAB-05", 3001L, 11001L, "AI", "I will bring water.");
+		realtimeOrder.verify(realtimePublisher).publishSessionChatMessage(
+			eq("TAB-05"),
+			eq(3001L),
+			eq(11001L),
+			eq("AI"),
+			eq("I will bring water."),
+			eq(Intent.DELIVER_OBJECT.name()),
+			isNull(),
+			org.mockito.ArgumentMatchers.any()
+		);
 		realtimeOrder.verify(realtimePublisher).publishTabletMissionCreated(
 			"TAB-05",
 			5001L,
@@ -247,9 +268,29 @@ class TabletRequestFacadeTest {
 		realtimeOrder.verify(realtimePublisher).publishTabletRequestReceived("TAB-05", 7001L, 3001L, "RECEIVED");
 		realtimeOrder.verify(realtimePublisher)
 			.publishTabletChatMessageCreated("TAB-05", 3001L, 11001L, "USER", "물 좀 가져다줘");
+		realtimeOrder.verify(realtimePublisher).publishSessionChatMessage(
+			eq("TAB-05"),
+			eq(3001L),
+			eq(11001L),
+			eq("USER"),
+			eq("물 좀 가져다줘"),
+			isNull(),
+			isNull(),
+			org.mockito.ArgumentMatchers.any()
+		);
 		realtimeOrder.verify(realtimePublisher).publishTabletAiResponse("TAB-05", 7001L, 3001L, "어떤 음료를 원하시나요?");
 		realtimeOrder.verify(realtimePublisher)
 			.publishTabletChatMessageCreated("TAB-05", 3001L, 11001L, "AI", "어떤 음료를 원하시나요?");
+		realtimeOrder.verify(realtimePublisher).publishSessionChatMessage(
+			eq("TAB-05"),
+			eq(3001L),
+			eq(11001L),
+			eq("AI"),
+			eq("어떤 음료를 원하시나요?"),
+			eq(Intent.DELIVER_OBJECT.name()),
+			isNull(),
+			org.mockito.ArgumentMatchers.any()
+		);
 		realtimeOrder.verify(realtimePublisher).publishTabletConfirmationRequired(
 			"TAB-05",
 			7001L,
@@ -257,6 +298,16 @@ class TabletRequestFacadeTest {
 			11001L,
 			"어떤 음료를 원하시나요?",
 			Intent.DELIVER_OBJECT.name()
+		);
+		realtimeOrder.verify(realtimePublisher).publishSessionConfirmationRequired(
+			eq("TAB-05"),
+			eq(3001L),
+			eq("AI"),
+			eq("어떤 음료를 원하시나요?"),
+			eq(Intent.DELIVER_OBJECT.name()),
+			isNull(),
+			eq(true),
+			org.mockito.ArgumentMatchers.any()
 		);
 		verify(realtimePublisher, never()).publishTabletMissionCreated(any(), any(), any(), any(), any(), any(), any());
 	}
