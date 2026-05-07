@@ -46,6 +46,17 @@ class TabletSubscriptionChannelInterceptorTest {
 	}
 
 	@Test
+	@DisplayName("같은 tabletId nurse call topic 구독은 허용된다")
+	void subscribe_nurseCall_sameTabletId_allows() {
+		Message<byte[]> message = buildSubscribeMessage("/topic/tablets/TAB-001/nurse-calls/9001", authentication("TAB-001"));
+
+		Message<?> result = interceptor.preSend(message, channel);
+
+		StompHeaderAccessor accessor = MessageHeaderAccessor.getAccessor(result, StompHeaderAccessor.class);
+		assertThat(accessor.getDestination()).isEqualTo("/topic/tablets/TAB-001/nurse-calls/9001");
+	}
+
+	@Test
 	@DisplayName("다른 tabletId tablet topic 구독은 차단된다")
 	void subscribe_otherTabletId_throws() {
 		Message<byte[]> message = buildSubscribeMessage("/topic/tablets/TAB-002", authentication("TAB-001"));
@@ -56,9 +67,9 @@ class TabletSubscriptionChannelInterceptorTest {
 	}
 
 	@Test
-	@DisplayName("다른 tabletId session topic 구독은 차단된다")
-	void subscribe_session_otherTabletId_throws() {
-		Message<byte[]> message = buildSubscribeMessage("/topic/tablets/TAB-002/sessions/3001", authentication("TAB-001"));
+	@DisplayName("다른 tabletId nurse call topic 구독은 차단된다")
+	void subscribe_nurseCall_otherTabletId_throws() {
+		Message<byte[]> message = buildSubscribeMessage("/topic/tablets/TAB-002/nurse-calls/9001", authentication("TAB-001"));
 
 		assertThatThrownBy(() -> interceptor.preSend(message, channel))
 			.isInstanceOf(MessageDeliveryException.class)
