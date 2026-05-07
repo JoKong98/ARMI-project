@@ -284,7 +284,7 @@ class _ArmiConversationSheetState extends State<ArmiConversationSheet> {
                                           ),
                                           SizedBox(height: 4),
                                           Text(
-                                            'ARMI와 나눈 대화를 텍스트로 확인할 수 있어요.',
+                                            '필요할 때만 펼쳐서 대화를 확인하세요.',
                                             style: TextStyle(
                                               fontSize: 22,
                                               fontWeight: FontWeight.w600,
@@ -368,7 +368,7 @@ class _ArmiConversationSheetState extends State<ArmiConversationSheet> {
                                     padding:
                                         EdgeInsets.fromLTRB(18, 12, 18, 18),
                                     child: Text(
-                                      '대화를 시작하면 여기에서 텍스트로 확인할 수 있어요.',
+                                      'ARMI와 나눈 대화가 여기에 표시돼요.',
                                       style: TextStyle(
                                         fontSize: 26,
                                         fontWeight: FontWeight.w600,

@@ -170,7 +170,11 @@ class _PatientTesseractHomeScreenState
   _ConversationPanelState _conversationPanelState =
       _ConversationPanelState.collapsed;
   int _conversationCollapseRequestId = 0;
+  Timer? _conversationVoiceRestartTimer;
+  bool _isConversationVoiceLoopActive = false;
+  bool _shouldKeepListeningInConversation = false;
   final List<ArmiConversationMessage> _conversationMessages = [];
+  String? _lastSpokenAssistantMessageId;
 
   // ── Lifecycle ──────────────────────────────────────────────────────────────
   @override
@@ -186,6 +190,7 @@ class _PatientTesseractHomeScreenState
 
   @override
   void dispose() {
+    _conversationVoiceRestartTimer?.cancel();
     _hudController.dispose();
     _textController.dispose();
     _textFocusNode.dispose();
@@ -360,6 +365,12 @@ class _PatientTesseractHomeScreenState
               createdAt: _parseConversationCreatedAt(message.createdAt),
             ),
           )
+          .where(
+            (message) => _shouldShowConversationMessage(
+              isUser: message.isUser,
+              text: message.text,
+            ),
+          )
           .toList();
 
       if (!mounted) {
@@ -461,15 +472,9 @@ class _PatientTesseractHomeScreenState
     }
 
     if (!_isCancelableMissionStatus(_activeMissionStatus)) {
-      _appendConversationMessage(
-        isUser: false,
-        text: '이미 종료된 요청이거나 취소할 수 없는 상태예요.',
-      );
-      await _switchState(
-        avatarState: ArmiAvatarState.confused,
-        title: '요청을 취소하지 못했어요.',
-        subtitle: '이미 종료된 요청이거나 취소할 수 없는 상태예요.',
-      );
+      const notCancelableMessage = '이미 종료된 요청이거나 취소할 수 없는 상태예요.';
+      _appendConversationMessage(isUser: false, text: notCancelableMessage);
+      await _speakThenRestartConversationListening(notCancelableMessage);
       return;
     }
 
@@ -485,16 +490,6 @@ class _PatientTesseractHomeScreenState
         cancelReason: '환자가 요청을 취소함',
       );
 
-      _appendConversationMessage(
-        isUser: false,
-        text: '요청을 취소했어요.',
-      );
-      await _switchState(
-        avatarState: ArmiAvatarState.confirm,
-        title: '요청을 취소했어요.',
-        subtitle: '필요하면 다시 요청해 주세요.',
-      );
-
       if (mounted) {
         setState(() {
           _clearActiveMission();
@@ -502,6 +497,10 @@ class _PatientTesseractHomeScreenState
       } else {
         _clearActiveMission();
       }
+
+      const canceledMessage = '요청을 취소했어요. 또 필요한 게 있으면 말씀해 주세요.';
+      _appendConversationMessage(isUser: false, text: canceledMessage);
+      await _speakThenRestartConversationListening(canceledMessage);
     } catch (error, stackTrace) {
       debugPrint('[UI FLOW] mission cancel failed: $error');
       debugPrintStack(stackTrace: stackTrace);
@@ -513,15 +512,8 @@ class _PatientTesseractHomeScreenState
           ? '이미 종료된 요청이거나 취소할 수 없는 상태예요.'
           : '잠시 후 다시 시도해 주세요.';
 
-      _appendConversationMessage(
-        isUser: false,
-        text: subtitle,
-      );
-      await _switchState(
-        avatarState: ArmiAvatarState.confused,
-        title: '요청을 취소하지 못했어요.',
-        subtitle: subtitle,
-      );
+      _appendConversationMessage(isUser: false, text: subtitle);
+      await _speakThenRestartConversationListening(subtitle);
     } finally {
       if (mounted) {
         setState(() {
@@ -557,6 +549,9 @@ class _PatientTesseractHomeScreenState
 
   Future<void> _exitConversationMode({bool animated = true}) async {
     _textFocusNode.unfocus();
+    _conversationVoiceRestartTimer?.cancel();
+    _shouldKeepListeningInConversation = false;
+    await _voiceEngine.stop();
 
     if (mounted) {
       setState(() {
@@ -590,6 +585,7 @@ class _PatientTesseractHomeScreenState
   }
 
   Future<void> _handleVoiceRequestPressed() async {
+    _shouldKeepListeningInConversation = true;
     await _enterConversationMode();
 
     await _switchState(
@@ -606,6 +602,7 @@ class _PatientTesseractHomeScreenState
     String? wakeWordPromptTitle,
     String? wakeWordPromptSubtitle,
   }) async {
+    _shouldKeepListeningInConversation = true;
     await _enterConversationMode();
     await _startVoiceFlow(
       wakeWordPromptTitle: wakeWordPromptTitle ?? '네, 듣고 있어요.',
@@ -615,6 +612,8 @@ class _PatientTesseractHomeScreenState
   }
 
   Future<void> _handleDirectInputPressed() async {
+    _shouldKeepListeningInConversation = false;
+    _conversationVoiceRestartTimer?.cancel();
     await _enterConversationMode();
     await _openDirectInput();
   }
@@ -716,10 +715,14 @@ class _PatientTesseractHomeScreenState
   Future<void> _startVoiceFlow({
     String? wakeWordPromptTitle,
     String? wakeWordPromptSubtitle,
+    bool isFollowUp = false,
   }) async {
     if (_isBusy) return;
+    if (isFollowUp && _isConversationVoiceLoopActive) return;
     _isBusy = true;
+    _isConversationVoiceLoopActive = true;
     final shouldResumeWakeWord = _wakeWordEngine.isListening;
+    var sttFailed = false;
     try {
       if (_wakeWordEngine.isListening) {
         await _wakeWordEngine.stopListening();
@@ -728,8 +731,8 @@ class _PatientTesseractHomeScreenState
 
       await _switchState(
         avatarState: ArmiAvatarState.listening,
-        title: '듣고 있어요',
-        subtitle: '천천히 말씀해 주세요.',
+        title: wakeWordPromptTitle ?? '듣고 있어요',
+        subtitle: wakeWordPromptSubtitle ?? '천천히 말씀해 주세요.',
         panelMode: _PanelMode.voice,
       );
 
@@ -746,10 +749,10 @@ class _PatientTesseractHomeScreenState
       );
 
       if (recognizedText == null || recognizedText.trim().isEmpty) {
-        _appendConversationMessage(
-          isUser: false,
-          text: '잘 듣지 못했어요. 다시 한 번 말씀해 주세요.',
-        );
+        sttFailed = true;
+        const retryMessage = '잘 듣지 못했어요. 다시 한 번 말씀해 주세요.';
+        _appendConversationMessage(isUser: false, text: retryMessage);
+        await _speakAssistantMessage(retryMessage);
         await _switchState(
           avatarState: ArmiAvatarState.confused,
           title: '음성을 이해하지 못했어요.',
@@ -760,10 +763,7 @@ class _PatientTesseractHomeScreenState
       }
 
       debugPrint('[VOICE REQUEST] recognized=$recognizedText');
-      _appendConversationMessage(
-        isUser: true,
-        text: recognizedText.trim(),
-      );
+      _appendConversationMessage(isUser: true, text: recognizedText.trim());
       await _handleRequestFlow(
         inputType: 'VOICE',
         utterance: recognizedText.trim(),
@@ -772,11 +772,142 @@ class _PatientTesseractHomeScreenState
         thinkingSubtitle: '요청을 전달하고 있어요.',
       );
     } finally {
+      _isConversationVoiceLoopActive = false;
       _isBusy = false;
       if (mounted && shouldResumeWakeWord) {
         await _startWakeWordListening();
       }
+      // STT 실패 후 대화 루프 유지 중이면 일정 시간 뒤 재시작
+      if (sttFailed &&
+          mounted &&
+          _isConversationMode &&
+          _shouldKeepListeningInConversation &&
+          _panelMode != _PanelMode.directInput) {
+        _scheduleConversationVoiceRestart(
+          delay: const Duration(milliseconds: 500),
+        );
+      }
     }
+  }
+
+  /// TTS 전용 — 대화 목록 append 없이 음성으로만 읽어준다.
+  ///
+  /// append가 필요한 호출부에서는 이 메서드를 호출하기 전에
+  /// [_appendConversationMessage]를 직접 호출해야 한다.
+  Future<void> _speakAssistantMessage(String text) async {
+    if (!mounted || !_isConversationMode) return;
+    try {
+      await _setAvatarState(ArmiAvatarState.speaking);
+      await _voiceEngine.speak(text);
+    } catch (error) {
+      debugPrint('[ARMI TTS] speak failed: $error');
+    } finally {
+      if (mounted && _isConversationMode && _panelMode != _PanelMode.directInput) {
+        await _setAvatarState(ArmiAvatarState.idle);
+      }
+    }
+  }
+
+  /// TTS 완료 후 STT 재시작을 예약한다.
+  ///
+  /// 직접입력 모드이거나, 루프 플래그가 꺼져 있거나, 대화 모드를 벗어나면 재시작하지 않는다.
+  Future<void> _speakThenRestartConversationListening(
+    String message, {
+    Duration restartDelay = const Duration(milliseconds: 700),
+  }) async {
+    if (!mounted || !_isConversationMode) return;
+    await _speakAssistantMessage(message);
+    if (!mounted || !_isConversationMode) return;
+    if (!_shouldKeepListeningInConversation) return;
+    if (_panelMode == _PanelMode.directInput) return;
+    _scheduleConversationVoiceRestart(delay: restartDelay);
+  }
+
+  /// [delay] 후에 후속 STT를 시작하도록 예약한다.
+  void _scheduleConversationVoiceRestart({
+    Duration delay = const Duration(milliseconds: 700),
+  }) {
+    _conversationVoiceRestartTimer?.cancel();
+    if (!mounted) return;
+    if (!_isConversationMode) return;
+    if (!_shouldKeepListeningInConversation) return;
+    if (_panelMode == _PanelMode.directInput) return;
+    _conversationVoiceRestartTimer = Timer(delay, () {
+      if (!mounted) return;
+      if (!_isConversationMode) return;
+      if (!_shouldKeepListeningInConversation) return;
+      if (_isConversationVoiceLoopActive || _isBusy) return;
+      if (_panelMode == _PanelMode.directInput) return;
+      unawaited(_startVoiceFlow(isFollowUp: true));
+    });
+  }
+
+  // ── 대화창 필터 & 서버 메시지 기반 TTS ─────────────────────────────────────
+
+  /// 상태 안내 시스템 문구인지 판별한다.
+  ///
+  /// 해당 문구는 대화창과 TTS에서 제외되고 상태 패널/아바타에만 표시된다.
+  bool _isSystemStatusText(String text) {
+    final trimmed = text.trim();
+    return trimmed == '요청을 접수했어요. 처리 상태를 확인하고 있어요.' ||
+        trimmed == '요청이 완료됐어요. 또 필요한 게 있으면 말씀해 주세요.' ||
+        trimmed == '요청을 처리하고 있어요.' ||
+        trimmed == '잠시만 기다려 주세요.';
+  }
+
+  /// 대화창에 표시해야 할 메시지인지 판별한다.
+  bool _shouldShowConversationMessage({
+    required bool isUser,
+    required String text,
+  }) {
+    if (text.trim().isEmpty) return false;
+    if (isUser) return true;
+    return !_isSystemStatusText(text);
+  }
+
+  /// 현재 [_conversationMessages]에서 가장 최근 assistant 메시지를 반환한다.
+  ArmiConversationMessage? _latestAssistantMessage() {
+    for (final message in _conversationMessages.reversed) {
+      if (!message.isUser) return message;
+    }
+    return null;
+  }
+
+  /// 서버에서 session messages를 강제 갱신한 뒤 최신 assistant 메시지를 반환한다.
+  Future<ArmiConversationMessage?> _refreshAndGetLatestAssistantMessage() async {
+    await _loadSessionMessagesIfNeeded(force: true);
+    if (!mounted) return null;
+    return _latestAssistantMessage();
+  }
+
+  /// [message]를 TTS로 읽어도 되는지 판별한다.
+  bool _shouldSpeakAssistantMessage(ArmiConversationMessage? message) {
+    if (message == null) return false;
+    if (message.isUser) return false;
+    if (message.id == _lastSpokenAssistantMessageId) return false;
+    final text = message.text.trim();
+    if (text.isEmpty) return false;
+    if (_isSystemStatusText(text)) return false;
+    return true;
+  }
+
+  /// 서버 session messages를 갱신한 뒤 최신 assistant 메시지를 TTS로 읽고
+  /// 대화 루프를 재시작한다.
+  ///
+  /// 읽을 메시지가 없거나 이미 읽은 메시지면 바로 루프만 재시작한다.
+  Future<void> _speakLatestAssistantMessageThenRestart({
+    Duration restartDelay = const Duration(milliseconds: 700),
+  }) async {
+    final message = await _refreshAndGetLatestAssistantMessage();
+    if (!_shouldSpeakAssistantMessage(message)) {
+      _scheduleConversationVoiceRestart(delay: restartDelay);
+      return;
+    }
+    _lastSpokenAssistantMessageId = message!.id;
+    await _speakThenRestartConversationListening(
+      message.text,
+      restartDelay: restartDelay,
+    );
   }
 
   Future<void> _openAction(_QuickAction action) async {
@@ -967,11 +1098,6 @@ class _PatientTesseractHomeScreenState
       unawaited(_loadSessionMessagesIfNeeded(force: true));
 
       debugPrint('[UI FLOW] request created only, not completed');
-      _appendConversationMessage(
-        isUser: false,
-        text: '요청을 접수했어요. 처리 상태를 확인하고 있어요.',
-      );
-
       await _switchState(
         avatarState: ArmiAvatarState.confirm,
         title: '요청을 접수했어요.',
@@ -997,30 +1123,26 @@ class _PatientTesseractHomeScreenState
           _clearActiveMission();
         }
         debugPrint('[UI FLOW] completed status confirmed');
-        _appendConversationMessage(
-          isUser: false,
-          text: '요청이 완료됐어요.',
-        );
         await _switchState(
-          avatarState: ArmiAvatarState.confirm,
-          title: '요청이 완료됐어요.',
-          subtitle: '도움이 되었길 바라요.',
+          avatarState: ArmiAvatarState.idle,
+          title: '대화할 준비가 됐어요.',
+          subtitle: '필요한 게 있으면 이어서 말씀해 주세요.',
+          panelMode: _PanelMode.voice,
+        );
+        await _speakLatestAssistantMessageThenRestart(
+          restartDelay: const Duration(milliseconds: 700),
         );
         return;
       }
 
       if (_isFailedStatus(status.requestStatus)) {
         debugPrint('[UI FLOW] failed status confirmed');
+        const failedMessage = '요청을 처리하지 못했어요. 다시 한 번 말씀해 주세요.';
         await _autoCancelCurrentRequestAfterFailure(
-          userMessage: '요청을 처리하지 못했어요. 다시 한 번 요청해 주세요.',
+          userMessage: failedMessage,
           tryCancelMission: false,
         );
-        await _switchState(
-          avatarState: ArmiAvatarState.confused,
-          title: '요청을 처리하지 못했어요.',
-          subtitle: '다시 한 번 요청해 주세요.',
-          panelMode: _PanelMode.actions,
-        );
+        await _speakThenRestartConversationListening(failedMessage);
         return;
       }
 
@@ -1055,14 +1177,14 @@ class _PatientTesseractHomeScreenState
             _clearActiveMission();
           }
           debugPrint('[UI FLOW] completed status confirmed');
-          _appendConversationMessage(
-            isUser: false,
-            text: '요청이 완료됐어요.',
-          );
           await _switchState(
-            avatarState: ArmiAvatarState.confirm,
-            title: '요청이 완료됐어요.',
-            subtitle: '도움이 되었길 바라요.',
+            avatarState: ArmiAvatarState.idle,
+            title: '대화할 준비가 됐어요.',
+            subtitle: '필요한 게 있으면 이어서 말씀해 주세요.',
+            panelMode: _PanelMode.voice,
+          );
+          await _speakLatestAssistantMessageThenRestart(
+            restartDelay: const Duration(milliseconds: 700),
           );
           return;
         }
@@ -1070,15 +1192,11 @@ class _PatientTesseractHomeScreenState
         if (_isFailedStatus(mission.missionStatus) ||
             _isFailedStatus(mission.taskStatus)) {
           debugPrint('[UI FLOW] failed status confirmed');
+          const failedMessage = '요청을 처리하지 못했어요. 다시 한 번 말씀해 주세요.';
           await _autoCancelCurrentRequestAfterFailure(
-            userMessage: '요청을 처리하지 못했어요. 다시 한 번 요청해 주세요.',
+            userMessage: failedMessage,
           );
-          await _switchState(
-            avatarState: ArmiAvatarState.confused,
-            title: '요청을 처리하지 못했어요.',
-            subtitle: '다시 한 번 요청해 주세요.',
-            panelMode: _PanelMode.actions,
-          );
+          await _speakThenRestartConversationListening(failedMessage);
           return;
         }
 
@@ -1095,6 +1213,7 @@ class _PatientTesseractHomeScreenState
           title: '요청을 처리하고 있어요.',
           subtitle: _missionDisplayMessage(mission, action: action),
         );
+        _scheduleConversationVoiceRestart();
         return;
       }
 
@@ -1109,33 +1228,25 @@ class _PatientTesseractHomeScreenState
         title: '요청을 처리하고 있어요.',
         subtitle: '잠시만 기다려 주세요.',
       );
+      _scheduleConversationVoiceRestart();
     } catch (error, stackTrace) {
       debugPrint('[UI FLOW] request failed: $error');
       debugPrintStack(stackTrace: stackTrace);
 
       if (_isAgentUnavailable(error)) {
         debugPrint('[UI FLOW] agent unavailable, auto cancel current flow');
+        const unavailableMessage =
+            '요청 처리 서버가 아직 준비되지 않았어요. 잠시 후 다시 시도해 주세요.';
         await _autoCancelCurrentRequestAfterFailure(
-          userMessage: '요청 처리 서버가 아직 준비되지 않았어요. 잠시 후 다시 시도해 주세요.',
+          userMessage: unavailableMessage,
         );
-        await _switchState(
-          avatarState: ArmiAvatarState.confused,
-          title: '요청 처리 서버가 아직 준비되지 않았어요.',
-          subtitle: '잠시 후 다시 시도해 주세요.',
-          panelMode: _PanelMode.actions,
-        );
+        await _speakThenRestartConversationListening(unavailableMessage);
         return;
       }
 
-      await _autoCancelCurrentRequestAfterFailure(
-        userMessage: '요청을 처리하지 못했어요. 다시 한 번 요청해 주세요.',
-      );
-      await _switchState(
-        avatarState: ArmiAvatarState.confused,
-        title: '요청을 처리하지 못했어요.',
-        subtitle: '다시 한 번 요청해 주세요.',
-        panelMode: _PanelMode.actions,
-      );
+      const failedMessage = '요청을 처리하지 못했어요. 다시 한 번 말씀해 주세요.';
+      await _autoCancelCurrentRequestAfterFailure(userMessage: failedMessage);
+      await _speakThenRestartConversationListening(failedMessage);
     }
   }
 
