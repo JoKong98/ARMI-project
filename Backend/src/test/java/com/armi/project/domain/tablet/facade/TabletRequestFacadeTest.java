@@ -549,7 +549,11 @@ class TabletRequestFacadeTest {
 				null,
 				null,
 				0,
-				0L
+				0L,
+				null,
+				null,
+				null,
+				null
 			)));
 
 		EmergencyStopResponse response = facade.emergencyStop("TAB-05", createPrincipal("TAB-05"));

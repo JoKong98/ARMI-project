@@ -3,6 +3,7 @@ package com.armi.project.controlpc.dto;
 public record ControlPcTaskEvent(
 	Long missionId,
 	String robotId,
+	String taskType,
 	String taskStatus,
 	String currentStep,
 	Integer progressPercent,
@@ -10,6 +11,11 @@ public record ControlPcTaskEvent(
 	String errorCode,
 	String failReason,
 	String result,
-	Integer retryCount
+	Integer retryCount,
+	Long timestampUnixMs,
+	String selectedLabel,
+	Float selectedScore,
+	PointCommand selectedPosition,
+	String snapshotPath
 ) {
 }

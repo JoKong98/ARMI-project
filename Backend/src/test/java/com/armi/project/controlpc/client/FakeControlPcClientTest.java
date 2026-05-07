@@ -38,7 +38,9 @@ class FakeControlPcClientTest {
 			null,
 			true,
 			0,
-			true
+			true,
+			null,
+			null
 		);
 
 		ControlSubmitResult result = fakeControlPcClient.submitTask(command);

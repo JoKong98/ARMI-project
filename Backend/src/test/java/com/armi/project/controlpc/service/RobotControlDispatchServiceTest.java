@@ -752,7 +752,11 @@ class RobotControlDispatchServiceTest {
 			null,
 			null,
 			0,
-			0L
+			0L,
+			null,
+			null,
+			null,
+			null
 		);
 	}
 
@@ -768,7 +772,11 @@ class RobotControlDispatchServiceTest {
 			null,
 			null,
 			0,
-			0L
+			0L,
+			null,
+			null,
+			null,
+			null
 		);
 	}
 }

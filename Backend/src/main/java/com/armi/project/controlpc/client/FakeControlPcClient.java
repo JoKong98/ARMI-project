@@ -35,7 +35,11 @@ public class FakeControlPcClient implements ControlPcClient {
 			null,
 			null,
 			0,
-			0L
+			0L,
+			null,
+			null,
+			null,
+			null
 		);
 	}
 
@@ -53,7 +57,11 @@ public class FakeControlPcClient implements ControlPcClient {
 			null,
 			null,
 			0,
-			0L
+			0L,
+			null,
+			null,
+			null,
+			null
 		);
 	}
 }

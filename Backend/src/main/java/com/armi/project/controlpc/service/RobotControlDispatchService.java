@@ -231,7 +231,11 @@ public class RobotControlDispatchService {
 			null,
 			null,
 			0,
-			0L
+			0L,
+			null,
+			null,
+			null,
+			null
 		);
 	}
 
@@ -334,7 +338,9 @@ public class RobotControlDispatchService {
 			null,
 			null,
 			0,
-			true
+			true,
+			null,
+			null
 		);
 	}
 
@@ -344,6 +350,9 @@ public class RobotControlDispatchService {
 		}
 		if (intent == Intent.RETURN_HOME) {
 			return ControlTaskType.RETURN_HOME;
+		}
+		if (intent == Intent.EMERGENCY_STOP) {
+			return ControlTaskType.EMERGENCY_STOP;
 		}
 		throw new IllegalArgumentException("지원하지 않는 로봇 작업 intent입니다: " + intent);
 	}

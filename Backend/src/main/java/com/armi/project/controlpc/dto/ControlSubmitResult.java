@@ -11,6 +11,10 @@ public record ControlSubmitResult(
 	PointCommand selectedPosition,
 	String snapshotPath,
 	Integer retryCount,
-	Long executionTimeMs
+	Long executionTimeMs,
+	String selectedGraspType,
+	Float selectedGraspQuality,
+	String selectedGraspSource,
+	String planMode
 ) {
 }

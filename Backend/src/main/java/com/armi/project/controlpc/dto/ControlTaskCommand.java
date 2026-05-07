@@ -8,6 +8,8 @@ public record ControlTaskCommand(
 	PointCommand deliveryPosition,
 	Boolean deliveryZIsSurface,
 	Integer maxRetries,
-	Boolean execute
+	Boolean execute,
+	Integer timeoutSec,
+	String planMode
 ) {
 }
