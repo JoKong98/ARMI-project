@@ -9,8 +9,11 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import com.armi.project.common.runtime.model.MissionRuntimeState;
+import com.armi.project.common.runtime.model.RobotRuntimeStatus;
 import com.armi.project.common.runtime.model.UpdateMissionRuntimeStateCommand;
+import com.armi.project.common.runtime.model.UpdateRobotRuntimeStateCommand;
 import com.armi.project.common.runtime.store.MissionRuntimeStateStore;
+import com.armi.project.common.runtime.store.RobotRuntimeStateStore;
 import com.armi.project.common.websocket.publisher.MissionWebSocketPublisher;
 import com.armi.project.controlpc.dto.ControlPcTaskEvent;
 import com.armi.project.controlpc.dto.ControlRequestMapEntry;
@@ -39,6 +42,7 @@ public class ControlPcTaskEventProcessor {
 
 	private final ObjectProvider<ControlRequestMapStore> controlRequestMapStoreProvider;
 	private final ObjectProvider<MissionRuntimeStateStore> missionRuntimeStateStoreProvider;
+	private final ObjectProvider<RobotRuntimeStateStore> robotRuntimeStateStoreProvider;
 	private final ObjectProvider<RobotActionLogRepository> robotActionLogRepositoryProvider;
 	private final ControlPcMissionWebSocketMapper webSocketMapper;
 	private final MissionWebSocketPublisher missionWebSocketPublisher;
@@ -60,6 +64,7 @@ public class ControlPcTaskEventProcessor {
 		if (isFinalEvent(event)) {
 			updateFinalActionLog(event);
 			updateMissionStatusInDb(event, missionId);
+			updateRobotRuntimeState(event, missionId, mapEntry);
 		}
 	}
 
@@ -174,6 +179,33 @@ public class ControlPcTaskEventProcessor {
 		}
 	}
 
+	private void updateRobotRuntimeState(ControlPcTaskEvent event, Long missionId, ControlRequestMapEntry mapEntry) {
+		try {
+			RobotRuntimeStateStore store = robotRuntimeStateStoreProvider.getIfAvailable();
+			if (store == null) {
+				return;
+			}
+			String robotId = valueFrom(event.robotId(), mapEntry != null ? mapEntry.robotId() : null);
+			if (!StringUtils.hasText(robotId)) {
+				return;
+			}
+			store.update(new UpdateRobotRuntimeStateCommand(
+				robotId,
+				toRobotRuntimeStatus(event.taskStatus()),
+				toCurrentMissionId(event.taskStatus(), missionId),
+				toTaskStatus(event.taskStatus()),
+				event.errorCode(),
+				OffsetDateTime.now()
+			));
+		} catch (RuntimeException e) {
+			log.warn("Robot runtime 상태 갱신 실패: missionId={}, controlRequestId={}",
+				missionId,
+				event.controlRequestId(),
+				e
+			);
+		}
+	}
+
 	private boolean isFinalEvent(ControlPcTaskEvent event) {
 		if (!StringUtils.hasText(event.taskStatus())) {
 			return false;
@@ -212,6 +244,30 @@ public class ControlPcTaskEventProcessor {
 			return RobotActionResult.SUCCESS;
 		}
 		return RobotActionResult.FAIL;
+	}
+
+	private RobotRuntimeStatus toRobotRuntimeStatus(String taskStatus) {
+		if (!StringUtils.hasText(taskStatus)) {
+			return RobotRuntimeStatus.UNKNOWN;
+		}
+		String normalizedStatus = taskStatus.toUpperCase();
+		if (COMPLETED_STATUSES.contains(normalizedStatus)) {
+			return RobotRuntimeStatus.IDLE;
+		}
+		if (SAFETY_STOP_STATUSES.contains(normalizedStatus) || "CANCELED".equals(normalizedStatus)) {
+			return RobotRuntimeStatus.STOPPED;
+		}
+		if (FAILED_STATUSES.contains(normalizedStatus)) {
+			return RobotRuntimeStatus.ERROR;
+		}
+		return RobotRuntimeStatus.UNKNOWN;
+	}
+
+	private Long toCurrentMissionId(String taskStatus, Long missionId) {
+		if (COMPLETED_STATUSES.contains(taskStatus != null ? taskStatus.toUpperCase() : "")) {
+			return null;
+		}
+		return missionId;
 	}
 
 	private RobotErrorCode toErrorCode(String errorCode) {
