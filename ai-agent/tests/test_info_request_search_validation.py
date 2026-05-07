@@ -220,6 +220,123 @@ def test_service_complaint_small_talk_response_is_not_playful() -> None:
     assert "다시 확인" in data["responseText"]
 
 
+def test_staff_message_request_beats_info_request_and_skips_web_search() -> None:
+    state = _invoke_state(
+        "나 멜론 먹어도 되나? 의사선생님께 물어보고 싶은데",
+        reasoning_client=MockLLMClient(),
+        web_search_client=StaticSearchClient(
+            {
+                "success": True,
+                "provider": "unused",
+                "query": "",
+                "answer": "unused",
+                "results": [],
+                "error": None,
+            }
+        ),
+    )
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert data["taskType"] == "STAFF_MESSAGE"
+    assert data["intent"] == "SAVE_STAFF_MESSAGE"
+    assert "WEB_SEARCH" not in data["loopMeta"]["usedTools"]
+    assert data["payload"]["staffPayload"] is not None
+    assert data["payload"]["staffPayload"]["targetRole"] == "DOCTOR"
+
+
+def test_personal_medical_question_routes_to_staff_message_without_web_search() -> None:
+    state = _invoke_state(
+        "나 언제 퇴원할 수 있어?",
+        reasoning_client=MockLLMClient(),
+        web_search_client=StaticSearchClient(
+            {
+                "success": True,
+                "provider": "unused",
+                "query": "",
+                "answer": "unused",
+                "results": [],
+                "error": None,
+            }
+        ),
+    )
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert data["intent"] == "SAVE_STAFF_MESSAGE"
+    assert "WEB_SEARCH" not in data["loopMeta"]["usedTools"]
+    assert any(keyword in data["responseText"] for keyword in ("의료진", "의사", "확인"))
+
+
+def test_finance_quote_query_keeps_symbol_and_rejects_missing_price() -> None:
+    state = _invoke_state(
+        "오늘 삼성전자 주식 얼마야?",
+        reasoning_client=MockLLMClient(),
+        web_search_client=StaticSearchClient(
+            {
+                "success": True,
+                "provider": "test",
+                "query": "오늘 삼성전자 주식 얼마야?",
+                "answer": "삼성전자 관련 최신 뉴스입니다.",
+                "results": [{"title": "삼성전자 뉴스", "snippet": "삼성전자 관련 최신 뉴스입니다."}],
+                "error": None,
+            }
+        ),
+    )
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert data["intent"] == "INFO_REQUEST"
+    assert state["entities"]["info_kind"] == "FINANCE_QUOTE"
+    assert "삼성전자" in state["search_payload"]["query"]
+    assert any(keyword in state["search_payload"]["query"] for keyword in ("주가", "현재가"))
+    assert data["agentState"] == "FALLBACK"
+
+
+def test_nurse_call_response_reflects_pain_urgency() -> None:
+    state = _invoke_state(
+        "위가 너무너무 아파 간호사 좀 불러줘",
+        reasoning_client=MockLLMClient(),
+        web_search_client=StaticSearchClient(
+            {
+                "success": False,
+                "provider": "unused",
+                "query": "",
+                "answer": None,
+                "results": [],
+                "error": "unused",
+            }
+        ),
+    )
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert data["intent"] == "CALL_NURSE"
+    assert any(keyword in data["responseText"] for keyword in ("아프", "통증", "불편"))
+    assert "간호사" in data["responseText"]
+
+
+def test_delivery_responses_reflect_target_object() -> None:
+    phone = response_from_state(
+        _invoke_state(
+            "휴대폰 가져다줘",
+            reasoning_client=MockLLMClient(),
+            web_search_client=StaticSearchClient(
+                {"success": False, "provider": "unused", "query": "", "answer": None, "results": [], "error": "unused"}
+            ),
+        )
+    ).model_dump(by_alias=True)["data"]["responseText"]
+    water = response_from_state(
+        _invoke_state(
+            "물 가져다줘",
+            reasoning_client=MockLLMClient(),
+            web_search_client=StaticSearchClient(
+                {"success": False, "provider": "unused", "query": "", "answer": None, "results": [], "error": "unused"}
+            ),
+        )
+    ).model_dump(by_alias=True)["data"]["responseText"]
+
+    assert "휴대폰" in phone
+    assert any(keyword in water for keyword in ("물", "생수"))
+    assert phone != water
+
+
 def _invoke_state(
     utterance: str,
     *,

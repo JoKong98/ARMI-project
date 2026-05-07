@@ -111,6 +111,31 @@ COMPLAINT_KEYWORDS = (
     "답변 퀄리티",
     "답변 품질",
 )
+STAFF_TARGET_KEYWORDS = ("의사", "의사선생님", "담당의", "주치의", "간호사", "의료진", "회진")
+STAFF_RELAY_KEYWORDS = (
+    "물어봐줘",
+    "물어보고 싶",
+    "전달해줘",
+    "전해줘",
+    "기록해줘",
+    "메모해줘",
+    "남겨줘",
+    "회진 때 물어",
+)
+PERSONAL_MEDICAL_KEYWORDS = (
+    "퇴원",
+    "수술 후",
+    "수술하고",
+    "먹어도 돼",
+    "먹어도 되나",
+    "먹어도 될까",
+    "복용해도",
+    "처방",
+    "검사 결과",
+    "담당의",
+)
+PERSONAL_PRONOUNS = ("나 ", "나는", "나도", "내 ", "내가", "저 ", "저는", "제가", "제 ")
+FINANCE_QUOTE_KEYWORDS = ("주식", "주가", "현재가", "종가", "시세", "stock", "ticker")
 CONTEXT_REFERENCE_KEYWORDS = (
     "그거",
     "저거",
@@ -179,11 +204,30 @@ def route_override_for_text(
             reason="keyword:nurse_call",
         )
 
+    if requires_staff_message_routing(normalized):
+        return RouteDecision(
+            task_type=TaskType.STAFF_MESSAGE.value,
+            intent=Intent.SAVE_STAFF_MESSAGE.value,
+            entities={
+                **base_entities,
+                "message": text,
+                "target_role": extract_staff_target_role(normalized),
+                "message_type": "PATIENT_QUESTION",
+            },
+            problem_definition="환자가 의료진에게 전달하거나 확인받고 싶은 내용을 남기려 한다.",
+            required_outcome="Spring용 staff message payload를 생성한다.",
+            reason="keyword:staff_message_priority",
+        )
+
     if is_staff_message_text(normalized):
         return RouteDecision(
             task_type=TaskType.STAFF_MESSAGE.value,
             intent=Intent.SAVE_STAFF_MESSAGE.value,
-            entities={**base_entities, "message": text},
+            entities={
+                **base_entities,
+                "message": text,
+                "target_role": extract_staff_target_role(normalized),
+            },
             problem_definition="환자가 의료진에게 전달할 내용을 기록해달라고 요청했다.",
             required_outcome="Spring이 staff message를 저장할 수 있는 payload 생성",
             reason="keyword:staff_message",
@@ -210,10 +254,19 @@ def route_override_for_text(
         elif is_current_date_request(normalized):
             info_kind = "CURRENT_DATE"
             required_outcome = "요청 시각 또는 서버 현재 시각을 바탕으로 오늘 날짜 응답 생성"
+        if is_finance_quote_request(normalized):
+            info_kind = "FINANCE_QUOTE"
+            required_outcome = "검색 결과에서 종목과 현재가를 함께 확인하고, 확인되지 않으면 가격을 추정하지 않는다."
         return RouteDecision(
             task_type=TaskType.INFO_REQUEST.value,
             intent=Intent.INFO_REQUEST.value,
-            entities={**base_entities, "query": text, "info_kind": info_kind},
+            entities={
+                **base_entities,
+                "query": text,
+                "info_kind": info_kind,
+                "finance_symbol": extract_finance_symbol(normalized) if info_kind == "FINANCE_QUOTE" else None,
+                "finance_metric": "CURRENT_PRICE" if info_kind == "FINANCE_QUOTE" else None,
+            },
             problem_definition="환자가 정보성 답변을 요청했다.",
             required_outcome=required_outcome,
             reason="keyword:info_request",
@@ -293,8 +346,8 @@ def is_nurse_call_text(text: str) -> bool:
 
 def is_staff_message_text(text: str) -> bool:
     normalized = normalize_text(text)
-    if is_info_request_text(normalized):
-        return False
+    if requires_staff_message_routing(normalized):
+        return True
     if not any(keyword in normalized for keyword in STAFF_MESSAGE_KEYWORDS):
         return False
     return bool(extract_staff_message_content(normalized))
@@ -336,11 +389,77 @@ def requires_external_knowledge(text: str) -> bool:
     normalized = normalize_text(text)
     if is_current_time_request(normalized) or is_current_date_request(normalized):
         return True
+    if is_finance_quote_request(normalized):
+        return True
     if any(keyword in normalized for keyword in EXTERNAL_KNOWLEDGE_KEYWORDS):
         return True
     if _looks_like_targeted_knowledge_question(normalized):
         return True
     return False
+
+
+def requires_staff_message_routing(text: str) -> bool:
+    normalized = normalize_text(text)
+    if any(keyword in normalized for keyword in STAFF_RELAY_KEYWORDS):
+        return True
+    if any(keyword in normalized for keyword in STAFF_TARGET_KEYWORDS) and any(
+        keyword in normalized for keyword in ("물어", "전달", "전해", "기록", "메모", "남겨")
+    ):
+        return True
+    return needs_medical_staff_followup(normalized)
+
+
+def needs_medical_staff_followup(text: str) -> bool:
+    normalized = normalize_text(text)
+    if any(keyword in normalized for keyword in PERSONAL_MEDICAL_KEYWORDS):
+        if any(pronoun in normalized for pronoun in PERSONAL_PRONOUNS):
+            return True
+        if any(keyword in normalized for keyword in STAFF_TARGET_KEYWORDS):
+            return True
+    return False
+
+
+def extract_staff_target_role(text: str) -> str:
+    normalized = normalize_text(text)
+    if any(keyword in normalized for keyword in ("의사", "의사선생님", "담당의", "주치의", "회진")):
+        return "DOCTOR"
+    return "NURSE"
+
+
+def is_finance_quote_request(text: str) -> bool:
+    normalized = normalize_text(text)
+    if not any(keyword in normalized for keyword in FINANCE_QUOTE_KEYWORDS):
+        return False
+    return any(
+        token in normalized
+        for token in ("얼마", "몇", "현재가", "주가", "시세", "가격", "quote", "price")
+    )
+
+
+def extract_finance_symbol(text: str) -> str | None:
+    normalized = normalize_text(text)
+    candidate = normalized
+    for token in (
+        "오늘",
+        "지금",
+        "요즘",
+        "최근",
+        "현재",
+        "주식",
+        "주가",
+        "현재가",
+        "시세",
+        "가격",
+        "얼마야",
+        "얼마",
+        "몇",
+        "알려줘",
+        "알아",
+        "어때",
+    ):
+        candidate = candidate.replace(token, " ")
+    candidate = normalize_text(candidate)
+    return candidate or None
 
 
 def is_service_complaint_text(text: str) -> bool:

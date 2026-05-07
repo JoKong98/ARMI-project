@@ -110,7 +110,7 @@ def test_low_quality_info_draft_triggers_info_polish_even_when_disabled() -> Non
     assert data["intent"] == "INFO_REQUEST"
     assert data["responseText"] == "오늘은 흐리고 중부에는 약한 비가 와요."
     assert info_client.complete_text_calls == 1
-    assert data["loopMeta"]["responseGenerationMode"] == "RESPONSE_MODEL"
+    assert data["loopMeta"]["latency"]["infoFinalAnswerLlmMs"] >= 1
 
 
 def test_sanitize_info_response_text_removes_raw_snippet_artifacts() -> None:

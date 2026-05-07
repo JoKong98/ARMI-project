@@ -80,17 +80,21 @@ from app.validators.action_validator import validate_action_plan
 from app.validators.object_policy_validator import get_policy_data, validate_object_policy_response
 from app.validators.policy_guard import extract_direct_dangerous_object, is_direct_medical_request
 from app.validators.route_guard import (
+    extract_finance_symbol,
+    extract_staff_target_role,
     extract_target_object,
     has_context_reference,
     is_context_reference_delivery_text,
     is_current_date_request,
     is_current_time_request,
+    is_finance_quote_request,
     is_info_request_text,
     is_service_complaint_text,
     is_object_delivery_text,
     is_small_talk_text,
     needs_recent_context,
     requires_external_knowledge,
+    requires_staff_message_routing,
     route_override_for_text,
 )
 from app.validators.schema_validator import validate_payload_schema
@@ -153,6 +157,11 @@ INFO_REQUEST_SEARCH_STOPWORDS = {
     "질문",
     "날씨",
     "뉴스",
+    "주식",
+    "주가",
+    "현재가",
+    "시세",
+    "얼마",
 }
 INFO_REQUEST_ANSWERABILITY_HINTS = (
     "맑음",
@@ -1051,7 +1060,32 @@ class GraphNodes:
         route_override_applied = False
         route_override_reason = None
 
-        if (
+        if requires_staff_message_routing(state.get("utterance", "")) and intent in {
+            Intent.SMALL_TALK.value,
+            Intent.INFO_REQUEST.value,
+            Intent.UNKNOWN.value,
+        }:
+            route_override_applied = True
+            route_override_reason = "post_router_guard:staff_message_priority"
+            intent = Intent.SAVE_STAFF_MESSAGE.value
+            task_type = TaskType.STAFF_MESSAGE.value
+            normalized_entities = {
+                **normalized_entities,
+                "message": state.get("utterance", ""),
+                "target_role": extract_staff_target_role(state.get("utterance", "")),
+                "message_type": normalized_entities.get("message_type") or "PATIENT_QUESTION",
+            }
+            required_tools = self._required_tools_for_router_result(
+                state,
+                {
+                    "intent": intent,
+                    "taskType": task_type,
+                },
+            )
+            problem_definition = "환자가 의료진에게 전달하거나 확인받고 싶은 내용을 요청했다."
+            required_outcome = self._required_outcome_for_slot(intent, task_type)
+            urgency = "HIGH" if any(token in str(state.get("utterance") or "") for token in ("아파", "통증", "수술", "퇴원")) else "NORMAL"
+        elif (
             intent == Intent.SMALL_TALK.value
             and task_type == TaskType.SMALL_TALK.value
             and requires_external_knowledge(state.get("utterance", ""))
@@ -1069,8 +1103,22 @@ class GraphNodes:
                     else (
                         "CURRENT_DATE"
                         if is_current_date_request(state.get("utterance", ""))
-                        else normalized_entities.get("info_kind") or "GENERAL"
+                        else (
+                            "FINANCE_QUOTE"
+                            if is_finance_quote_request(state.get("utterance", ""))
+                            else normalized_entities.get("info_kind") or "GENERAL"
+                        )
                     )
+                ),
+                "finance_symbol": (
+                    extract_finance_symbol(state.get("utterance", ""))
+                    if is_finance_quote_request(state.get("utterance", ""))
+                    else normalized_entities.get("finance_symbol")
+                ),
+                "finance_metric": (
+                    "CURRENT_PRICE"
+                    if is_finance_quote_request(state.get("utterance", ""))
+                    else normalized_entities.get("finance_metric")
                 ),
             }
             required_tools = self._required_tools_for_router_result(
@@ -1307,6 +1355,15 @@ class GraphNodes:
                 or raw_slots.get("info_kind")
                 or ""
             )
+            if info_kind == "FINANCE_QUOTE" or is_finance_quote_request(
+                str(entities.get("query") or state.get("utterance") or "")
+            ):
+                entities["info_kind"] = "FINANCE_QUOTE"
+                entities["finance_symbol"] = entities.get("finance_symbol") or entities.get(
+                    "financeSymbol"
+                ) or extract_finance_symbol(str(entities.get("query") or state.get("utterance") or ""))
+                entities["finance_metric"] = "CURRENT_PRICE"
+                entities["query"] = self._finance_quote_search_query(entities)
             requires_web_search = self._coerce_bool(
                 raw_slots.get("requiresWebSearch")
                 if "requiresWebSearch" in raw_slots
@@ -2206,6 +2263,11 @@ class GraphNodes:
         return {
             "utterance": state.get("utterance"),
             "searchQuery": query,
+            "infoKind": (
+                state.get("entities", {}).get("info_kind")
+                if isinstance(state.get("entities"), dict)
+                else None
+            ),
             "recentContextSummary": state.get("context_summary"),
             "recentContextAvailable": bool(state.get("recent_context")),
             "searchSummary": summarize_search_results(search_results),
@@ -2214,6 +2276,7 @@ class GraphNodes:
                 "anchorTerms": deterministic.get("anchor_terms", []),
                 "matchedAnchorTerms": deterministic.get("matched_anchor_terms", []),
                 "weatherLikeQuery": deterministic.get("weather_like_query", False),
+                "financeQuoteQuery": deterministic.get("finance_quote_query", False),
                 "preliminaryReason": deterministic.get("reason"),
             },
         }
@@ -2240,6 +2303,7 @@ class GraphNodes:
 
         content = self._search_result_corpus(search_results)
         weather_like_query = self._looks_like_weather_query_text(query)
+        finance_quote_query = self._looks_like_finance_quote_query(state, query)
         anchor_terms = self._info_request_anchor_terms(query)
         matched_anchor_terms = [term for term in anchor_terms if term in content]
 
@@ -2256,6 +2320,7 @@ class GraphNodes:
                 "anchor_terms": anchor_terms,
                 "matched_anchor_terms": matched_anchor_terms,
                 "weather_like_query": weather_like_query,
+                "finance_quote_query": finance_quote_query,
             }
 
         if anchor_terms and not matched_anchor_terms:
@@ -2271,6 +2336,7 @@ class GraphNodes:
                 "anchor_terms": anchor_terms,
                 "matched_anchor_terms": matched_anchor_terms,
                 "weather_like_query": weather_like_query,
+                "finance_quote_query": finance_quote_query,
             }
 
         if weather_like_query and not self._looks_like_weather_answerable_text(content):
@@ -2286,6 +2352,26 @@ class GraphNodes:
                 "anchor_terms": anchor_terms,
                 "matched_anchor_terms": matched_anchor_terms,
                 "weather_like_query": weather_like_query,
+                "finance_quote_query": finance_quote_query,
+            }
+
+        if finance_quote_query and not self._looks_like_finance_quote_answerable_text(
+            content,
+            anchor_terms=anchor_terms,
+        ):
+            return {
+                "is_relevant": True,
+                "is_answerable": False,
+                "needs_clarification": False,
+                "needs_context": False,
+                "clarification_question": None,
+                "rewrite_query": None,
+                "reason": "finance quote results do not contain a reliable current price",
+                "decisive": False,
+                "anchor_terms": anchor_terms,
+                "matched_anchor_terms": matched_anchor_terms,
+                "weather_like_query": weather_like_query,
+                "finance_quote_query": finance_quote_query,
             }
 
         if len(content) < 24 and not re.search(r"\d", content):
@@ -2301,6 +2387,7 @@ class GraphNodes:
                 "anchor_terms": anchor_terms,
                 "matched_anchor_terms": matched_anchor_terms,
                 "weather_like_query": weather_like_query,
+                "finance_quote_query": finance_quote_query,
             }
 
         return {
@@ -2315,6 +2402,7 @@ class GraphNodes:
             "anchor_terms": anchor_terms,
             "matched_anchor_terms": matched_anchor_terms,
             "weather_like_query": weather_like_query,
+            "finance_quote_query": finance_quote_query,
         }
 
     def _normalize_info_search_validation(
@@ -2484,6 +2572,20 @@ class GraphNodes:
         )
 
     @staticmethod
+    def _finance_quote_search_query(entities: dict[str, Any]) -> str:
+        symbol = str(
+            entities.get("finance_symbol")
+            or entities.get("financeSymbol")
+            or entities.get("query")
+            or ""
+        ).strip()
+        if not symbol:
+            return "주가 현재가"
+        if "현재가" in symbol or "주가" in symbol:
+            return symbol
+        return f"{symbol} 주가 현재가"
+
+    @staticmethod
     def _search_result_corpus(search_results: dict[str, Any]) -> str:
         if not isinstance(search_results, dict):
             return ""
@@ -2524,6 +2626,33 @@ class GraphNodes:
         if re.search(r"\d", text):
             return True
         return any(hint in text for hint in INFO_REQUEST_ANSWERABILITY_HINTS)
+
+    @staticmethod
+    def _looks_like_finance_quote_query(state: dict[str, Any], query: str) -> bool:
+        entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+        info_kind = str(entities.get("info_kind") or entities.get("infoKind") or "")
+        if info_kind == "FINANCE_QUOTE":
+            return True
+        return is_finance_quote_request(query)
+
+    @staticmethod
+    def _looks_like_finance_quote_answerable_text(
+        text: str,
+        *,
+        anchor_terms: list[str],
+    ) -> bool:
+        lowered = text.lower()
+        if anchor_terms and not any(term in lowered for term in anchor_terms):
+            return False
+        has_number = bool(
+            re.search(r"(?:₩|\$)?\s?\d[\d,]*(?:\.\d+)?\s*(?:원|달러|usd|krw)?", text)
+        )
+        if not has_number:
+            return False
+        return any(
+            keyword in lowered
+            for keyword in ("주가", "현재가", "stock", "share", "quote", "price", "원", "달러", "usd", "krw")
+        )
 
     def payload_build(self, state: dict[str, Any]) -> dict[str, Any]:
         node_start = time.perf_counter()

@@ -187,6 +187,8 @@ class MockLLMClient:
             return {
                 "query": entities.get("query") or utterance,
                 "infoKind": info_kind,
+                "financeSymbol": entities.get("finance_symbol") or entities.get("financeSymbol"),
+                "financeMetric": entities.get("finance_metric") or entities.get("financeMetric"),
                 "requiresWebSearch": info_kind not in {"CURRENT_TIME", "CURRENT_DATE"},
                 "missingFields": [],
             }
@@ -195,7 +197,7 @@ class MockLLMClient:
                 "message": entities.get("message") or entities.get("staffMessage") or utterance,
                 "messageType": entities.get("message_type") or "OTHER",
                 "bodyPart": entities.get("body_part"),
-                "targetRole": "NURSE",
+                "targetRole": entities.get("target_role") or entities.get("targetRole") or "NURSE",
                 "urgency": entities.get("urgency") or "NORMAL",
                 "missingFields": [],
             }

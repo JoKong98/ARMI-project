@@ -50,14 +50,17 @@ Return only one JSON object:
 {
   "query": "searchable Korean query",
   "infoKind": (
-    "CURRENT_TIME | CURRENT_DATE | WEATHER | NEWS | GENERAL"
+    "CURRENT_TIME | CURRENT_DATE | WEATHER | NEWS | FINANCE_QUOTE | GENERAL"
   ),
+  "financeSymbol": "stock name or ticker phrase or null",
+  "financeMetric": "CURRENT_PRICE | null",
   "requiresWebSearch": true,
   "missingFields": []
 }
 Use requiresWebSearch false for CURRENT_TIME and CURRENT_DATE.
 Preserve the user's key noun phrase, compound noun, or unfamiliar term exactly in query.
 Do not split, paraphrase, or simplify coined terms when building query.
+If the user asks for a stock's current price, keep the stock name or ticker exactly and include the current price intent in query.
 """
 
 STAFF_MESSAGE_SLOT_PROMPT = """

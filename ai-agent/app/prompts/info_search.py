@@ -15,6 +15,7 @@ Rules:
 - Judge only from the user utterance, search query, recent context summary, and search results.
 - "Relevant" means the results are about the same target/topic/entity the user asked about.
 - "Answerable" means the results contain enough concrete information to answer the core question now.
+- For stock current-price questions, require both stock match evidence and a concrete current price signal before marking answerable.
 - If the user omitted the target and recent context is missing or insufficient, set needsContext true.
 - If current results are close but not enough, propose one better rewriteQuery for a single retry.
 - Do not answer the question itself. Only judge answerability and retrieval quality.

@@ -95,6 +95,12 @@ def build_response_text(state: dict[str, Any]) -> str:
 
     intent = state.get("intent")
     if intent == Intent.DELIVER_OBJECT.value:
+        return _delivery_response_text(state)
+    if intent == Intent.SAVE_STAFF_MESSAGE.value:
+        return _staff_message_response_text(state)
+    if intent == Intent.CALL_NURSE.value:
+        return _nurse_call_response_text(state)
+    if intent == Intent.DELIVER_OBJECT.value:
         target_object = state.get("entities", {}).get("target_object", "요청하신 물품")
         return f"{target_object} 요청 확인했어요. 가져올 수 있도록 준비할게요."
 
@@ -120,6 +126,52 @@ def build_response_text(state: dict[str, Any]) -> str:
         return "네, 말씀해주세요."
 
     return "요청을 정확히 이해하지 못했어요. 다시 한 번 말씀해주시겠어요?"
+
+
+def _delivery_response_text(state: dict[str, Any]) -> str:
+    entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+    target_object = str(entities.get("target_object") or "물건").strip()
+    if target_object == "휴대폰":
+        return "휴대폰 요청 확인했어요. 가져올 수 있도록 준비할게요."
+    if target_object == "물":
+        return "물 요청으로 확인했어요. 전달 준비가 이어질 수 있게 정리할게요."
+    variants = (
+        f"{target_object} 요청으로 확인했어요. 전달 준비가 이어질 수 있게 정리할게요.",
+        f"{target_object} 쪽으로 요청을 넘겨서 다음 진행이 이어질 수 있게 할게요.",
+        f"{target_object} 말씀하신 내용 기준으로 전달 절차를 진행할 수 있게 준비할게요.",
+    )
+    return variants[len(target_object) % len(variants)]
+
+
+def _staff_message_response_text(state: dict[str, Any]) -> str:
+    entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+    target_role = str(entities.get("target_role") or entities.get("targetRole") or "NURSE").upper()
+    role_text = "의사 선생님" if target_role == "DOCTOR" else "간호사 선생님"
+    utterance = str(state.get("utterance") or "")
+    if any(keyword in utterance for keyword in ("퇴원", "수술", "먹어도", "복용", "검사 결과")):
+        return f"{role_text}께 확인이 필요한 내용으로 보고 있어요. 전달할 수 있게 정리해둘게요."
+    variants = (
+        f"{role_text}께 전달할 내용으로 정리해둘게요.",
+        f"{role_text}이 확인할 수 있게 요청 내용을 남길게요.",
+        f"{role_text}께 전할 메모로 정리해서 다음 확인이 이어질 수 있게 할게요.",
+    )
+    return variants[len(utterance) % len(variants)]
+
+
+def _nurse_call_response_text(state: dict[str, Any]) -> str:
+    entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+    reason = str(entities.get("call_reason") or state.get("utterance") or "")
+    urgency = str(state.get("urgency") or entities.get("urgency") or "HIGH").upper()
+    if any(keyword in reason for keyword in ("너무", "심하게", "아파", "통증")):
+        return "많이 불편하신 걸로 보여요. 간호사가 빠르게 확인할 수 있게 바로 요청 내용 정리할게요."
+    if urgency == "EMERGENCY":
+        return "급한 요청으로 보고 있어요. 간호사가 바로 확인할 수 있게 서둘러 넘길게요."
+    variants = (
+        "간호사가 확인할 수 있게 호출 요청을 바로 정리할게요.",
+        "불편하신 내용이 전달될 수 있게 간호사 호출 요청으로 이어갈게요.",
+        "간호사가 확인하러 올 수 있게 요청 내용을 곧바로 넘길게요.",
+    )
+    return variants[len(reason) % len(variants)]
 
 
 def build_info_answer_draft(search_results: Any) -> str | None:
@@ -320,6 +372,8 @@ def _info_request_error_response(state: dict[str, Any]) -> str:
     query = _search_query(state.get("search_results")) or _state_query(state)
     if _looks_like_weather_query(query):
         return "날씨 정보를 바로 확인하지 못했어요. 잠시 후 다시 물어봐주세요."
+    if any(keyword in query for keyword in ("주식", "주가", "현재가", "시세")):
+        return "지금은 해당 종목의 현재가를 정확히 확인하지 못했어요. 종목명을 다시 말씀해주시거나 잠시 후 다시 물어봐주세요."
     return "지금은 필요한 정보를 바로 확인하지 못했어요. 다시 한 번 질문해주시겠어요?"
 
 

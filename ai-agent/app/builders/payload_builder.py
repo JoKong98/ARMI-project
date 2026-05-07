@@ -104,8 +104,10 @@ def _with_system_control_payload(state: dict[str, Any]) -> dict[str, Any | None]
 
 def _with_staff_payload(state: dict[str, Any]) -> dict[str, Any | None]:
     payloads = empty_payload()
-    message = state.get("entities", {}).get("message", state["utterance"])
-    message_type = _classify_staff_message(message)
+    entities = state.get("entities", {}) if isinstance(state.get("entities"), dict) else {}
+    message = entities.get("message", state["utterance"])
+    message_type = entities.get("message_type") or _classify_staff_message(message)
+    target_role = entities.get("target_role") or entities.get("targetRole") or "NURSE"
     payloads["request_record_payload"] = _request_record_payload(
         state,
         intent=Intent.SAVE_STAFF_MESSAGE.value,
@@ -123,7 +125,7 @@ def _with_staff_payload(state: dict[str, Any]) -> dict[str, Any | None]:
         "body_part": _extract_body_part(message),
         "urgency": _staff_urgency(message, message_type),
         "original_utterance": state["utterance"],
-        "target_role": "NURSE",
+        "target_role": target_role,
         "metadata": state.get("metadata", {}),
     }
     return payloads
