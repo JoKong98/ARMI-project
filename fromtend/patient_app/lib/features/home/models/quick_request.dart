@@ -6,7 +6,7 @@ enum QuickRequest {
   water,
   phone,
   tissue,
-  restroom,
+  towel,
   directInput,
 }
 
@@ -19,8 +19,8 @@ extension QuickRequestX on QuickRequest {
         return '휴대폰';
       case QuickRequest.tissue:
         return '티슈';
-      case QuickRequest.restroom:
-        return '화장실';
+      case QuickRequest.towel:
+        return '수건';
       case QuickRequest.directInput:
         return '직접 입력';
     }
@@ -34,8 +34,8 @@ extension QuickRequestX on QuickRequest {
         return 'PHONE';
       case QuickRequest.tissue:
         return 'TISSUE';
-      case QuickRequest.restroom:
-        return 'RESTROOM';
+      case QuickRequest.towel:
+        return 'TOWEL';
       case QuickRequest.directInput:
         return 'TEXT';
     }
@@ -49,8 +49,8 @@ extension QuickRequestX on QuickRequest {
         return Icons.smartphone_rounded;
       case QuickRequest.tissue:
         return Icons.inventory_2_rounded;
-      case QuickRequest.restroom:
-        return Icons.wc_rounded;
+      case QuickRequest.towel:
+        return Icons.layers_rounded;
       case QuickRequest.directInput:
         return Icons.keyboard_alt_rounded;
     }
@@ -64,8 +64,8 @@ extension QuickRequestX on QuickRequest {
         return '휴대폰 가져다줘';
       case QuickRequest.tissue:
         return '티슈 가져다줘';
-      case QuickRequest.restroom:
-        return '화장실 데려다줘';
+      case QuickRequest.towel:
+        return '수건 가져다줘';
       case QuickRequest.directInput:
         return '직접 입력하기';
     }
@@ -79,8 +79,8 @@ extension QuickRequestX on QuickRequest {
         return '휴대폰을\n찾고 있어요';
       case QuickRequest.tissue:
         return '티슈를\n준비하고 있어요';
-      case QuickRequest.restroom:
-        return '화장실로\n안내하고 있어요';
+      case QuickRequest.towel:
+        return '수건을\n가져오고 있어요';
       case QuickRequest.directInput:
         return '요청 내용을\n전달하고 있어요';
     }
@@ -94,8 +94,8 @@ extension QuickRequestX on QuickRequest {
         return '휴대폰을 가져다드릴까요?';
       case QuickRequest.tissue:
         return '티슈를 가져다드릴까요?';
-      case QuickRequest.restroom:
-        return '화장실로 안내해드릴까요?';
+      case QuickRequest.towel:
+        return '수건을 가져다드릴까요?';
       case QuickRequest.directInput:
         return '입력하신 내용을 전달할까요?';
     }
@@ -109,8 +109,8 @@ extension QuickRequestX on QuickRequest {
         return '휴대폰을\n전달해드렸어요';
       case QuickRequest.tissue:
         return '티슈를\n전달해드렸어요';
-      case QuickRequest.restroom:
-        return '화장실로\n안내해드렸어요';
+      case QuickRequest.towel:
+        return '수건을\n전달해드렸어요';
       case QuickRequest.directInput:
         return '요청 내용을\n전달했어요';
     }
@@ -124,8 +124,8 @@ extension QuickRequestX on QuickRequest {
         return '병동에서 바로 찾아볼게요.';
       case QuickRequest.tissue:
         return '필요한 수량을 준비하고 있어요.';
-      case QuickRequest.restroom:
-        return '보호자나 간호사가 도와드릴게요.';
+      case QuickRequest.towel:
+        return '깨끗한 수건을 전달해드릴게요.';
       case QuickRequest.directInput:
         return '입력하신 내용을 확인하고 있어요.';
     }
@@ -139,8 +139,8 @@ extension QuickRequestX on QuickRequest {
         return ['요청 확인', '휴대폰 찾는 중', '전달 완료'];
       case QuickRequest.tissue:
         return ['요청 확인', '티슈 준비 중', '전달 완료'];
-      case QuickRequest.restroom:
-        return ['요청 확인', '직원 호출 중', '안내 완료'];
+      case QuickRequest.towel:
+        return ['요청 확인', '수건 준비 중', '전달 완료'];
       case QuickRequest.directInput:
         return ['내용 확인', '의료진 전달', '확인 대기'];
     }
@@ -154,7 +154,7 @@ extension QuickRequestX on QuickRequest {
         return const Color(0xFF86D8B1);
       case QuickRequest.tissue:
         return const Color(0xFF9BDEC0);
-      case QuickRequest.restroom:
+      case QuickRequest.towel:
         return const Color(0xFF68C89B);
       case QuickRequest.directInput:
         return ArmiColors.primaryDeep;
@@ -169,8 +169,8 @@ extension QuickRequestX on QuickRequest {
         return QuickRequest.phone;
       case 'TISSUE':
         return QuickRequest.tissue;
-      case 'RESTROOM':
-        return QuickRequest.restroom;
+      case 'TOWEL':
+        return QuickRequest.towel;
       default:
         return null;
     }

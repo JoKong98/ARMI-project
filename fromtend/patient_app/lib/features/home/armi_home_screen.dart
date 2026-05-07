@@ -84,7 +84,7 @@ class _ArmiHomeScreenState extends State<ArmiHomeScreen> {
       QuickRequest.water,
       QuickRequest.phone,
       QuickRequest.tissue,
-      QuickRequest.restroom,
+      QuickRequest.towel,
     ];
   }
 
@@ -139,6 +139,15 @@ class _ArmiHomeScreenState extends State<ArmiHomeScreen> {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => const ArmiVoicePage(),
+      ),
+    );
+  }
+
+  void _openVoiceTextInput() {
+    _autoTimer?.cancel();
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => const ArmiVoicePage(startWithTextInput: true),
       ),
     );
   }
@@ -248,7 +257,7 @@ class _ArmiHomeScreenState extends State<ArmiHomeScreen> {
     });
   }
 
-  void _openDirectInput() => _setScreen(ArmiFlowScreen.directInput);
+  void _openDirectInput() => _openVoiceTextInput();
 
   void _openRetry() => _setScreen(ArmiFlowScreen.retry);
 
