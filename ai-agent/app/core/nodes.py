@@ -1383,12 +1383,10 @@ class GraphNodes:
                 ) or extract_finance_symbol(str(entities.get("query") or state.get("utterance") or ""))
                 entities["finance_metric"] = "CURRENT_PRICE"
                 entities["query"] = self._finance_quote_search_query(entities)
-            requires_web_search = self._coerce_bool(
-                raw_slots.get("requiresWebSearch")
-                if "requiresWebSearch" in raw_slots
-                else raw_slots.get("requires_web_search"),
-                info_kind not in {"CURRENT_TIME", "CURRENT_DATE"},
-            )
+            deterministic_current_info = self._is_deterministic_current_info_request(
+                {**state, "entities": entities}
+            ) or info_kind in {"CURRENT_TIME", "CURRENT_DATE"}
+            requires_web_search = not deterministic_current_info
             tool = (
                 RuntimeTool.WEB_SEARCH.value
                 if requires_web_search

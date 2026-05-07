@@ -172,6 +172,36 @@ def test_web_search_success_does_not_emit_raw_snippet_as_response() -> None:
     assert data["loopMeta"]["latency"]["infoFinalAnswerLlmMs"] >= 1
 
 
+def test_weather_query_still_uses_web_search_when_slot_fill_disables_it() -> None:
+    state = _invoke_state(
+        "오늘 서울 날씨는 어때",
+        reasoning_client=WeatherFalseSlotReasoningClient(),
+        web_search_client=StaticSearchClient(
+            {
+                "success": True,
+                "provider": "test",
+                "query": "오늘 서울 날씨는 어때",
+                "answer": "서울은 오늘 대체로 흐리고 낮 기온은 18도 안팎입니다.",
+                "results": [
+                    {
+                        "title": "서울 날씨",
+                        "snippet": "서울은 오늘 대체로 흐리고 낮 기온은 18도 안팎입니다.",
+                    }
+                ],
+                "error": None,
+            }
+        ),
+    )
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert data["taskType"] == "INFO_REQUEST"
+    assert data["intent"] == "INFO_REQUEST"
+    assert data["agentState"] == "SUCCESS"
+    assert "WEB_SEARCH" in data["loopMeta"]["usedTools"]
+    assert "internal_tool_execution" in data["loopMeta"]["loopTrace"]
+    assert data["loopMeta"]["latency"]["infoFinalAnswerLlmMs"] >= 1
+
+
 def test_compound_term_query_is_preserved_for_search() -> None:
     search_client = StaticSearchClient(
         {
@@ -491,6 +521,22 @@ class FollowUpInfoReasoningClient(MockLLMClient):
                 "intentConfidence": 0.82,
                 "needsContext": True,
                 "reason": "follow-up info question",
+            }
+        return await super().complete_json(messages, schema_name=schema_name)
+
+
+class WeatherFalseSlotReasoningClient(MockLLMClient):
+    async def complete_json(
+        self,
+        messages: list[dict[str, str]],
+        schema_name: str | None = None,
+    ) -> dict[str, Any]:
+        if schema_name == "info_slots":
+            return {
+                "query": "오늘 서울 날씨는 어때",
+                "infoKind": "WEATHER",
+                "requiresWebSearch": False,
+                "missingFields": [],
             }
         return await super().complete_json(messages, schema_name=schema_name)
 
