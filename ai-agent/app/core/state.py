@@ -77,6 +77,8 @@ class AgentState(TypedDict, total=False):
     object_policy_error: str | None
     pre_policy_guard_applied: bool
     pre_policy_guard_reason: str | None
+    route_override_applied: bool
+    route_override_reason: str | None
     task_intent_pair_repaired: bool
     task_intent_pair_error: str | None
     payload_validation_summary: dict[str, Any]
@@ -102,6 +104,9 @@ class AgentState(TypedDict, total=False):
     detected_intent: str | None
     context_required: bool
     slot_fill_completed: bool
+    planning_required: bool
+    candidate_next_actions: list[str]
+    llm_action_selection_required: bool
     _started_monotonic: float
 
 
@@ -179,6 +184,8 @@ def initial_agent_state(request: AgentPlanRequest) -> AgentState:
         object_policy_error=None,
         pre_policy_guard_applied=False,
         pre_policy_guard_reason=None,
+        route_override_applied=False,
+        route_override_reason=None,
         task_intent_pair_repaired=False,
         task_intent_pair_error=None,
         payload_validation_summary={},
@@ -204,6 +211,9 @@ def initial_agent_state(request: AgentPlanRequest) -> AgentState:
         detected_intent=None,
         context_required=True,
         slot_fill_completed=False,
+        planning_required=False,
+        candidate_next_actions=[],
+        llm_action_selection_required=False,
         _started_monotonic=time.perf_counter(),
     )
 

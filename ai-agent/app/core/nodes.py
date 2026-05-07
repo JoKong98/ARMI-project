@@ -799,6 +799,13 @@ class GraphNodes:
     def planning(self, state: dict[str, Any]) -> dict[str, Any]:
         node_start = time.perf_counter()
         update = self._trace_update(state, "planning")
+        if not state.get("planning_required"):
+            return self._with_latency(
+                state,
+                {**update, "plan": state.get("plan", []), "latency": {"planningLlmMs": 0}},
+                "planningLlmMs",
+                node_start,
+            )
         if (
             state.get("fast_path_used")
             or state.get("light_path_used")
@@ -980,9 +987,8 @@ class GraphNodes:
         task_type = _enum_text(router_output.task_type)
         normalized_entities = self._legacy_entities(intent, entities)
         required_tools = [_enum_text(item) for item in router_output.required_tools]
-        required_actions = [_enum_text(item) for item in router_output.required_actions]
         problem_definition = router_output.problem_definition
-        required_outcome = self._required_outcome_for_router(router_output)
+        required_outcome = self._required_outcome_for_slot(intent, task_type)
         urgency = router_output.urgency
         route_override_applied = False
         route_override_reason = None
@@ -994,7 +1000,6 @@ class GraphNodes:
             intent = pair_guard.intent
             normalized_entities = {}
             required_tools = []
-            required_actions = []
             required_outcome = "추가 확인 요청"
             urgency = "NORMAL"
             pair_fallback_update = self._fallback_update(
@@ -1006,12 +1011,14 @@ class GraphNodes:
         elif pair_guard.repaired:
             task_type = pair_guard.task_type
             intent = pair_guard.intent
-            required_actions = []
         if (
             RuntimeTool.GET_RECENT_CONTEXT.value not in required_tools
             and needs_context
         ):
             required_tools.append(RuntimeTool.GET_RECENT_CONTEXT.value)
+        required_tools = [
+            tool for tool in required_tools if tool == RuntimeTool.GET_RECENT_CONTEXT.value
+        ]
 
         update: dict[str, Any] = {
             "problem_type": task_type,
@@ -1022,8 +1029,8 @@ class GraphNodes:
             "urgency": urgency,
             "entities": normalized_entities,
             "required_tools": required_tools,
-            "required_actions": required_actions,
-            "requires_spring_action": bool(required_actions),
+            "required_actions": [],
+            "requires_spring_action": False,
             "requires_confirmation": router_output.requires_confirmation,
             "confirmation_question": router_output.confirmation_question,
             "replace_active_robot_mission": router_output.replace_active_robot_mission,
@@ -1053,6 +1060,8 @@ class GraphNodes:
         decision = route_override_for_text(normalized_text, state.get("entities", {}))
         if decision is None:
             return None
+        if decision.task_type != TaskType.INFO_REQUEST.value:
+            return None
 
         task_type = decision.task_type
         intent = decision.intent
@@ -1064,7 +1073,6 @@ class GraphNodes:
                 "taskType": task_type,
             },
         )
-        required_actions = self._required_actions_for_intent(intent)
         urgency = self._urgency_for_router_result({"intent": intent, "entities": entities})
 
         pair_guard = guard_task_intent_pair(task_type, intent)
@@ -1074,7 +1082,6 @@ class GraphNodes:
             intent = pair_guard.intent
             entities = {}
             required_tools = []
-            required_actions = []
             urgency = "NORMAL"
             pair_fallback_update = self._fallback_update(
                 state,
@@ -1085,7 +1092,9 @@ class GraphNodes:
         elif pair_guard.repaired:
             task_type = pair_guard.task_type
             intent = pair_guard.intent
-            required_actions = []
+        required_tools = [
+            tool for tool in required_tools if tool == RuntimeTool.GET_RECENT_CONTEXT.value
+        ]
 
         update = {
             "problem_type": task_type,
@@ -1096,12 +1105,12 @@ class GraphNodes:
             "urgency": urgency,
             "entities": entities,
             "required_tools": required_tools,
-            "required_actions": required_actions,
-            "requires_spring_action": bool(required_actions),
+            "required_actions": [],
+            "requires_spring_action": False,
             "requires_confirmation": False,
             "confirmation_question": None,
             "replace_active_robot_mission": bool(state.get("replace_active_robot_mission", False)),
-            "required_outcome": decision.required_outcome,
+            "required_outcome": self._required_outcome_for_slot(intent, task_type),
             "constraints": ["Agent is planner; Spring executes actionPlan."],
             "detected_intent": intent,
             "context_required": RuntimeTool.GET_RECENT_CONTEXT.value in required_tools,
@@ -1221,7 +1230,7 @@ class GraphNodes:
             )
             required_tools = self._append_unique(required_tools, tool)
 
-        return {
+        update = {
             "entities": entities,
             "urgency": urgency,
             "required_tools": required_tools,
@@ -1234,6 +1243,8 @@ class GraphNodes:
             ),
             "context_required": RuntimeTool.GET_RECENT_CONTEXT.value in required_tools,
         }
+        update["planning_required"] = self._should_use_planning({**state, **update})
+        return update
 
     @staticmethod
     def _slot_urgency(intent: Any, raw_slots: dict[str, Any], default: str) -> str:
@@ -1272,6 +1283,84 @@ class GraphNodes:
         if task_type == TaskType.SMALL_TALK.value:
             return "Generate a conversational response."
         return "Produce a safe final response without Spring actionPlan."
+
+    def _should_use_planning(self, state: dict[str, Any]) -> bool:
+        if state.get("agent_state") in {
+            AgentStateStatus.POLICY_BLOCKED.value,
+            AgentStateStatus.FALLBACK.value,
+            AgentStateStatus.ERROR.value,
+        }:
+            return False
+        if state.get("fast_path_used") or state.get("light_path_used"):
+            return False
+        if state.get("pre_policy_guard_applied"):
+            return False
+
+        normalized_text = str(state.get("normalized_text") or state.get("utterance") or "")
+        if self._has_context_reference(normalized_text):
+            return True
+        if state.get("reference_resolution_mode"):
+            return True
+
+        task_type = state.get("task_type")
+        intent = state.get("intent")
+        confidence = self._coerce_float(state.get("intent_confidence"), default=0.0)
+        entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+
+        if task_type == TaskType.FALLBACK.value or intent == Intent.UNKNOWN.value:
+            return True
+        if intent == Intent.DELIVER_OBJECT.value and not entities.get("target_object"):
+            return True
+        if task_type == TaskType.INFO_REQUEST.value:
+            query = str(entities.get("query") or state.get("utterance") or "").strip()
+            if len(query) < 2:
+                return True
+        if task_type in {
+            TaskType.ROBOT_ACTION.value,
+            TaskType.NURSE_CALL.value,
+            TaskType.STAFF_MESSAGE.value,
+            TaskType.SYSTEM_CONTROL.value,
+        }:
+            return confidence < 0.85 and not state.get("route_override_applied")
+        return confidence < 0.6 and not state.get("route_override_applied")
+
+    @staticmethod
+    def _candidate_next_actions(state: dict[str, Any]) -> list[str]:
+        task_type = state.get("task_type")
+        intent = state.get("intent")
+        entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+        planning_required = bool(state.get("planning_required"))
+        required_tools = set(state.get("required_tools", []))
+
+        if task_type == TaskType.INFO_REQUEST.value:
+            if (
+                RuntimeTool.SYSTEM_TIME.value in required_tools
+                and RuntimeTool.WEB_SEARCH.value not in required_tools
+            ):
+                return [NextAction.GENERATE_ANSWER.value]
+            if state.get("search_results"):
+                return [NextAction.GENERATE_ANSWER.value]
+            if planning_required:
+                return [NextAction.WEB_SEARCH.value, NextAction.FALLBACK.value]
+            return [NextAction.WEB_SEARCH.value]
+        if task_type == TaskType.SMALL_TALK.value:
+            return [NextAction.GENERATE_ANSWER.value]
+        if intent == Intent.DELIVER_OBJECT.value:
+            if not entities.get("target_object"):
+                return [NextAction.FALLBACK.value]
+            if planning_required:
+                return [NextAction.BUILD_PAYLOAD.value, NextAction.FALLBACK.value]
+            return [NextAction.BUILD_PAYLOAD.value]
+        if intent in {
+            Intent.SAVE_STAFF_MESSAGE.value,
+            Intent.CALL_NURSE.value,
+            Intent.EMERGENCY_STOP.value,
+            Intent.RETURN_HOME.value,
+        }:
+            if planning_required:
+                return [NextAction.BUILD_PAYLOAD.value, NextAction.FALLBACK.value]
+            return [NextAction.BUILD_PAYLOAD.value]
+        return [NextAction.FALLBACK.value]
 
     @staticmethod
     def _required_tools_for_router_result(
@@ -1519,12 +1608,29 @@ class GraphNodes:
             )
 
         deterministic_update = self._deterministic_action_selection(state)
-        allowed_next_action = deterministic_update["next_action"]
+        preferred_next_action = deterministic_update["next_action"]
+        candidate_next_actions = deterministic_update.get("candidate_next_actions", [])
+        llm_required = bool(deterministic_update.get("llm_action_selection_required"))
+        if not llm_required or len(candidate_next_actions) <= 1:
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    **deterministic_update,
+                    "next_action": preferred_next_action,
+                    "latency": {"actionSelectionLlmMs": 0},
+                },
+                "actionSelectionLlmMs",
+                node_start,
+            )
         llm_start = time.perf_counter()
         selection_messages = self._llm_messages(
             ACTION_SELECTION_PROMPT,
             state,
-            {"allowed_next_action": allowed_next_action},
+            {
+                "preferred_next_action": preferred_next_action,
+                "candidate_next_actions": candidate_next_actions,
+            },
         )
         selection, trace_entry, llm_error = self._call_llm_json_with_trace(
             state,
@@ -1539,10 +1645,11 @@ class GraphNodes:
         if llm_error is None and selection is not None:
             selected_next_action = self._coerce_next_action(
                 selection.get("next_action") or selection.get("nextAction"),
-                allowed_next_action,
+                candidate_next_actions,
+                preferred_next_action,
             )
         else:
-            selected_next_action = allowed_next_action
+            selected_next_action = preferred_next_action
 
         return self._with_latency(
             state,
@@ -1582,41 +1689,48 @@ class GraphNodes:
         confidence = state.get("intent_confidence", 0.0)
         task_type = state.get("task_type")
         intent = state.get("intent")
+        entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
         execution_tasks = {
             TaskType.ROBOT_ACTION.value,
             TaskType.NURSE_CALL.value,
             TaskType.STAFF_MESSAGE.value,
             TaskType.SYSTEM_CONTROL.value,
         }
+        planning_required = bool(state.get("planning_required"))
+        candidate_next_actions = self._candidate_next_actions(state)
 
         if not state.get("route_override_applied") and (
             confidence < 0.5 or (task_type in execution_tasks and confidence < 0.8)
         ):
+            if planning_required and len(candidate_next_actions) > 1:
+                return {
+                    "next_action": NextAction.FALLBACK.value,
+                    "candidate_next_actions": candidate_next_actions,
+                    "llm_action_selection_required": True,
+                    "error_code": state.get("error_code") or "LOW_CONFIDENCE",
+                    "error_message": state.get("error_message") or "의도 신뢰도가 낮습니다.",
+                }
             return {
                 "next_action": NextAction.FALLBACK.value,
+                "candidate_next_actions": [NextAction.FALLBACK.value],
+                "llm_action_selection_required": False,
                 "error_code": state.get("error_code") or "LOW_CONFIDENCE",
                 "error_message": state.get("error_message") or "의도 신뢰도가 낮습니다.",
             }
 
-        if task_type == TaskType.INFO_REQUEST.value:
-            next_action = (
-                NextAction.GENERATE_ANSWER.value
-                if state.get("search_results")
-                else NextAction.WEB_SEARCH.value
-            )
-        elif task_type == TaskType.SMALL_TALK.value:
-            next_action = NextAction.GENERATE_ANSWER.value
-        elif intent in {
-            Intent.DELIVER_OBJECT.value,
-            Intent.SAVE_STAFF_MESSAGE.value,
-            Intent.CALL_NURSE.value,
-            Intent.EMERGENCY_STOP.value,
-            Intent.RETURN_HOME.value,
-        }:
-            next_action = NextAction.BUILD_PAYLOAD.value
-        else:
+        next_action = candidate_next_actions[0] if candidate_next_actions else NextAction.FALLBACK.value
+        llm_action_selection_required = planning_required and len(candidate_next_actions) > 1
+
+        if intent == Intent.DELIVER_OBJECT.value and not entities.get("target_object"):
             next_action = NextAction.FALLBACK.value
-        return {"next_action": next_action}
+            candidate_next_actions = [NextAction.FALLBACK.value]
+            llm_action_selection_required = False
+
+        return {
+            "next_action": next_action,
+            "candidate_next_actions": candidate_next_actions,
+            "llm_action_selection_required": llm_action_selection_required,
+        }
 
     def fetch_object_policy(self, state: dict[str, Any]) -> dict[str, Any]:
         node_start = time.perf_counter()
@@ -3023,15 +3137,19 @@ class GraphNodes:
         return result or default
 
     @staticmethod
-    def _coerce_next_action(value: Any, allowed_next_action: str) -> str:
+    def _coerce_next_action(
+        value: Any,
+        allowed_next_actions: list[str],
+        default_next_action: str,
+    ) -> str:
         if not isinstance(value, str):
-            return allowed_next_action
+            return default_next_action
         try:
             candidate = NextAction(value).value
         except ValueError:
-            return allowed_next_action
-        if candidate != allowed_next_action:
-            return allowed_next_action
+            return default_next_action
+        if candidate not in allowed_next_actions:
+            return default_next_action
         return candidate
 
     @staticmethod
