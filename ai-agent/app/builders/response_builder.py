@@ -36,6 +36,44 @@ COMPLETION_CLAIM_REPLACEMENTS = {
     "처리가 완료되었습니다": "요청을 처리할 수 있도록 준비할게요.",
 }
 
+SEARCH_UI_ARTIFACT_KEYWORDS = (
+    "별표를 누르면",
+    "관심지역",
+    "등록 또는 삭제",
+    "현재위치",
+    "바로가기",
+    "검색창",
+    "자세히 보기",
+    "접기",
+    "펼치기",
+)
+WEATHER_QUERY_KEYWORDS = (
+    "날씨",
+    "기온",
+    "최저",
+    "최고",
+    "비",
+    "눈",
+    "강수",
+    "습도",
+    "미세먼지",
+)
+WEATHER_ANSWER_KEYWORDS = (
+    "맑",
+    "흐림",
+    "구름",
+    "비",
+    "눈",
+    "소나기",
+    "기온",
+    "최저",
+    "최고",
+    "강수",
+    "습도",
+    "미세먼지",
+    "체감",
+)
+
 
 def build_response_text(state: dict[str, Any]) -> str:
     if state.get("agent_state") == AgentStateStatus.POLICY_BLOCKED.value:
@@ -52,7 +90,7 @@ def build_response_text(state: dict[str, Any]) -> str:
     if state.get("error_code") == "REFERENCE_RESOLUTION_FAILED":
         return "어떤 물건을 말씀하시는 걸까요? 필요한 물건 이름을 다시 말씀해주세요."
     if state.get("error_code") in {"WEB_SEARCH_FAILED", "WEB_SEARCH_NO_RESULT"}:
-        return "검색 결과를 확인하지 못했어요. 다시 한 번 질문해주시거나 의료진에게 말씀해주세요."
+        return _info_request_error_response(state)
 
     intent = state.get("intent")
     if intent == Intent.DELIVER_OBJECT.value:
@@ -88,20 +126,28 @@ def build_info_answer_draft(search_results: Any) -> str | None:
 def _search_answer(search_results: Any) -> str | None:
     if not isinstance(search_results, dict) or not search_results.get("success"):
         return None
-    answer = search_results.get("answer")
-    if isinstance(answer, str) and answer.strip():
-        return answer.strip()
+    query = _search_query(search_results)
+    candidates: list[tuple[str, str]] = []
+
+    answer = _normalize_search_text(search_results.get("answer"), query=query)
+    if answer:
+        candidates.append(("answer", answer))
+
     results = search_results.get("results")
-    if not isinstance(results, list):
+    if isinstance(results, list):
+        snippet_answer = _best_snippet_answer(results, query=query)
+        if snippet_answer:
+            candidates.append(("snippet", snippet_answer))
+
+    if not candidates:
         return None
-    snippets = [
-        str(item.get("snippet", "")).strip()
-        for item in results
-        if isinstance(item, dict) and str(item.get("snippet", "")).strip()
-    ]
-    if not snippets:
-        return None
-    return " ".join(snippets[:2])
+
+    best_source, best_text = max(
+        candidates,
+        key=lambda item: _search_answer_score(item[1], query=query, source=item[0]),
+    )
+    del best_source
+    return _limit_info_answer(best_text)
 
 
 def safe_response_text(response_text: Any, fallback_response_text: str) -> str:
@@ -166,3 +212,133 @@ def _replace_completion_claims(text: str, fallback_response_text: str) -> str:
     for claim, replacement in COMPLETION_CLAIM_REPLACEMENTS.items():
         cleaned = cleaned.replace(claim, replacement)
     return cleaned.strip()
+
+
+def _info_request_error_response(state: dict[str, Any]) -> str:
+    query = _search_query(state.get("search_results")) or _state_query(state)
+    if _looks_like_weather_query(query):
+        return "날씨 정보를 바로 확인하지 못했어요. 잠시 후 다시 물어봐주세요."
+    return "지금은 필요한 정보를 바로 확인하지 못했어요. 다시 한 번 질문해주시겠어요?"
+
+
+def _best_snippet_answer(results: list[dict[str, Any]], *, query: str) -> str | None:
+    snippet_candidates = [
+        _normalize_search_text(item.get("snippet"), query=query)
+        for item in results
+        if isinstance(item, dict)
+    ]
+    ranked = sorted(
+        [text for text in snippet_candidates if text],
+        key=lambda text: _search_answer_score(text, query=query, source="snippet"),
+        reverse=True,
+    )
+    if not ranked:
+        return None
+    selected: list[str] = []
+    for text in ranked:
+        if any(text in existing or existing in text for existing in selected):
+            continue
+        selected.append(text)
+        if len(selected) == 2:
+            break
+    return " ".join(selected)
+
+
+def _normalize_search_text(value: Any, *, query: str) -> str | None:
+    if not isinstance(value, str):
+        return None
+    text = unwrap_response_text(value)
+    text = re.sub(r"^#+\s*", "", text.strip())
+    text = re.sub(r"\s+", " ", text)
+    fragments = _split_search_fragments(text)
+    cleaned_fragments = [
+        _clean_search_fragment(fragment, query=query)
+        for fragment in fragments
+        if fragment.strip()
+    ]
+    filtered = [fragment for fragment in cleaned_fragments if fragment]
+    if not filtered:
+        return None
+    normalized = " ".join(filtered).strip()
+    normalized = re.sub(r"\s+", " ", normalized)
+    if _is_generic_search_placeholder(normalized):
+        return None
+    return normalized
+
+
+def _split_search_fragments(text: str) -> list[str]:
+    fragments = re.split(r"(?<=[.!?])\s+|\s*[|·•]\s*|\n+", text)
+    return [fragment.strip() for fragment in fragments if fragment.strip()]
+
+
+def _clean_search_fragment(fragment: str, *, query: str) -> str | None:
+    text = re.sub(r"^#+\s*", "", fragment.strip())
+    text = re.sub(r"\s+", " ", text)
+    if not text:
+        return None
+    if any(keyword in text for keyword in SEARCH_UI_ARTIFACT_KEYWORDS):
+        return None
+    if _looks_like_weather_query(query) and text in {"날씨", "날씨.", "weather", "weather."}:
+        return None
+    if _looks_like_ui_fragment(text):
+        return None
+    return text
+
+
+def _looks_like_ui_fragment(text: str) -> bool:
+    lowered = text.lower()
+    if lowered.startswith("## ") and len(text) < 24:
+        return True
+    if text.endswith("입니다") and "클릭" in text:
+        return True
+    if re.fullmatch(r"[#\-\s]*(날씨|weather)[.!]?", lowered):
+        return True
+    return False
+
+
+def _is_generic_search_placeholder(text: str) -> bool:
+    lowered = text.strip().lower()
+    return lowered in {"날씨", "날씨.", "weather", "weather.", "검색 결과"}
+
+
+def _search_answer_score(text: str, *, query: str, source: str) -> int:
+    score = min(len(text), 240)
+    if source == "answer":
+        score += 5
+    if re.search(r"\d", text):
+        score += 8
+    if any(punct in text for punct in ".!?"):
+        score += 4
+    if _looks_like_weather_query(query):
+        if any(keyword in text for keyword in WEATHER_ANSWER_KEYWORDS):
+            score += 20
+        if re.search(r"\d+\s*(?:도|°|%)", text):
+            score += 10
+    return score
+
+
+def _limit_info_answer(text: str) -> str:
+    sentences = re.split(r"(?<=[.!?])\s+", text.strip())
+    trimmed = " ".join(sentence.strip() for sentence in sentences[:2] if sentence.strip())
+    return trimmed or text.strip()
+
+
+def _search_query(search_results: Any) -> str:
+    if not isinstance(search_results, dict):
+        return ""
+    query = search_results.get("query")
+    return query.strip() if isinstance(query, str) else ""
+
+
+def _state_query(state: dict[str, Any]) -> str:
+    entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+    query = entities.get("query")
+    if isinstance(query, str) and query.strip():
+        return query.strip()
+    utterance = state.get("utterance")
+    return utterance.strip() if isinstance(utterance, str) else ""
+
+
+def _looks_like_weather_query(query: str) -> bool:
+    lowered = query.lower()
+    return any(keyword in query for keyword in WEATHER_QUERY_KEYWORDS) or "weather" in lowered

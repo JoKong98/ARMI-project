@@ -90,10 +90,13 @@ def _summary(
         "agentState": data.get("agentState") if isinstance(data, dict) else None,
         "intent": data.get("intent") if isinstance(data, dict) else None,
         "intentConfidence": data.get("intentConfidence") if isinstance(data, dict) else None,
+        "detectedIntent": loop_meta.get("detectedIntent") if isinstance(loop_meta, dict) else None,
         "responseText": data.get("responseText") if isinstance(data, dict) else None,
         "usedTools": loop_meta.get("usedTools") if isinstance(loop_meta, dict) else None,
         "loopTrace": loop_meta.get("loopTrace") if isinstance(loop_meta, dict) else None,
         "llmTrace": loop_meta.get("llmTrace") if isinstance(loop_meta, dict) else None,
+        "latency": loop_meta.get("latency") if isinstance(loop_meta, dict) else None,
+        "dataError": data.get("error") if isinstance(data, dict) else None,
         "error": body.get("error") if isinstance(body, dict) else None,
         "detail": body.get("detail") if isinstance(body, dict) else None,
     }

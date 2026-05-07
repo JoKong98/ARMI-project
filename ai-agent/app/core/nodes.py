@@ -1939,6 +1939,16 @@ class GraphNodes:
                 payload,
             )
             if not self._search_result_has_content(result):
+                fallback_task_type = (
+                    TaskType.INFO_REQUEST.value
+                    if state.get("intent") == Intent.INFO_REQUEST.value
+                    else TaskType.FALLBACK.value
+                )
+                fallback_intent = (
+                    Intent.INFO_REQUEST.value
+                    if state.get("intent") == Intent.INFO_REQUEST.value
+                    else Intent.UNKNOWN.value
+                )
                 return {
                     **update,
                     **self._fallback_update(
@@ -1947,8 +1957,8 @@ class GraphNodes:
                         "검색 결과를 확인하지 못했습니다.",
                         validation="ERROR",
                     ),
-                    "task_type": TaskType.FALLBACK.value,
-                    "intent": Intent.UNKNOWN.value,
+                    "task_type": fallback_task_type,
+                    "intent": fallback_intent,
                     "search_results": result,
                     "response_text": build_response_text(
                         {
@@ -1975,11 +1985,21 @@ class GraphNodes:
             }
         except Exception as exc:
             result = {"success": False, "query": payload["query"], "error": str(exc)}
+            fallback_task_type = (
+                TaskType.INFO_REQUEST.value
+                if state.get("intent") == Intent.INFO_REQUEST.value
+                else TaskType.FALLBACK.value
+            )
+            fallback_intent = (
+                Intent.INFO_REQUEST.value
+                if state.get("intent") == Intent.INFO_REQUEST.value
+                else Intent.UNKNOWN.value
+            )
             return {
                 **update,
                 **self._fallback_update(state, "WEB_SEARCH_FAILED", str(exc), validation="ERROR"),
-                "task_type": TaskType.FALLBACK.value,
-                "intent": Intent.UNKNOWN.value,
+                "task_type": fallback_task_type,
+                "intent": fallback_intent,
                 "search_results": result,
                 "tool_results": self._tool_result_update(
                     state,
@@ -2612,11 +2632,21 @@ class GraphNodes:
             )
 
         if not self._search_result_has_content(state.get("search_results")):
+            fallback_task_type = (
+                TaskType.INFO_REQUEST.value
+                if state.get("intent") == Intent.INFO_REQUEST.value
+                else TaskType.FALLBACK.value
+            )
+            fallback_intent = (
+                Intent.INFO_REQUEST.value
+                if state.get("intent") == Intent.INFO_REQUEST.value
+                else Intent.UNKNOWN.value
+            )
             fallback_state = {
                 **state,
                 "agent_state": AgentStateStatus.FALLBACK.value,
-                "task_type": TaskType.FALLBACK.value,
-                "intent": Intent.UNKNOWN.value,
+                "task_type": fallback_task_type,
+                "intent": fallback_intent,
                 "error_code": state.get("error_code") or "WEB_SEARCH_NO_RESULT",
             }
             response_text = build_response_text(fallback_state)
@@ -2631,8 +2661,8 @@ class GraphNodes:
                         or "Search results were unavailable for the information answer.",
                         validation="ERROR",
                     ),
-                    "task_type": TaskType.FALLBACK.value,
-                    "intent": Intent.UNKNOWN.value,
+                    "task_type": fallback_task_type,
+                    "intent": fallback_intent,
                     "response_text": response_text,
                     "response_model_used": None,
                     "response_generation_mode": RESPONSE_MODE_FALLBACK_TEMPLATE,
