@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "serena": {
+      "command": "serena",
+      "args": [
+        "start-mcp-server",
+        "--project-from-cwd",
+        "--context=gemini-cli"
+      ],
+      "timeout": 120000,
+      "trust": false
+    }
+  }
+}

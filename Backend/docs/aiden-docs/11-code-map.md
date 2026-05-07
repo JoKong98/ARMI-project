@@ -8,7 +8,7 @@
 
 `02-project-structure.md`가 “앞으로 어디에 코드를 둘지”에 대한 규칙이라면, 이 문서는 “현재 어떤 코드가 어디에 있고 무엇을 담당하는지”에 대한 색인이다.
 
-Codex는 새 기능을 만들거나 기존 기능을 수정하기 전에 이 문서를 먼저 보고, 같은 역할의 클래스나 패키지를 중복 생성하지 않는다.
+Codex, Gemini는 새 기능을 만들거나 기존 기능을 수정하기 전에 이 문서를 먼저 보고, 같은 역할의 클래스나 패키지를 중복 생성하지 않는다.
 
 ## Read When
 
@@ -22,7 +22,7 @@ Codex는 새 기능을 만들거나 기존 기능을 수정하기 전에 이 문
 
 - 패키지, 클래스, API path, 주요 책임이 바뀌면 이 문서도 함께 수정한다.
 - 이 문서와 실제 코드가 충돌하면 실제 코드를 우선 확인한다.
-- 이 문서는 상세 설계서가 아니라 탐색용 색인이다. 상세 규칙은 각 `docs/codex` 문서를 따른다.
+- 이 문서는 상세 설계서가 아니라 탐색용 색인이다. 상세 규칙은 각 `docs/aiden-docs` 문서를 따른다.
 
 ## Current Root
 
@@ -130,7 +130,7 @@ src/main/java/com/armi/project
 | `model/UpdateMissionRuntimeStateCommand` | mission runtime update command |
 | `model/UpdateNurseCallRuntimeStateCommand` | nurse call runtime update command |
 | `model/RobotRuntimeState` | `robot_status:{robot_id}` 형태의 runtime 모델 |
-| `model/RobotRuntimeStatus` | Redis robot runtime 상태 enum. `IDLE`, `BUSY`, `RETURNING_HOME`, `STOPPED`, `ERROR` |
+| `model/RobotRuntimeStatus` | Redis robot runtime ?? enum. `IDLE`, `EXECUTING`, `RETURNING_HOME`, `STOPPED`, `ERROR`, `OFFLINE`, `UNKNOWN` |
 | `model/UpdateRobotRuntimeStateCommand` | robot runtime update command |
 | `store/TabletRuntimeStateStore` | tablet runtime 조회/저장/update contract |
 | `store/MissionRuntimeStateStore` | mission runtime 조회/저장/update contract |
@@ -151,7 +151,7 @@ src/main/java/com/armi/project
 
 | 파일 | 역할 |
 | --- | --- |
-| `config/WebSocketConfig` | STOMP endpoint `/ws`, broker prefix `/topic`, application prefix `/app` 설정 |
+| `config/WebSocketConfig` | STOMP endpoint `/ws`, broker prefix `/topic`, application prefix `/app` 설정. inbound channel에 `JwtChannelInterceptor` 등록 |
 | `destination/WebSocketDestinations` | `/topic/tablets/{tabletId}`, `/topic/missions/{missionId}`, staff topic destination 생성 규칙 |
 | `dto/WebSocketEvent` | `eventId`, `eventType`, `occurredAt`, `payload`를 담는 공통 WebSocket envelope DTO |
 | `dto/payload/*` | 태블릿, 미션 채널, 간호사 호출, 의료진 문의 이벤트 payload DTO |
@@ -162,7 +162,7 @@ src/main/java/com/armi/project
 | `dto/payload/MissionCanceledEventPayload` | `/topic/missions/{missionId}` 및 `/topic/tablets/{tabletId}` 미션 취소 이벤트 payload |
 | `enums/WebSocketEventType` | FE 분기용 WebSocket event type enum. `MISSION_PROGRESS`, `MISSION_COMPLETED`, `MISSION_FAILED`, `SAFETY_STOP`, `MISSION_CANCELED` 포함 |
 | `publisher/WebSocketEventPublisher` | `SimpMessagingTemplate` 기반 공통 WebSocket event envelope 발행 wrapper. 발행 실패 시 boolean false 반환 |
-| `publisher/TabletWebSocketPublisher` | `/topic/tablets/{tabletId}` 채널 전용 WebSocket event publisher. 태블릿 채널의 `MISSION_CANCELED` 발행 지원 |
+| `publisher/TabletWebSocketPublisher` | `/topic/tablets/{tabletId}` 채널 전용 WebSocket event publisher. `REQUEST_RECEIVED`, `AI_RESPONSE`, `CHAT_MESSAGE_CREATED`, `MISSION_CREATED`, `MISSION_CANCELED`, `ERROR` 발행 지원 |
 | `publisher/MissionWebSocketPublisher` | `/topic/missions/{missionId}` 채널 전용 WebSocket event publisher. `MISSION_PROGRESS`, `MISSION_COMPLETED`, `MISSION_FAILED`, `SAFETY_STOP`, `MISSION_CANCELED` 발행 지원 |
 | `publisher/SimpWebSocketEventPublisher` | 기존 이름 호출 호환용 subclass. Spring bean으로 등록하지 않음 |
 
@@ -309,6 +309,7 @@ Agent DTO:
 | `controlpc/dto/EmergencyStopDispatchCommand` | 내부 긴급정지 dispatch command |
 | `controlpc/dto/RobotControlDispatchResult` | Control PC dispatch 결과 |
 | `controlpc/service/RobotControlDispatchService` | Control PC 호출, Mission 전이, RobotActionLog 저장, optional runtime 갱신 |
+| `controlpc/policy/RobotAvailabilityPolicy` | 로봇 가용성 검증 정책 (작업/복귀 가능 여부 판단) |
 
 주의:
 
@@ -382,20 +383,22 @@ Agent DTO:
 
 | 종류 | 파일 |
 | --- | --- |
-| Service | `RequestService`, `RequestServiceImpl` |
+| Service | `RequestService`, `RequestServiceImpl`, `RequestActivePolicy` |
 | Repository | `RequestRepository` |
 | Entity/Enum | `Request`, `RequestStatus` |
+| Fallback 조회 | `RequestStatusController`, `RequestStatusFacade`, `RequestStatusConverter`, `RequestStatusResponse` |
 
 주요 method:
 
 - `createRequest(Long sessionId, Long patientId)`
-- `hasActiveRequestByPatient(Long patientId)`
+- `hasActiveConversationRequest(Long sessionId)`
+- `hasActiveRequestByPatient(Long patientId)` (Deprecated)
 - `Request.changeStatus(RequestStatus newStatus)`
 
 주의:
 
 - 사용자 원문은 `requests`가 아니라 `chat_messages.user_text`에 저장한다.
-- 요청 상태 조회 API `GET /api/v1/requests/{requestId}`는 아직 없다.
+- 요청 상태 조회 API `GET /api/v1/requests/{requestId}`가 구현되어 있다.
 
 ### `domain.chatmessage`
 
@@ -428,7 +431,7 @@ Agent DTO:
 | --- | --- |
 | Controller | `MissionStateController`, `MissionCancelController` |
 | Facade | `MissionStateFacade`, `MissionCancelFacade` |
-| Service | `MissionService`, `MissionServiceImpl` |
+| Service | `MissionService`, `MissionServiceImpl`, `MissionActivePolicy` |
 | Repository | `MissionRepository` |
 | Entity/Enum | `Mission`, `MissionStatus`, `TaskType`, `Intent`, `InputType` |
 | Converter | `MissionStateConverter` |
@@ -483,7 +486,7 @@ MissionCancelFacade
 | --- | --- |
 | Controller | `NurseCallController`, `StaffNurseCallController` |
 | Facade | `NurseCallFacade`, `StaffNurseCallFacade` |
-| Service | `NurseCallService`, `NurseCallServiceImpl` |
+| Service | `NurseCallService`, `NurseCallServiceImpl`, `NurseCallActivePolicy` |
 | Repository | `NurseCallRepository` |
 | Entity/Enum | `NurseCall`, `NurseCallPriority`, `NurseCallStatus` |
 | Converter | `NurseCallConverter` |
@@ -498,6 +501,7 @@ MissionCancelFacade
 - `updateNurseCallStatus(Long nurseCallId, NurseCallStatus status, Long staffId)`
 - `getNurseCallList(...)`
 - `hasActiveNurseCall(Long patientId)`
+- `hasActiveEmergencyNurseCall(Long patientId)`
 - `NurseCall.changeStatus(NurseCallStatus newStatus, Long staffId)`
 
 현재 흐름:
@@ -630,6 +634,7 @@ MissionCancelFacade
 | `POST` | `/api/v1/tablets/{tabletId}/nurse-calls` | `NurseCallController` | 구현됨 |
 | `GET` | `/api/v1/sessions/{sessionId}/messages` | `SessionMessagesController` | 구현됨 |
 | `GET` | `/api/v1/missions/{missionId}/state` | `MissionStateController` | 구현됨. Redis runtime store 구현체 추가됨 |
+| `GET` | `/api/v1/requests/{requestId}` | `RequestStatusController` | 구현됨. tablet token 인증 필요 |
 | `POST` | `/api/v1/missions/{missionId}/cancel` | `MissionCancelController` | 구현됨. `MISSION_CANCELED` WebSocket 발행 연결됨 |
 | `GET` | `/api/v1/staff/nurse-calls` | `StaffNurseCallController` | 구현됨 |
 | `PATCH` | `/api/v1/staff/nurse-calls/{nurseCallId}/status` | `StaffNurseCallController` | 구현됨 |
@@ -641,9 +646,7 @@ MissionCancelFacade
 
 ### Missing Backend API
 
-| Method | Endpoint | Intended purpose |
-| --- | --- | --- |
-| `GET` | `/api/v1/requests/{requestId}` | 요청 상태 fallback 조회 |
+현재 기준 이번 태블릿 WebSocket dev 연동 범위에서 추가로 빠진 필수 backend API는 없다.
 
 ### Backend Outbound Agent API
 
@@ -675,8 +678,8 @@ TabletHomeController
 -> PatientService.getHomeContext
 -> RobotService.getHomeContext
 -> SessionService.findActiveSession
--> MissionService.hasActiveMission
--> NurseCallService.hasActiveNurseCall
+-> MissionService.hasActiveMission(sessionId)
+-> NurseCallService.hasActiveNurseCall(patientId)
 -> TabletHomeConverter
 ```
 
@@ -689,8 +692,7 @@ TabletRequestController
 -> BedStationService.getHomeContextByTabletId
 -> PatientService.validateAdmittedStatus
 -> SessionService.getOrCreateSession
--> RequestService.hasActiveRequestByPatient
--> MissionService.hasActiveMission
+-> RequestService.hasActiveConversationRequest(sessionId)
 -> RequestService.createRequest
 -> ChatMessageService.createUserMessage
 -> AgentHealthClient.isAgentReady
@@ -699,6 +701,7 @@ TabletRequestController
 -> AgentPlanActionService.execute
 -> AgentPlanActionRouter
 -> AgentPlanActionExecutor implementations
+-> TabletRequestFacade.completeRequestAfterAgentPlan
 -> TabletRequestConverter
 ```
 

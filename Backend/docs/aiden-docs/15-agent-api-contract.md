@@ -28,6 +28,26 @@ Agent는 직접 DB 저장, Mission 생성, 간호사 호출 생성, Control PC g
 | Spring Boot | Agent 응답 실행, DB 저장, Redis 갱신, WebSocket 이벤트 발행, gRPC 호출 |
 | Control PC | Spring Boot의 gRPC 요청을 받아 실제 로봇 작업 수행 |
 
+### Internal / External Status Boundary
+
+이 계약에서 Agent가 반환하는 `agentState`, `taskType`, `intent`, `error.code`는
+Agent와 Spring Boot 사이의 내부 연동 계약이다.
+
+규칙:
+
+- Agent 내부 상태와 FE 공개 상태는 일치시킬 필요가 없다.
+- Agent는 Agent 처리 흐름에 필요한 수준으로 상태를 세분화하거나 통합해서 유지할 수 있다.
+- Spring Boot는 Agent 응답을 그대로 FE에 전달하지 않는다.
+- FE에 노출되는 REST response, WebSocket payload 상태값은 `ExternalContractMapper`를 거쳐 별도 공개 계약으로 변환한다.
+- `agentState`는 Agent 처리 결과와 실행 정책 판단용 값이지 FE 화면 상태 enum이 아니다.
+- `intent`, `taskType`도 내부 실행 분기 기준이며, FE 공개 status/event와 1:1 대응을 강제하지 않는다.
+
+참조 문서:
+
+- 내부 enum 원본: `docs/aiden-docs/06-data-enum.md`
+- FE 공개 계약: `docs/aiden-docs/19-frontend-external-contract.md`
+- REST / WebSocket 외부 계약 규칙: `docs/aiden-docs/08-api-design.md`
+
 ### Headers
 
 ```json
@@ -240,6 +260,12 @@ Mission ID 기준:
 | `data.payload.staffPayload` | Object/null | X | 의료진 전달사항 저장 payload |
 | `data.payload.nurseCallPayload` | Object/null | X | 간호사 호출 payload |
 | `data.payload.systemControlPayload` | Object/null | X | 긴급 정지 등 시스템 제어 payload |
+
+주의:
+
+- `data.agentState`는 FE 공개 상태값이 아니다.
+- Spring Boot는 `data.agentState`, `data.intent`, `data.error.code`를 기준으로 내부 상태 전이와 실행 분기를 결정한 뒤,
+  FE에는 별도 공개 계약 status/event를 내려준다.
 | `data.loopMeta` | Object | O | Agent 처리 메타정보 |
 | `data.loopMeta.loopCount` | Number | O | Agent 내부 처리 loop 횟수 |
 | `data.loopMeta.usedTools` | Array | O | Agent가 사용한 Tool 목록 |

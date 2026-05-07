@@ -7,9 +7,13 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.armi.project.common.exception.BusinessException;
+import com.armi.project.common.runtime.model.MissionRuntimeState;
+import com.armi.project.common.runtime.model.RobotRuntimeStatus;
+import com.armi.project.common.runtime.model.UpdateRobotRuntimeStateCommand;
 import com.armi.project.common.runtime.model.UpdateMissionRuntimeStateCommand;
 import com.armi.project.common.runtime.model.UpdateTabletRuntimeStateCommand;
 import com.armi.project.common.runtime.store.MissionRuntimeStateStore;
+import com.armi.project.common.runtime.store.RobotRuntimeStateStore;
 import com.armi.project.common.runtime.store.TabletRuntimeStateStore;
 import com.armi.project.common.security.jwt.JwtAuthenticationPrincipal;
 import com.armi.project.common.security.jwt.TokenType;
@@ -21,6 +25,7 @@ import com.armi.project.domain.mission.entity.Mission;
 import com.armi.project.domain.mission.entity.MissionStatus;
 import com.armi.project.domain.mission.exception.MissionErrorCode;
 import com.armi.project.domain.mission.service.MissionService;
+import com.armi.project.domain.robotactionlog.entity.RobotTaskStatus;
 import com.armi.project.domain.session.entity.Session;
 import com.armi.project.domain.session.exception.SessionErrorCode;
 import com.armi.project.domain.session.repository.SessionRepository;
@@ -42,6 +47,7 @@ public class MissionCancelFacade {
 	private final SessionRepository sessionRepository;
 	private final MissionStateConverter missionStateConverter;
 	private final ObjectProvider<MissionRuntimeStateStore> missionRuntimeStateStoreProvider;
+	private final ObjectProvider<RobotRuntimeStateStore> robotRuntimeStateStoreProvider;
 	private final ObjectProvider<TabletRuntimeStateStore> tabletRuntimeStateStoreProvider;
 	private final ObjectProvider<RealtimePublisher> realtimePublisherProvider;
 
@@ -66,6 +72,7 @@ public class MissionCancelFacade {
 		Mission canceled = missionService.cancelMission(missionId, cancelReason);
 
 		updateMissionRuntimeState(canceled, session, cancelReason, canceledAt);
+		updateRobotRuntimeState(canceled, canceledAt);
 		updateTabletRuntimeState(session, canceledAt);
 		publishCanceledEvent(canceled, session.getTabletId(), cancelReason, canceledAt);
 
@@ -147,6 +154,26 @@ public class MissionCancelFacade {
 			true,
 			false,
 			false,
+			updatedAt
+		));
+	}
+
+	private void updateRobotRuntimeState(Mission mission, OffsetDateTime updatedAt) {
+		MissionRuntimeStateStore missionStore = missionRuntimeStateStoreProvider.getIfAvailable();
+		RobotRuntimeStateStore robotStore = robotRuntimeStateStoreProvider.getIfAvailable();
+		if (missionStore == null || robotStore == null) {
+			return;
+		}
+		MissionRuntimeState runtimeState = missionStore.findByMissionId(mission.getMissionId()).orElse(null);
+		if (runtimeState == null || runtimeState.robotId() == null || runtimeState.robotId().isBlank()) {
+			return;
+		}
+		robotStore.update(new UpdateRobotRuntimeStateCommand(
+			runtimeState.robotId(),
+			RobotRuntimeStatus.STOPPED,
+			mission.getMissionId(),
+			RobotTaskStatus.CANCELED,
+			null,
 			updatedAt
 		));
 	}

@@ -4,7 +4,7 @@
 
 이 문서는 Backend 작업의 commit message, PR template, review comment 기준을 정리한다.
 
-Codex는 commit message, PR 설명, Jira 연결, review comment 작성을 요청받았을 때 이 문서를 확인한다.
+Codex, Gemini는 commit message, PR 설명, Jira 연결, review comment 작성을 요청받았을 때 이 문서를 확인한다.
 
 ## Read When
 

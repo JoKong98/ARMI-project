@@ -23,7 +23,7 @@ class RedisRobotRuntimeStateStoreTest extends RedisRuntimeStateStoreTestSupport 
 
 		store.update(new UpdateRobotRuntimeStateCommand(
 			"ROBOT-01",
-			RobotRuntimeStatus.BUSY,
+			RobotRuntimeStatus.EXECUTING,
 			5008L,
 			RobotTaskStatus.EXECUTING,
 			null,
@@ -33,7 +33,7 @@ class RedisRobotRuntimeStateStoreTest extends RedisRuntimeStateStoreTestSupport 
 		RobotRuntimeState state = store.findByRobotId("ROBOT-01").orElseThrow();
 
 		assertThat(state.robotId()).isEqualTo("ROBOT-01");
-		assertThat(state.robotStatus()).isEqualTo(RobotRuntimeStatus.BUSY);
+		assertThat(state.robotStatus()).isEqualTo(RobotRuntimeStatus.EXECUTING);
 		assertThat(state.currentMissionId()).isEqualTo(5008L);
 		assertThat(state.lastSeenAt()).isEqualTo(lastSeenAt);
 		assertThat(raw("robot_status:ROBOT-01")).contains("\"robotId\":\"ROBOT-01\"");
@@ -47,7 +47,7 @@ class RedisRobotRuntimeStateStoreTest extends RedisRuntimeStateStoreTestSupport 
 
 		assertThat(store.findByRobotId("ROBOT-01")).isEmpty();
 
-		store.update(command(RobotRuntimeStatus.BUSY, 5008L));
+		store.update(command(RobotRuntimeStatus.EXECUTING, 5008L));
 		store.update(command(RobotRuntimeStatus.IDLE, null));
 
 		RobotRuntimeState state = store.findByRobotId("ROBOT-01").orElseThrow();

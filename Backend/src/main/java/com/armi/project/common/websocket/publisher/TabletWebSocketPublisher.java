@@ -2,9 +2,11 @@ package com.armi.project.common.websocket.publisher;
 
 import com.armi.project.common.websocket.destination.WebSocketDestinations;
 import com.armi.project.common.websocket.dto.payload.MissionCanceledEventPayload;
+import com.armi.project.common.websocket.dto.payload.MissionCreatedEventPayload;
 import com.armi.project.common.websocket.dto.payload.MissionEventPayload;
 import com.armi.project.common.websocket.dto.payload.NurseCallEventPayload;
 import com.armi.project.common.websocket.dto.payload.PatientInquiryEventPayload;
+import com.armi.project.common.websocket.dto.payload.SafetyStopEventPayload;
 import com.armi.project.common.websocket.dto.payload.TabletAiResponseEventPayload;
 import com.armi.project.common.websocket.dto.payload.TabletChatMessageEventPayload;
 import com.armi.project.common.websocket.dto.payload.TabletRequestEventPayload;
@@ -30,8 +32,12 @@ public class TabletWebSocketPublisher {
 		return publish(tabletId, WebSocketEventType.CHAT_MESSAGE_CREATED, payload);
 	}
 
-	public boolean missionCreated(String tabletId, MissionEventPayload payload) {
+	public boolean missionCreated(String tabletId, MissionCreatedEventPayload payload) {
 		return publish(tabletId, WebSocketEventType.MISSION_CREATED, payload);
+	}
+
+	public boolean safetyStop(String tabletId, SafetyStopEventPayload payload) {
+		return publish(tabletId, WebSocketEventType.SAFETY_STOP, payload);
 	}
 
 	public boolean missionProgress(String tabletId, MissionEventPayload payload) {

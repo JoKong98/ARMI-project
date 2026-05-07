@@ -5,12 +5,21 @@ import java.util.Set;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 
+import com.armi.project.domain.mission.entity.Intent;
 import com.armi.project.domain.mission.entity.Mission;
 import com.armi.project.domain.mission.entity.MissionStatus;
+import com.armi.project.domain.mission.entity.TaskType;
 
 public interface MissionRepository extends JpaRepository<Mission, Long> {
 
 	boolean existsBySessionIdAndMissionStatusIn(Long sessionId, Set<MissionStatus> statuses);
+
+	boolean existsBySessionIdAndTaskTypeAndIntentAndMissionStatusIn(
+		Long sessionId,
+		TaskType taskType,
+		Intent intent,
+		Set<MissionStatus> statuses
+	);
 
 	Optional<Mission> findTopBySessionIdAndMissionStatusInOrderByUpdatedAtDesc(
 		Long sessionId,
@@ -21,5 +30,7 @@ public interface MissionRepository extends JpaRepository<Mission, Long> {
 		Long sessionId,
 		MissionStatus missionStatus
 	);
+
+	Optional<Mission> findTopByRequestIdOrderByUpdatedAtDesc(Long requestId);
 
 }

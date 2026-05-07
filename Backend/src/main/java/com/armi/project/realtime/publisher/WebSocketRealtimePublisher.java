@@ -1,8 +1,15 @@
 package com.armi.project.realtime.publisher;
 
+import java.time.OffsetDateTime;
+
 import org.springframework.stereotype.Component;
 
 import com.armi.project.common.websocket.dto.payload.MissionCanceledEventPayload;
+import com.armi.project.common.websocket.dto.payload.MissionCreatedEventPayload;
+import com.armi.project.common.websocket.dto.payload.SafetyStopEventPayload;
+import com.armi.project.common.websocket.dto.payload.TabletAiResponseEventPayload;
+import com.armi.project.common.websocket.dto.payload.TabletChatMessageEventPayload;
+import com.armi.project.common.websocket.dto.payload.TabletRequestEventPayload;
 import com.armi.project.common.websocket.enums.WebSocketEventType;
 import com.armi.project.common.websocket.publisher.MissionWebSocketPublisher;
 import com.armi.project.common.websocket.publisher.TabletWebSocketPublisher;
@@ -20,6 +27,92 @@ public class WebSocketRealtimePublisher implements RealtimePublisher {
 
 	private final MissionWebSocketPublisher missionWebSocketPublisher;
 	private final TabletWebSocketPublisher tabletWebSocketPublisher;
+
+	@Override
+	public void publishTabletRequestReceived(String tabletId, Long requestId, Long sessionId, String requestStatus) {
+		tabletWebSocketPublisher.requestReceived(
+			tabletId,
+			new TabletRequestEventPayload(tabletId, requestId, sessionId, requestStatus)
+		);
+	}
+
+	@Override
+	public void publishTabletAiResponse(String tabletId, Long requestId, Long sessionId, String responseText) {
+		tabletWebSocketPublisher.aiResponse(
+			tabletId,
+			new TabletAiResponseEventPayload(tabletId, requestId, sessionId, responseText)
+		);
+	}
+
+	@Override
+	public void publishTabletChatMessageCreated(
+		String tabletId,
+		Long sessionId,
+		Long chatMessageId,
+		String senderType,
+		String content
+	) {
+		tabletWebSocketPublisher.chatMessageCreated(
+			tabletId,
+			new TabletChatMessageEventPayload(tabletId, sessionId, chatMessageId, senderType, content)
+		);
+	}
+
+	@Override
+	public void publishTabletMissionCreated(
+		String tabletId,
+		Long missionId,
+		Long requestId,
+		Long sessionId,
+		String intent,
+		MissionStatus missionStatus
+	) {
+		tabletWebSocketPublisher.missionCreated(
+			tabletId,
+			new MissionCreatedEventPayload(
+				missionId,
+				requestId,
+				sessionId,
+				tabletId,
+				intent,
+				missionStatus,
+				"미션이 생성되었습니다."
+			)
+		);
+	}
+
+	@Override
+	public void publishTabletSafetyStop(
+		String tabletId,
+		Long missionId,
+		String robotId,
+		String taskStatus,
+		String statusMessage,
+		String errorCode
+	) {
+		tabletWebSocketPublisher.safetyStop(
+			tabletId,
+			new SafetyStopEventPayload(missionId, robotId, taskStatus, statusMessage, errorCode)
+		);
+	}
+
+	@Override
+	public void publishTabletError(String tabletId, Long requestId, Long sessionId, String message) {
+		tabletWebSocketPublisher.error(
+			tabletId,
+			new TabletEvent(
+				WebSocketEventType.ERROR.name(),
+				null,
+				requestId,
+				sessionId,
+				tabletId,
+				null,
+				null,
+				message,
+				OffsetDateTime.now()
+			)
+		);
+	}
 
 	@Override
 	public void publishToTablet(String tabletId, TabletEvent event) {

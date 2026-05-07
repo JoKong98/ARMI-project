@@ -29,6 +29,7 @@ import com.armi.project.common.runtime.store.MissionRuntimeStateStore;
 import com.armi.project.common.runtime.store.RobotRuntimeStateStore;
 import com.armi.project.common.runtime.store.TabletRuntimeStateStore;
 import com.armi.project.controlpc.client.ControlPcClient;
+import com.armi.project.controlpc.dto.ControlHealthResult;
 import com.armi.project.controlpc.dto.ControlSubmitResult;
 import com.armi.project.controlpc.dto.ControlTaskCommand;
 import com.armi.project.controlpc.dto.EmergencyStopCommand;
@@ -87,6 +88,8 @@ class RobotControlDispatchServiceTest {
 		RobotControlDispatchService service = createService();
 		Mission mission = createMission(5008L, MissionStatus.RECEIVED);
 		when(controlPcClientProvider.getIfAvailable()).thenReturn(controlPcClient);
+		stubControlPcReady();
+		stubRobotRuntime(RobotRuntimeStatus.IDLE);
 		when(robotActionLogRepositoryProvider.getIfAvailable()).thenReturn(robotActionLogRepository);
 		when(missionService.getMission(5008L)).thenReturn(mission);
 		when(missionService.changeStatus(eq(mission), any(MissionStatus.class))).thenAnswer(invocation -> {
@@ -121,6 +124,7 @@ class RobotControlDispatchServiceTest {
 		RobotControlDispatchService service = createService();
 		Mission mission = createMission(5008L, MissionStatus.IN_PROGRESS);
 		when(controlPcClientProvider.getIfAvailable()).thenReturn(controlPcClient);
+		when(robotRuntimeStateStoreProvider.getIfAvailable()).thenReturn(robotRuntimeStateStore);
 		when(robotActionLogRepositoryProvider.getIfAvailable()).thenReturn(robotActionLogRepository);
 		when(missionService.findLatestInProgressMission(3001L)).thenReturn(Optional.of(mission));
 		when(controlPcClient.emergencyStop(any(EmergencyStopCommand.class))).thenReturn(success(
@@ -151,14 +155,21 @@ class RobotControlDispatchServiceTest {
 		verify(controlPcClient).emergencyStop(commandCaptor.capture());
 		assertThat(commandCaptor.getValue().missionId()).isEqualTo("5008");
 		verify(robotActionLogRepository).save(any(RobotActionLog.class));
+		ArgumentCaptor<UpdateRobotRuntimeStateCommand> runtimeCaptor =
+			ArgumentCaptor.forClass(UpdateRobotRuntimeStateCommand.class);
+		verify(robotRuntimeStateStore).update(runtimeCaptor.capture());
+		assertThat(runtimeCaptor.getValue().robotStatus()).isEqualTo(RobotRuntimeStatus.STOPPED);
+		assertThat(runtimeCaptor.getValue().currentMissionId()).isEqualTo(5008L);
+		assertThat(runtimeCaptor.getValue().lastTaskStatus()).isEqualTo(RobotTaskStatus.SAFETY_STOP);
+		assertThat(runtimeCaptor.getValue().lastErrorCode())
+			.isEqualTo(RobotControlDispatchService.EMERGENCY_STOP_ERROR_CODE);
 	}
 
 	@ParameterizedTest
-	@EnumSource(value = RobotRuntimeStatus.class, names = {"BUSY", "RETURNING_HOME", "STOPPED"})
-	@DisplayName("DELIVER_OBJECT dispatch is blocked when robot runtime is not IDLE")
+	@EnumSource(value = RobotRuntimeStatus.class, names = {"EXECUTING", "RETURNING_HOME", "STOPPED", "ERROR", "OFFLINE", "UNKNOWN"})
+	@DisplayName("DELIVER_OBJECT dispatch is blocked when robot runtime is not ready")
 	void dispatchRobotTask_nonIdleRobot_blocksGeneralRobotTask(RobotRuntimeStatus robotRuntimeStatus) {
 		RobotControlDispatchService service = createService();
-		when(controlPcClientProvider.getIfAvailable()).thenReturn(controlPcClient);
 		when(robotRuntimeStateStoreProvider.getIfAvailable()).thenReturn(robotRuntimeStateStore);
 		when(robotRuntimeStateStore.findByRobotId("ROBOT-01")).thenReturn(Optional.of(new RobotRuntimeState(
 			"ROBOT-01",
@@ -183,20 +194,61 @@ class RobotControlDispatchServiceTest {
 		));
 
 		assertThat(result.success()).isFalse();
-		assertThat(result.errorCode()).isEqualTo(RobotControlDispatchService.ROBOT_RUNTIME_NOT_IDLE_ERROR_CODE);
+		assertThat(result.errorCode()).isEqualTo(RobotControlDispatchService.ROBOT_NOT_READY_ERROR_CODE);
 		verify(controlPcClient, never()).submitTask(any(ControlTaskCommand.class));
 	}
 
 	@Test
-	@DisplayName("RETURN_HOME dispatch is allowed when robot runtime is STOPPED")
-	void dispatchRobotTask_returnHomeAllowedWhenStopped() {
+	@DisplayName("DELIVER_OBJECT dispatch is blocked when robot runtime state is missing")
+	void dispatchRobotTask_missingRobotRuntime_blocksDelivery() {
+		RobotControlDispatchService service = createService();
+		when(robotRuntimeStateStoreProvider.getIfAvailable()).thenReturn(robotRuntimeStateStore);
+		when(robotRuntimeStateStore.findByRobotId("ROBOT-01")).thenReturn(Optional.empty());
+
+		RobotControlDispatchResult result = service.dispatchRobotTask(deliverCommand(5009L));
+
+		assertThat(result.success()).isFalse();
+		assertThat(result.errorCode()).isEqualTo(RobotControlDispatchService.ROBOT_NOT_READY_ERROR_CODE);
+		verify(controlPcClient, never()).submitTask(any(ControlTaskCommand.class));
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = RobotRuntimeStatus.class, names = {"IDLE"})
+	@DisplayName("DELIVER_OBJECT dispatch is allowed only when robot runtime is IDLE")
+	void dispatchRobotTask_deliveryReadyRobot_allowsDelivery(RobotRuntimeStatus robotRuntimeStatus) {
+		RobotControlDispatchService service = createService();
+		Mission mission = createMission(5008L, MissionStatus.READY);
+		when(controlPcClientProvider.getIfAvailable()).thenReturn(controlPcClient);
+		stubControlPcReady();
+		stubRobotRuntime(robotRuntimeStatus);
+		when(missionService.getMission(5008L)).thenReturn(mission);
+		when(missionService.changeStatus(eq(mission), eq(MissionStatus.IN_PROGRESS))).thenAnswer(invocation -> {
+			mission.changeStatus(MissionStatus.IN_PROGRESS);
+			return mission;
+		});
+		when(controlPcClient.submitTask(any(ControlTaskCommand.class))).thenReturn(success("RECEIVED", null));
+
+		RobotControlDispatchResult result = service.dispatchRobotTask(deliverCommand(5008L));
+
+		assertThat(result.success()).isTrue();
+		verify(controlPcClient).submitTask(any(ControlTaskCommand.class));
+	}
+
+	@ParameterizedTest
+	@EnumSource(
+		value = RobotRuntimeStatus.class,
+		names = {"IDLE", "STOPPED", "ERROR", "UNKNOWN"}
+	)
+	@DisplayName("RETURN_HOME dispatch is allowed for recovery-capable robot runtime states")
+	void dispatchRobotTask_returnHomeAllowedForRecoveryStates(RobotRuntimeStatus robotRuntimeStatus) {
 		RobotControlDispatchService service = createService();
 		Mission mission = createMission(5010L, MissionStatus.RECEIVED);
 		when(controlPcClientProvider.getIfAvailable()).thenReturn(controlPcClient);
+		stubControlPcReady();
 		when(robotRuntimeStateStoreProvider.getIfAvailable()).thenReturn(robotRuntimeStateStore);
 		when(robotRuntimeStateStore.findByRobotId("ROBOT-01")).thenReturn(Optional.of(new RobotRuntimeState(
 			"ROBOT-01",
-			RobotRuntimeStatus.STOPPED,
+			robotRuntimeStatus,
 			5008L,
 			RobotTaskStatus.SAFETY_STOP,
 			RobotControlDispatchService.EMERGENCY_STOP_ERROR_CODE,
@@ -232,12 +284,52 @@ class RobotControlDispatchServiceTest {
 	}
 
 	@ParameterizedTest
+	@EnumSource(value = RobotRuntimeStatus.class, names = {"RETURNING_HOME", "EXECUTING", "OFFLINE"})
+	@DisplayName("RETURN_HOME dispatch is blocked for duplicate, busy, or offline robot states")
+	void dispatchRobotTask_returnHomeBlockedForUnavailableStates(RobotRuntimeStatus robotRuntimeStatus) {
+		RobotControlDispatchService service = createService();
+		when(robotRuntimeStateStoreProvider.getIfAvailable()).thenReturn(robotRuntimeStateStore);
+		when(robotRuntimeStateStore.findByRobotId("ROBOT-01")).thenReturn(Optional.of(new RobotRuntimeState(
+			"ROBOT-01",
+			robotRuntimeStatus,
+			5008L,
+			RobotTaskStatus.EXECUTING,
+			null,
+			null
+		)));
+
+		RobotControlDispatchResult result = service.dispatchRobotTask(new RobotTaskDispatchCommand(
+			5010L,
+			"ROBOT-01",
+			7001L,
+			3001L,
+			101L,
+			"TAB-05",
+			12L,
+			Intent.RETURN_HOME,
+			null,
+			null
+		));
+
+		assertThat(result.success()).isFalse();
+		if (robotRuntimeStatus == RobotRuntimeStatus.RETURNING_HOME) {
+			assertThat(result.errorCode())
+				.isEqualTo(RobotControlDispatchService.RETURN_HOME_ALREADY_IN_PROGRESS_ERROR_CODE);
+		} else if (robotRuntimeStatus == RobotRuntimeStatus.OFFLINE) {
+			assertThat(result.errorCode()).isEqualTo(RobotControlDispatchService.CONTROL_PC_UNAVAILABLE_ERROR_CODE);
+		} else {
+			assertThat(result.errorCode()).isEqualTo(RobotControlDispatchService.ROBOT_BUSY_ERROR_CODE);
+		}
+		verify(controlPcClient, never()).submitTask(any(ControlTaskCommand.class));
+	}
+
+	@ParameterizedTest
 	@EnumSource(value = MissionStatus.class, names = {"COMPLETED", "FAILED", "CANCELED"})
 	@DisplayName("terminal Mission dispatch is blocked before Control PC submit")
 	void dispatchRobotTask_terminalMission_blocksControlPcSubmit(MissionStatus terminalStatus) {
 		RobotControlDispatchService service = createService();
 		Mission mission = createMission(5008L, terminalStatus);
-		when(controlPcClientProvider.getIfAvailable()).thenReturn(controlPcClient);
+		stubRobotRuntime(RobotRuntimeStatus.IDLE);
 		when(missionService.getMission(5008L)).thenReturn(mission);
 
 		RobotControlDispatchResult result = service.dispatchRobotTask(deliverCommand(5008L));
@@ -251,12 +343,64 @@ class RobotControlDispatchServiceTest {
 	@DisplayName("ControlPcClient absence returns failure result")
 	void dispatchRobotTask_missingControlPcClient_returnsFailure() {
 		RobotControlDispatchService service = createService();
+		Mission mission = createMission(5008L, MissionStatus.READY);
+		stubRobotRuntime(RobotRuntimeStatus.IDLE);
+		when(missionService.getMission(5008L)).thenReturn(mission);
 		when(controlPcClientProvider.getIfAvailable()).thenReturn(null);
+		when(missionService.failMission(eq(mission), any(String.class))).thenReturn(mission);
 
 		RobotControlDispatchResult result = service.dispatchRobotTask(deliverCommand(5008L));
 
 		assertThat(result.success()).isFalse();
 		assertThat(result.errorCode()).isEqualTo(RobotControlDispatchService.CONTROL_PC_CLIENT_NOT_AVAILABLE_ERROR_CODE);
+	}
+
+	@Test
+	@DisplayName("Control PC health failure blocks robot dispatch")
+	void dispatchRobotTask_controlPcHealthFailure_returnsUnavailable() {
+		RobotControlDispatchService service = createService();
+		Mission mission = createMission(5008L, MissionStatus.READY);
+		stubRobotRuntime(RobotRuntimeStatus.IDLE);
+		when(missionService.getMission(5008L)).thenReturn(mission);
+		when(controlPcClientProvider.getIfAvailable()).thenReturn(controlPcClient);
+		when(controlPcClient.health()).thenReturn(new ControlHealthResult(false, "not ready"));
+		when(missionService.failMission(eq(mission), any(String.class))).thenReturn(mission);
+
+		RobotControlDispatchResult result = service.dispatchRobotTask(deliverCommand(5008L));
+
+		assertThat(result.success()).isFalse();
+		assertThat(result.errorCode()).isEqualTo(RobotControlDispatchService.CONTROL_PC_UNAVAILABLE_ERROR_CODE);
+		verify(controlPcClient, never()).submitTask(any(ControlTaskCommand.class));
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = RobotRuntimeStatus.class, names = {"ERROR", "UNKNOWN"})
+	@DisplayName("RETURN_HOME is blocked when health check fails even for recovery-capable states")
+	void dispatchRobotTask_returnHomeHealthFailure_blocksRecoveryStates(RobotRuntimeStatus robotRuntimeStatus) {
+		RobotControlDispatchService service = createService();
+		Mission mission = createMission(5010L, MissionStatus.READY);
+		stubRobotRuntime(robotRuntimeStatus);
+		when(missionService.getMission(5010L)).thenReturn(mission);
+		when(controlPcClientProvider.getIfAvailable()).thenReturn(controlPcClient);
+		when(controlPcClient.health()).thenReturn(new ControlHealthResult(false, "not ready"));
+		when(missionService.failMission(eq(mission), any(String.class))).thenReturn(mission);
+
+		RobotControlDispatchResult result = service.dispatchRobotTask(new RobotTaskDispatchCommand(
+			5010L,
+			"ROBOT-01",
+			7001L,
+			3001L,
+			101L,
+			"TAB-05",
+			12L,
+			Intent.RETURN_HOME,
+			null,
+			null
+		));
+
+		assertThat(result.success()).isFalse();
+		assertThat(result.errorCode()).isEqualTo(RobotControlDispatchService.CONTROL_PC_UNAVAILABLE_ERROR_CODE);
+		verify(controlPcClient, never()).submitTask(any(ControlTaskCommand.class));
 	}
 
 	@Test
@@ -266,6 +410,8 @@ class RobotControlDispatchServiceTest {
 		Mission mission = createMission(5008L, MissionStatus.READY);
 		ControlSubmitResult failure = failure("TARGET_NOT_FOUND", "target missing");
 		when(controlPcClientProvider.getIfAvailable()).thenReturn(controlPcClient);
+		stubControlPcReady();
+		stubRobotRuntime(RobotRuntimeStatus.IDLE);
 		when(robotActionLogRepositoryProvider.getIfAvailable()).thenReturn(robotActionLogRepository);
 		when(missionService.getMission(5008L)).thenReturn(mission);
 		when(missionService.changeStatus(eq(mission), eq(MissionStatus.IN_PROGRESS))).thenAnswer(invocation -> {
@@ -291,6 +437,8 @@ class RobotControlDispatchServiceTest {
 		RobotControlDispatchService service = createService();
 		Mission mission = createMission(5008L, MissionStatus.READY);
 		when(controlPcClientProvider.getIfAvailable()).thenReturn(controlPcClient);
+		stubControlPcReady();
+		stubRobotRuntime(RobotRuntimeStatus.IDLE);
 		when(missionService.getMission(5008L)).thenReturn(mission);
 		when(missionService.changeStatus(eq(mission), eq(MissionStatus.IN_PROGRESS))).thenAnswer(invocation -> {
 			mission.changeStatus(MissionStatus.IN_PROGRESS);
@@ -315,8 +463,16 @@ class RobotControlDispatchServiceTest {
 		RobotControlDispatchService service = createService();
 		Mission mission = createMission(5008L, MissionStatus.RECEIVED);
 		when(controlPcClientProvider.getIfAvailable()).thenReturn(controlPcClient);
+		stubControlPcReady();
 		when(robotRuntimeStateStoreProvider.getIfAvailable()).thenReturn(robotRuntimeStateStore);
-		when(robotRuntimeStateStore.findByRobotId("ROBOT-01")).thenReturn(Optional.empty());
+		when(robotRuntimeStateStore.findByRobotId("ROBOT-01")).thenReturn(Optional.of(new RobotRuntimeState(
+			"ROBOT-01",
+			RobotRuntimeStatus.IDLE,
+			null,
+			null,
+			null,
+			null
+		)));
 		doThrow(new IllegalStateException("redis down"))
 			.when(robotRuntimeStateStore).update(any(UpdateRobotRuntimeStateCommand.class));
 		when(missionService.getMission(5008L)).thenReturn(mission);
@@ -340,6 +496,8 @@ class RobotControlDispatchServiceTest {
 		RobotControlDispatchService service = createService();
 		Mission mission = createMission(5008L, MissionStatus.READY);
 		when(controlPcClientProvider.getIfAvailable()).thenReturn(controlPcClient);
+		stubControlPcReady();
+		stubRobotRuntime(RobotRuntimeStatus.IDLE);
 		when(robotActionLogRepositoryProvider.getIfAvailable()).thenReturn(robotActionLogRepository);
 		doThrow(new IllegalStateException("db down"))
 			.when(robotActionLogRepository).save(any(RobotActionLog.class));
@@ -411,7 +569,7 @@ class RobotControlDispatchServiceTest {
 		when(robotRuntimeStateStoreProvider.getIfAvailable()).thenReturn(robotRuntimeStateStore);
 		when(robotRuntimeStateStore.findByRobotId("ROBOT-01")).thenReturn(Optional.of(new RobotRuntimeState(
 			"ROBOT-01",
-			RobotRuntimeStatus.BUSY,
+			RobotRuntimeStatus.EXECUTING,
 			6001L,
 			RobotTaskStatus.EXECUTING,
 			null,
@@ -564,6 +722,22 @@ class RobotControlDispatchServiceTest {
 		setField(mission, "missionId", missionId);
 		setField(mission, "missionStatus", status);
 		return mission;
+	}
+
+	private void stubControlPcReady() {
+		when(controlPcClient.health()).thenReturn(new ControlHealthResult(true, "ready"));
+	}
+
+	private void stubRobotRuntime(RobotRuntimeStatus robotRuntimeStatus) {
+		when(robotRuntimeStateStoreProvider.getIfAvailable()).thenReturn(robotRuntimeStateStore);
+		when(robotRuntimeStateStore.findByRobotId("ROBOT-01")).thenReturn(Optional.of(new RobotRuntimeState(
+			"ROBOT-01",
+			robotRuntimeStatus,
+			null,
+			null,
+			null,
+			null
+		)));
 	}
 
 	private ControlSubmitResult success(String taskStatus, String errorCode) {

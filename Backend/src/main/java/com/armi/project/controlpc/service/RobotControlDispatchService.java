@@ -17,6 +17,7 @@ import com.armi.project.common.runtime.store.MissionRuntimeStateStore;
 import com.armi.project.common.runtime.store.RobotRuntimeStateStore;
 import com.armi.project.common.runtime.store.TabletRuntimeStateStore;
 import com.armi.project.controlpc.client.ControlPcClient;
+import com.armi.project.controlpc.dto.ControlHealthResult;
 import com.armi.project.controlpc.dto.ControlSubmitResult;
 import com.armi.project.controlpc.dto.ControlTaskCommand;
 import com.armi.project.controlpc.dto.ControlTaskType;
@@ -24,6 +25,7 @@ import com.armi.project.controlpc.dto.EmergencyStopCommand;
 import com.armi.project.controlpc.dto.EmergencyStopDispatchCommand;
 import com.armi.project.controlpc.dto.RobotControlDispatchResult;
 import com.armi.project.controlpc.dto.RobotTaskDispatchCommand;
+import com.armi.project.controlpc.policy.RobotAvailabilityPolicy;
 import com.armi.project.domain.mission.entity.Intent;
 import com.armi.project.domain.mission.entity.Mission;
 import com.armi.project.domain.mission.entity.MissionStatus;
@@ -48,10 +50,14 @@ public class RobotControlDispatchService {
 	public static final String SAFETY_STOP_TASK_STATUS = "SAFETY_STOP";
 	public static final String ACTIVE_MISSION_NOT_FOUND_ERROR_CODE = "ACTIVE_MISSION_NOT_FOUND";
 	public static final String CONTROL_PC_CLIENT_EXCEPTION_ERROR_CODE = "CONTROL_PC_CLIENT_EXCEPTION";
-	public static final String CONTROL_PC_CLIENT_NOT_AVAILABLE_ERROR_CODE = "CONTROL_PC_CLIENT_NOT_AVAILABLE";
+	public static final String CONTROL_PC_UNAVAILABLE_ERROR_CODE = "CONTROL_PC_UNAVAILABLE";
+	public static final String CONTROL_PC_CLIENT_NOT_AVAILABLE_ERROR_CODE = CONTROL_PC_UNAVAILABLE_ERROR_CODE;
 	public static final String MISSION_NOT_EXECUTABLE_ERROR_CODE = "MISSION_NOT_EXECUTABLE";
 	public static final String ROBOT_ID_NOT_FOUND_ERROR_CODE = "ROBOT_ID_NOT_FOUND";
-	public static final String ROBOT_RUNTIME_NOT_IDLE_ERROR_CODE = "ROBOT_RUNTIME_NOT_IDLE";
+	public static final String ROBOT_NOT_READY_ERROR_CODE = "ROBOT_NOT_READY";
+	public static final String ROBOT_RUNTIME_NOT_IDLE_ERROR_CODE = ROBOT_NOT_READY_ERROR_CODE;
+	public static final String RETURN_HOME_ALREADY_IN_PROGRESS_ERROR_CODE = "RETURN_HOME_ALREADY_IN_PROGRESS";
+	public static final String ROBOT_BUSY_ERROR_CODE = "ROBOT_BUSY";
 
 	private final ObjectProvider<ControlPcClient> controlPcClientProvider;
 	private final ObjectProvider<MissionRuntimeStateStore> missionRuntimeStateStoreProvider;
@@ -61,14 +67,6 @@ public class RobotControlDispatchService {
 	private final MissionService missionService;
 
 	public RobotControlDispatchResult dispatchRobotTask(RobotTaskDispatchCommand command) {
-		ControlPcClient controlPcClient = controlPcClientProvider.getIfAvailable();
-		if (controlPcClient == null) {
-			return RobotControlDispatchResult.failure(
-				command.missionId(),
-				CONTROL_PC_CLIENT_NOT_AVAILABLE_ERROR_CODE,
-				"Control PC client bean이 없습니다."
-			);
-		}
 		if (isBlank(command.robotId())) {
 			return RobotControlDispatchResult.failure(command.missionId(), ROBOT_ID_NOT_FOUND_ERROR_CODE, "로봇 ID가 없습니다.");
 		}
@@ -84,6 +82,20 @@ public class RobotControlDispatchService {
 				MISSION_NOT_EXECUTABLE_ERROR_CODE,
 				"Terminal Mission은 Control PC로 전달할 수 없습니다: " + mission.getMissionStatus()
 			);
+		}
+		ControlPcClient controlPcClient = controlPcClientProvider.getIfAvailable();
+		if (controlPcClient == null) {
+			missionService.failMission(mission, "Control PC client bean이 없습니다.");
+			return RobotControlDispatchResult.failure(
+				command.missionId(),
+				CONTROL_PC_UNAVAILABLE_ERROR_CODE,
+				"Control PC client bean이 없습니다."
+			);
+		}
+		Optional<RobotControlDispatchResult> unavailableResult = validateControlPcReady(controlPcClient, command);
+		if (unavailableResult.isPresent()) {
+			missionService.failMission(mission, unavailableResult.get().message());
+			return unavailableResult.get();
 		}
 		prepareMissionForControl(mission);
 		updateRobotRuntimeForDispatch(command);
@@ -226,28 +238,90 @@ public class RobotControlDispatchService {
 	private Optional<RobotControlDispatchResult> validateRobotRuntime(RobotTaskDispatchCommand command) {
 		RobotRuntimeStateStore store = robotRuntimeStateStoreProvider.getIfAvailable();
 		if (store == null) {
-			return Optional.empty();
+			return Optional.of(RobotControlDispatchResult.failure(
+				command.missionId(),
+				ROBOT_NOT_READY_ERROR_CODE,
+				"로봇 런타임 상태 저장소를 사용할 수 없습니다."
+			));
 		}
 		Optional<RobotRuntimeState> current = store.findByRobotId(command.robotId());
 		if (current.isEmpty()) {
-			return Optional.empty();
+			return Optional.of(RobotControlDispatchResult.failure(
+				command.missionId(),
+				ROBOT_NOT_READY_ERROR_CODE,
+				"로봇 런타임 상태를 확인할 수 없습니다."
+			));
 		}
 		RobotRuntimeStatus robotStatus = current.get().robotStatus();
-		if (command.intent() == Intent.RETURN_HOME && isReturnHomeAllowed(robotStatus)) {
-			return Optional.empty();
+		if (command.intent() == Intent.RETURN_HOME) {
+			return validateReturnHomeRuntime(command, robotStatus);
 		}
-		if (robotStatus == RobotRuntimeStatus.IDLE) {
+		if (RobotAvailabilityPolicy.isRobotAvailableForDelivery(robotStatus)) {
 			return Optional.empty();
 		}
 		return Optional.of(RobotControlDispatchResult.failure(
 			command.missionId(),
-			ROBOT_RUNTIME_NOT_IDLE_ERROR_CODE,
+			ROBOT_NOT_READY_ERROR_CODE,
 			"로봇은 다음 미션을 받을 수 없는 상태입니다: " + robotStatus
 		));
 	}
 
-	private boolean isReturnHomeAllowed(RobotRuntimeStatus robotStatus) {
-		return robotStatus == RobotRuntimeStatus.IDLE || robotStatus == RobotRuntimeStatus.STOPPED;
+	private Optional<RobotControlDispatchResult> validateReturnHomeRuntime(
+		RobotTaskDispatchCommand command,
+		RobotRuntimeStatus robotStatus
+	) {
+		if (RobotAvailabilityPolicy.isReturnHomeAlreadyInProgress(robotStatus)) {
+			return Optional.of(RobotControlDispatchResult.failure(
+				command.missionId(),
+				RETURN_HOME_ALREADY_IN_PROGRESS_ERROR_CODE,
+				"로봇이 이미 원위치 복귀 중입니다."
+			));
+		}
+		if (RobotAvailabilityPolicy.isRobotBusyForReturnHome(robotStatus)) {
+			return Optional.of(RobotControlDispatchResult.failure(
+				command.missionId(),
+				ROBOT_BUSY_ERROR_CODE,
+				"로봇이 현재 작업 중입니다: " + robotStatus
+			));
+		}
+		if (robotStatus == RobotRuntimeStatus.OFFLINE) {
+			return Optional.of(RobotControlDispatchResult.failure(
+				command.missionId(),
+				CONTROL_PC_UNAVAILABLE_ERROR_CODE,
+				"로봇이 오프라인 상태입니다."
+			));
+		}
+		if (RobotAvailabilityPolicy.canExecuteReturnHome(robotStatus)) {
+			return Optional.empty();
+		}
+		return Optional.of(RobotControlDispatchResult.failure(
+			command.missionId(),
+			ROBOT_NOT_READY_ERROR_CODE,
+			"로봇 런타임 상태에서 원위치 복귀를 실행할 수 없습니다: " + robotStatus
+		));
+	}
+
+	private Optional<RobotControlDispatchResult> validateControlPcReady(
+		ControlPcClient controlPcClient,
+		RobotTaskDispatchCommand command
+	) {
+		try {
+			ControlHealthResult health = controlPcClient.health();
+			if (health.ready()) {
+				return Optional.empty();
+			}
+			return Optional.of(RobotControlDispatchResult.failure(
+				command.missionId(),
+				CONTROL_PC_UNAVAILABLE_ERROR_CODE,
+				"Control PC가 준비되지 않았습니다: " + health.message()
+			));
+		} catch (RuntimeException e) {
+			return Optional.of(RobotControlDispatchResult.failure(
+				command.missionId(),
+				CONTROL_PC_UNAVAILABLE_ERROR_CODE,
+				"Control PC health 확인 중 예외가 발생했습니다: " + e.getMessage()
+			));
+		}
 	}
 
 	private ControlTaskCommand toControlTaskCommand(RobotTaskDispatchCommand command) {
@@ -344,7 +418,7 @@ public class RobotControlDispatchService {
 		if (intent == Intent.RETURN_HOME) {
 			return RobotRuntimeStatus.RETURNING_HOME;
 		}
-		return RobotRuntimeStatus.BUSY;
+		return RobotRuntimeStatus.EXECUTING;
 	}
 
 	private void updateRobotRuntimeAfterDispatchFailure(RobotTaskDispatchCommand command, ControlSubmitResult result) {

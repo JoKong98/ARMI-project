@@ -44,7 +44,13 @@ class RequestStatusTest {
 	}
 
 	@Test
-	@DisplayName("PARSED에서 ACTION_PLANNED로 전이 가능하다")
+	@DisplayName("AI_PROCESSING to COMPLETED is allowed for no-action conversation responses")
+	void aiProcessingToCompleted_allowed() {
+		assertThat(RequestStatus.AI_PROCESSING.canTransitionTo(RequestStatus.COMPLETED)).isTrue();
+	}
+
+	@Test
+	@DisplayName("PARSED to ACTION_PLANNED is allowed")
 	void parsedToActionPlanned_allowed() {
 		assertThat(RequestStatus.PARSED.canTransitionTo(RequestStatus.ACTION_PLANNED)).isTrue();
 	}

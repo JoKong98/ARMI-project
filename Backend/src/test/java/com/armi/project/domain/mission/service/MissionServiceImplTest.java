@@ -3,16 +3,19 @@ package com.armi.project.domain.mission.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.util.ReflectionTestUtils.setField;
 
 import java.util.Optional;
+import java.util.Set;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -192,6 +195,34 @@ class MissionServiceImplTest {
 		assertThat(result).contains(mission);
 		verify(missionRepository).findTopBySessionIdAndMissionStatusOrderByUpdatedAtDesc(
 			3001L,
+			MissionStatus.IN_PROGRESS
+		);
+	}
+
+	@Test
+	@DisplayName("active delivery mission only matches DELIVER_OBJECT robot missions in active mission statuses")
+	void hasActiveDeliveryMission_usesDeliveryMissionPolicy() {
+		when(missionRepository.existsBySessionIdAndTaskTypeAndIntentAndMissionStatusIn(
+			any(),
+			any(),
+			any(),
+			any()
+		)).thenReturn(true);
+
+		boolean result = missionService.hasActiveDeliveryMission(3001L);
+
+		ArgumentCaptor<Set<MissionStatus>> statusCaptor = ArgumentCaptor.forClass(Set.class);
+		assertThat(result).isTrue();
+		verify(missionRepository).existsBySessionIdAndTaskTypeAndIntentAndMissionStatusIn(
+			eq(3001L),
+			eq(TaskType.ROBOT_ACTION),
+			eq(Intent.DELIVER_OBJECT),
+			statusCaptor.capture()
+		);
+		assertThat(statusCaptor.getValue()).containsExactlyInAnyOrder(
+			MissionStatus.RECEIVED,
+			MissionStatus.AI_PROCESSING,
+			MissionStatus.READY,
 			MissionStatus.IN_PROGRESS
 		);
 	}

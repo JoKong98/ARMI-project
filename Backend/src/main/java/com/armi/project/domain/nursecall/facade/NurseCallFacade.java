@@ -59,8 +59,8 @@ public class NurseCallFacade {
 		Session session = sessionService.findActiveSession(tabletId)
 			.orElseThrow(() -> new BusinessException(NurseCallErrorCode.SESSION_NOT_FOUND));
 
-		if (nurseCallService.hasActiveNurseCall(context.patientId())) {
-			throw new BusinessException(NurseCallErrorCode.ALREADY_ACTIVE);
+		if (nurseCallService.hasActiveEmergencyNurseCall(context.patientId())) {
+			throw new BusinessException(NurseCallErrorCode.ACTIVE_EMERGENCY_NURSE_CALL_CONFLICT);
 		}
 
 		Mission mission = prepareMission(request, session, context.patientId());

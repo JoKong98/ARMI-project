@@ -4,7 +4,7 @@
 
 이 문서는 Backend Java/Spring 코드 작성 규칙을 정리한다.
 
-Codex는 모든 코드 작성 전에 이 문서를 기본 규칙으로 확인한다.
+Codex, Gemini 는 모든 코드 작성 전에 이 문서를 기본 규칙으로 확인한다.
 
 ## Read When
 
@@ -21,7 +21,7 @@ Backend Java 코드 스타일은 네이버 캠퍼스 핵데이 Java 코딩 컨�
 
 - https://naver.github.io/hackday-conventions-java/
 
-이 문서는 자주 실수하거나 Codex가 흔들리기 쉬운 규칙을 우선 정리한다.
+이 문서는 자주 실수하거나 Codex, Gemini 가 흔들리기 쉬운 규칙을 우선 정리한다.
 
 ## Naming Rules
 
@@ -149,7 +149,7 @@ Import 순서:
 ## Layer Rules
 
 - 새 코드를 작성하기 전에 기존 Controller, Service, Repository, DTO, Entity 패턴을 먼저 확인한다.
-- 레이어별 상세 책임과 파일 위치는 `docs/codex/02-project-structure.md`와 `docs/codex/07-backend-architecture.md`를 따른다.
+- 레이어별 상세 책임과 파일 위치는 `docs/aiden-docs/02-project-structure.md`와 `docs/aiden-docs/07-backend-architecture.md`를 따른다.
 - 기존 코드와 문서가 충돌하면 기존 코드를 먼저 확인하고, 충돌 내용을 보고한 뒤 변경한다.
 
 ## DTO Rules
@@ -180,7 +180,7 @@ Import 순서:
 | CheckStyle | `naver-checkstyle-rules.xml` | Checkstyle 8.24 이상 필요 |
 | SonarQube | 정적 분석 | 코드 품질 전반 검사 |
 
-Codex는 formatter/checkstyle 설정 파일이 프로젝트에 있으면 해당 설정을 우선 따른다.
+Codex, Gemini는 formatter/checkstyle 설정 파일이 프로젝트에 있으면 해당 설정을 우선 따른다.
 
 IDE 설정 절차나 이미지 설명은 코드 작성 규칙에 직접 필요하지 않으므로 이 문서에는 유지하지 않는다.
 
