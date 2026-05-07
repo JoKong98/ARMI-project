@@ -435,7 +435,11 @@ class GraphNodes:
                 payload,
             )
             context_data = self._context_data(result)
-            recent_context = self._recent_context_from_tool(result)
+            recent_context = self._merge_recent_context(
+                state.get("recent_context", []),
+                self._recent_context_from_tool(result),
+                limit=state["context_window_size"],
+            )
             context_update = {
                 "recent_context": recent_context,
                 "active_mission": context_data.get("activeMission"),
@@ -468,7 +472,7 @@ class GraphNodes:
                     RuntimeTool.GET_RECENT_CONTEXT.value,
                     result,
                 ),
-                "recent_context": [],
+                "recent_context": state.get("recent_context", []),
                 },
                 "contextFetchMs",
                 node_start,
@@ -759,7 +763,7 @@ class GraphNodes:
                 "robot task payload build",
             ]
         if intent == Intent.RETURN_HOME.value:
-            return ["robot return-home payload build"]
+            return ["request record payload build", "robot return-home payload build"]
         if task_type == TaskType.INFO_REQUEST.value:
             entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
             if entities.get("info_kind") in {"CURRENT_TIME", "CURRENT_DATE"}:
@@ -944,7 +948,7 @@ class GraphNodes:
         if intent == Intent.DELIVER_OBJECT.value:
             return [ActionType.SAVE_REQUEST_MISSION.value, ActionType.INVOKE_CONTROL_PC.value]
         if intent == Intent.RETURN_HOME.value:
-            return [ActionType.INVOKE_CONTROL_PC.value]
+            return [ActionType.SAVE_REQUEST_MISSION.value, ActionType.INVOKE_CONTROL_PC.value]
         if intent == Intent.EMERGENCY_STOP.value:
             return [ActionType.INVOKE_CONTROL_PC.value]
         if intent == Intent.SAVE_STAFF_MESSAGE.value:
@@ -2150,6 +2154,31 @@ class GraphNodes:
         llm_latency = 0
         llm_update: dict[str, int] = {}
 
+        if not self.dependencies.settings.info_answer_polish_enabled:
+            response_text = self._limit_sentences(
+                self._safe_response_text(response_text, fallback_response_text),
+                max_sentences=2,
+            )
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    "response_text": response_text,
+                    "agent_state": agent_state,
+                    "response_model_used": None,
+                    "response_generation_mode": RESPONSE_MODE_DETERMINISTIC,
+                    "response_model_elapsed_ms": 0,
+                    "response_timeout_fallback_used": False,
+                    "latency": {
+                        "finalAnswerLlmMs": 0,
+                        "infoFinalAnswerLlmMs": 0,
+                        "responseModelElapsedMs": 0,
+                    },
+                },
+                "finalAnswerLlmMs",
+                node_start,
+            )
+
         try:
             llm_start = time.perf_counter()
             polished_text = self._call_async_with_timeout(
@@ -2316,6 +2345,33 @@ class GraphNodes:
         return normalized
 
     @staticmethod
+    def _merge_recent_context(
+        existing: Any,
+        fetched: list[dict[str, Any]],
+        *,
+        limit: int,
+    ) -> list[dict[str, Any]]:
+        merged: list[dict[str, Any]] = []
+        seen: set[tuple[str, str, str]] = set()
+        for item in [*(existing if isinstance(existing, list) else []), *fetched]:
+            if not isinstance(item, dict):
+                continue
+            role = str(item.get("role") or "").lower()
+            text = str(item.get("text") or "").strip()
+            timestamp = str(item.get("timestamp") or item.get("createdAt") or "")
+            if not text:
+                continue
+            if role not in {"user", "assistant"}:
+                speaker = str(item.get("speaker") or "").upper()
+                role = "assistant" if speaker == "AI" else "user"
+            key = (role, text, timestamp)
+            if key in seen:
+                continue
+            seen.add(key)
+            merged.append({"role": role, "text": text, "timestamp": timestamp or None})
+        return merged[-max(0, limit) :]
+
+    @staticmethod
     def _policy_objects(policy_response: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
         data = get_policy_data(policy_response)
         allowed = policy_response.get("allowedObjects") or data.get("allowedObjects") or []
@@ -2374,10 +2430,7 @@ class GraphNodes:
             except (OSError, AttributeError):
                 coroutine = method(*args, **kwargs)
                 return self._run_coroutine_without_loop(coroutine)
-            try:
-                return loop.run_until_complete(method(*args, **kwargs))
-            finally:
-                self._close_thread_loop(loop)
+            return loop.run_until_complete(method(*args, **kwargs))
         raise RuntimeError(
             "Synchronous graph.invoke cannot call async clients inside an event loop."
         )
@@ -2399,10 +2452,7 @@ class GraphNodes:
                 loop = self._get_or_create_event_loop()
             except (OSError, AttributeError):
                 return self._run_coroutine_without_loop(method(*args, **kwargs))
-            try:
-                return loop.run_until_complete(_runner())
-            finally:
-                self._close_thread_loop(loop)
+            return loop.run_until_complete(_runner())
         raise RuntimeError(
             "Synchronous graph.invoke cannot call async clients inside an event loop."
         )

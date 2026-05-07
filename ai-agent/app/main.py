@@ -14,14 +14,6 @@ def create_app() -> FastAPI:
     app.state.agent_graph = compile_graph(dependencies, checkpointer=None)
     app.include_router(agent_router)
 
-    @app.get("/health")
-    def health() -> dict[str, bool | str]:
-        return {
-            "status": "UP",
-            "service": "agent",
-            "graphReady": getattr(app.state, "agent_graph", None) is not None,
-        }
-
     return app
 
 

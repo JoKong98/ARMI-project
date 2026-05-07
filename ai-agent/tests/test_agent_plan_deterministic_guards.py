@@ -57,7 +57,11 @@ def test_record_requests_route_to_staff_message(utterance: str) -> None:
     assert data["agentState"] == "SUCCESS"
     assert data["taskType"] == "STAFF_MESSAGE"
     assert data["intent"] == "SAVE_STAFF_MESSAGE"
-    assert [item["actionType"] for item in data["actionPlan"]] == ["SAVE_STAFF_MESSAGE"]
+    assert [item["actionType"] for item in data["actionPlan"]] == [
+        "SAVE_REQUEST_MISSION",
+        "SAVE_STAFF_MESSAGE",
+    ]
+    assert data["payload"]["requestRecordPayload"] is not None
     assert data["payload"]["staffPayload"] is not None
     assert data["payload"]["nurseCallPayload"] is None
 
@@ -74,7 +78,11 @@ def test_explicit_nurse_call_routes_to_nurse_call(utterance: str) -> None:
     assert data["agentState"] == "SUCCESS"
     assert data["taskType"] == "NURSE_CALL"
     assert data["intent"] == "CALL_NURSE"
-    assert [item["actionType"] for item in data["actionPlan"]] == ["TRIGGER_NURSE_CALL"]
+    assert [item["actionType"] for item in data["actionPlan"]] == [
+        "SAVE_REQUEST_MISSION",
+        "TRIGGER_NURSE_CALL",
+    ]
+    assert data["payload"]["requestRecordPayload"] is not None
     assert data["payload"]["nurseCallPayload"] is not None
 
 
@@ -92,6 +100,8 @@ def test_allowed_object_delivery_routes_to_robot_action(utterance: str) -> None:
         "INVOKE_CONTROL_PC",
     }
     assert data["payload"]["robotTaskPayload"]["targetObject"] == "휴대폰"
+    assert data["payload"]["robotTaskPayload"]["handoverTargetLocation"] == "PATIENT_REACHABLE_AREA"
+    assert "missionId" not in data["payload"]["robotTaskPayload"]
     assert data["payload"]["requestRecordPayload"]["normalizedTargetObject"] == "휴대폰"
 
 
@@ -209,7 +219,10 @@ def test_payload_build_does_not_override_router_intent() -> None:
     assert result["agent_state"] == "SUCCESS"
     assert result["robot_task_payload"] is None
     assert result["nurse_call_payload"] is not None
-    assert {item["action_type"] for item in result["action_plan"]} == {"TRIGGER_NURSE_CALL"}
+    assert {item["action_type"] for item in result["action_plan"]} == {
+        "SAVE_REQUEST_MISSION",
+        "TRIGGER_NURSE_CALL",
+    }
     return
     dependencies = AgentDependencies(
         settings=Settings(),
@@ -281,13 +294,18 @@ def test_fast_path_latency_and_llm_call_count(utterance: str) -> None:
             "DELIVER_OBJECT",
             {"SAVE_REQUEST_MISSION", "INVOKE_CONTROL_PC"},
         ),
-        ("간호사 불러줘", "NURSE_CALL", "CALL_NURSE", {"TRIGGER_NURSE_CALL"}),
+        (
+            "간호사 불러줘",
+            "NURSE_CALL",
+            "CALL_NURSE",
+            {"SAVE_REQUEST_MISSION", "TRIGGER_NURSE_CALL"},
+        ),
         ("멈춰", "SYSTEM_CONTROL", "EMERGENCY_STOP", {"INVOKE_CONTROL_PC"}),
         (
             "오른쪽 팔이 불편한데 기록해줘",
             "STAFF_MESSAGE",
             "SAVE_STAFF_MESSAGE",
-            {"SAVE_STAFF_MESSAGE"},
+            {"SAVE_REQUEST_MISSION", "SAVE_STAFF_MESSAGE"},
         ),
     ],
 )

@@ -106,6 +106,9 @@ class AgentState(TypedDict, total=False):
 def initial_agent_state(request: AgentPlanRequest) -> AgentState:
     payloads = empty_payload()
     utterance = request.utterance or request.quick_action_code or ""
+    recent_context = _recent_context_from_request(request.conversation_history)
+    active_mission = _active_mission_from_request(request)
+    active_nurse_call = _active_nurse_call_from_request(request)
     return AgentState(
         request_id=request.request_id,
         trace_id=request.trace_id,
@@ -116,9 +119,9 @@ def initial_agent_state(request: AgentPlanRequest) -> AgentState:
         quick_action_code=request.quick_action_code,
         utterance=utterance,
         normalized_text=" ".join(utterance.strip().split()),
-        recent_context=[],
-        active_mission=None,
-        active_nurse_call=None,
+        recent_context=recent_context,
+        active_mission=active_mission,
+        active_nurse_call=active_nurse_call,
         tablet_runtime=None,
         context_summary=None,
         context_window_size=request.context_window_size,
@@ -199,3 +202,36 @@ def initial_agent_state(request: AgentPlanRequest) -> AgentState:
         context_required=True,
         _started_monotonic=time.perf_counter(),
     )
+
+
+def _recent_context_from_request(history: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    normalized: list[dict[str, Any]] = []
+    for item in history:
+        if not isinstance(item, dict):
+            continue
+        speaker = str(item.get("speaker", "")).upper()
+        role = "assistant" if speaker == "AI" else "user"
+        normalized.append(
+            {
+                "role": role,
+                "text": item.get("text", ""),
+                "timestamp": item.get("createdAt"),
+            }
+        )
+    return normalized
+
+
+def _active_mission_from_request(request: AgentPlanRequest) -> dict[str, Any] | None:
+    if isinstance(request.active_mission_summary, dict):
+        active_mission = dict(request.active_mission_summary)
+        active_mission.setdefault("hasActiveMission", bool(request.has_active_mission))
+        return active_mission
+    if request.has_active_mission is not None:
+        return {"hasActiveMission": bool(request.has_active_mission)}
+    return None
+
+
+def _active_nurse_call_from_request(request: AgentPlanRequest) -> dict[str, Any] | None:
+    if request.has_active_nurse_call is not None:
+        return {"hasActiveNurseCall": bool(request.has_active_nurse_call)}
+    return None

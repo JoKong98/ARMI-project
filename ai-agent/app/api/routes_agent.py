@@ -1,13 +1,77 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Request
+from datetime import UTC, datetime
 
-from app.schemas.api import AgentPlanRequest, AgentPlanResponse
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import JSONResponse
+
+from app.schemas.api import AgentHealthResponse, AgentPlanRequest, AgentPlanResponse
 from app.schemas.enums import AgentStateStatus, FinalReason, Intent, TaskType
 from app.schemas.payloads import empty_payload
 from app.services.agent_plan_service import run_agent_plan
 
 router = APIRouter()
+READY = "READY"
+NOT_READY = "NOT_READY"
+
+
+@router.get(
+    "/internal/api/v1/agent/health",
+    response_model=AgentHealthResponse,
+    response_model_by_alias=True,
+)
+def health_agent(request: Request) -> AgentHealthResponse | JSONResponse:
+    _verify_internal_token(request)
+    return _agent_health_response(request)
+
+
+@router.get(
+    "/health",
+    response_model=AgentHealthResponse,
+    response_model_by_alias=True,
+)
+def health(request: Request) -> AgentHealthResponse | JSONResponse:
+    return _agent_health_response(request)
+
+
+def _agent_health_response(request: Request) -> AgentHealthResponse | JSONResponse:
+    graph_ready = getattr(request.app.state, "agent_graph", None) is not None
+    dependencies = getattr(request.app.state, "agent_dependencies", None)
+    model_ready = dependencies is not None and getattr(dependencies, "llm_client", None) is not None
+    tool_client_ready = (
+        dependencies is not None
+        and getattr(dependencies, "context_client", None) is not None
+        and getattr(dependencies, "object_policy_client", None) is not None
+    )
+    schema_ready = True
+    ready = graph_ready and model_ready and tool_client_ready and schema_ready
+
+    response = AgentHealthResponse.model_validate(
+        {
+            "success": ready,
+            "data": {
+                "agent_status": READY if ready else NOT_READY,
+                "ready": ready,
+                "version": request.app.version,
+                "model_status": READY if model_ready else NOT_READY,
+                "tool_client_status": READY if tool_client_ready else NOT_READY,
+                "schema_status": READY if schema_ready else NOT_READY,
+                "checked_at": datetime.now(UTC),
+            },
+            "error": None
+            if ready
+            else {
+                "code": "AGENT_NOT_READY",
+                "message": "Agent is not ready.",
+            },
+        }
+    )
+    if ready:
+        return response
+    return JSONResponse(
+        status_code=503,
+        content=response.model_dump(mode="json", by_alias=True),
+    )
 
 
 @router.post(
@@ -26,7 +90,8 @@ def plan_agent(request_body: AgentPlanRequest, request: Request) -> AgentPlanRes
         graph = getattr(request.app.state, "agent_graph", None)
         if graph is None:
             raise RuntimeError("Agent graph is not initialized.")
-        return run_agent_plan(request_body, graph)
+        dependencies = getattr(request.app.state, "agent_dependencies", None)
+        return run_agent_plan(request_body, graph, dependencies)
     except Exception:
         return _internal_error_response(request_body)
 
