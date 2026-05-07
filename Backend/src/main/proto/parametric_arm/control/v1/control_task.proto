@@ -48,8 +48,8 @@ message SubmitTaskResponse {
 
 message StreamTaskEventsRequest {
 	string control_request_id = 1;
-	string robot_id = 2;
-	int64 mission_id = 3;
+	int64 mission_id = 2;
+	string robot_id = 3;
 }
 
 message ControlTaskEvent {

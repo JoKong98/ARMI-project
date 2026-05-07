@@ -166,6 +166,8 @@ public class ControlPcTaskEventProcessor {
 				missionService.changeStatus(mission, MissionStatus.COMPLETED);
 			} else if (FAILED_STATUSES.contains(status)) {
 				missionService.failMission(mission, event.message());
+			} else if (SAFETY_STOP_STATUSES.contains(status)) {
+				missionService.cancelMission(mission, event.message());
 			}
 		} catch (RuntimeException e) {
 			log.warn("Mission DB 상태 갱신 실패: missionId={}", missionId, e);
