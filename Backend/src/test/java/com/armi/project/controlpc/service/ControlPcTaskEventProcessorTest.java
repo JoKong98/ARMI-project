@@ -20,6 +20,7 @@ import com.armi.project.common.runtime.model.RobotRuntimeStatus;
 import com.armi.project.common.runtime.model.UpdateRobotRuntimeStateCommand;
 import com.armi.project.common.runtime.store.MissionRuntimeStateStore;
 import com.armi.project.common.runtime.store.RobotRuntimeStateStore;
+import com.armi.project.common.websocket.dto.payload.MissionProgressEventPayload;
 import com.armi.project.common.websocket.publisher.MissionWebSocketPublisher;
 import com.armi.project.controlpc.dto.ControlPcTaskEvent;
 import com.armi.project.controlpc.dto.ControlRequestMapEntry;
@@ -114,6 +115,22 @@ class ControlPcTaskEventProcessorTest {
 		assertThat(command.lastErrorCode()).isEqualTo("ESTOP_TRIGGERED");
 	}
 
+	@Test
+	@DisplayName("ControlRequestMap으로 missionId를 복원하면 WebSocket payload에도 복원된 missionId를 담는다")
+	void process_mappedMissionId_usesResolvedMissionIdInWebSocketPayload() {
+		ControlPcTaskEventProcessor processor = createProcessor();
+		when(controlRequestMapStoreProvider.getIfAvailable()).thenReturn(controlRequestMapStore);
+		when(controlRequestMapStore.findByControlRequestId("ctrl-1"))
+			.thenReturn(Optional.of(controlRequestMapEntry()));
+
+		processor.process(taskEvent(null, "ROBOT-01", "EXECUTING", null));
+
+		ArgumentCaptor<MissionProgressEventPayload> captor =
+			ArgumentCaptor.forClass(MissionProgressEventPayload.class);
+		verify(missionWebSocketPublisher).publishMissionProgress(org.mockito.ArgumentMatchers.eq(5001L), captor.capture());
+		assertThat(captor.getValue().missionId()).isEqualTo(5001L);
+	}
+
 	private ControlPcTaskEventProcessor createProcessor() {
 		return new ControlPcTaskEventProcessor(
 			controlRequestMapStoreProvider,
@@ -158,7 +175,7 @@ class ControlPcTaskEventProcessorTest {
 		return new ControlPcTaskEvent(
 			missionId,
 			robotId,
-			"PICK_AND_PLACE",
+			"PICK_AND_DELIVER",
 			taskStatus,
 			"grasp",
 			100,

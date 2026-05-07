@@ -101,7 +101,7 @@ class ControlPcMissionWebSocketMapperTest {
 		return new ControlPcTaskEvent(
 			1L,
 			"ROBOT-01",
-			"PICK_AND_PLACE",
+			"PICK_AND_DELIVER",
 			taskStatus,
 			"grasp",
 			45,

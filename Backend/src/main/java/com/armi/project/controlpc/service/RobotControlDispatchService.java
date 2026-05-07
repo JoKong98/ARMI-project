@@ -380,13 +380,10 @@ public class RobotControlDispatchService {
 
 	private ControlTaskType toControlTaskType(Intent intent) {
 		if (intent == Intent.DELIVER_OBJECT) {
-			return ControlTaskType.PICK_AND_PLACE;
+			return ControlTaskType.PICK_AND_DELIVER;
 		}
 		if (intent == Intent.RETURN_HOME) {
-			return ControlTaskType.HOME;
-		}
-		if (intent == Intent.EMERGENCY_STOP) {
-			return ControlTaskType.STOP;
+			return ControlTaskType.RETURN_HOME;
 		}
 		throw new IllegalArgumentException("지원하지 않는 로봇 작업 intent입니다: " + intent);
 	}

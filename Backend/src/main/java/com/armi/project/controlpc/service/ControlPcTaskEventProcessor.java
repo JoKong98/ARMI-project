@@ -119,7 +119,9 @@ public class ControlPcTaskEventProcessor {
 
 	private void publishMissionWebSocketEvent(ControlPcTaskEvent event, Long missionId) {
 		try {
-			MappedMissionWebSocketEvent mapped = webSocketMapper.toMissionWebSocketEvent(event);
+			MappedMissionWebSocketEvent mapped = webSocketMapper.toMissionWebSocketEvent(
+				withResolvedMissionId(event, missionId)
+			);
 			switch (mapped.eventType()) {
 				case MISSION_PROGRESS -> missionWebSocketPublisher.publishMissionProgress(
 					missionId, (com.armi.project.common.websocket.dto.payload.MissionProgressEventPayload) mapped.payload());
@@ -134,6 +136,36 @@ public class ControlPcTaskEventProcessor {
 		} catch (RuntimeException e) {
 			log.warn("WebSocket 이벤트 발행 실패: missionId={}", missionId, e);
 		}
+	}
+
+	private ControlPcTaskEvent withResolvedMissionId(ControlPcTaskEvent event, Long missionId) {
+		if (event.missionId() != null && event.missionId() != 0L) {
+			return event;
+		}
+		return new ControlPcTaskEvent(
+			missionId,
+			event.robotId(),
+			event.taskType(),
+			event.taskStatus(),
+			event.currentStep(),
+			event.progressPercent(),
+			event.message(),
+			event.errorCode(),
+			event.failReason(),
+			event.result(),
+			event.retryCount(),
+			event.timestampUnixMs(),
+			event.selectedLabel(),
+			event.selectedScore(),
+			event.selectedPosition(),
+			event.snapshotPath(),
+			event.controlRequestId(),
+			event.selectedGraspType(),
+			event.selectedGraspQuality(),
+			event.selectedGraspSource(),
+			event.planMode(),
+			event.executionTimeMs()
+		);
 	}
 
 	private void updateFinalActionLog(ControlPcTaskEvent event) {

@@ -113,12 +113,12 @@ public class GrpcControlPcEventStreamService {
 			emptyToNull(proto.getTaskType()),
 			emptyToNull(proto.getTaskStatus()),
 			emptyToNull(proto.getCurrentStep()),
-			proto.getProgressPercent() != 0f ? Math.round(proto.getProgressPercent()) : null,
+			Math.round(proto.getProgressPercent()),
 			emptyToNull(proto.getMessage()),
 			emptyToNull(proto.getErrorCode()),
-			null,
+			failReasonFrom(proto),
 			emptyToNull(proto.getResult()),
-			proto.getRetryCount() != 0 ? proto.getRetryCount() : null,
+			proto.getRetryCount(),
 			proto.getTimestampUnixMs() != 0L ? proto.getTimestampUnixMs() : null,
 			emptyToNull(proto.getSelectedLabel()),
 			proto.getSelectedScore() != 0f ? proto.getSelectedScore() : null,
@@ -135,5 +135,24 @@ public class GrpcControlPcEventStreamService {
 
 	private String emptyToNull(String value) {
 		return StringUtils.hasText(value) ? value : null;
+	}
+
+	private String failReasonFrom(ControlTaskEvent proto) {
+		String taskStatus = emptyToNull(proto.getTaskStatus());
+		if (!isFailureStatus(taskStatus)) {
+			return null;
+		}
+		String message = emptyToNull(proto.getMessage());
+		return message != null ? message : emptyToNull(proto.getErrorCode());
+	}
+
+	private boolean isFailureStatus(String taskStatus) {
+		if (!StringUtils.hasText(taskStatus)) {
+			return false;
+		}
+		return switch (taskStatus.trim().toUpperCase()) {
+			case "FAILED", "CANCELED", "HW_ERROR", "SAFETY_STOP" -> true;
+			default -> false;
+		};
 	}
 }

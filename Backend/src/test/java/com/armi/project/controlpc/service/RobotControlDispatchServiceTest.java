@@ -32,6 +32,7 @@ import com.armi.project.controlpc.client.ControlPcClient;
 import com.armi.project.controlpc.dto.ControlHealthResult;
 import com.armi.project.controlpc.dto.ControlSubmitResult;
 import com.armi.project.controlpc.dto.ControlTaskCommand;
+import com.armi.project.controlpc.dto.ControlTaskType;
 import com.armi.project.controlpc.dto.EmergencyStopCommand;
 import com.armi.project.controlpc.dto.EmergencyStopDispatchCommand;
 import com.armi.project.controlpc.dto.RobotControlDispatchResult;
@@ -122,6 +123,7 @@ class RobotControlDispatchServiceTest {
 		assertThat(result.success()).isTrue();
 		assertThat(mission.getMissionStatus()).isEqualTo(MissionStatus.IN_PROGRESS);
 		verify(controlPcClient).submitTask(commandCaptor.capture());
+		assertThat(commandCaptor.getValue().controlTaskType()).isEqualTo(ControlTaskType.PICK_AND_DELIVER);
 		assertThat(commandCaptor.getValue().timeoutSec()).isEqualTo(4);
 		assertThat(commandCaptor.getValue().maxRetries()).isEqualTo(2);
 		verify(robotActionLogRepository).save(any(RobotActionLog.class));
@@ -296,7 +298,10 @@ class RobotControlDispatchServiceTest {
 
 		ArgumentCaptor<UpdateRobotRuntimeStateCommand> commandCaptor =
 			ArgumentCaptor.forClass(UpdateRobotRuntimeStateCommand.class);
+		ArgumentCaptor<ControlTaskCommand> taskCommandCaptor = ArgumentCaptor.forClass(ControlTaskCommand.class);
 		assertThat(result.success()).isTrue();
+		verify(controlPcClient).submitTask(taskCommandCaptor.capture());
+		assertThat(taskCommandCaptor.getValue().controlTaskType()).isEqualTo(ControlTaskType.RETURN_HOME);
 		verify(robotRuntimeStateStore).update(commandCaptor.capture());
 		assertThat(commandCaptor.getValue().robotStatus()).isEqualTo(RobotRuntimeStatus.RETURNING_HOME);
 	}

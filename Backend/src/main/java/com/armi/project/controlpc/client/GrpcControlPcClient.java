@@ -31,6 +31,8 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 public class GrpcControlPcClient implements ControlPcClient {
 
+	private static final String EMERGENCY_STOP_TASK_TYPE = "EMERGENCY_STOP";
+
 	private final ManagedChannel channel;
 	private final ControlTaskServiceBlockingStub stub;
 	private final long connectTimeoutMs;
@@ -72,23 +74,7 @@ public class GrpcControlPcClient implements ControlPcClient {
 	@Override
 	public ControlSubmitResult emergencyStop(EmergencyStopCommand command) {
 		try {
-			SubmitTaskRequest.Builder request = SubmitTaskRequest.newBuilder()
-				.setControlRequestId(nullToEmpty(command.controlRequestId()))
-				.setMissionId(command.missionId() != null ? command.missionId() : 0L)
-				.setRequestId(command.requestId() != null ? command.requestId() : 0L)
-				.setSessionId(command.sessionId() != null ? command.sessionId() : 0L)
-				.setTabletId(nullToEmpty(command.tabletId()))
-				.setPatientId(command.patientId() != null ? command.patientId() : 0L)
-				.setBedStationId(command.bedStationId() != null ? command.bedStationId() : 0L)
-				.setRobotId(nullToEmpty(command.robotId()))
-				.setTaskType(ControlTaskType.STOP.name());
-			if (command.timeoutSec() != null) {
-				request.setTimeoutSec(command.timeoutSec());
-			}
-			if (command.maxRetries() != null) {
-				request.setMaxRetries(command.maxRetries());
-			}
-			SubmitTaskResponse response = stubWithDeadline().submitTask(request.build());
+			SubmitTaskResponse response = stubWithDeadline().submitTask(toEmergencyStopRequest(command));
 			return toControlSubmitResult(response);
 		} catch (StatusRuntimeException e) {
 			log.warn("Control PC emergencyStop 실패: {}", e.getMessage());
@@ -147,6 +133,26 @@ public class GrpcControlPcClient implements ControlPcClient {
 		}
 		if (StringUtils.hasText(command.planMode())) {
 			builder.setPlanMode(command.planMode());
+		}
+		return builder.build();
+	}
+
+	private SubmitTaskRequest toEmergencyStopRequest(EmergencyStopCommand command) {
+		SubmitTaskRequest.Builder builder = SubmitTaskRequest.newBuilder()
+			.setControlRequestId(nullToEmpty(command.controlRequestId()))
+			.setMissionId(command.missionId() != null ? command.missionId() : 0L)
+			.setRequestId(command.requestId() != null ? command.requestId() : 0L)
+			.setSessionId(command.sessionId() != null ? command.sessionId() : 0L)
+			.setTabletId(nullToEmpty(command.tabletId()))
+			.setPatientId(command.patientId() != null ? command.patientId() : 0L)
+			.setBedStationId(command.bedStationId() != null ? command.bedStationId() : 0L)
+			.setRobotId(nullToEmpty(command.robotId()))
+			.setTaskType(EMERGENCY_STOP_TASK_TYPE);
+		if (command.timeoutSec() != null) {
+			builder.setTimeoutSec(command.timeoutSec());
+		}
+		if (command.maxRetries() != null) {
+			builder.setMaxRetries(command.maxRetries());
 		}
 		return builder.build();
 	}

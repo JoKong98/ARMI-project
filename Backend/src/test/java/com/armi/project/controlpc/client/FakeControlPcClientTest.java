@@ -39,7 +39,7 @@ class FakeControlPcClientTest {
 			1L,
 			null,
 			"ROBOT-01",
-			ControlTaskType.PICK_AND_PLACE,
+			ControlTaskType.PICK_AND_DELIVER,
 			"water",
 			"patient_hand_zone",
 			null,
