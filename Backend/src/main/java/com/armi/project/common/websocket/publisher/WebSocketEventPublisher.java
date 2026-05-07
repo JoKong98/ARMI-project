@@ -80,6 +80,10 @@ public class WebSocketEventPublisher {
 		return publish(WebSocketDestinations.staffNurseCalls(), event);
 	}
 
+	public boolean publishToStaffNurseCalls(WebSocketEventType type, Object payload) {
+		return publishFlat(WebSocketDestinations.staffNurseCalls(), type, payload);
+	}
+
 	public boolean publishToStaffInquiries(WebSocketEvent<?> event) {
 		return publish(WebSocketDestinations.staffInquiries(), event);
 	}
