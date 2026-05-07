@@ -15,6 +15,13 @@ from app.clients.web_search_client import (
 )
 
 
+def _run(coro: Any) -> Any:
+    if hasattr(asyncio, "SelectorEventLoop"):
+        with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
+            return runner.run(coro)
+    return asyncio.run(coro)
+
+
 def test_tavily_web_search_client_maps_provider_response() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         assert str(request.url) == TAVILY_SEARCH_URL
@@ -43,7 +50,7 @@ def test_tavily_web_search_client_maps_provider_response() -> None:
         transport=httpx.MockTransport(handler),
     )
 
-    result = asyncio.run(client.search({"query": "today seoul weather"}))
+    result = _run(client.search({"query": "today seoul weather"}))
 
     assert result["success"] is True
     assert result["provider"] == "tavily"
@@ -83,7 +90,7 @@ def test_tavily_web_search_client_uses_news_domains_only_for_news_query() -> Non
         await client.search({"query": "today seoul weather"})
         await client.search({"query": "latest seoul news"})
 
-    asyncio.run(run_queries())
+    _run(run_queries())
 
     assert "include_domains" not in seen_bodies[0]
     assert seen_bodies[1]["topic"] == "news"
@@ -114,7 +121,7 @@ def test_caching_web_search_client_reuses_successful_result() -> None:
         second_result = await client.search({"query": "same"})
         return first_result, second_result
 
-    first, second = asyncio.run(run_queries())
+    first, second = _run(run_queries())
 
     assert base_client.calls == 1
     assert first["cached"] is False
@@ -133,7 +140,7 @@ def test_auto_provider_prefers_tavily_only_when_tavily_key_exists(
 
     client = _build_web_search_client(settings)
 
-    assert type(client).__name__ == "MockWebSearchClient"
+    assert type(client).__name__ == "DisabledWebSearchClient"
 
 
 def test_auto_provider_selects_tavily_when_tavily_configured(
@@ -148,3 +155,17 @@ def test_auto_provider_selects_tavily_when_tavily_configured(
     client = _build_web_search_client(settings)
 
     assert type(client).__name__ == "CachingWebSearchClient"
+
+
+def test_tavily_provider_without_key_returns_disabled_client(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("WEB_SEARCH_PROVIDER", "tavily")
+    monkeypatch.delenv("TAVILY_API_KEY", raising=False)
+    monkeypatch.delenv("USE_MOCK_CLIENTS", raising=False)
+
+    settings = Settings()
+
+    client = _build_web_search_client(settings)
+
+    assert type(client).__name__ == "DisabledWebSearchClient"

@@ -33,6 +33,22 @@ class MockWebSearchClient:
         }
 
 
+class DisabledWebSearchClient:
+    def __init__(self, reason: str) -> None:
+        self._reason = reason
+
+    async def search(self, payload: dict[str, Any]) -> dict[str, Any]:
+        query = _query_from_payload(payload)
+        return {
+            "success": False,
+            "provider": "disabled",
+            "query": query,
+            "answer": None,
+            "results": [],
+            "error": self._reason,
+        }
+
+
 class TavilyWebSearchClient:
     def __init__(
         self,

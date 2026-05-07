@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -13,11 +14,14 @@ from app.clients.object_policy_client import (
 )
 from app.clients.web_search_client import (
     CachingWebSearchClient,
+    DisabledWebSearchClient,
     MockWebSearchClient,
     TavilyWebSearchClient,
     WebSearchClient,
 )
 from app.services.conversation_memory import InMemoryConversationStore
+
+logger = logging.getLogger(__name__)
 
 NODE_LLM_POLICY = {
     "router": {
@@ -198,6 +202,13 @@ def build_dependencies(settings: Settings | None = None) -> AgentDependencies:
         model_override=settings.reference_model or settings.reasoning_model,
     )
     web_search_client = _build_web_search_client(settings)
+    logger.info(
+        "Agent dependencies initialized: use_mock_clients=%s, requested_web_search_provider=%s, selected_web_search_client=%s, tavily_key_present=%s",
+        settings.use_mock_clients,
+        settings.web_search_provider,
+        type(web_search_client).__name__,
+        bool(settings.tavily_api_key),
+    )
 
     if settings.use_mock_clients or not settings.spring_base_url:
         context_client: ContextClient = MockContextClient()
@@ -246,12 +257,16 @@ def _build_web_search_client(settings: Settings) -> WebSearchClient:
         if settings.tavily_api_key:
             selected = "tavily"
         else:
-            return MockWebSearchClient()
+            return DisabledWebSearchClient(
+                "WEB_SEARCH_NOT_CONFIGURED: TAVILY_API_KEY is missing while WEB_SEARCH_PROVIDER=auto."
+            )
 
     if selected == "tavily":
         api_key = settings.tavily_api_key
         if not api_key:
-            return MockWebSearchClient()
+            return DisabledWebSearchClient(
+                "WEB_SEARCH_NOT_CONFIGURED: TAVILY_API_KEY is missing while WEB_SEARCH_PROVIDER=tavily."
+            )
         client: WebSearchClient = TavilyWebSearchClient(
             api_key=api_key,
             timeout_seconds=settings.web_search_timeout_seconds,
@@ -265,7 +280,9 @@ def _build_web_search_client(settings: Settings) -> WebSearchClient:
             exclude_domains=settings.web_search_exclude_domains,
         )
     else:
-        return MockWebSearchClient()
+        return DisabledWebSearchClient(
+            f"WEB_SEARCH_PROVIDER_UNSUPPORTED: {settings.web_search_provider}"
+        )
 
     if settings.web_search_cache_ttl_seconds <= 0:
         return client
