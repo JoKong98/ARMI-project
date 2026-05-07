@@ -502,6 +502,17 @@ Redis에 저장할 데이터:
 3. 의료진 화면 목록/상세 조회는 기본적으로 DB를 기준으로 한다.
 4. Redis cache는 목록 성능 개선이 필요할 때만 사용한다.
 
+## Current Runtime Update Policy
+
+- `tablet_runtime:{tablet_id}`는 현재 활성 상태만 표현한다.
+- 요청 생성 시 `tablet_runtime:{tablet_id}.session_id`, `has_active_session=true`를 갱신한다.
+- 미션 생성 시 `tablet_runtime:{tablet_id}.mission_id`, `has_active_mission=true`를 갱신하고 `mission_state:{mission_id}`를 생성/갱신한다.
+- 미션 취소 시 `mission_state:{mission_id}.mission_status=CANCELED`, `tablet_runtime:{tablet_id}.mission_id=null`, `has_active_mission=false`를 갱신한다.
+- 간호사 호출 생성 시 `tablet_runtime:{tablet_id}.nurse_call_id`, `has_active_nurse_call=true`를 갱신하고 `nurse_call_state:{nurse_call_id}`를 생성/갱신한다.
+- 간호사 호출 상태가 terminal 상태(`RESOLVED`, `CANCELED`)가 되면 `tablet_runtime:{tablet_id}.nurse_call_id=null`, `has_active_nurse_call=false`로 갱신한다.
+- 마지막 `nurse_call_id` 보존은 `tablet_runtime`에서 하지 않고 DB `nurse_calls`와 `nurse_call_state:{nurse_call_id}`에서 관리한다.
+- Redis 갱신 실패는 DB 상태 변경과 핵심 API 흐름을 실패시키지 않고 warn 로그 후 무시한다.
+
 ## Migration Rules
 
 - DB schema 변경은 migration 파일로 관리한다.
