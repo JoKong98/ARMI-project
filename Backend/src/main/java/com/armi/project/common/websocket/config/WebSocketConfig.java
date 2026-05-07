@@ -2,6 +2,7 @@ package com.armi.project.common.websocket.config;
 
 import com.armi.project.common.config.CorsProperties;
 import com.armi.project.common.security.websocket.JwtChannelInterceptor;
+import com.armi.project.common.security.websocket.TabletSubscriptionChannelInterceptor;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.messaging.simp.config.ChannelRegistration;
@@ -18,6 +19,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
 	private final CorsProperties corsProperties;
 	private final JwtChannelInterceptor jwtChannelInterceptor;
+	private final TabletSubscriptionChannelInterceptor tabletSubscriptionChannelInterceptor;
 
 	@Override
 	public void registerStompEndpoints(StompEndpointRegistry registry) {
@@ -40,6 +42,6 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
 	@Override
 	public void configureClientInboundChannel(ChannelRegistration registration) {
-		registration.interceptors(jwtChannelInterceptor);
+		registration.interceptors(jwtChannelInterceptor, tabletSubscriptionChannelInterceptor);
 	}
 }
