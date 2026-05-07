@@ -49,6 +49,9 @@ class AgentState(TypedDict, total=False):
     search_payload: dict[str, Any] | None
     search_results: dict[str, Any] | None
     search_summary: str | None
+    search_attempt_count: int
+    rewritten_search_query: str | None
+    search_validation: dict[str, Any] | None
     observations: list[str]
     reflections: list[dict[str, Any]]
     loop_count: int
@@ -156,6 +159,9 @@ def initial_agent_state(request: AgentPlanRequest) -> AgentState:
         search_payload=None,
         search_results=None,
         search_summary=None,
+        search_attempt_count=0,
+        rewritten_search_query=None,
+        search_validation=None,
         observations=[],
         reflections=[],
         loop_count=0,

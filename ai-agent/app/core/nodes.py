@@ -40,8 +40,10 @@ from app.prompting.input_builders import (
     summarize_search_results,
 )
 from app.prompting.message_builder import build_json_messages
+from app.prompting.token_budget import truncate_text
 from app.prompts.action_selection import ACTION_SELECTION_PROMPT
 from app.prompts.final_answer import FINAL_ANSWER_PROMPT
+from app.prompts.info_search import INFO_SEARCH_VALIDATION_PROMPT
 from app.prompts.planning import PLANNING_PROMPT
 from app.prompts.reference_resolution import REFERENCE_RESOLUTION_PROMPT
 from app.prompts.reflection import REFLECTION_PROMPT
@@ -120,6 +122,57 @@ RESPONSE_MODE_FALLBACK_TEMPLATE = "FALLBACK_TEMPLATE"
 RESPONSE_FALLBACK_EMPTY = "EMPTY_RESPONSE"
 RESPONSE_FALLBACK_BANNED_PHRASE = "BANNED_PHRASE_IN_RESPONSE"
 RESPONSE_FALLBACK_MODEL_ERROR = "RESPONSE_MODEL_ERROR_OR_TIMEOUT"
+INFO_REQUEST_SEARCH_STOPWORDS = {
+    "오늘",
+    "내일",
+    "모레",
+    "지금",
+    "현재",
+    "알려줘",
+    "알려",
+    "말해줘",
+    "말해",
+    "검색",
+    "찾아줘",
+    "찾아",
+    "보여줘",
+    "요즘",
+    "관련",
+    "대한",
+    "무엇",
+    "뭐",
+    "누구",
+    "언제",
+    "어디",
+    "어때",
+    "어떄",
+    "정보",
+    "질문",
+    "날씨",
+    "뉴스",
+}
+INFO_REQUEST_ANSWERABILITY_HINTS = (
+    "맑음",
+    "흐림",
+    "구름",
+    "비",
+    "눈",
+    "소나기",
+    "기온",
+    "최저",
+    "최고",
+    "강수",
+    "확률",
+    "습도",
+    "미세먼지",
+    "체감",
+    "환율",
+    "주가",
+    "일정",
+    "시간",
+    "날짜",
+    "뉴스",
+)
 
 
 def _camel_to_snake(value: str) -> str:
@@ -1922,7 +1975,27 @@ class GraphNodes:
         if RuntimeTool.WEB_SEARCH.value in state.get("used_tools", []):
             return update
 
-        payload = {
+        if self._info_request_needs_context_clarification(state):
+            return {
+                **update,
+                **self._fallback_update(
+                    state,
+                    "INFO_REQUEST_CONTEXT_REQUIRED",
+                    "Recent context is required before searching.",
+                    validation="ERROR",
+                ),
+                "task_type": TaskType.INFO_REQUEST.value,
+                "intent": Intent.INFO_REQUEST.value,
+                "response_text": self._info_request_clarification_text(state, None),
+                "search_attempt_count": 0,
+                "search_validation": {
+                    "needsContext": True,
+                    "needsClarification": True,
+                    "reason": "recent context missing for follow-up information question",
+                },
+            }
+
+        base_payload = {
             "requestId": state["request_id"],
             "sessionId": state["session_id"],
             "patientId": state["patient_id"],
@@ -1931,62 +2004,77 @@ class GraphNodes:
         }
         update = {
             **update,
-            "search_payload": payload,
             **self._used_tool_update(state, RuntimeTool.WEB_SEARCH.value),
         }
+        current_query = str(base_payload["query"] or "").strip()
+        search_attempt_count = 0
+        rewritten_search_query: str | None = None
+        llm_trace = state.get("llm_trace", [])
+        llm_call_count = state.get("llm_call_count", 0)
+        last_validation: dict[str, Any] | None = None
         try:
-            result = self._call_async_with_timeout(
-                self.dependencies.web_search_client.search,
-                self.dependencies.settings.web_search_timeout_seconds,
-                payload,
-            )
-            if not self._search_result_has_content(result):
-                fallback_task_type = (
-                    TaskType.INFO_REQUEST.value
-                    if state.get("intent") == Intent.INFO_REQUEST.value
-                    else TaskType.FALLBACK.value
+            for attempt in range(1, 3):
+                search_attempt_count = attempt
+                payload = {**base_payload, "query": current_query}
+                result = self._call_async_with_timeout(
+                    self.dependencies.web_search_client.search,
+                    self.dependencies.settings.web_search_timeout_seconds,
+                    payload,
                 )
-                fallback_intent = (
-                    Intent.INFO_REQUEST.value
-                    if state.get("intent") == Intent.INFO_REQUEST.value
-                    else Intent.UNKNOWN.value
-                )
-                return {
-                    **update,
-                    **self._fallback_update(
-                        state,
-                        "WEB_SEARCH_NO_RESULT",
-                        "검색 결과를 확인하지 못했습니다.",
-                        validation="ERROR",
-                    ),
-                    "task_type": fallback_task_type,
-                    "intent": fallback_intent,
-                    "search_results": result,
-                    "response_text": build_response_text(
-                        {
-                            **state,
-                            "agent_state": AgentStateStatus.FALLBACK.value,
-                            "error_code": "WEB_SEARCH_NO_RESULT",
-                        }
-                    ),
-                    "tool_results": self._tool_result_update(
-                        state,
-                        RuntimeTool.WEB_SEARCH.value,
-                        result,
-                    ),
-                }
-            return {
-                **update,
-                "search_results": result,
-                "search_summary": summarize_search_results(result),
-                "tool_results": self._tool_result_update(
+                validation, trace_entry, llm_error = self._assess_info_search_result(
                     state,
-                    RuntimeTool.WEB_SEARCH.value,
-                    result,
-                ),
-            }
+                    query=current_query,
+                    search_results=result,
+                )
+                if trace_entry:
+                    llm_trace = [*llm_trace, trace_entry]
+                    llm_call_count += 1
+                if llm_error is not None:
+                    self._ignore_llm_error(llm_error)
+                last_validation = validation
+
+                if self._info_search_result_is_usable(validation):
+                    return {
+                        **update,
+                        "search_payload": payload,
+                        "search_results": result,
+                        "search_summary": summarize_search_results(result),
+                        "search_attempt_count": search_attempt_count,
+                        "rewritten_search_query": rewritten_search_query,
+                        "search_validation": validation,
+                        "llm_trace": llm_trace,
+                        "llm_call_count": llm_call_count,
+                        "tool_results": self._tool_result_update(
+                            state,
+                            RuntimeTool.WEB_SEARCH.value,
+                            result,
+                        ),
+                    }
+
+                retry_query = self._next_retry_query(
+                    original_query=str(base_payload["query"] or "").strip(),
+                    current_query=current_query,
+                    validation=validation,
+                    attempt=attempt,
+                )
+                if retry_query is not None:
+                    current_query = retry_query
+                    rewritten_search_query = retry_query
+                    continue
+
+                return self._info_search_fallback_update(
+                    state,
+                    update=update,
+                    search_results=result,
+                    search_payload=payload,
+                    search_attempt_count=search_attempt_count,
+                    rewritten_search_query=rewritten_search_query,
+                    validation=validation,
+                    llm_trace=llm_trace,
+                    llm_call_count=llm_call_count,
+                )
         except Exception as exc:
-            result = {"success": False, "query": payload["query"], "error": str(exc)}
+            result = {"success": False, "query": current_query, "error": str(exc)}
             fallback_task_type = (
                 TaskType.INFO_REQUEST.value
                 if state.get("intent") == Intent.INFO_REQUEST.value
@@ -2003,6 +2091,12 @@ class GraphNodes:
                 "task_type": fallback_task_type,
                 "intent": fallback_intent,
                 "search_results": result,
+                "search_payload": {**base_payload, "query": current_query},
+                "search_attempt_count": search_attempt_count,
+                "rewritten_search_query": rewritten_search_query,
+                "search_validation": last_validation,
+                "llm_trace": llm_trace,
+                "llm_call_count": llm_call_count,
                 "tool_results": self._tool_result_update(
                     state,
                     RuntimeTool.WEB_SEARCH.value,
@@ -2016,6 +2110,379 @@ class GraphNodes:
                     }
                 ),
             }
+
+    def _assess_info_search_result(
+        self,
+        state: dict[str, Any],
+        *,
+        query: str,
+        search_results: dict[str, Any],
+    ) -> tuple[dict[str, Any], dict[str, Any] | None, Exception | None]:
+        deterministic = self._deterministic_info_search_assessment(
+            state,
+            query=query,
+            search_results=search_results,
+        )
+        if deterministic.get("decisive"):
+            return deterministic, None, None
+
+        payload = self._info_search_validation_payload(
+            state,
+            query=query,
+            search_results=search_results,
+            deterministic=deterministic,
+        )
+        raw_result, trace_entry, llm_error = self._call_llm_json_with_trace(
+            state,
+            node_name="info_search_validation",
+            schema_name="info_search_validation",
+            client=self._reasoning_client(),
+            messages=build_json_messages(INFO_SEARCH_VALIDATION_PROMPT, payload),
+        )
+        normalized = self._normalize_info_search_validation(
+            raw_result or {},
+            deterministic=deterministic,
+            query=query,
+            state=state,
+        )
+        return normalized, trace_entry, llm_error
+
+    def _info_search_validation_payload(
+        self,
+        state: dict[str, Any],
+        *,
+        query: str,
+        search_results: dict[str, Any],
+        deterministic: dict[str, Any],
+    ) -> dict[str, Any]:
+        results = search_results.get("results") if isinstance(search_results, dict) else []
+        compact_results: list[dict[str, Any]] = []
+        if isinstance(results, list):
+            for item in results[:3]:
+                if not isinstance(item, dict):
+                    continue
+                compact_results.append(
+                    {
+                        "title": truncate_text(item.get("title"), max_chars=120),
+                        "snippet": truncate_text(item.get("snippet"), max_chars=220),
+                        "url": truncate_text(item.get("url"), max_chars=160),
+                    }
+                )
+        return {
+            "utterance": state.get("utterance"),
+            "searchQuery": query,
+            "recentContextSummary": state.get("context_summary"),
+            "recentContextAvailable": bool(state.get("recent_context")),
+            "searchSummary": summarize_search_results(search_results),
+            "searchResults": compact_results,
+            "deterministicCheck": {
+                "anchorTerms": deterministic.get("anchor_terms", []),
+                "matchedAnchorTerms": deterministic.get("matched_anchor_terms", []),
+                "weatherLikeQuery": deterministic.get("weather_like_query", False),
+                "preliminaryReason": deterministic.get("reason"),
+            },
+        }
+
+    def _deterministic_info_search_assessment(
+        self,
+        state: dict[str, Any],
+        *,
+        query: str,
+        search_results: dict[str, Any],
+    ) -> dict[str, Any]:
+        if self._info_request_needs_context_clarification(state):
+            clarification = self._info_request_clarification_text(state, None)
+            return {
+                "is_relevant": False,
+                "is_answerable": False,
+                "needs_clarification": True,
+                "needs_context": True,
+                "clarification_question": clarification,
+                "rewrite_query": None,
+                "reason": "recent context missing for follow-up information question",
+                "decisive": True,
+            }
+
+        content = self._search_result_corpus(search_results)
+        weather_like_query = self._looks_like_weather_query_text(query)
+        anchor_terms = self._info_request_anchor_terms(query)
+        matched_anchor_terms = [term for term in anchor_terms if term in content]
+
+        if not content:
+            return {
+                "is_relevant": False,
+                "is_answerable": False,
+                "needs_clarification": False,
+                "needs_context": False,
+                "clarification_question": None,
+                "rewrite_query": None,
+                "reason": "search results do not contain usable text",
+                "decisive": False,
+                "anchor_terms": anchor_terms,
+                "matched_anchor_terms": matched_anchor_terms,
+                "weather_like_query": weather_like_query,
+            }
+
+        if anchor_terms and not matched_anchor_terms:
+            return {
+                "is_relevant": False,
+                "is_answerable": False,
+                "needs_clarification": True,
+                "needs_context": False,
+                "clarification_question": self._info_request_clarification_text(state, None),
+                "rewrite_query": None,
+                "reason": "search results do not match the main target in the query",
+                "decisive": False,
+                "anchor_terms": anchor_terms,
+                "matched_anchor_terms": matched_anchor_terms,
+                "weather_like_query": weather_like_query,
+            }
+
+        if weather_like_query and not self._looks_like_weather_answerable_text(content):
+            return {
+                "is_relevant": True,
+                "is_answerable": False,
+                "needs_clarification": False,
+                "needs_context": False,
+                "clarification_question": None,
+                "rewrite_query": None,
+                "reason": "weather results do not contain answerable conditions",
+                "decisive": False,
+                "anchor_terms": anchor_terms,
+                "matched_anchor_terms": matched_anchor_terms,
+                "weather_like_query": weather_like_query,
+            }
+
+        if len(content) < 24 and not re.search(r"\d", content):
+            return {
+                "is_relevant": True,
+                "is_answerable": False,
+                "needs_clarification": False,
+                "needs_context": False,
+                "clarification_question": None,
+                "rewrite_query": None,
+                "reason": "search results are too short to answer confidently",
+                "decisive": False,
+                "anchor_terms": anchor_terms,
+                "matched_anchor_terms": matched_anchor_terms,
+                "weather_like_query": weather_like_query,
+            }
+
+        return {
+            "is_relevant": True,
+            "is_answerable": True,
+            "needs_clarification": False,
+            "needs_context": False,
+            "clarification_question": None,
+            "rewrite_query": None,
+            "reason": "deterministic checks did not find an obvious mismatch",
+            "decisive": False,
+            "anchor_terms": anchor_terms,
+            "matched_anchor_terms": matched_anchor_terms,
+            "weather_like_query": weather_like_query,
+        }
+
+    def _normalize_info_search_validation(
+        self,
+        raw_result: dict[str, Any],
+        *,
+        deterministic: dict[str, Any],
+        query: str,
+        state: dict[str, Any],
+    ) -> dict[str, Any]:
+        if not raw_result:
+            return deterministic
+        is_relevant = deterministic.get("is_relevant", True) and self._coerce_bool(
+            raw_result.get("isRelevant") if "isRelevant" in raw_result else raw_result.get("is_relevant"),
+            deterministic.get("is_relevant", True),
+        )
+        is_answerable = deterministic.get("is_answerable", True) and self._coerce_bool(
+            raw_result.get("isAnswerable")
+            if "isAnswerable" in raw_result
+            else raw_result.get("is_answerable"),
+            deterministic.get("is_answerable", True),
+        )
+        needs_context = self._coerce_bool(
+            raw_result.get("needsContext") if "needsContext" in raw_result else raw_result.get("needs_context"),
+            deterministic.get("needs_context", False),
+        )
+        needs_clarification = self._coerce_bool(
+            raw_result.get("needsClarification")
+            if "needsClarification" in raw_result
+            else raw_result.get("needs_clarification"),
+            deterministic.get("needs_clarification", False),
+        )
+        clarification_question = self._coerce_optional_string(
+            raw_result.get("clarificationQuestion")
+            or raw_result.get("clarification_question")
+            or deterministic.get("clarification_question")
+        )
+        rewrite_query = self._coerce_optional_string(
+            raw_result.get("rewriteQuery") or raw_result.get("rewrite_query")
+        )
+        if rewrite_query:
+            rewrite_query = rewrite_query.strip()
+            if rewrite_query == query:
+                rewrite_query = None
+        reason = self._coerce_optional_string(raw_result.get("reason")) or deterministic.get("reason")
+        if needs_context and not clarification_question:
+            clarification_question = self._info_request_clarification_text(state, None)
+        return {
+            **deterministic,
+            "is_relevant": is_relevant,
+            "is_answerable": is_answerable,
+            "needs_context": needs_context,
+            "needs_clarification": needs_clarification or needs_context,
+            "clarification_question": clarification_question,
+            "rewrite_query": rewrite_query,
+            "reason": reason,
+            "decisive": False,
+        }
+
+    @staticmethod
+    def _info_search_result_is_usable(validation: dict[str, Any]) -> bool:
+        return bool(
+            validation.get("is_relevant")
+            and validation.get("is_answerable")
+            and not validation.get("needs_context")
+        )
+
+    @staticmethod
+    def _next_retry_query(
+        *,
+        original_query: str,
+        current_query: str,
+        validation: dict[str, Any],
+        attempt: int,
+    ) -> str | None:
+        if attempt >= 2:
+            return None
+        if validation.get("needs_context"):
+            return None
+        rewrite_query = validation.get("rewrite_query")
+        if not isinstance(rewrite_query, str):
+            return None
+        rewrite_query = rewrite_query.strip()
+        if not rewrite_query or rewrite_query == current_query or rewrite_query == original_query:
+            return None
+        return rewrite_query
+
+    def _info_search_fallback_update(
+        self,
+        state: dict[str, Any],
+        *,
+        update: dict[str, Any],
+        search_results: dict[str, Any],
+        search_payload: dict[str, Any],
+        search_attempt_count: int,
+        rewritten_search_query: str | None,
+        validation: dict[str, Any],
+        llm_trace: list[dict[str, Any]],
+        llm_call_count: int,
+    ) -> dict[str, Any]:
+        error_code = (
+            "INFO_REQUEST_CLARIFICATION_REQUIRED"
+            if validation.get("needs_clarification") or validation.get("needs_context")
+            else "WEB_SEARCH_ANSWER_INSUFFICIENT"
+        )
+        return {
+            **update,
+            **self._fallback_update(
+                state,
+                error_code,
+                validation.get("reason") or "Search results were not sufficient to answer the request.",
+                validation="ERROR",
+            ),
+            "task_type": TaskType.INFO_REQUEST.value,
+            "intent": Intent.INFO_REQUEST.value,
+            "search_payload": search_payload,
+            "search_results": search_results,
+            "search_summary": summarize_search_results(search_results),
+            "search_attempt_count": search_attempt_count,
+            "rewritten_search_query": rewritten_search_query,
+            "search_validation": validation,
+            "llm_trace": llm_trace,
+            "llm_call_count": llm_call_count,
+            "tool_results": self._tool_result_update(
+                state,
+                RuntimeTool.WEB_SEARCH.value,
+                search_results,
+            ),
+            "response_text": self._info_request_clarification_text(state, validation),
+        }
+
+    def _info_request_clarification_text(
+        self,
+        state: dict[str, Any],
+        validation: dict[str, Any] | None,
+    ) -> str:
+        if validation:
+            clarification = validation.get("clarification_question")
+            if isinstance(clarification, str) and clarification.strip():
+                return clarification.strip()
+        query = self._coerce_optional_string(
+            state.get("entities", {}).get("query")
+            if isinstance(state.get("entities"), dict)
+            else None
+        ) or str(state.get("utterance") or "")
+        if needs_recent_context(query):
+            return "어떤 내용을 이어서 묻는 건지 조금 더 구체적으로 말씀해주시겠어요?"
+        return "원하시는 정보를 바로 답하기엔 내용이 조금 부족해요. 무엇을 알고 싶은지 조금만 더 구체적으로 말씀해주시겠어요?"
+
+    def _info_request_needs_context_clarification(self, state: dict[str, Any]) -> bool:
+        if state.get("intent") != Intent.INFO_REQUEST.value:
+            return False
+        entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+        query = self._coerce_optional_string(entities.get("query")) or str(state.get("utterance") or "")
+        if not needs_recent_context(query):
+            return False
+        recent_context = state.get("recent_context")
+        return not isinstance(recent_context, list) or not any(
+            isinstance(item, dict) and str(item.get("text") or "").strip()
+            for item in recent_context
+        )
+
+    @staticmethod
+    def _search_result_corpus(search_results: dict[str, Any]) -> str:
+        if not isinstance(search_results, dict):
+            return ""
+        pieces: list[str] = []
+        answer = search_results.get("answer")
+        if isinstance(answer, str) and answer.strip():
+            pieces.append(answer.strip().lower())
+        results = search_results.get("results")
+        if isinstance(results, list):
+            for item in results[:3]:
+                if not isinstance(item, dict):
+                    continue
+                for key in ("title", "snippet"):
+                    value = item.get(key)
+                    if isinstance(value, str) and value.strip():
+                        pieces.append(value.strip().lower())
+        return " ".join(pieces)
+
+    @staticmethod
+    def _info_request_anchor_terms(query: str) -> list[str]:
+        tokens = re.findall(r"[0-9A-Za-z가-힣]+", query.lower())
+        anchors: list[str] = []
+        for token in tokens:
+            if len(token) < 2:
+                continue
+            if token in INFO_REQUEST_SEARCH_STOPWORDS:
+                continue
+            anchors.append(token)
+        return anchors
+
+    @staticmethod
+    def _looks_like_weather_query_text(query: str) -> bool:
+        lowered = query.lower()
+        return "날씨" in query or "weather" in lowered
+
+    @staticmethod
+    def _looks_like_weather_answerable_text(text: str) -> bool:
+        if re.search(r"\d", text):
+            return True
+        return any(hint in text for hint in INFO_REQUEST_ANSWERABILITY_HINTS)
 
     def payload_build(self, state: dict[str, Any]) -> dict[str, Any]:
         node_start = time.perf_counter()

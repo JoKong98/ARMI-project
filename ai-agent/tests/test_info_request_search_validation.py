@@ -1,0 +1,226 @@
+from __future__ import annotations
+
+from typing import Any
+
+from app.clients.context_client import MockContextClient
+from app.clients.llm_client import MockLLMClient
+from app.clients.object_policy_client import MockObjectPolicyClient
+from app.config import AgentDependencies, Settings
+from app.core.graph import compile_graph
+from app.core.state import initial_agent_state
+from app.schemas.api import AgentPlanRequest, response_from_state
+from tests.test_agent_plan_delivery import base_request
+
+
+def test_unrelated_search_result_is_not_returned_as_success() -> None:
+    state = _invoke_state(
+        "부산 날씨 알려줘",
+        reasoning_client=MockLLMClient(),
+        web_search_client=StaticSearchClient(
+            {
+                "success": True,
+                "provider": "test",
+                "query": "부산 날씨 알려줘",
+                "answer": "서울은 대체로 맑고 최고 23도예요.",
+                "results": [
+                    {
+                        "title": "서울 날씨",
+                        "snippet": "서울은 대체로 맑고 최고 23도예요.",
+                    }
+                ],
+                "error": None,
+            }
+        ),
+    )
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert data["agentState"] == "FALLBACK"
+    assert data["intent"] == "INFO_REQUEST"
+    assert "서울은 대체로 맑고" not in data["responseText"]
+
+
+def test_insufficient_search_result_is_not_treated_as_success() -> None:
+    state = _invoke_state(
+        "오늘 날씨 알려줘",
+        reasoning_client=MockLLMClient(),
+        web_search_client=StaticSearchClient(
+            {
+                "success": True,
+                "provider": "test",
+                "query": "오늘 날씨 알려줘",
+                "answer": "날씨 홈",
+                "results": [{"title": "날씨", "snippet": "오늘 날씨 페이지입니다."}],
+                "error": None,
+            }
+        ),
+    )
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert data["agentState"] == "FALLBACK"
+    assert data["intent"] == "INFO_REQUEST"
+    assert data["taskType"] == "INFO_REQUEST"
+
+
+def test_follow_up_info_question_without_context_asks_for_clarification() -> None:
+    state = _invoke_state(
+        "그거 날씨 어때?",
+        reasoning_client=FollowUpInfoReasoningClient(),
+        web_search_client=StaticSearchClient(
+            {
+                "success": True,
+                "provider": "test",
+                "query": "그거 날씨 어때?",
+                "answer": "이 답은 사용되면 안 됩니다.",
+                "results": [{"title": "unused", "snippet": "unused"}],
+                "error": None,
+            }
+        ),
+        context_client=EmptyContextClient(),
+    )
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert data["agentState"] == "FALLBACK"
+    assert data["intent"] == "INFO_REQUEST"
+    assert "GET_RECENT_CONTEXT" in data["loopMeta"]["usedTools"]
+    assert "WEB_SEARCH" not in data["loopMeta"]["usedTools"]
+    assert "조금 더 구체적으로" in data["responseText"]
+
+
+def test_info_request_rewrites_query_once_before_success() -> None:
+    reasoning_client = RewriteValidationReasoningClient()
+    state = _invoke_state(
+        "서울 날씨 알려줘",
+        reasoning_client=reasoning_client,
+        web_search_client=SequentialSearchClient(
+            [
+                {
+                    "success": True,
+                    "provider": "test",
+                    "query": "서울 날씨 알려줘",
+                    "answer": "부산은 흐리고 비가 와요.",
+                    "results": [{"title": "부산 날씨", "snippet": "부산은 흐리고 비가 와요."}],
+                    "error": None,
+                },
+                {
+                    "success": True,
+                    "provider": "test",
+                    "query": "서울 오늘 날씨",
+                    "answer": "서울은 대체로 맑고 최고 24도예요.",
+                    "results": [{"title": "서울 날씨", "snippet": "서울은 대체로 맑고 최고 24도예요."}],
+                    "error": None,
+                },
+            ]
+        ),
+    )
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert data["agentState"] == "SUCCESS"
+    assert data["intent"] == "INFO_REQUEST"
+    assert "서울은 대체로 맑고" in data["responseText"]
+    assert state["search_attempt_count"] == 2
+    assert state["rewritten_search_query"] == "서울 오늘 날씨"
+
+
+def _invoke_state(
+    utterance: str,
+    *,
+    reasoning_client: Any,
+    web_search_client: Any,
+    context_client: Any | None = None,
+) -> dict[str, Any]:
+    graph = compile_graph(
+        AgentDependencies(
+            settings=Settings(llm_provider="mock"),
+            llm_client=reasoning_client,
+            reasoning_client=reasoning_client,
+            response_client=reasoning_client,
+            info_answer_client=reasoning_client,
+            reference_resolution_client=reasoning_client,
+            context_client=context_client or MockContextClient(),
+            object_policy_client=MockObjectPolicyClient(),
+            web_search_client=web_search_client,
+        )
+    )
+    request = AgentPlanRequest.model_validate(base_request(utterance))
+    return graph.invoke(initial_agent_state(request))
+
+
+class StaticSearchClient:
+    def __init__(self, result: dict[str, Any]) -> None:
+        self._result = result
+
+    async def search(self, payload: dict[str, Any]) -> dict[str, Any]:
+        result = dict(self._result)
+        result["query"] = payload.get("query")
+        return result
+
+
+class SequentialSearchClient:
+    def __init__(self, results: list[dict[str, Any]]) -> None:
+        self._results = list(results)
+        self.calls: list[str] = []
+
+    async def search(self, payload: dict[str, Any]) -> dict[str, Any]:
+        self.calls.append(str(payload.get("query")))
+        index = min(len(self.calls) - 1, len(self._results) - 1)
+        result = dict(self._results[index])
+        result["query"] = payload.get("query")
+        return result
+
+
+class EmptyContextClient:
+    async def get_recent_context(self, payload: dict[str, Any]) -> dict[str, Any]:
+        del payload
+        return {"success": True, "recentContext": [], "error": None}
+
+
+class FollowUpInfoReasoningClient(MockLLMClient):
+    async def complete_json(
+        self,
+        messages: list[dict[str, str]],
+        schema_name: str | None = None,
+    ) -> dict[str, Any]:
+        if schema_name == "router":
+            return {
+                "problemDefinition": "사용자가 앞선 맥락을 전제로 정보를 물었다.",
+                "taskType": "INFO_REQUEST",
+                "intent": "INFO_REQUEST",
+                "intentConfidence": 0.82,
+                "needsContext": True,
+                "reason": "follow-up info question",
+            }
+        return await super().complete_json(messages, schema_name=schema_name)
+
+
+class RewriteValidationReasoningClient(MockLLMClient):
+    def __init__(self) -> None:
+        super().__init__()
+        self.validation_calls = 0
+
+    async def complete_json(
+        self,
+        messages: list[dict[str, str]],
+        schema_name: str | None = None,
+    ) -> dict[str, Any]:
+        if schema_name == "info_search_validation":
+            self.validation_calls += 1
+            if self.validation_calls == 1:
+                return {
+                    "isRelevant": False,
+                    "isAnswerable": False,
+                    "needsClarification": False,
+                    "needsContext": False,
+                    "clarificationQuestion": None,
+                    "rewriteQuery": "서울 오늘 날씨",
+                    "reason": "검색 결과가 다른 지역을 가리킵니다.",
+                }
+            return {
+                "isRelevant": True,
+                "isAnswerable": True,
+                "needsClarification": False,
+                "needsContext": False,
+                "clarificationQuestion": None,
+                "rewriteQuery": None,
+                "reason": "질문한 지역의 날씨를 답할 수 있습니다.",
+            }
+        return await super().complete_json(messages, schema_name=schema_name)
