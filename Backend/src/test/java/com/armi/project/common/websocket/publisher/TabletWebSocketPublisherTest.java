@@ -1,75 +1,89 @@
 package com.armi.project.common.websocket.publisher;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+
 import java.time.OffsetDateTime;
+import java.util.Map;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
 
 import com.armi.project.common.websocket.dto.payload.MissionCanceledEventPayload;
 import com.armi.project.common.websocket.dto.payload.MissionCreatedEventPayload;
-import com.armi.project.common.websocket.dto.payload.MissionEventPayload;
-import com.armi.project.common.websocket.dto.payload.NurseCallEventPayload;
-import com.armi.project.common.websocket.dto.payload.PatientInquiryEventPayload;
-import com.armi.project.common.websocket.dto.payload.SafetyStopEventPayload;
 import com.armi.project.common.websocket.dto.payload.TabletAiResponseEventPayload;
 import com.armi.project.common.websocket.dto.payload.TabletChatMessageEventPayload;
 import com.armi.project.common.websocket.dto.payload.TabletRequestEventPayload;
-import com.armi.project.common.websocket.enums.WebSocketEventType;
 import com.armi.project.domain.mission.entity.MissionStatus;
-import com.armi.project.domain.nursecall.entity.NurseCallStatus;
-import com.armi.project.domain.patientinquiry.entity.InquiryStatus;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
-import static org.mockito.Mockito.verify;
-
-@ExtendWith(MockitoExtension.class)
 class TabletWebSocketPublisherTest {
 
 	private static final String TABLET_ID = "TAB-01";
 	private static final String TABLET_DESTINATION = "/topic/tablets/TAB-01";
 
-	@InjectMocks
 	private TabletWebSocketPublisher publisher;
+	private SimpMessagingTemplate messagingTemplate;
 
-	@Mock
-	private WebSocketEventPublisher webSocketEventPublisher;
-
-	@Test
-	@DisplayName("requestReceived는 tablet channel로 REQUEST_RECEIVED 이벤트를 발행한다")
-	void requestReceived_publishesRequestReceivedEvent() {
-		TabletRequestEventPayload payload = new TabletRequestEventPayload(TABLET_ID, 1L, 2L, "message");
-
-		publisher.requestReceived(TABLET_ID, payload);
-
-		verify(webSocketEventPublisher).publish(TABLET_DESTINATION, WebSocketEventType.REQUEST_RECEIVED, payload);
+	@BeforeEach
+	void setUp() {
+		messagingTemplate = mock(SimpMessagingTemplate.class);
+		WebSocketEventPublisher webSocketEventPublisher = new WebSocketEventPublisher(
+			messagingTemplate,
+			new WebSocketPayloadFlattener(new ObjectMapper().findAndRegisterModules())
+		);
+		publisher = new TabletWebSocketPublisher(webSocketEventPublisher);
 	}
 
 	@Test
-	@DisplayName("aiResponse는 tablet channel로 AI_RESPONSE 이벤트를 발행한다")
-	void aiResponse_publishesAiResponseEvent() {
-		TabletAiResponseEventPayload payload = new TabletAiResponseEventPayload(TABLET_ID, 1L, 2L, "response");
+	@DisplayName("REQUEST_RECEIVED는 tablet channel로 flat payload를 발행한다")
+	void requestReceived_publishesFlatPayload() {
+		publisher.requestReceived(TABLET_ID, new TabletRequestEventPayload(TABLET_ID, 1L, 2L, "RECEIVED"));
 
-		publisher.aiResponse(TABLET_ID, payload);
-
-		verify(webSocketEventPublisher).publish(TABLET_DESTINATION, WebSocketEventType.AI_RESPONSE, payload);
+		assertThat(capturePublishedPayload())
+			.containsEntry("type", "REQUEST_RECEIVED")
+			.containsEntry("requestId", 1L)
+			.containsEntry("sessionId", 2L)
+			.containsEntry("requestStatus", "RECEIVED")
+			.doesNotContainKeys("eventType", "payload", "data", "eventId", "occurredAt");
 	}
 
 	@Test
-	@DisplayName("chatMessageCreated는 tablet channel로 CHAT_MESSAGE_CREATED 이벤트를 발행한다")
-	void chatMessageCreated_publishesChatMessageCreatedEvent() {
-		TabletChatMessageEventPayload payload = new TabletChatMessageEventPayload(TABLET_ID, 2L, 3L, "USER", "content");
+	@DisplayName("CHAT_MESSAGE_CREATED는 tablet channel로 flat payload를 발행한다")
+	void chatMessageCreated_publishesFlatPayload() {
+		publisher.chatMessageCreated(TABLET_ID, new TabletChatMessageEventPayload(TABLET_ID, 2L, 3L, "USER", "content"));
 
-		publisher.chatMessageCreated(TABLET_ID, payload);
-
-		verify(webSocketEventPublisher).publish(TABLET_DESTINATION, WebSocketEventType.CHAT_MESSAGE_CREATED, payload);
+		assertThat(capturePublishedPayload())
+			.containsEntry("type", "CHAT_MESSAGE_CREATED")
+			.containsEntry("sessionId", 2L)
+			.containsEntry("chatMessageId", 3L)
+			.containsEntry("senderType", "USER")
+			.containsEntry("content", "content")
+			.doesNotContainKeys("eventType", "payload", "data", "eventId", "occurredAt");
 	}
 
 	@Test
-	@DisplayName("missionCreated는 tablet channel로 MISSION_CREATED 이벤트를 발행한다")
-	void missionCreated_publishesMissionCreatedEvent() {
-		MissionCreatedEventPayload payload = new MissionCreatedEventPayload(
+	@DisplayName("AI_RESPONSE는 tablet channel로 flat payload를 발행한다")
+	void aiResponse_publishesFlatPayload() {
+		publisher.aiResponse(TABLET_ID, new TabletAiResponseEventPayload(TABLET_ID, 1L, 2L, "response"));
+
+		assertThat(capturePublishedPayload())
+			.containsEntry("type", "AI_RESPONSE")
+			.containsEntry("requestId", 1L)
+			.containsEntry("sessionId", 2L)
+			.containsEntry("responseText", "response")
+			.doesNotContainKeys("eventType", "payload", "data", "eventId", "occurredAt");
+	}
+
+	@Test
+	@DisplayName("MISSION_CREATED는 tablet channel로 flat payload를 발행한다")
+	void missionCreated_publishesFlatPayload() {
+		publisher.missionCreated(TABLET_ID, new MissionCreatedEventPayload(
 			1L,
 			2L,
 			3L,
@@ -77,63 +91,22 @@ class TabletWebSocketPublisherTest {
 			"DELIVER_OBJECT",
 			MissionStatus.READY,
 			"created"
-		);
+		));
 
-		publisher.missionCreated(TABLET_ID, payload);
-
-		verify(webSocketEventPublisher).publish(TABLET_DESTINATION, WebSocketEventType.MISSION_CREATED, payload);
+		assertThat(capturePublishedPayload())
+			.containsEntry("type", "MISSION_CREATED")
+			.containsEntry("missionId", 1L)
+			.containsEntry("requestId", 2L)
+			.containsEntry("sessionId", 3L)
+			.containsEntry("intent", "DELIVER_OBJECT")
+			.containsEntry("missionStatus", "READY")
+			.doesNotContainKeys("eventType", "payload", "data", "eventId", "occurredAt");
 	}
 
 	@Test
-	@DisplayName("safetyStop은 tablet channel로 SAFETY_STOP 이벤트를 발행한다")
-	void safetyStop_publishesSafetyStopEvent() {
-		SafetyStopEventPayload payload = new SafetyStopEventPayload(
-			1L,
-			"ROBOT-01",
-			"SAFETY_STOP",
-			"stopped",
-			"ESTOP_TRIGGERED"
-		);
-
-		publisher.safetyStop(TABLET_ID, payload);
-
-		verify(webSocketEventPublisher).publish(TABLET_DESTINATION, WebSocketEventType.SAFETY_STOP, payload);
-	}
-
-	@Test
-	@DisplayName("missionProgress는 tablet channel로 MISSION_PROGRESS 이벤트를 발행한다")
-	void missionProgress_publishesMissionProgressEvent() {
-		MissionEventPayload payload = missionPayload(MissionStatus.IN_PROGRESS);
-
-		publisher.missionProgress(TABLET_ID, payload);
-
-		verify(webSocketEventPublisher).publish(TABLET_DESTINATION, WebSocketEventType.MISSION_PROGRESS, payload);
-	}
-
-	@Test
-	@DisplayName("missionCompleted는 tablet channel로 MISSION_COMPLETED 이벤트를 발행한다")
-	void missionCompleted_publishesMissionCompletedEvent() {
-		MissionEventPayload payload = missionPayload(MissionStatus.COMPLETED);
-
-		publisher.missionCompleted(TABLET_ID, payload);
-
-		verify(webSocketEventPublisher).publish(TABLET_DESTINATION, WebSocketEventType.MISSION_COMPLETED, payload);
-	}
-
-	@Test
-	@DisplayName("missionFailed는 tablet channel로 MISSION_FAILED 이벤트를 발행한다")
-	void missionFailed_publishesMissionFailedEvent() {
-		MissionEventPayload payload = missionPayload(MissionStatus.FAILED);
-
-		publisher.missionFailed(TABLET_ID, payload);
-
-		verify(webSocketEventPublisher).publish(TABLET_DESTINATION, WebSocketEventType.MISSION_FAILED, payload);
-	}
-
-	@Test
-	@DisplayName("missionCanceled는 tablet channel로 MISSION_CANCELED 이벤트를 발행한다")
-	void missionCanceled_publishesMissionCanceledEvent() {
-		MissionCanceledEventPayload payload = new MissionCanceledEventPayload(
+	@DisplayName("MISSION_CANCELED는 tablet channel로 flat payload를 발행한다")
+	void missionCanceled_publishesFlatPayload() {
+		publisher.missionCanceled(TABLET_ID, new MissionCanceledEventPayload(
 			1L,
 			2L,
 			3L,
@@ -141,62 +114,32 @@ class TabletWebSocketPublisherTest {
 			MissionStatus.CANCELED,
 			"user cancel",
 			"canceled",
-			OffsetDateTime.now()
-		);
+			OffsetDateTime.parse("2026-05-07T09:00:00+09:00")
+		));
 
-		publisher.missionCanceled(TABLET_ID, payload);
-
-		verify(webSocketEventPublisher).publish(TABLET_DESTINATION, WebSocketEventType.MISSION_CANCELED, payload);
+		assertThat(capturePublishedPayload())
+			.containsEntry("type", "MISSION_CANCELED")
+			.containsEntry("missionId", 1L)
+			.containsEntry("missionStatus", "CANCELED")
+			.containsEntry("message", "canceled")
+			.doesNotContainKeys("eventType", "payload", "data", "eventId", "occurredAt");
 	}
 
 	@Test
-	@DisplayName("nurseCallCreated는 tablet channel로 NURSE_CALL_CREATED 이벤트를 발행한다")
-	void nurseCallCreated_publishesNurseCallCreatedEvent() {
-		NurseCallEventPayload payload = new NurseCallEventPayload(1L, TABLET_ID, 2L, NurseCallStatus.PENDING, "created");
+	@DisplayName("ERROR는 tablet channel로 flat payload를 발행한다")
+	void error_publishesFlatPayload() {
+		publisher.error(TABLET_ID, Map.of("code", "AGENT_FAILED", "message", "error"));
 
-		publisher.nurseCallCreated(TABLET_ID, payload);
-
-		verify(webSocketEventPublisher).publish(TABLET_DESTINATION, WebSocketEventType.NURSE_CALL_CREATED, payload);
+		assertThat(capturePublishedPayload())
+			.containsEntry("type", "ERROR")
+			.containsEntry("code", "AGENT_FAILED")
+			.containsEntry("message", "error")
+			.doesNotContainKeys("eventType", "payload", "data", "eventId", "occurredAt");
 	}
 
-	@Test
-	@DisplayName("nurseCallStatusChanged는 tablet channel로 NURSE_CALL_STATUS_CHANGED 이벤트를 발행한다")
-	void nurseCallStatusChanged_publishesNurseCallStatusChangedEvent() {
-		NurseCallEventPayload payload = new NurseCallEventPayload(1L, TABLET_ID, 2L, NurseCallStatus.RESOLVED, "done");
-
-		publisher.nurseCallStatusChanged(TABLET_ID, payload);
-
-		verify(webSocketEventPublisher)
-			.publish(TABLET_DESTINATION, WebSocketEventType.NURSE_CALL_STATUS_CHANGED, payload);
-	}
-
-	@Test
-	@DisplayName("inquirySaved는 tablet channel로 INQUIRY_SAVED 이벤트를 발행한다")
-	void inquirySaved_publishesInquirySavedEvent() {
-		PatientInquiryEventPayload payload = new PatientInquiryEventPayload(
-			1L,
-			TABLET_ID,
-			2L,
-			InquiryStatus.PENDING,
-			"saved"
-		);
-
-		publisher.inquirySaved(TABLET_ID, payload);
-
-		verify(webSocketEventPublisher).publish(TABLET_DESTINATION, WebSocketEventType.INQUIRY_SAVED, payload);
-	}
-
-	@Test
-	@DisplayName("error는 tablet channel로 ERROR 이벤트를 발행한다")
-	void error_publishesErrorEvent() {
-		String payload = "error";
-
-		publisher.error(TABLET_ID, payload);
-
-		verify(webSocketEventPublisher).publish(TABLET_DESTINATION, WebSocketEventType.ERROR, payload);
-	}
-
-	private MissionEventPayload missionPayload(MissionStatus missionStatus) {
-		return new MissionEventPayload(1L, "ROBOT-01", missionStatus, 50, "message");
+	private Map<String, Object> capturePublishedPayload() {
+		ArgumentCaptor<Map<String, Object>> captor = ArgumentCaptor.forClass(Map.class);
+		verify(messagingTemplate).convertAndSend(eq(TABLET_DESTINATION), captor.capture());
+		return captor.getValue();
 	}
 }

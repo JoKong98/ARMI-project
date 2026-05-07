@@ -1,30 +1,41 @@
 package com.armi.project.common.websocket.publisher;
 
-import com.armi.project.common.websocket.dto.WebSocketEvent;
-import com.armi.project.common.websocket.enums.WebSocketEventType;
-import java.time.Instant;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.messaging.MessagingException;
-import org.springframework.messaging.simp.SimpMessagingTemplate;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 
+import java.time.Instant;
+import java.util.Map;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.messaging.MessagingException;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
+
+import com.armi.project.common.websocket.dto.WebSocketEvent;
+import com.armi.project.common.websocket.enums.WebSocketEventType;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
 @ExtendWith(MockitoExtension.class)
 class SimpWebSocketEventPublisherTest {
 
-	@InjectMocks
-	private SimpWebSocketEventPublisher publisher;
-
 	@Mock
 	private SimpMessagingTemplate messagingTemplate;
+
+	private SimpWebSocketEventPublisher publisher;
+
+	@BeforeEach
+	void setUp() {
+		publisher = new SimpWebSocketEventPublisher(
+			messagingTemplate,
+			new WebSocketPayloadFlattener(new ObjectMapper().findAndRegisterModules())
+		);
+	}
 
 	@Test
 	@DisplayName("publish 성공 시 convertAndSend를 호출하고 true를 반환한다")
@@ -34,7 +45,7 @@ class SimpWebSocketEventPublisherTest {
 		boolean result = publisher.publish("/topic/tablets/TAB-01", event);
 
 		assertThat(result).isTrue();
-		verify(messagingTemplate).convertAndSend("/topic/tablets/TAB-01", event);
+		verify(messagingTemplate).convertAndSend("/topic/tablets/TAB-01", Map.of("type", "REQUEST_RECEIVED"));
 	}
 
 	@Test
@@ -43,7 +54,7 @@ class SimpWebSocketEventPublisherTest {
 		WebSocketEvent<String> event = createEvent(WebSocketEventType.REQUEST_RECEIVED);
 		doThrow(new MessagingException("publish failed"))
 			.when(messagingTemplate)
-			.convertAndSend("/topic/tablets/TAB-01", event);
+			.convertAndSend("/topic/tablets/TAB-01", Map.of("type", "REQUEST_RECEIVED"));
 
 		assertThatCode(() -> {
 			boolean result = publisher.publish("/topic/tablets/TAB-01", event);
@@ -59,7 +70,7 @@ class SimpWebSocketEventPublisherTest {
 		boolean result = publisher.publishToTablet("TAB-01", event);
 
 		assertThat(result).isTrue();
-		verify(messagingTemplate).convertAndSend("/topic/tablets/TAB-01", event);
+		verify(messagingTemplate).convertAndSend("/topic/tablets/TAB-01", Map.of("type", "AI_RESPONSE"));
 	}
 
 	@Test
@@ -70,7 +81,7 @@ class SimpWebSocketEventPublisherTest {
 		boolean result = publisher.publishToMission(1L, event);
 
 		assertThat(result).isTrue();
-		verify(messagingTemplate).convertAndSend("/topic/missions/1", event);
+		verify(messagingTemplate).convertAndSend("/topic/missions/1", Map.of("type", "MISSION_PROGRESS"));
 	}
 
 	@Test
@@ -81,7 +92,7 @@ class SimpWebSocketEventPublisherTest {
 		boolean result = publisher.publishToStaffNurseCalls(event);
 
 		assertThat(result).isTrue();
-		verify(messagingTemplate).convertAndSend("/topic/staff/nurse-calls", event);
+		verify(messagingTemplate).convertAndSend("/topic/staff/nurse-calls", Map.of("type", "NURSE_CALL_CREATED"));
 	}
 
 	@Test
@@ -92,10 +103,10 @@ class SimpWebSocketEventPublisherTest {
 		boolean result = publisher.publishToStaffInquiries(event);
 
 		assertThat(result).isTrue();
-		verify(messagingTemplate).convertAndSend("/topic/staff/inquiries", event);
+		verify(messagingTemplate).convertAndSend("/topic/staff/inquiries", Map.of("type", "INQUIRY_CREATED"));
 	}
 
 	private WebSocketEvent<String> createEvent(WebSocketEventType eventType) {
-		return new WebSocketEvent<>("event-1", eventType, Instant.parse("2026-05-06T00:00:00Z"), "payload");
+		return new WebSocketEvent<>("event-1", eventType, Instant.parse("2026-05-06T00:00:00Z"), null);
 	}
 }

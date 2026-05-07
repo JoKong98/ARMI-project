@@ -2,11 +2,13 @@ package com.armi.project.realtime.publisher;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import java.time.OffsetDateTime;
 import java.util.Arrays;
+import java.util.Map;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -26,9 +28,12 @@ import com.armi.project.common.websocket.dto.payload.TabletRequestEventPayload;
 import com.armi.project.common.websocket.enums.WebSocketEventType;
 import com.armi.project.common.websocket.publisher.MissionWebSocketPublisher;
 import com.armi.project.common.websocket.publisher.TabletWebSocketPublisher;
+import com.armi.project.common.websocket.publisher.WebSocketEventPublisher;
+import com.armi.project.common.websocket.publisher.WebSocketPayloadFlattener;
 import com.armi.project.domain.mission.entity.MissionStatus;
 import com.armi.project.realtime.event.MissionEvent;
 import com.armi.project.realtime.event.TabletEvent;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 @ExtendWith(MockitoExtension.class)
 class WebSocketRealtimePublisherTest {
@@ -50,8 +55,7 @@ class WebSocketRealtimePublisherTest {
 	void publishTabletRequestReceived_delegatesToTabletPublisher() {
 		publisher.publishTabletRequestReceived(TABLET_ID, 7001L, 3001L, "RECEIVED");
 
-		ArgumentCaptor<TabletRequestEventPayload> payloadCaptor =
-			ArgumentCaptor.forClass(TabletRequestEventPayload.class);
+		ArgumentCaptor<TabletRequestEventPayload> payloadCaptor = ArgumentCaptor.forClass(TabletRequestEventPayload.class);
 		verify(tabletWebSocketPublisher).requestReceived(eq(TABLET_ID), payloadCaptor.capture());
 		assertThat(payloadCaptor.getValue().requestId()).isEqualTo(7001L);
 		assertThat(payloadCaptor.getValue().sessionId()).isEqualTo(3001L);
@@ -63,8 +67,7 @@ class WebSocketRealtimePublisherTest {
 	void publishTabletAiResponse_delegatesToTabletPublisher() {
 		publisher.publishTabletAiResponse(TABLET_ID, 7001L, 3001L, "response");
 
-		ArgumentCaptor<TabletAiResponseEventPayload> payloadCaptor =
-			ArgumentCaptor.forClass(TabletAiResponseEventPayload.class);
+		ArgumentCaptor<TabletAiResponseEventPayload> payloadCaptor = ArgumentCaptor.forClass(TabletAiResponseEventPayload.class);
 		verify(tabletWebSocketPublisher).aiResponse(eq(TABLET_ID), payloadCaptor.capture());
 		assertThat(payloadCaptor.getValue().responseText()).isEqualTo("response");
 	}
@@ -85,14 +88,7 @@ class WebSocketRealtimePublisherTest {
 	@Test
 	@DisplayName("tablet mission created event delegates to tablet WebSocket publisher")
 	void publishTabletMissionCreated_delegatesToTabletPublisher() {
-		publisher.publishTabletMissionCreated(
-			TABLET_ID,
-			MISSION_ID,
-			7001L,
-			3001L,
-			"DELIVER_OBJECT",
-			MissionStatus.READY
-		);
+		publisher.publishTabletMissionCreated(TABLET_ID, MISSION_ID, 7001L, 3001L, "DELIVER_OBJECT", MissionStatus.READY);
 
 		ArgumentCaptor<MissionCreatedEventPayload> payloadCaptor =
 			ArgumentCaptor.forClass(MissionCreatedEventPayload.class);
@@ -107,8 +103,7 @@ class WebSocketRealtimePublisherTest {
 	void publishTabletSafetyStop_delegatesToTabletPublisher() {
 		publisher.publishTabletSafetyStop(TABLET_ID, MISSION_ID, "ROBOT-01", "SAFETY_STOP", "stopped", "ESTOP");
 
-		ArgumentCaptor<SafetyStopEventPayload> payloadCaptor =
-			ArgumentCaptor.forClass(SafetyStopEventPayload.class);
+		ArgumentCaptor<SafetyStopEventPayload> payloadCaptor = ArgumentCaptor.forClass(SafetyStopEventPayload.class);
 		verify(tabletWebSocketPublisher).safetyStop(eq(TABLET_ID), payloadCaptor.capture());
 		assertThat(payloadCaptor.getValue().missionId()).isEqualTo(MISSION_ID);
 		assertThat(payloadCaptor.getValue().robotId()).isEqualTo("ROBOT-01");
@@ -184,6 +179,40 @@ class WebSocketRealtimePublisherTest {
 			ArgumentCaptor.forClass(MissionCanceledEventPayload.class);
 		verify(tabletWebSocketPublisher).missionCanceled(eq(TABLET_ID), payloadCaptor.capture());
 		assertThat(payloadCaptor.getValue().missionStatus()).isEqualTo(MissionStatus.CANCELED);
+	}
+
+	@Test
+	@DisplayName("MISSION_CANCELED는 publisher layer를 거쳐 최종 flat payload로 발행된다")
+	void publishToTablet_missionCanceled_publishesFlatPayload() {
+		SimpMessagingTemplate messagingTemplate = mock(SimpMessagingTemplate.class);
+		WebSocketPayloadFlattener flattener =
+			new WebSocketPayloadFlattener(new ObjectMapper().findAndRegisterModules());
+		WebSocketRealtimePublisher realtimePublisher = new WebSocketRealtimePublisher(
+			new MissionWebSocketPublisher(new WebSocketEventPublisher(messagingTemplate, flattener)),
+			new TabletWebSocketPublisher(new WebSocketEventPublisher(messagingTemplate, flattener))
+		);
+		TabletEvent event = new TabletEvent(
+			WebSocketEventType.MISSION_CANCELED.name(),
+			MISSION_ID,
+			7001L,
+			3001L,
+			TABLET_ID,
+			MissionStatus.CANCELED.name(),
+			"user cancel",
+			"mission canceled",
+			OffsetDateTime.now()
+		);
+
+		realtimePublisher.publishToTablet(TABLET_ID, event);
+
+		ArgumentCaptor<Map<String, Object>> captor = ArgumentCaptor.forClass(Map.class);
+		verify(messagingTemplate).convertAndSend(eq("/topic/tablets/" + TABLET_ID), captor.capture());
+		assertThat(captor.getValue())
+			.containsEntry("type", "MISSION_CANCELED")
+			.containsEntry("missionId", MISSION_ID)
+			.containsEntry("missionStatus", "CANCELED")
+			.containsEntry("message", "mission canceled")
+			.doesNotContainKeys("eventType", "payload", "data", "eventId", "occurredAt");
 	}
 
 	@Test
