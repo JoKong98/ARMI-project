@@ -4,6 +4,6 @@ public record TabletAiResponseEventPayload(
 	String tabletId,
 	Long requestId,
 	Long sessionId,
-	String responseText
+	String message
 ) {
 }
