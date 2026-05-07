@@ -19,6 +19,7 @@ import com.armi.project.common.runtime.store.RobotRuntimeStateStore;
 import com.armi.project.common.runtime.store.TabletRuntimeStateStore;
 import com.armi.project.controlpc.client.ControlPcClient;
 import com.armi.project.controlpc.dto.ControlHealthResult;
+import com.armi.project.controlpc.dto.ControlRequestMapEntry;
 import com.armi.project.controlpc.dto.ControlSubmitResult;
 import com.armi.project.controlpc.dto.ControlTaskCommand;
 import com.armi.project.controlpc.dto.ControlTaskType;
@@ -26,6 +27,7 @@ import com.armi.project.controlpc.dto.EmergencyStopCommand;
 import com.armi.project.controlpc.dto.EmergencyStopDispatchCommand;
 import com.armi.project.controlpc.dto.RobotControlDispatchResult;
 import com.armi.project.controlpc.dto.RobotTaskDispatchCommand;
+import com.armi.project.controlpc.store.ControlRequestMapStore;
 import com.armi.project.controlpc.policy.RobotAvailabilityPolicy;
 import com.armi.project.domain.mission.entity.Intent;
 import com.armi.project.domain.mission.entity.Mission;
@@ -65,6 +67,7 @@ public class RobotControlDispatchService {
 	private final ObjectProvider<TabletRuntimeStateStore> tabletRuntimeStateStoreProvider;
 	private final ObjectProvider<RobotRuntimeStateStore> robotRuntimeStateStoreProvider;
 	private final ObjectProvider<RobotActionLogRepository> robotActionLogRepositoryProvider;
+	private final ObjectProvider<ControlRequestMapStore> controlRequestMapStoreProvider;
 	private final MissionService missionService;
 
 	public RobotControlDispatchResult dispatchRobotTask(RobotTaskDispatchCommand command) {
@@ -101,9 +104,13 @@ public class RobotControlDispatchService {
 		prepareMissionForControl(mission);
 		updateRobotRuntimeForDispatch(command);
 
+		ControlTaskCommand taskCommand = toControlTaskCommand(command);
+		saveControlRequestMap(taskCommand.controlRequestId(), command.missionId(), command.requestId(),
+			command.sessionId(), command.tabletId(), command.patientId(), command.bedStationId(), command.robotId());
+
 		ControlSubmitResult result;
 		try {
-			result = controlPcClient.submitTask(toControlTaskCommand(command));
+			result = controlPcClient.submitTask(taskCommand);
 		} catch (RuntimeException e) {
 			missionService.failMission(mission, e.getMessage());
 			updateRobotRuntimeAfterDispatchFailure(command, submitExceptionResult(e));
@@ -113,7 +120,8 @@ public class RobotControlDispatchService {
 				"Control PC task submit 중 예외가 발생했습니다: " + e.getMessage()
 			);
 		}
-		saveRobotActionLog(mission.getMissionId(), command.robotId(), toRobotActionType(command.intent()), result);
+		saveRobotActionLog(mission.getMissionId(), command.robotId(), toRobotActionType(command.intent()),
+			taskCommand.controlRequestId(), result);
 		if (!result.accepted()) {
 			missionService.failMission(mission, result.message());
 			updateRobotRuntimeAfterDispatchFailure(command, result);
@@ -146,8 +154,10 @@ public class RobotControlDispatchService {
 
 		Mission mission = activeMission.get();
 		ControlSubmitResult result;
+		String controlRequestId = generateControlRequestId();
 		try {
-			String controlRequestId = generateControlRequestId();
+			saveControlRequestMap(controlRequestId, mission.getMissionId(), mission.getRequestId(),
+				command.sessionId(), command.tabletId(), command.patientId(), command.bedStationId(), command.robotId());
 			result = controlPcClient.emergencyStop(new EmergencyStopCommand(
 				controlRequestId,
 				mission.getMissionId(),
@@ -166,7 +176,7 @@ public class RobotControlDispatchService {
 				"Control PC emergency stop 중 예외가 발생했습니다: " + e.getMessage()
 			);
 		}
-		saveRobotActionLog(mission.getMissionId(), command.robotId(), RobotActionType.STOP, result);
+		saveRobotActionLog(mission.getMissionId(), command.robotId(), RobotActionType.STOP, controlRequestId, result);
 		if (!result.accepted()) {
 			return RobotControlDispatchResult.failure(mission.getMissionId(), result.errorCode(), result.message());
 		}
@@ -498,10 +508,40 @@ public class RobotControlDispatchService {
 		));
 	}
 
+	private void saveControlRequestMap(
+		String controlRequestId,
+		Long missionId,
+		Long requestId,
+		Long sessionId,
+		String tabletId,
+		Long patientId,
+		Long bedStationId,
+		String robotId
+	) {
+		safeRuntimeUpdate("control-request-map save", () -> {
+			ControlRequestMapStore store = controlRequestMapStoreProvider.getIfAvailable();
+			if (store == null) {
+				return;
+			}
+			store.save(new ControlRequestMapEntry(
+				controlRequestId,
+				missionId,
+				requestId,
+				sessionId,
+				tabletId,
+				patientId,
+				bedStationId,
+				robotId,
+				OffsetDateTime.now()
+			));
+		});
+	}
+
 	private void saveRobotActionLog(
 		Long missionId,
 		String robotId,
 		RobotActionType actionType,
+		String controlRequestId,
 		ControlSubmitResult result
 	) {
 		try {
@@ -510,6 +550,7 @@ public class RobotControlDispatchService {
 				return;
 			}
 			RobotActionLog actionLog = RobotActionLog.create(missionId, robotId, actionType);
+			actionLog.assignControlRequestId(controlRequestId);
 			actionLog.recordResult(
 				toActionResult(result),
 				toTaskStatus(result.taskStatus()),

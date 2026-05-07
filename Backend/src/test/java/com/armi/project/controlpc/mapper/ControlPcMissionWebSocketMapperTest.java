@@ -120,9 +120,6 @@ class ControlPcMissionWebSocketMapperTest {
 			null,
 			null,
 			null,
-			null,
-			null,
-			null,
 			null
 		);
 	}

@@ -39,3 +39,4 @@ app:
   control-pc:
     address: ${CONTROL_PC_ADDRESS}
     connect-timeout: ${CONTROL_PC_CONNECT_TIMEOUT:3s}
+    robot-id: ${CONTROL_PC_ROBOT_ID}

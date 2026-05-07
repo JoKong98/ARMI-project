@@ -7,6 +7,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties(prefix = "app.control-pc")
 public record ControlPcProperties(
 	String address,
-	Duration connectTimeout
+	Duration connectTimeout,
+	String robotId
 ) {
 }

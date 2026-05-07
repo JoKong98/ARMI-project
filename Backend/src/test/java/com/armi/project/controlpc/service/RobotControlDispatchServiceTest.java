@@ -36,6 +36,7 @@ import com.armi.project.controlpc.dto.EmergencyStopCommand;
 import com.armi.project.controlpc.dto.EmergencyStopDispatchCommand;
 import com.armi.project.controlpc.dto.RobotControlDispatchResult;
 import com.armi.project.controlpc.dto.RobotTaskDispatchCommand;
+import com.armi.project.controlpc.store.ControlRequestMapStore;
 import com.armi.project.domain.mission.entity.InputType;
 import com.armi.project.domain.mission.entity.Intent;
 import com.armi.project.domain.mission.entity.Mission;
@@ -63,6 +64,9 @@ class RobotControlDispatchServiceTest {
 
 	@Mock
 	private ObjectProvider<RobotActionLogRepository> robotActionLogRepositoryProvider;
+
+	@Mock
+	private ObjectProvider<ControlRequestMapStore> controlRequestMapStoreProvider;
 
 	@Mock
 	private ControlPcClient controlPcClient;
@@ -686,6 +690,7 @@ class RobotControlDispatchServiceTest {
 			tabletRuntimeStateStoreProvider,
 			robotRuntimeStateStoreProvider,
 			robotActionLogRepositoryProvider,
+			controlRequestMapStoreProvider,
 			missionService
 		);
 	}

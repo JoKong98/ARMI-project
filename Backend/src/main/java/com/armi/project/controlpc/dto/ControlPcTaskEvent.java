@@ -14,7 +14,7 @@ public record ControlPcTaskEvent(
 	Integer retryCount,
 	Long timestampUnixMs,
 	String selectedLabel,
-	Double selectedScore,
+	Float selectedScore,
 	PointCommand selectedPosition,
 	String snapshotPath,
 	String controlRequestId,
@@ -22,9 +22,6 @@ public record ControlPcTaskEvent(
 	Float selectedGraspQuality,
 	String selectedGraspSource,
 	String planMode,
-	Integer etaSeconds,
-	Long executionTimeMs,
-	Long sequenceNo,
-	String eventType
+	Long executionTimeMs
 ) {
 }

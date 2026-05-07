@@ -8,7 +8,7 @@ option java_multiple_files = true;
 
 service ControlTaskService {
 	rpc SubmitTask(SubmitTaskRequest) returns (SubmitTaskResponse);
-	rpc StreamTaskEvents(StreamTaskEventsRequest) returns (stream TaskEvent);
+	rpc StreamTaskEvents(StreamTaskEventsRequest) returns (stream ControlTaskEvent);
 	rpc Health(HealthRequest) returns (HealthResponse);
 }
 
@@ -49,35 +49,31 @@ message SubmitTaskResponse {
 message StreamTaskEventsRequest {
 	string control_request_id = 1;
 	string robot_id = 2;
-	int64 from_sequence_no = 3;
+	int64 mission_id = 3;
 }
 
-message TaskEvent {
-	int64 sequence_no = 1;
-	string event_type = 2;
-	int64 timestamp_unix_ms = 3;
-	string control_request_id = 4;
-	int64 mission_id = 5;
-	string robot_id = 6;
-	string task_type = 7;
-	string task_status = 8;
-	string current_step = 9;
-	double progress_percent = 10;
-	string message = 11;
-	string error_code = 12;
-	string fail_reason = 13;
-	string result = 14;
-	int32 retry_count = 15;
-	int32 eta_seconds = 16;
-	int64 execution_time_ms = 17;
-	string selected_label = 18;
-	double selected_score = 19;
-	Point selected_position = 20;
-	string snapshot_path = 21;
-	string selected_grasp_type = 22;
-	float selected_grasp_quality = 23;
-	string selected_grasp_source = 24;
-	string plan_mode = 25;
+message ControlTaskEvent {
+	int64 timestamp_unix_ms = 1;
+	string control_request_id = 2;
+	int64 mission_id = 3;
+	string robot_id = 4;
+	string task_type = 5;
+	string task_status = 6;
+	string current_step = 7;
+	float progress_percent = 8;
+	string message = 9;
+	string error_code = 10;
+	string selected_label = 11;
+	float selected_score = 12;
+	Point selected_position = 13;
+	string selected_grasp_type = 14;
+	float selected_grasp_quality = 15;
+	string selected_grasp_source = 16;
+	string plan_mode = 17;
+	string snapshot_path = 18;
+	int32 retry_count = 19;
+	string result = 20;
+	int64 execution_time_ms = 21;
 }
 
 message HealthRequest {
