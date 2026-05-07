@@ -56,6 +56,8 @@ Return only one JSON object:
   "missingFields": []
 }
 Use requiresWebSearch false for CURRENT_TIME and CURRENT_DATE.
+Preserve the user's key noun phrase, compound noun, or unfamiliar term exactly in query.
+Do not split, paraphrase, or simplify coined terms when building query.
 """
 
 STAFF_MESSAGE_SLOT_PROMPT = """

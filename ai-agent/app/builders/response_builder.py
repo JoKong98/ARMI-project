@@ -5,6 +5,7 @@ import re
 from typing import Any
 
 from app.schemas.enums import AgentStateStatus, Intent
+from app.validators.route_guard import is_service_complaint_text
 
 BANNED_COMPLETION_CLAIMS = (
     "저장 완료",
@@ -114,6 +115,8 @@ def build_response_text(state: dict[str, Any]) -> str:
         return answer or "검색 결과를 확인하지 못했어요. 다시 한 번 질문해주세요."
 
     if intent == Intent.SMALL_TALK.value:
+        if is_service_complaint_text(str(state.get("utterance") or "")):
+            return "답변이 충분하지 않았네요. 다시 확인해서 말씀드릴게요."
         return "네, 말씀해주세요."
 
     return "요청을 정확히 이해하지 못했어요. 다시 한 번 말씀해주시겠어요?"

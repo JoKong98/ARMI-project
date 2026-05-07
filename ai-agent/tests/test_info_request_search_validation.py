@@ -121,20 +121,121 @@ def test_info_request_rewrites_query_once_before_success() -> None:
     assert state["rewritten_search_query"] == "서울 오늘 날씨"
 
 
+def test_external_knowledge_question_does_not_route_to_small_talk() -> None:
+    state = _invoke_state(
+        "알잘딱깔센이 뭐야",
+        reasoning_client=MockLLMClient(),
+        web_search_client=StaticSearchClient(
+            {
+                "success": True,
+                "provider": "test",
+                "query": "알잘딱깔센이 뭐야",
+                "answer": "알아서 잘 딱 깔끔하고 센스 있게의 줄임말이에요.",
+                "results": [
+                    {
+                        "title": "신조어 설명",
+                        "snippet": "알아서 잘 딱 깔끔하고 센스 있게의 줄임말이에요.",
+                    }
+                ],
+                "error": None,
+            }
+        ),
+    )
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert data["taskType"] == "INFO_REQUEST"
+    assert data["intent"] == "INFO_REQUEST"
+    assert "WEB_SEARCH" in data["loopMeta"]["usedTools"]
+
+
+def test_web_search_success_does_not_emit_raw_snippet_as_response() -> None:
+    state = _invoke_state(
+        "오늘 날씨 알려줘",
+        reasoning_client=MockLLMClient(),
+        web_search_client=StaticSearchClient(
+            {
+                "success": True,
+                "provider": "test",
+                "query": "오늘 날씨 알려줘",
+                "answer": "[! [[날씨] 오늘 흐리고 중부 약한 비.",
+                "results": [],
+                "error": None,
+            }
+        ),
+        info_answer_client=PolishingInfoClient("오늘은 흐리고 중부에는 약한 비가 와요."),
+    )
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert data["agentState"] == "SUCCESS"
+    assert data["responseText"] == "오늘은 흐리고 중부에는 약한 비가 와요."
+    assert data["responseText"] != "[! [[날씨] 오늘 흐리고 중부 약한 비."
+    assert data["loopMeta"]["latency"]["infoFinalAnswerLlmMs"] >= 1
+
+
+def test_compound_term_query_is_preserved_for_search() -> None:
+    search_client = StaticSearchClient(
+        {
+            "success": True,
+            "provider": "test",
+            "query": "알잘딱깔센이 뭐야",
+            "answer": "알아서 잘 딱 깔끔하고 센스 있게의 줄임말이에요.",
+            "results": [
+                {
+                    "title": "신조어 설명",
+                    "snippet": "알아서 잘 딱 깔끔하고 센스 있게의 줄임말이에요.",
+                }
+            ],
+            "error": None,
+        }
+    )
+    state = _invoke_state(
+        "알잘딱깔센이 뭐야",
+        reasoning_client=MockLLMClient(),
+        web_search_client=search_client,
+    )
+
+    assert state["search_payload"]["query"] == "알잘딱깔센이 뭐야"
+
+
+def test_service_complaint_small_talk_response_is_not_playful() -> None:
+    state = _invoke_state(
+        "답변 퀄리티 왜 이래",
+        reasoning_client=MockLLMClient(),
+        response_client=FailingTextClient(),
+        web_search_client=StaticSearchClient(
+            {
+                "success": False,
+                "provider": "unused",
+                "query": "",
+                "answer": None,
+                "results": [],
+                "error": "unused",
+            }
+        ),
+    )
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert data["intent"] == "SMALL_TALK"
+    assert "이야기" not in data["responseText"]
+    assert "다시 확인" in data["responseText"]
+
+
 def _invoke_state(
     utterance: str,
     *,
     reasoning_client: Any,
     web_search_client: Any,
     context_client: Any | None = None,
+    response_client: Any | None = None,
+    info_answer_client: Any | None = None,
 ) -> dict[str, Any]:
     graph = compile_graph(
         AgentDependencies(
             settings=Settings(llm_provider="mock"),
             llm_client=reasoning_client,
             reasoning_client=reasoning_client,
-            response_client=reasoning_client,
-            info_answer_client=reasoning_client,
+            response_client=response_client or reasoning_client,
+            info_answer_client=info_answer_client or reasoning_client,
             reference_resolution_client=reasoning_client,
             context_client=context_client or MockContextClient(),
             object_policy_client=MockObjectPolicyClient(),
@@ -224,3 +325,20 @@ class RewriteValidationReasoningClient(MockLLMClient):
                 "reason": "질문한 지역의 날씨를 답할 수 있습니다.",
             }
         return await super().complete_json(messages, schema_name=schema_name)
+
+
+class PolishingInfoClient(MockLLMClient):
+    def __init__(self, text_response: str) -> None:
+        super().__init__()
+        self.model = "info-polisher"
+        self.text_response = text_response
+
+    async def complete_text(self, messages: list[dict[str, str]]) -> str:
+        del messages
+        return self.text_response
+
+
+class FailingTextClient(MockLLMClient):
+    async def complete_text(self, messages: list[dict[str, str]]) -> str:
+        del messages
+        raise RuntimeError("response generation failed")

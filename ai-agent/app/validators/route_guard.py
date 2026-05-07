@@ -58,6 +58,34 @@ INFO_REQUEST_KEYWORDS = (
     "보여줘",
     "찾아줘",
 )
+EXTERNAL_KNOWLEDGE_KEYWORDS = (
+    "오늘",
+    "지금",
+    "요즘",
+    "최근",
+    "최신",
+    "유행",
+    "트렌드",
+    "가격",
+    "얼마",
+    "주식",
+    "코인",
+    "환율",
+    "날씨",
+    "뉴스",
+    "뜻",
+    "의미",
+    "설명",
+    "추천",
+    "비교",
+    "뭐야",
+    "뭔지",
+    "어때",
+    "알아",
+    "먹어도 돼",
+    "먹어도 되나",
+    "괜찮아",
+)
 CURRENT_TIME_KEYWORDS = ("지금 몇 시", "지금 몇시", "몇 시야", "몇시야", "현재 시간")
 CURRENT_DATE_KEYWORDS = ("오늘 날짜", "오늘 며칠", "며칠이야", "무슨 날짜")
 SMALL_TALK_KEYWORDS = (
@@ -68,6 +96,20 @@ SMALL_TALK_KEYWORDS = (
     "대화하자",
     "말동무",
     "테스트 요청",
+)
+COMPLAINT_KEYWORDS = (
+    "이상하",
+    "구려",
+    "별로",
+    "엉망",
+    "틀렸",
+    "오류",
+    "버그",
+    "왜 이래",
+    "제대로",
+    "말이 안",
+    "답변 퀄리티",
+    "답변 품질",
 )
 CONTEXT_REFERENCE_KEYWORDS = (
     "그거",
@@ -262,6 +304,8 @@ def is_info_request_text(text: str) -> bool:
     normalized = normalize_text(text)
     if is_current_time_request(normalized) or is_current_date_request(normalized):
         return True
+    if requires_external_knowledge(normalized):
+        return True
     if not any(keyword in normalized for keyword in INFO_KEYWORDS):
         return False
     if any(keyword in normalized for keyword in INFO_REQUEST_KEYWORDS):
@@ -281,7 +325,27 @@ def is_current_date_request(text: str) -> bool:
 
 def is_small_talk_text(text: str) -> bool:
     normalized = normalize_text(text)
-    return any(keyword in normalized for keyword in SMALL_TALK_KEYWORDS)
+    if requires_external_knowledge(normalized):
+        return False
+    return any(keyword in normalized for keyword in SMALL_TALK_KEYWORDS) or is_service_complaint_text(
+        normalized
+    )
+
+
+def requires_external_knowledge(text: str) -> bool:
+    normalized = normalize_text(text)
+    if is_current_time_request(normalized) or is_current_date_request(normalized):
+        return True
+    if any(keyword in normalized for keyword in EXTERNAL_KNOWLEDGE_KEYWORDS):
+        return True
+    if _looks_like_targeted_knowledge_question(normalized):
+        return True
+    return False
+
+
+def is_service_complaint_text(text: str) -> bool:
+    normalized = normalize_text(text)
+    return any(keyword in normalized for keyword in COMPLAINT_KEYWORDS)
 
 
 def extract_staff_message_content(text: str) -> str:
@@ -301,3 +365,10 @@ def _looks_like_short_info_query(text: str) -> bool:
     if not text or len(text.split()) > 3:
         return False
     return any(text == keyword or text.endswith(f" {keyword}") for keyword in INFO_KEYWORDS)
+
+
+def _looks_like_targeted_knowledge_question(text: str) -> bool:
+    if not any(token in text for token in ("뭐야", "뭔지", "어때", "알아", "뜻", "설명", "추천")):
+        return False
+    tokens = [token for token in text.split() if token not in {"뭐야", "뭔지", "어때", "알아", "뜻", "설명", "추천", "좀", "이거", "그거", "저거"}]
+    return bool(tokens)

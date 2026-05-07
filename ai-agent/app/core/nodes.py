@@ -85,9 +85,11 @@ from app.validators.route_guard import (
     is_current_date_request,
     is_current_time_request,
     is_info_request_text,
+    is_service_complaint_text,
     is_object_delivery_text,
     is_small_talk_text,
     needs_recent_context,
+    requires_external_knowledge,
     route_override_for_text,
 )
 from app.validators.schema_validator import validate_payload_schema
@@ -1047,6 +1049,38 @@ class GraphNodes:
         urgency = router_output.urgency
         route_override_applied = False
         route_override_reason = None
+
+        if (
+            intent == Intent.SMALL_TALK.value
+            and task_type == TaskType.SMALL_TALK.value
+            and requires_external_knowledge(state.get("utterance", ""))
+        ):
+            route_override_applied = True
+            route_override_reason = "post_router_guard:external_knowledge_required"
+            intent = Intent.INFO_REQUEST.value
+            task_type = TaskType.INFO_REQUEST.value
+            normalized_entities = {
+                **normalized_entities,
+                "query": state.get("utterance", ""),
+                "info_kind": (
+                    "CURRENT_TIME"
+                    if is_current_time_request(state.get("utterance", ""))
+                    else (
+                        "CURRENT_DATE"
+                        if is_current_date_request(state.get("utterance", ""))
+                        else normalized_entities.get("info_kind") or "GENERAL"
+                    )
+                ),
+            }
+            required_tools = self._required_tools_for_router_result(
+                state,
+                {
+                    "intent": intent,
+                    "taskType": task_type,
+                },
+            )
+            problem_definition = "환자가 외부 지식이나 사실 확인이 필요한 정보를 물었다."
+            required_outcome = self._required_outcome_for_slot(intent, task_type)
 
         pair_guard = guard_task_intent_pair(task_type, intent)
         pair_fallback_update: dict[str, Any] = {}
@@ -3157,7 +3191,9 @@ class GraphNodes:
         llm_latency = 0
         llm_update: dict[str, int] = {}
 
-        should_polish = self.dependencies.settings.info_answer_polish_enabled or (
+        should_polish = (
+            RuntimeTool.WEB_SEARCH.value in state.get("used_tools", [])
+        ) or self.dependencies.settings.info_answer_polish_enabled or (
             deterministic_draft is not None and info_answer_needs_polish(deterministic_draft)
         ) or search_results_need_polish(state.get("search_results"))
 
@@ -3206,7 +3242,7 @@ class GraphNodes:
         )
         llm_update = self._llm_count_update(state)
         llm_trace_update = self._llm_trace_update(state, trace_entry)
-        llm_latency = int(trace_entry.get("elapsedMs", 0) or 0)
+        llm_latency = max(1, int(trace_entry.get("elapsedMs", 0) or 0))
         if llm_error is None and polished_text is not None:
             response_text = self._safe_response_text(polished_text, response_text)
             response_mode = RESPONSE_MODE_RESPONSE_MODEL
