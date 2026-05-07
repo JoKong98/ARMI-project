@@ -20,7 +20,30 @@ Codex, Gemini는 Controller, DTO, API path, 응답 구조, 외부 연동 contrac
 
 - PK/DB/Redis 명칭 기준: `docs/aiden-docs/05-db-redis-design.md`
 - enum/status/type 기준: `docs/aiden-docs/06-data-enum.md`
+- FE 공개 enum / Internal -> External 매핑 기준: `docs/aiden-docs/19-frontend-external-contract.md`
 - Spring Boot 중심 오케스트레이션과 책임 경계: `docs/aiden-docs/07-backend-architecture.md`
+
+## External Contract Rule
+
+Client가 직접 소비하는 REST response, WebSocket payload는
+Backend 내부 enum을 그대로 노출하지 않고 외부 공개 계약으로 변환해 내려준다.
+
+규칙:
+
+- 내부 enum 정본은 `docs/aiden-docs/06-data-enum.md`를 기준으로 유지한다.
+- 내부 상태와 외부 공개 상태는 일치시킬 필요가 없다.
+- Backend DB/Redis/도메인 상태와 Agent 상태는 각 계층의 처리 흐름에 맞춰 별도로 유지할 수 있다.
+- FE 공개 enum은 `docs/aiden-docs/19-frontend-external-contract.md`를 기준으로 관리한다.
+- REST response DTO와 WebSocket payload DTO는 외부 계약 enum을 사용한다.
+- Internal -> External 변환은 `ExternalContractMapper` 계층에서 처리한다.
+- WebSocket `eventType`은 FE가 직접 분기하는 공개 계약이므로 처음부터 외부 계약 기준 이름으로 정의한다.
+- status 값과 `eventType`은 같은 개념으로 취급하지 않는다.
+
+예시:
+
+- 내부 mission 상태: `READY`
+- 외부 공개 status: `PENDING`
+- WebSocket `eventType`: `MISSION_CREATED`
 
 ## MVP Scope Summary
 
@@ -416,24 +439,24 @@ Internal API 원칙:
 
 - 구현됨: 환자 홈 조회, 음성 등록 완료, 환자 요청 생성 기본 저장, 간호사 호출 생성, 세션 메시지 조회, 미션 상태 조회, 미션 취소, 의료진 호출/문의 API, Agent Tool API
 - 구현됨: `AgentPlanClient`, `AgentHealthClient`
-- 미구현: 요청 상태 조회 `GET /api/v1/requests/{requestId}`
+- 구현됨: 요청 상태 조회 `GET /api/v1/requests/{requestId}`
 - 구현됨: 미션 취소 `POST /api/v1/missions/{missionId}/cancel`
 - 구현됨: 로봇 긴급 정지 `POST /api/v1/tablets/{tabletId}/emergency-stop`
 - 구현됨: WebSocket STOMP broker config, 공통 envelope, tablet/mission publisher, staff topic 발행 메서드
 - 구현됨: `MISSION_CANCELED` enum, payload, mission/tablet publisher 메서드, `WebSocketRealtimePublisher` adapter, `MissionCancelFacade` 도메인 flow 연결
 - 미구현: Control PC gRPC dependency/client/stream 수신
-- 부분 구현: 환자 요청 생성 API는 request와 user chat message 저장 후 Agent Plan 호출과 actionPlan 실행까지 연결되어 있다. 다만 Agent `responseText`의 `ChatMessage` 저장, Redis runtime 갱신, WebSocket event 발행은 아직 후속 작업이다.
+- 부분 구현: 환자 요청 생성 API는 request와 user chat message 저장 후 Agent Plan 호출과 actionPlan 실행까지 연결되어 있다. 이번 범위 기준 `REQUEST_RECEIVED`, `AI_RESPONSE`, `CHAT_MESSAGE_CREATED`, `MISSION_CREATED`, `ERROR` tablet WebSocket event와 request fallback 조회 API가 연결되었다. mission progress 계열 realtime은 여전히 후속 작업이다.
 
-### 2026-05-06 기준 현재 구현 상태
+### 2026-05-07 기준 현재 구현 상태
 
 이 섹션은 위 API/이벤트 목표 계약을 대체하지 않는다. MVP에서 개발해야 할 API 목록은 유지하되, 현재 코드와 연결된 범위를 별도로 표시한다.
 
 | 항목 | 목표 계약 | 현재 구현 상태 | 남은 작업 |
 | --- | --- | --- | --- |
-| `GET /api/v1/requests/{requestId}` | WebSocket 실패/재접속 fallback용 P1 조회 API | 미구현 / 예정 | Controller/Facade/Service/DTO 추가 |
+| `GET /api/v1/requests/{requestId}` | WebSocket 실패/재접속 fallback용 P1 조회 API | 구현됨. tablet token 인증 필요, `mission`/`latestMessage` nullable 응답 지원 | request ownership 검증 후속 작업 |
 | `POST /api/v1/tablets/{tabletId}/emergency-stop` | active mission 긴급정지 | 구현됨. 새 Mission을 만들지 않고 active mission을 조회해 `ControlPcClient.emergencyStop(...)` 호출 | `SAFETY_STOP` WebSocket 발행 연결, 실 gRPC adapter 연결 |
 | `POST /api/v1/missions/{missionId}/cancel` | 사용자/운영자 취소 | 구현됨. `MissionCancelFacade`가 `RealtimePublisher`를 통해 `MISSION_CANCELED` 발행 | Redis runtime 갱신 범위는 실제 구현 확인 필요 |
-| WebSocket STOMP config | `/ws`, `/topic`, `/app` | 구현됨 | Nginx/proxy upgrade 설정 문서화 |
+| WebSocket STOMP config | `/ws`, `/topic`, `/app` | 구현됨. `/ws` handshake는 permitAll, STOMP CONNECT는 `JwtChannelInterceptor`로 tablet token 검증 | SUBSCRIBE 권한 검증 후속 작업 |
 | 공통 WebSocket publisher | 공통 envelope + destination 발행 | `common.websocket.publisher.WebSocketEventPublisher` 구현됨 | 도메인 흐름별 호출 연결 확대 |
 | Tablet/Mission publisher | tablet/mission topic 전용 발행 | `TabletWebSocketPublisher`, `MissionWebSocketPublisher` 구현됨. `MISSION_CANCELED` 발행 지원 | request/mission/controlpc 이벤트 흐름에 추가 연결 |
 | Realtime publisher adapter | 도메인 이벤트 -> WebSocket publisher 연결 | `WebSocketRealtimePublisher implements RealtimePublisher` 구현됨 | nurse-call/inquiry 등 다른 도메인 이벤트 연결 확대 |
@@ -482,10 +505,10 @@ domain / facade / service
 
 | 이벤트 | 대상 채널 | enum | publisher | domain flow 연결 | 비고 |
 | --- | --- | --- | --- | --- | --- |
-| `REQUEST_RECEIVED` | `/topic/tablets/{tabletId}` | O | O | 미연결 | 환자 요청 접수 이벤트 |
-| `AI_RESPONSE` | `/topic/tablets/{tabletId}` | O | O | 미연결 | Agent 응답 이벤트. 현재 responseText chat 저장도 후속 작업 |
-| `CHAT_MESSAGE_CREATED` | `/topic/tablets/{tabletId}` | O | O | 미연결 | 채팅 메시지 생성/갱신 |
-| `MISSION_CREATED` | `/topic/tablets/{tabletId}` | O | O | 미연결 | mission 저장 이후 발행 필요 |
+| `REQUEST_RECEIVED` | `/topic/tablets/{tabletId}` | O | O | O | `TabletRequestFacade -> RealtimePublisher -> WebSocketRealtimePublisher` 경유 |
+| `AI_RESPONSE` | `/topic/tablets/{tabletId}` | O | O | O | Agent 응답 생성 직후 tablet topic 발행 |
+| `CHAT_MESSAGE_CREATED` | `/topic/tablets/{tabletId}` | O | O | O | USER/AI chat message 저장 후 발행 |
+| `MISSION_CREATED` | `/topic/tablets/{tabletId}` | O | O | O | request mission 저장 이후 발행 |
 | `MISSION_PROGRESS` | `/topic/tablets/{tabletId}`, `/topic/missions/{missionId}` | O | O | 미연결 | Control PC stream 수신 루프 후 연결 |
 | `MISSION_COMPLETED` | `/topic/tablets/{tabletId}`, `/topic/missions/{missionId}` | O | O | 미연결 | Control PC terminal event 후 연결 |
 | `MISSION_FAILED` | `/topic/tablets/{tabletId}`, `/topic/missions/{missionId}` | O | O | 미연결 | 실패/하드웨어 오류 mapping 필요 |
@@ -496,7 +519,7 @@ domain / facade / service
 | `INQUIRY_SAVED` | `/topic/tablets/{tabletId}` | O | O | 미연결 | 환자 태블릿에게 문의 저장 완료 알림 |
 | `INQUIRY_CREATED` | `/topic/staff/inquiries` | O | O | 미연결 | 의료진에게 신규 문의 생성 알림 |
 | `INQUIRY_STATUS_CHANGED` | `/topic/staff/inquiries` | O | O | 미연결 | 의료진 문의 상태 변경 |
-| `ERROR` | `/topic/tablets/{tabletId}` | O | O | 미연결 | 요청 처리 오류 |
+| `ERROR` | `/topic/tablets/{tabletId}` | O | O | O | Agent 호출 실패 시 request fail 처리와 함께 발행 |
 
 `MISSION_CANCELED`과 `SAFETY_STOP`은 의미를 분리한다.
 
@@ -513,6 +536,43 @@ Emergency Stop 현재 기준:
 
 ## WebSocket Channels
 
+### External WebSocket Contract Rule
+
+Frontend가 직접 subscribe 하고 처리하는 WebSocket 계약은
+`docs/aiden-docs/19-frontend-external-contract.md`의 공개 enum / eventType 기준을 따른다.
+
+규칙:
+
+- topic 구조는 이 문서 기준을 따른다.
+- payload 내부 status 값은 FE 공개 enum으로 내려준다.
+- 내부 DB status, Redis runtime status, Control PC taskStatus는 `ExternalContractMapper`를 거쳐 공개 값으로 변환한다.
+- FE가 같은 의미로 처리해야 하는 값은 REST fallback API와 WebSocket에서 동일한 공개 enum을 사용한다.
+
+### External Envelope Example
+
+```json
+{
+  "eventId": "8c2e0c50-2fb9-4f1c-9db2-89e0e6a1d001",
+  "eventType": "MISSION_PROGRESS",
+  "occurredAt": "2026-05-07T10:15:30+09:00",
+  "payload": {
+    "tabletId": "TAB-001",
+    "requestId": 7,
+    "sessionId": 1,
+    "missionId": 101,
+    "missionStatus": "IN_PROGRESS",
+    "taskStatus": "SEARCHING_OBJECT",
+    "message": "필요한 물건을 찾고 있어요."
+  }
+}
+```
+
+규칙:
+
+- `eventType`은 FE 공개 계약 기준 이름을 사용한다.
+- `payload` 안의 status 값도 FE 공개 enum을 사용한다.
+- 내부 구현용 상세 값이 필요하면 별도 field를 추가하지, 공개 status 의미를 깨지 않는다.
+
 | 채널 | 수신 대상 | 목적 | Priority |
 | --- | --- | --- | --- |
 | `/topic/tablets/{tabletId}` | 환자 태블릿 | 채팅, 요청, 미션, 호출 상태 실시간 전달 | P0 |
@@ -521,6 +581,25 @@ Emergency Stop 현재 기준:
 | `/topic/staff/inquiries` | 의료진 화면 | 환자 문의 생성/상태 변경 전달 | P1 |
 
 ### Tablet Events
+
+External payload 기준:
+
+| Event Type | 공개 payload 핵심 필드 |
+| --- | --- |
+| `REQUEST_RECEIVED` | `tabletId`, `requestId`, `sessionId`, `requestStatus=PENDING`, `message` |
+| `REQUEST_PROCESSING` | `tabletId`, `requestId`, `sessionId`, `requestStatus=PROCESSING`, `message` |
+| `AI_RESPONSE` | `tabletId`, `requestId`, `sessionId`, `responseText` |
+| `CHAT_MESSAGE_CREATED` | `tabletId`, `sessionId`, `chatMessageId`, `speaker`, `text` |
+| `MISSION_CREATED` | `tabletId`, `requestId`, `sessionId`, `missionId`, `missionStatus=PENDING` |
+| `MISSION_PROGRESS` | `tabletId`, `requestId`, `sessionId`, `missionId`, `missionStatus=IN_PROGRESS`, `taskStatus`, `message` |
+| `MISSION_COMPLETED` | `tabletId`, `requestId`, `sessionId`, `missionId`, `missionStatus=COMPLETED`, `message` |
+| `MISSION_FAILED` | `tabletId`, `requestId`, `sessionId`, `missionId`, `missionStatus=FAILED`, `taskStatus`, `failCode`, `failMessage`, `retryable` |
+| `MISSION_CANCELED` | `tabletId`, `requestId`, `sessionId`, `missionId`, `missionStatus=CANCELED`, `message` |
+| `NURSE_CALL_CREATED` | `tabletId`, `nurseCallId`, `requestId`, `sessionId`, `missionId`, `nurseCallStatus=PENDING`, `priority` |
+| `NURSE_CALL_STATUS_CHANGED` | `tabletId`, `nurseCallId`, `nurseCallStatus`, `message` |
+| `ROBOT_STATUS_CHANGED` | `tabletId`, `robotId`, `robotStatus`, `robotAvailable` |
+| `ROBOT_EMERGENCY_STOPPED` | `tabletId`, `robotId`, `robotStatus=EMERGENCY_STOPPED`, `message` |
+| `ERROR` | `tabletId`, `code`, `message` |
 
 Channel: `/topic/tablets/{tabletId}`
 
@@ -542,6 +621,16 @@ Channel: `/topic/tablets/{tabletId}`
 
 ### Mission Events
 
+External payload 기준:
+
+| Event Type | 공개 payload 핵심 필드 |
+| --- | --- |
+| `MISSION_PROGRESS` | `missionId`, `missionStatus=IN_PROGRESS`, `taskStatus`, `currentStep`, `progressPercent`, `message` |
+| `MISSION_COMPLETED` | `missionId`, `missionStatus=COMPLETED`, `taskStatus=COMPLETED`, `message` |
+| `MISSION_FAILED` | `missionId`, `missionStatus=FAILED`, `taskStatus`, `failCode`, `failMessage`, `retryable` |
+| `MISSION_CANCELED` | `missionId`, `missionStatus=CANCELED`, `message` |
+| `ROBOT_EMERGENCY_STOPPED` | `missionId`, `robotId`, `robotStatus=EMERGENCY_STOPPED`, `taskStatus=SAFETY_STOP`, `message` |
+
 Channel: `/topic/missions/{missionId}`
 
 | Event Type | 발생 시점 | 주요 payload |
@@ -554,6 +643,13 @@ Channel: `/topic/missions/{missionId}`
 
 ### Staff Nurse Call Events
 
+External payload 기준:
+
+| Event Type | 공개 payload 핵심 필드 |
+| --- | --- |
+| `NURSE_CALL_CREATED` | `nurseCallId`, `patientId`, `bedStationId`, `priority`, `nurseCallStatus=PENDING` |
+| `NURSE_CALL_STATUS_CHANGED` | `nurseCallId`, `nurseCallStatus`, `resolvedBy`, `resolvedAt` |
+
 Channel: `/topic/staff/nurse-calls`
 
 | Event Type | 발생 시점 | 주요 payload |
@@ -562,6 +658,13 @@ Channel: `/topic/staff/nurse-calls`
 | `NURSE_CALL_STATUS_CHANGED` | 호출 상태 변경 | `nurseCallId`, `nurseCallStatus`, `resolvedBy`, `resolvedAt` |
 
 ### Staff Inquiry Events
+
+External payload 기준:
+
+| Event Type | 공개 payload 핵심 필드 |
+| --- | --- |
+| `INQUIRY_CREATED` | `patientInquiryId`, `patientId`, `bedStationId`, `content`, `category`, `inquiryStatus=PENDING` |
+| `INQUIRY_STATUS_CHANGED` | `patientInquiryId`, `inquiryStatus`, `resolvedBy`, `resolvedAt` |
 
 Channel: `/topic/staff/inquiries`
 

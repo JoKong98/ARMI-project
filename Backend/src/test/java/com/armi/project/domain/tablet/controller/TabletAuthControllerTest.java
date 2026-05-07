@@ -1,6 +1,9 @@
 package com.armi.project.domain.tablet.controller;
 
 import com.armi.project.common.security.refresh.StaffRefreshTokenStore;
+import com.armi.project.common.security.jwt.JwtClaims;
+import com.armi.project.common.security.jwt.JwtProvider;
+import com.armi.project.common.security.jwt.TokenType;
 import com.armi.project.domain.chatmessage.repository.ChatMessageRepository;
 import com.armi.project.domain.bedstation.entity.BedStation;
 import com.armi.project.domain.bedstation.repository.BedStationRepository;
@@ -23,6 +26,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
@@ -40,6 +44,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class TabletAuthControllerTest {
 
 	private MockMvc mockMvc;
+
+	@Autowired
+	private JwtProvider jwtProvider;
 
 	@MockitoBean
 	private TabletRepository tabletRepository;
@@ -86,6 +93,43 @@ class TabletAuthControllerTest {
 			.webAppContextSetup(context)
 			.apply(springSecurity())
 			.build();
+	}
+
+	@Test
+	@DisplayName("태블릿 setup 응답의 accessToken은 WebSocket CONNECT에 사용할 수 있는 TABLET 토큰이다")
+	void setupTablet_returnsTokenUsableForWebSocketConnect() throws Exception {
+		Tablet tablet = Tablet.create("TAB-001", "HW-TAB-001");
+		BedStation bedStation = BedStation.create("303", "1");
+		bedStation.assignTablet("TAB-001");
+		bedStation.assignPatient(1L);
+		bedStation.assignRobot("ROB-001");
+		setField(bedStation, "bedStationId", 10L);
+
+		when(tabletRepository.findById("TAB-001")).thenReturn(Optional.of(tablet));
+		when(bedStationRepository.findByTabletId("TAB-001")).thenReturn(Optional.of(bedStation));
+
+		MvcResult result = mockMvc.perform(post("/api/v1/tablets/auth/setup")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+					{"tabletId":"TAB-001","setupPassword":"hospital-setup-password"}
+					"""))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.data.accessToken").isNotEmpty())
+			.andExpect(jsonPath("$.data.tokenType").value("Bearer"))
+			.andExpect(jsonPath("$.data.robotId").value("ROB-001"))
+			.andReturn();
+
+		String accessToken = com.jayway.jsonpath.JsonPath.read(
+			result.getResponse().getContentAsString(),
+			"$.data.accessToken"
+		);
+		JwtClaims claims = jwtProvider.validateToken(accessToken);
+
+		org.assertj.core.api.Assertions.assertThat(claims.tokenType()).isEqualTo(TokenType.TABLET);
+		org.assertj.core.api.Assertions.assertThat(claims.getStringClaim("tabletId")).isEqualTo("TAB-001");
+		org.assertj.core.api.Assertions.assertThat(claims.getLongClaim("patientId")).isEqualTo(1L);
+		org.assertj.core.api.Assertions.assertThat(claims.getLongClaim("bedStationId")).isEqualTo(10L);
+		org.assertj.core.api.Assertions.assertThat(claims.getStringClaim("robotId")).isNull();
 	}
 
 	@Test

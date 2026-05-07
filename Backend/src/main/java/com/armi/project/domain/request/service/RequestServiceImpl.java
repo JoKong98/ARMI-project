@@ -3,6 +3,8 @@ package com.armi.project.domain.request.service;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.armi.project.common.exception.BusinessException;
+import com.armi.project.common.exception.CommonErrorCode;
 import com.armi.project.domain.request.entity.Request;
 import com.armi.project.domain.request.entity.RequestStatus;
 import com.armi.project.domain.request.repository.RequestRepository;
@@ -14,6 +16,13 @@ import lombok.RequiredArgsConstructor;
 public class RequestServiceImpl implements RequestService {
 
 	private final RequestRepository requestRepository;
+
+	@Override
+	@Transactional(readOnly = true)
+	public Request getRequest(Long requestId) {
+		return requestRepository.findById(requestId)
+			.orElseThrow(() -> new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND));
+	}
 
 	@Override
 	@Transactional

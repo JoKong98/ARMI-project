@@ -38,6 +38,8 @@ public interface RealtimePublisher {
 		String errorCode
 	);
 
+	void publishTabletError(String tabletId, Long requestId, Long sessionId, String message);
+
 	void publishToTablet(String tabletId, TabletEvent event);
 
 	void publishToMission(Long missionId, MissionEvent event);

@@ -1,5 +1,7 @@
 package com.armi.project.realtime.publisher;
 
+import java.time.OffsetDateTime;
+
 import org.springframework.stereotype.Component;
 
 import com.armi.project.common.websocket.dto.payload.MissionCanceledEventPayload;
@@ -91,6 +93,24 @@ public class WebSocketRealtimePublisher implements RealtimePublisher {
 		tabletWebSocketPublisher.safetyStop(
 			tabletId,
 			new SafetyStopEventPayload(missionId, robotId, taskStatus, statusMessage, errorCode)
+		);
+	}
+
+	@Override
+	public void publishTabletError(String tabletId, Long requestId, Long sessionId, String message) {
+		tabletWebSocketPublisher.error(
+			tabletId,
+			new TabletEvent(
+				WebSocketEventType.ERROR.name(),
+				null,
+				requestId,
+				sessionId,
+				tabletId,
+				null,
+				null,
+				message,
+				OffsetDateTime.now()
+			)
 		);
 	}
 

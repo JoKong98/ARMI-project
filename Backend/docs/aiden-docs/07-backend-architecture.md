@@ -161,6 +161,11 @@ Frontend가 담당한다.
 - 사용자 입력 전달
 - 상태 화면 표시
 
+규칙:
+
+- Frontend가 소비하는 상태값은 Backend 내부 상태를 그대로 노출한 값이 아니다.
+- Backend는 DB/Redis/도메인/Agent 내부 상태를 유지하고, FE에는 `ExternalContractMapper`를 거친 외부 공개 계약만 전달한다.
+
 Frontend가 하지 않는다.
 
 - AI Agent 직접 호출
