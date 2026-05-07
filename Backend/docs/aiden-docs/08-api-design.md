@@ -471,6 +471,8 @@ Internal API 원칙:
 - `NurseCallFacade` / `StaffNurseCallFacade`는 `NURSE_CALL_CREATED`, `NURSE_CALL_STATUS_CHANGED`를 tablet 공통 채널로 발행한다.
 - `StaffMessageActionExecutor`는 `INQUIRY_SAVED`를 tablet 공통 채널로 발행한다.
 - `/topic/tablets/{tabletId}` SUBSCRIBE는 인증 tabletId와 destination tabletId를 비교해 검증한다.
+- `/topic/missions/{missionId}` SUBSCRIBE는 미션을 조회하여 연관된 session의 tabletId가 인증된 tabletId와 일치하는지 검증한다. (session의 활성/종료 상태 무관)
+- STOMP ERROR 프레임 예외 발생 시 `type`, `code`, `message`를 포함한 표준 JSON(`WebSocketErrorResponse`)으로 변환되어 반환된다.
 - `tablet_runtime`, `mission_state`, `nurse_call_state`는 관련 도메인 흐름에서 `RuntimeStateStore` 계층으로 갱신한다.
 - Redis 갱신 실패는 DB 상태 변경과 핵심 흐름을 깨지 않도록 warn 로그 후 무시한다.
 - `CHAT_MESSAGE_CREATED` 외부 payload는 `speaker`, `text`를 사용한다.
@@ -480,7 +482,6 @@ Internal API 원칙:
 
 - Control PC stream 연계
 - staff topic 실제 도메인 발행 연결
-- mission 상세 채널 SUBSCRIBE 권한 검증
 
 ### Realtime Publisher Boundary
 
