@@ -24,6 +24,8 @@ enum _PanelMode { actions, voice, quickConfirm, directInput, emergency }
 
 enum _ConversationPanelState { collapsed, expanded }
 
+enum _RequestUxFlowType { conversation, robotMission, nurseCall }
+
 class _QuickAction {
   const _QuickAction({
     required this.label,
@@ -175,6 +177,8 @@ class _PatientTesseractHomeScreenState
   bool _shouldKeepListeningInConversation = false;
   final List<ArmiConversationMessage> _conversationMessages = [];
   String? _lastSpokenAssistantMessageId;
+  bool _isRobotMissionFlowActive = false;
+  bool _isNurseCallFlowActive = false;
 
   // ── Lifecycle ──────────────────────────────────────────────────────────────
   @override
@@ -452,8 +456,66 @@ class _PatientTesseractHomeScreenState
     return '잠시만 기다려 주세요.';
   }
 
-  Future<void> _resetHome() async {
+  _RequestUxFlowType _resolveUxFlowType({
+    String? intent,
+    String? taskType,
+    String? quickActionCode,
+  }) {
+    final normalizedIntent = intent?.toUpperCase().trim() ?? '';
+    final normalizedTask = taskType?.toUpperCase().trim() ?? '';
+    final normalizedQuick = quickActionCode?.toUpperCase().trim() ?? '';
+
+    const nurseHints = {'CALL_NURSE', 'NURSE_CALL', 'TOILET', 'ASSISTANCE'};
+    const robotHints = {'DELIVER_OBJECT', 'ROBOT_ACTION', 'WATER', 'PHONE', 'TISSUE'};
+
+    if (nurseHints.contains(normalizedIntent) ||
+        nurseHints.contains(normalizedTask) ||
+        nurseHints.contains(normalizedQuick)) {
+      return _RequestUxFlowType.nurseCall;
+    }
+    if (robotHints.contains(normalizedIntent) ||
+        robotHints.contains(normalizedTask) ||
+        robotHints.contains(normalizedQuick)) {
+      return _RequestUxFlowType.robotMission;
+    }
+    return _RequestUxFlowType.conversation;
+  }
+
+  String _nurseCallTitleForStatus(String? status) {
+    final upper = status?.toUpperCase() ?? '';
+    if (upper.contains('DISPATCHED') || upper.contains('IN_PROGRESS')) {
+      return '간호사가 이동 중이에요.';
+    }
+    if (_isCompletedStatus(upper)) return '간호사가 도착했어요.';
+    if (_isFailedStatus(upper)) return '호출을 처리하지 못했어요.';
+    return '간호사 호출을 보냈어요.';
+  }
+
+  String _nurseCallSubtitleForStatus(String? status) {
+    final upper = status?.toUpperCase() ?? '';
+    if (upper.contains('DISPATCHED') || upper.contains('IN_PROGRESS')) {
+      return '잠시만 기다려 주세요.';
+    }
+    if (_isCompletedStatus(upper)) return '곧 도움을 받을 수 있어요.';
+    if (_isFailedStatus(upper)) return '호출을 처리하지 못했어요. 가까운 의료진에게 직접 알려 주세요.';
+    return '곧 도움을 받을 수 있도록 전달했어요.';
+  }
+
+  String _nurseCallAvatarState(String? status) {
+    final upper = status?.toUpperCase() ?? '';
+    if (upper.contains('DISPATCHED') || upper.contains('IN_PROGRESS')) {
+      return ArmiAvatarState.moving;
+    }
+    if (_isCompletedStatus(upper)) return ArmiAvatarState.confirm;
+    if (_isFailedStatus(upper)) return ArmiAvatarState.confused;
+    return ArmiAvatarState.alert;
+  }
+
+  Future<void> _forceResetHome() async {
+    _isRobotMissionFlowActive = false;
+    _isNurseCallFlowActive = false;
     _selectedAction = null;
+    _clearActiveMission();
     _textController.clear();
     _textFocusNode.unfocus();
     await _switchState(
@@ -564,7 +626,7 @@ class _PatientTesseractHomeScreenState
       await Future<void>.delayed(const Duration(milliseconds: 440));
     }
 
-    await _resetHome();
+    await _forceResetHome();
   }
 
   Future<void> _collapseConversationSheet() async {
@@ -619,6 +681,9 @@ class _PatientTesseractHomeScreenState
   }
 
   Future<void> _handleRailAction(_QuickAction action) async {
+    // 백그라운드 처리 중이어도 즉시 중단하고 퀵 화면으로 이동한다.
+    _isBusy = false;
+    _isConversationVoiceLoopActive = false;
     if (_isConversationMode) {
       await _exitConversationMode(animated: false);
     }
@@ -832,6 +897,10 @@ class _PatientTesseractHomeScreenState
     if (!_isConversationMode) return;
     if (!_shouldKeepListeningInConversation) return;
     if (_panelMode == _PanelMode.directInput) return;
+    if (_isRobotMissionFlowActive || _isNurseCallFlowActive) {
+      debugPrint('[UI FLOW] skip voice restart: flow active');
+      return;
+    }
     _conversationVoiceRestartTimer = Timer(delay, () {
       if (!mounted) return;
       if (!_isConversationMode) return;
@@ -1112,6 +1181,52 @@ class _PatientTesseractHomeScreenState
         ArmiTabletSessionStore.sessionId = status.sessionId;
       }
 
+      // ── UX flow 결정 ──
+      final firstMission = status.derivedMissions.isNotEmpty
+          ? status.derivedMissions.first
+          : null;
+      final hasNurseCall = (status.nurseCallId ?? 0) > 0 ||
+          (status.nurseCallStatus?.isNotEmpty ?? false);
+      final flowType = hasNurseCall
+          ? _RequestUxFlowType.nurseCall
+          : _resolveUxFlowType(
+              intent: firstMission?.intent,
+              taskType: firstMission?.taskType,
+              quickActionCode: quickActionCode,
+            );
+      debugPrint('[UI FLOW] flowType=$flowType');
+
+      // ── 실패 처리 ──
+      if (_isFailedStatus(status.requestStatus)) {
+        debugPrint('[UI FLOW] failed status confirmed');
+        const failedMessage = '요청을 처리하지 못했어요. 다시 한 번 말씀해 주세요.';
+        await _autoCancelCurrentRequestAfterFailure(
+          userMessage: failedMessage,
+          tryCancelMission: false,
+        );
+        await _speakThenRestartConversationListening(failedMessage);
+        return;
+      }
+
+      // ── 간호사 호출 흐름 ──
+      if (flowType == _RequestUxFlowType.nurseCall) {
+        if (mounted) {
+          setState(() {
+            _isNurseCallFlowActive = true;
+          });
+        } else {
+          _isNurseCallFlowActive = true;
+        }
+        await _switchState(
+          avatarState: _nurseCallAvatarState(status.nurseCallStatus),
+          title: _nurseCallTitleForStatus(status.nurseCallStatus),
+          subtitle: _nurseCallSubtitleForStatus(status.nurseCallStatus),
+          panelMode: _PanelMode.emergency,
+        );
+        return;
+      }
+
+      // ── 완료 처리 ──
       if (_isCompletedStatus(status.requestStatus)) {
         if (mounted) {
           setState(() {
@@ -1135,17 +1250,7 @@ class _PatientTesseractHomeScreenState
         return;
       }
 
-      if (_isFailedStatus(status.requestStatus)) {
-        debugPrint('[UI FLOW] failed status confirmed');
-        const failedMessage = '요청을 처리하지 못했어요. 다시 한 번 말씀해 주세요.';
-        await _autoCancelCurrentRequestAfterFailure(
-          userMessage: failedMessage,
-          tryCancelMission: false,
-        );
-        await _speakThenRestartConversationListening(failedMessage);
-        return;
-      }
-
+      // ── 로봇 미션 흐름 ──
       if (status.derivedMissions.isNotEmpty) {
         final missionId = status.derivedMissions.first.missionId;
         final mission = await _repository.fetchMissionState(missionId);
@@ -1171,10 +1276,12 @@ class _PatientTesseractHomeScreenState
             setState(() {
               _selectedAction = null;
               _clearActiveMission();
+              _isRobotMissionFlowActive = false;
             });
           } else {
             _selectedAction = null;
             _clearActiveMission();
+            _isRobotMissionFlowActive = false;
           }
           debugPrint('[UI FLOW] completed status confirmed');
           await _switchState(
@@ -1191,6 +1298,13 @@ class _PatientTesseractHomeScreenState
 
         if (_isFailedStatus(mission.missionStatus) ||
             _isFailedStatus(mission.taskStatus)) {
+          if (mounted) {
+            setState(() {
+              _isRobotMissionFlowActive = false;
+            });
+          } else {
+            _isRobotMissionFlowActive = false;
+          }
           debugPrint('[UI FLOW] failed status confirmed');
           const failedMessage = '요청을 처리하지 못했어요. 다시 한 번 말씀해 주세요.';
           await _autoCancelCurrentRequestAfterFailure(
@@ -1198,6 +1312,17 @@ class _PatientTesseractHomeScreenState
           );
           await _speakThenRestartConversationListening(failedMessage);
           return;
+        }
+
+        // in-progress 미션
+        if (flowType == _RequestUxFlowType.robotMission) {
+          if (mounted) {
+            setState(() {
+              _isRobotMissionFlowActive = true;
+            });
+          } else {
+            _isRobotMissionFlowActive = true;
+          }
         }
 
         final missionAvatarState = switch (mission.taskStatus.toUpperCase()) {
@@ -1217,6 +1342,7 @@ class _PatientTesseractHomeScreenState
         return;
       }
 
+      // ── 대화 폴백 ──
       if (mounted) {
         setState(_clearActiveMission);
       } else {
@@ -1690,7 +1816,7 @@ class _PatientTesseractHomeScreenState
           const Spacer(),
           _decisionButtons(
             leftLabel: '취소하기',
-            onLeft: _resetHome,
+            onLeft: _forceResetHome,
             rightLabel: '전달하기',
             onRight: _runQuickActionFlow,
             buttonHeight: buttonHeight,
@@ -1747,9 +1873,9 @@ class _PatientTesseractHomeScreenState
           const Spacer(),
           _decisionButtons(
             leftLabel: '닫기',
-            onLeft: _resetHome,
+            onLeft: _forceResetHome,
             rightLabel: '중지',
-            onRight: _resetHome,
+            onRight: _forceResetHome,
             buttonHeight: buttonHeight,
             buttonTextSize: buttonTextSize,
             accent: accent,
@@ -1816,7 +1942,7 @@ class _PatientTesseractHomeScreenState
           const SizedBox(height: 14),
           _decisionButtons(
             leftLabel: '홈',
-            onLeft: _resetHome,
+            onLeft: _forceResetHome,
             rightLabel: '전달하기',
             onRight: _submitDirectInput,
             buttonHeight: buttonHeight,
@@ -1873,9 +1999,9 @@ class _PatientTesseractHomeScreenState
           const Spacer(),
           _decisionButtons(
             leftLabel: '닫기',
-            onLeft: _resetHome,
+            onLeft: _forceResetHome,
             rightLabel: '확인',
-            onRight: _resetHome,
+            onRight: _forceResetHome,
             buttonHeight: buttonHeight,
             buttonTextSize: buttonTextSize,
             accent: accent,
@@ -2232,11 +2358,12 @@ class _PatientTesseractHomeScreenState
                             messages: _conversationMessages,
                             canCancelMission: _canCancelActiveMission,
                             isCancelingMission: _isCancelingMission,
-                            onClose: _isBusy
-                                ? () {}
-                                : () {
-                                    unawaited(_exitConversationMode());
-                                  },
+                            onClose: () {
+                              // 백그라운드 처리 중이어도 즉시 대화 모드를 종료한다.
+                              _isBusy = false;
+                              _isConversationVoiceLoopActive = false;
+                              unawaited(_exitConversationMode());
+                            },
                             onCancelMission: _canCancelActiveMission
                                 ? () {
                                     unawaited(_cancelActiveMission());
