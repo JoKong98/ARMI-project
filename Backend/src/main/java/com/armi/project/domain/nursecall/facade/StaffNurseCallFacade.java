@@ -91,7 +91,7 @@ public class StaffNurseCallFacade {
 			updateNurseCallRuntimeState(nurseCall, session.getBedStationId());
 			updateTabletRuntimeState(session, mission.getMissionId(), nurseCall);
 			realtimePublisher.publishNurseCallEvent(new NurseCallEvent(
-				WebSocketEventType.NURSE_CALL_STATUS_CHANGED.name(),
+				"NURSE_CALL_STATUS_CHANGED",
 				session.getTabletId(),
 				nurseCall.getNurseCallId(),
 				nurseCall.getMissionId(),
