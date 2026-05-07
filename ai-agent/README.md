@@ -100,7 +100,7 @@ Use separate tokens per direction:
 - `AGENT_TO_SPRING_TOKEN`: Agent -> Spring Runtime Tool request token.
 - `INTERNAL_API_TOKEN_HEADER`: shared internal token header name. Default: `X-Internal-Token`.
 
-Legacy `SPRING_API_KEY` and `SPRING_API_KEY_HEADER` are still accepted as fallbacks for local compatibility.
+Legacy `SPRING_API_KEY` and `SPRING_API_KEY_HEADER` are not used by the internal API token split.
 
 현재 테스트는 Mock client 기반으로 외부 API 없이 통과해야 합니다.
 

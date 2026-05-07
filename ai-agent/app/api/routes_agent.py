@@ -14,6 +14,8 @@ from app.services.agent_plan_service import run_agent_plan
 router = APIRouter()
 READY = "READY"
 NOT_READY = "NOT_READY"
+INTERNAL_TOKEN_NOT_CONFIGURED = "INTERNAL_TOKEN_NOT_CONFIGURED"
+INVALID_INTERNAL_TOKEN = "INVALID_INTERNAL_TOKEN"
 
 
 @router.get(
@@ -102,12 +104,12 @@ def _verify_internal_token(request: Request) -> None:
     settings = getattr(dependencies, "settings", None)
     expected_token = getattr(settings, "spring_to_agent_token", None)
     if not expected_token:
-        raise HTTPException(status_code=503, detail="INTERNAL_TOKEN_NOT_CONFIGURED")
+        raise HTTPException(status_code=503, detail=INTERNAL_TOKEN_NOT_CONFIGURED)
 
     header_name = getattr(settings, "internal_api_token_header", "X-Internal-Token")
     actual_token = _extract_internal_token(header_name, request.headers.get(header_name))
     if not actual_token or not hmac.compare_digest(actual_token, expected_token):
-        raise HTTPException(status_code=401, detail="INVALID_INTERNAL_TOKEN")
+        raise HTTPException(status_code=401, detail=INVALID_INTERNAL_TOKEN)
 
 
 def _extract_internal_token(header_name: str, header_value: str | None) -> str | None:

@@ -165,8 +165,6 @@ def test_settings_use_directional_internal_tokens(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setenv("SPRING_TO_AGENT_TOKEN", "spring-to-agent")
     monkeypatch.setenv("AGENT_TO_SPRING_TOKEN", "agent-to-spring")
     monkeypatch.setenv("INTERNAL_API_TOKEN_HEADER", "X-Internal-Token")
-    monkeypatch.setenv("SPRING_API_KEY", "legacy-token")
-    monkeypatch.setenv("SPRING_API_KEY_HEADER", "X-Legacy-Token")
 
     settings = Settings()
 
@@ -175,7 +173,9 @@ def test_settings_use_directional_internal_tokens(monkeypatch: pytest.MonkeyPatc
     assert settings.internal_api_token_header == "X-Internal-Token"
 
 
-def test_settings_keep_legacy_token_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_settings_do_not_fall_back_to_legacy_shared_token(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.delenv("SPRING_TO_AGENT_TOKEN", raising=False)
     monkeypatch.delenv("AGENT_TO_SPRING_TOKEN", raising=False)
     monkeypatch.delenv("INTERNAL_API_TOKEN_HEADER", raising=False)
@@ -184,9 +184,9 @@ def test_settings_keep_legacy_token_fallback(monkeypatch: pytest.MonkeyPatch) ->
 
     settings = Settings()
 
-    assert settings.spring_to_agent_token == "legacy-token"
-    assert settings.agent_to_spring_token == "legacy-token"
-    assert settings.internal_api_token_header == "X-Legacy-Token"
+    assert settings.spring_to_agent_token is None
+    assert settings.agent_to_spring_token is None
+    assert settings.internal_api_token_header == "X-Internal-Token"
 
 
 def _internal_request(settings: SimpleNamespace, headers: dict[str, str]) -> SimpleNamespace:

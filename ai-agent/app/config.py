@@ -59,18 +59,13 @@ class Settings:
     llm_api_key: str | None = field(default_factory=lambda: os.getenv("LLM_API_KEY"))
     spring_base_url: str | None = field(default_factory=lambda: os.getenv("SPRING_BASE_URL"))
     spring_to_agent_token: str | None = field(
-        default_factory=lambda: _env_first("SPRING_TO_AGENT_TOKEN", "SPRING_API_KEY")
+        default_factory=lambda: _env_value("SPRING_TO_AGENT_TOKEN")
     )
     agent_to_spring_token: str | None = field(
-        default_factory=lambda: _env_first("AGENT_TO_SPRING_TOKEN", "SPRING_API_KEY")
+        default_factory=lambda: _env_value("AGENT_TO_SPRING_TOKEN")
     )
     internal_api_token_header: str = field(
-        default_factory=lambda: _env_first("INTERNAL_API_TOKEN_HEADER", "SPRING_API_KEY_HEADER")
-        or "X-Internal-Token"
-    )
-    spring_api_key: str | None = field(default_factory=lambda: os.getenv("SPRING_API_KEY"))
-    spring_api_key_header: str = field(
-        default_factory=lambda: os.getenv("SPRING_API_KEY_HEADER", "X-Internal-Token")
+        default_factory=lambda: _env_value("INTERNAL_API_TOKEN_HEADER") or "X-Internal-Token"
     )
     use_mock_clients: bool = field(default_factory=lambda: _env_bool("USE_MOCK_CLIENTS", False))
     spring_tool_timeout_seconds: float = field(
@@ -326,11 +321,10 @@ def _env_bool(name: str, default: bool) -> bool:
     return raw_value.lower() in {"1", "true", "yes", "on"}
 
 
-def _env_first(*names: str) -> str | None:
-    for name in names:
-        raw_value = os.getenv(name)
-        if raw_value is not None and raw_value.strip():
-            return raw_value
+def _env_value(name: str) -> str | None:
+    raw_value = os.getenv(name)
+    if raw_value is not None and raw_value.strip():
+        return raw_value
     return None
 
 
