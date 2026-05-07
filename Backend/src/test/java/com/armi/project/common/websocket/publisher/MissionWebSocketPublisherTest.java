@@ -5,20 +5,21 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
+import java.util.Map;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 
-import com.armi.project.common.websocket.dto.WebSocketEvent;
 import com.armi.project.common.websocket.dto.payload.MissionCanceledEventPayload;
 import com.armi.project.common.websocket.dto.payload.MissionCompletedEventPayload;
 import com.armi.project.common.websocket.dto.payload.MissionFailedEventPayload;
 import com.armi.project.common.websocket.dto.payload.MissionProgressEventPayload;
 import com.armi.project.common.websocket.dto.payload.SafetyStopEventPayload;
-import com.armi.project.common.websocket.enums.WebSocketEventType;
 import com.armi.project.domain.mission.entity.MissionStatus;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 class MissionWebSocketPublisherTest {
 
@@ -31,113 +32,75 @@ class MissionWebSocketPublisherTest {
 	@BeforeEach
 	void setUp() {
 		messagingTemplate = mock(SimpMessagingTemplate.class);
-		WebSocketEventPublisher webSocketEventPublisher = new WebSocketEventPublisher(messagingTemplate);
+		WebSocketEventPublisher webSocketEventPublisher = new WebSocketEventPublisher(
+			messagingTemplate,
+			new WebSocketPayloadFlattener(new ObjectMapper().findAndRegisterModules())
+		);
 		publisher = new MissionWebSocketPublisher(webSocketEventPublisher);
 	}
 
 	@Test
-	@DisplayName("publishMissionProgress publishes MISSION_PROGRESS envelope to mission channel")
+	@DisplayName("publishMissionProgress publishes flat MISSION_PROGRESS to mission channel")
 	void publishMissionProgress_publishesMissionProgressEvent() {
-		MissionProgressEventPayload payload = new MissionProgressEventPayload(
+		boolean result = publisher.publishMissionProgress(
 			MISSION_ID,
-			"EXECUTING",
-			"grasp",
-			50,
-			"progress",
-			1
+			new MissionProgressEventPayload(MISSION_ID, "EXECUTING", "grasp", 50, "progress", 1)
 		);
 
-		boolean result = publisher.publishMissionProgress(MISSION_ID, payload);
-
-		WebSocketEvent<?> event = capturePublishedEvent();
 		assertThat(result).isTrue();
-		assertThat(event.eventId()).isNotBlank();
-		assertThat(event.eventType()).isEqualTo(WebSocketEventType.MISSION_PROGRESS);
-		assertThat(event.occurredAt()).isNotNull();
-		assertThat(event.payload()).isSameAs(payload);
+		assertThat(capturePublishedEvent()).containsEntry("type", "MISSION_PROGRESS");
 	}
 
 	@Test
-	@DisplayName("publishMissionCompleted publishes MISSION_COMPLETED envelope to mission channel")
+	@DisplayName("publishMissionCompleted publishes flat MISSION_COMPLETED to mission channel")
 	void publishMissionCompleted_publishesMissionCompletedEvent() {
-		MissionCompletedEventPayload payload = new MissionCompletedEventPayload(
+		boolean result = publisher.publishMissionCompleted(
 			MISSION_ID,
-			"COMPLETED",
-			"SUCCESS",
-			"completed"
+			new MissionCompletedEventPayload(MISSION_ID, "COMPLETED", "SUCCESS", "completed")
 		);
 
-		boolean result = publisher.publishMissionCompleted(MISSION_ID, payload);
-
-		WebSocketEvent<?> event = capturePublishedEvent();
 		assertThat(result).isTrue();
-		assertThat(event.eventType()).isEqualTo(WebSocketEventType.MISSION_COMPLETED);
-		assertThat(event.payload()).isSameAs(payload);
+		assertThat(capturePublishedEvent()).containsEntry("type", "MISSION_COMPLETED");
 	}
 
 	@Test
-	@DisplayName("publishMissionFailed publishes MISSION_FAILED envelope to mission channel")
+	@DisplayName("publishMissionFailed publishes flat MISSION_FAILED to mission channel")
 	void publishMissionFailed_publishesMissionFailedEvent() {
-		MissionFailedEventPayload payload = new MissionFailedEventPayload(
+		boolean result = publisher.publishMissionFailed(
 			MISSION_ID,
-			"FAILED",
-			"CONTROL_TIMEOUT",
-			"timeout",
-			"failed",
-			2
+			new MissionFailedEventPayload(MISSION_ID, "FAILED", "CONTROL_TIMEOUT", "timeout", "failed", 2)
 		);
 
-		boolean result = publisher.publishMissionFailed(MISSION_ID, payload);
-
-		WebSocketEvent<?> event = capturePublishedEvent();
 		assertThat(result).isTrue();
-		assertThat(event.eventType()).isEqualTo(WebSocketEventType.MISSION_FAILED);
-		assertThat(event.payload()).isSameAs(payload);
+		assertThat(capturePublishedEvent()).containsEntry("type", "MISSION_FAILED");
 	}
 
 	@Test
-	@DisplayName("publishCanceled publishes MISSION_CANCELED envelope to mission channel")
+	@DisplayName("publishCanceled publishes flat MISSION_CANCELED to mission channel")
 	void publishCanceled_publishesMissionCanceledEvent() {
-		MissionCanceledEventPayload payload = new MissionCanceledEventPayload(
+		boolean result = publisher.publishCanceled(
 			MISSION_ID,
-			10L,
-			20L,
-			"TAB-01",
-			MissionStatus.CANCELED,
-			"user cancel",
-			"canceled",
-			null
+			new MissionCanceledEventPayload(MISSION_ID, 10L, 20L, "TAB-01", MissionStatus.CANCELED, "user cancel", "canceled", null)
 		);
 
-		boolean result = publisher.publishCanceled(MISSION_ID, payload);
-
-		WebSocketEvent<?> event = capturePublishedEvent();
 		assertThat(result).isTrue();
-		assertThat(event.eventType()).isEqualTo(WebSocketEventType.MISSION_CANCELED);
-		assertThat(event.payload()).isSameAs(payload);
+		assertThat(capturePublishedEvent()).containsEntry("type", "MISSION_CANCELED");
 	}
 
 	@Test
-	@DisplayName("publishSafetyStop publishes SAFETY_STOP envelope to mission channel")
+	@DisplayName("publishSafetyStop publishes flat SAFETY_STOP to mission channel")
 	void publishSafetyStop_publishesSafetyStopEvent() {
-		SafetyStopEventPayload payload = new SafetyStopEventPayload(
+		boolean result = publisher.publishSafetyStop(
 			MISSION_ID,
-			"ROBOT-01",
-			"SAFETY_STOP",
-			"safety stop",
-			"EMERGENCY_STOP"
+			new SafetyStopEventPayload(MISSION_ID, "ROBOT-01", "SAFETY_STOP", "safety stop", "EMERGENCY_STOP")
 		);
 
-		boolean result = publisher.publishSafetyStop(MISSION_ID, payload);
-
-		WebSocketEvent<?> event = capturePublishedEvent();
 		assertThat(result).isTrue();
-		assertThat(event.eventType()).isEqualTo(WebSocketEventType.SAFETY_STOP);
-		assertThat(event.payload()).isSameAs(payload);
+		assertThat(capturePublishedEvent()).containsEntry("type", "SAFETY_STOP");
 	}
 
-	private WebSocketEvent<?> capturePublishedEvent() {
-		ArgumentCaptor<WebSocketEvent<?>> captor = ArgumentCaptor.forClass(WebSocketEvent.class);
+	private Map<String, Object> capturePublishedEvent() {
+		ArgumentCaptor<Map<String, Object>> captor = ArgumentCaptor.forClass(Map.class);
 		verify(messagingTemplate).convertAndSend(eq(MISSION_DESTINATION), captor.capture());
 		return captor.getValue();
 	}

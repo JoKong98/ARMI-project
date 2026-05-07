@@ -9,9 +9,14 @@ import com.armi.project.agent.dto.response.AgentPlanResponse.PayloadRef;
 import com.armi.project.agent.dto.response.AgentPlanResponse.StaffPayload;
 import com.armi.project.agent.exception.AgentClientException;
 import com.armi.project.agent.exception.AgentClientFailureType;
+import com.armi.project.common.websocket.enums.WebSocketEventType;
 import com.armi.project.domain.patientinquiry.entity.InquiryCategory;
 import com.armi.project.domain.patientinquiry.entity.PatientInquiry;
 import com.armi.project.domain.patientinquiry.service.PatientInquiryService;
+import com.armi.project.domain.session.entity.Session;
+import com.armi.project.domain.session.service.SessionService;
+import com.armi.project.realtime.event.InquiryEvent;
+import com.armi.project.realtime.publisher.RealtimePublisher;
 
 import lombok.RequiredArgsConstructor;
 
@@ -20,6 +25,8 @@ import lombok.RequiredArgsConstructor;
 public class StaffMessageActionExecutor implements AgentPlanActionExecutor {
 
 	private final PatientInquiryService patientInquiryService;
+	private final SessionService sessionService;
+	private final RealtimePublisher realtimePublisher;
 
 	@Override
 	public ActionType actionType() {
@@ -46,6 +53,14 @@ public class StaffMessageActionExecutor implements AgentPlanActionExecutor {
 			payload.content(),
 			toCategory(payload.messageType())
 		);
+		Session session = sessionService.getSession(payload.sessionId());
+		realtimePublisher.publishInquiryEvent(new InquiryEvent(
+			WebSocketEventType.INQUIRY_SAVED.name(),
+			session.getTabletId(),
+			patientInquiry.getPatientInquiryId(),
+			patientInquiry.getInquiryStatus(),
+			"문의가 저장되었습니다."
+		));
 
 		return AgentPlanActionExecutionResult.success(
 			action.actionId(),

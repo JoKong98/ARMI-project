@@ -2,7 +2,7 @@
 
 ## Purpose
 
-이 문서는 Flutter/Frontend가 직접 소비하는 외부 공개 enum, WebSocket eventType, payload 의미를 정리한다.
+이 문서는 Flutter/Frontend가 직접 소비하는 외부 공개 enum, WebSocket `type`, payload 의미를 정리한다.
 
 Backend 내부 상태머신, DB enum, Redis runtime 상태는 `docs/aiden-docs/06-data-enum.md`를 기준으로 유지한다.
 Frontend에 응답하거나 WebSocket 이벤트를 발행할 때만 이 문서의 외부 계약으로 변환한다.
@@ -33,8 +33,12 @@ Backend 내부 enum은 DB, Redis, 도메인 상태머신 기준으로 유지한�
 필요한 경우 mapper만 수정한다.
 
 FE 공개 enum은 REST 응답과 WebSocket payload에서 동일한 의미로 사용한다.
-단, WebSocket `eventType`은 FE가 직접 구독/분기하는 공개 계약이므로
-처음부터 외부 계약 기준 이름으로 정의한다.
+단, 외부 WebSocket 응답은 `type` 최상위 필드 기반 flat payload를 사용하며,
+`type` 값은 FE가 직접 구독/분기하는 공개 계약이므로 처음부터 외부 계약 기준 이름으로 정의한다.
+
+내부 WebSocket 구조는 `WebSocketEvent(eventId, eventType, occurredAt, payload)` envelope를 유지한다.
+하지만 실제 FE로 발행되는 최종 WebSocket JSON은 flat payload다.
+외부 응답에는 `eventType`, `payload`, `data`, `eventId`, `occurredAt`을 포함하지 않는다.
 
 ## Scope
 
@@ -42,7 +46,7 @@ FE 공개 enum은 REST 응답과 WebSocket payload에서 동일한 의미로 사
 
 - REST response DTO에 포함되는 공개 status
 - WebSocket payload에 포함되는 공개 status
-- WebSocket `eventType`
+- WebSocket `type`
 - FE가 화면 전환, 문구 분기, animation state 분기에 직접 사용하는 값
 
 외부 계약으로 관리하지 않는 값:
@@ -80,11 +84,57 @@ Domain Status
 - 내부 상태명과 외부 공개 상태명을 맞추기 위해 Backend 상태머신을 변경하지 않는다.
 - Agent 처리 상태는 Agent 흐름 기준으로 별도 유지할 수 있으며, FE에는 필요한 공개 상태만 매핑한다.
 
-## WebSocket EventType Rule
+## WebSocket Payload Rule
 
-- WebSocket `eventType`은 내부용/외부용으로 이중화하지 않는다.
-- `eventType`은 FE가 직접 subscribe 후 분기하는 공개 계약이므로 처음부터 외부 계약 기준 이름으로 고정한다.
-- 내부 도메인 이벤트 이름이나 구현 클래스 이름은 `eventType`과 달라도 된다.
+- 내부 WebSocket 구조는 `WebSocketEvent(eventId, eventType, occurredAt, payload)` envelope를 유지한다.
+- 외부 WebSocket 응답은 `type` 최상위 필드 기반 flat payload를 사용한다.
+- `type` 값은 내부 `WebSocketEventType.name()` 기준으로 관리한다.
+- 외부 응답에는 `eventType`, `payload`, `data`, `eventId`, `occurredAt`을 포함하지 않는다.
+- 내부 도메인 이벤트 이름이나 구현 클래스 이름은 외부 `type` 값과 달라도 된다.
+
+예시:
+
+```json
+{
+  "type": "MISSION_CANCELED",
+  "missionId": 5001,
+  "missionStatus": "CANCELED",
+  "message": "작업이 취소되었습니다."
+}
+```
+
+### Current Tablet Channel Payloads
+
+현재 구현된 `/topic/tablets/{tabletId}` 주요 flat payload 기준:
+
+| Event Type | 주요 필드 |
+| --- | --- |
+| `REQUEST_RECEIVED` | `type`, `requestId`, `sessionId`, `requestStatus` |
+| `CHAT_MESSAGE_CREATED` | `type`, `sessionId`, `chatMessageId`, `speaker`, `text` |
+| `AI_RESPONSE` | `type`, `requestId`, `sessionId`, `message` |
+| `CONFIRMATION_REQUIRED` | `type`, `sessionId`, `requestId`, `chatMessageId`, `message`, `intent`, `confirmationRequired=true` |
+| `MISSION_CREATED` | `type`, `missionId`, `requestId`, `sessionId`, `taskType`, `intent`, `missionStatus` |
+| `MISSION_CANCELED` | `type`, `missionId`, `requestId`, `sessionId`, `tabletId`, `missionStatus`, `cancelReason`, `message` |
+| `NURSE_CALL_CREATED` | `type`, `nurseCallId`, `missionId`, `requestId`, `sessionId`, `patientId`, `nurseCallStatus`, `priority`, `createdAt`, `cancelEnabled`, `message` |
+| `NURSE_CALL_STATUS_CHANGED` | `type`, `nurseCallId`, `missionId`, `requestId`, `sessionId`, `patientId`, `nurseCallStatus`, `priority`, `createdAt`, `resolvedAt`, `cancelEnabled`, `message` |
+| `INQUIRY_SAVED` | `type`, `patientInquiryId`, `inquiryStatus`, `message` |
+| `ERROR` | `type`, `code`, `message` |
+
+### Session Channel Payloads
+
+새로 추가된 세션 채널(`/topic/tablets/{tabletId}/sessions/{sessionId}`) 주요 flat payload 기준:
+
+| Event Type | 주요 필드 | 비고 |
+| --- | --- | --- |
+| `CHAT_MESSAGE_CREATED` | `type`, `sessionId`, `chatMessageId`, `speaker`, `text`, `intent`, `missionId`, `createdAt` | 특정 세션에 대한 채팅 메시지 append용 |
+| `CONFIRMATION_REQUIRED` | `type`, `sessionId`, `message` (객체), `intent`, `missionStatus`, `requiresConfirmation`, `createdAt` | 대화 중 재질문/확인 필요 시 발행 |
+
+현재 구현된 의미 분리:
+
+- `CHAT_MESSAGE_CREATED`: 채팅 목록 append용. USER/AI 메시지를 `speaker`, `text`로 전달한다.
+- `AI_RESPONSE`: Agent 응답 생성 완료 상태 이벤트. 메시지 본문은 `message`로 전달한다.
+- `CONFIRMATION_REQUIRED`: 재질문 필요 상태. `missionStatus=WAITING_CONFIRMATION`은 사용하지 않는다.
+- `NURSE_CALL_STATUS_CHANGED`: terminal 상태(`RESOLVED`, `CANCELED`)에서는 Backend runtime에서 활성 간호사 호출을 해제한다.
 
 ## Initial Mapping Examples
 
@@ -324,13 +374,13 @@ Domain Status
 
 - FE가 같은 의미로 처리해야 하는 상태는 REST와 WebSocket에서 동일한 외부 enum을 사용한다.
 - REST와 WebSocket에서 이름은 같지만 의미가 다르게 설계하지 않는다.
-- WebSocket `eventType`은 상태 자체가 아니라 화면에서 처리해야 할 사건 이름으로 유지한다.
+- WebSocket `type`은 상태 자체가 아니라 화면에서 처리해야 할 사건 이름으로 유지한다.
 - 상태값과 이벤트 타입을 혼용하지 않는다.
 
 예시:
 
 - `missionStatus = IN_PROGRESS`
-- `eventType = MISSION_PROGRESS`
+- `type = MISSION_PROGRESS`
 
 ## Change Rule
 
@@ -344,5 +394,5 @@ Domain Status
 - FE 공개 enum을 DB enum으로 직접 저장하지 않는다.
 - Redis runtime 상태를 FE enum 체계로 바꾸지 않는다.
 - 내부 상태 하나가 생겼다고 외부 계약 enum을 즉시 추가하지 않는다.
-- WebSocket `eventType`과 status 값을 같은 개념처럼 섞어 쓰지 않는다.
+- WebSocket `type`과 status 값을 같은 개념처럼 섞어 쓰지 않는다.
 - 내부 구현 세부 단계를 그대로 FE에 노출하지 않는다.

@@ -7,6 +7,7 @@ public record MissionCreatedEventPayload(
 	Long requestId,
 	Long sessionId,
 	String tabletId,
+	String taskType,
 	String intent,
 	MissionStatus missionStatus,
 	String message
