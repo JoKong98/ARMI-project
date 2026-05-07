@@ -17,6 +17,14 @@ class WebSocketDestinationsTest {
 	}
 
 	@Test
+	@DisplayName("tabletId and sessionId create tablet session topic destination")
+	void tabletSession_returnsTabletSessionDestination() {
+		String destination = WebSocketDestinations.tabletSession("TAB-001", 3001L);
+
+		assertThat(destination).isEqualTo("/topic/tablets/TAB-001/sessions/3001");
+	}
+
+	@Test
 	@DisplayName("missionId로 mission topic destination을 생성한다")
 	void mission_returnsMissionDestination() {
 		String destination = WebSocketDestinations.mission(1L);
@@ -62,5 +70,13 @@ class WebSocketDestinationsTest {
 		assertThatThrownBy(() -> WebSocketDestinations.mission(null))
 			.isInstanceOf(IllegalArgumentException.class)
 			.hasMessageContaining("missionId");
+	}
+
+	@Test
+	@DisplayName("tablet session destination rejects null sessionId")
+	void tabletSession_withNullSessionId_throwsException() {
+		assertThatThrownBy(() -> WebSocketDestinations.tabletSession("TAB-001", null))
+			.isInstanceOf(IllegalArgumentException.class)
+			.hasMessageContaining("sessionId");
 	}
 }

@@ -526,7 +526,8 @@ domain / facade / service
 | --- | --- | --- | --- | --- | --- |
 | `REQUEST_RECEIVED` | `/topic/tablets/{tabletId}` | O | O | O | `TabletRequestFacade -> RealtimePublisher -> WebSocketRealtimePublisher` 경유 |
 | `AI_RESPONSE` | `/topic/tablets/{tabletId}` | O | O | O | Agent 응답 생성 직후 tablet topic 발행 |
-| `CHAT_MESSAGE_CREATED` | `/topic/tablets/{tabletId}` | O | O | O | USER/AI chat message 저장 후 발행 |
+| `CHAT_MESSAGE_CREATED` | `/topic/tablets/{tabletId}`, `/topic/tablets/{tabletId}/sessions/{sessionId}` | O | O | O | USER/AI chat message 저장 후 발행 |
+| `CONFIRMATION_REQUIRED` | `/topic/tablets/{tabletId}`, `/topic/tablets/{tabletId}/sessions/{sessionId}` | O | O | O | Agent 재질문/확인 필요 시 발행 |
 | `MISSION_CREATED` | `/topic/tablets/{tabletId}` | O | O | O | request mission 저장 이후 발행 |
 | `MISSION_PROGRESS` | `/topic/tablets/{tabletId}`, `/topic/missions/{missionId}` | O | O | 미연결 | Control PC stream 수신 루프 후 연결 |
 | `MISSION_COMPLETED` | `/topic/tablets/{tabletId}`, `/topic/missions/{missionId}` | O | O | 미연결 | Control PC terminal event 후 연결 |

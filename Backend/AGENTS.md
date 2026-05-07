@@ -31,7 +31,7 @@ secret, token, password, private key, 실제 운영 credential을 코드/문서/
 | `.codex/config.toml` | Codex 프로젝트 설정 / MCP 설정 |
 | `GEMINI.md` | Gemini CLI 작업 진입점 / 문서 라우터 |
 | `.gemini/setting.json` | Gemini CLI 프로젝트 설정 / MCP 설정 |
-| `docs/codex/*.md` | Backend 구현 규칙, 계약, 설계 문서 |
+| `docs/aiden-docs/*.md` | Backend 구현 규칙, 계약, 설계 문서 |
 
 ---
 
@@ -39,12 +39,12 @@ secret, token, password, private key, 실제 운영 credential을 코드/문서/
 
 Backend 코드를 작성하거나 수정하기 전에는 기본적으로 아래 문서를 먼저 확인한다.
 
-1. `docs/codex/00-tech-stack.md`
-2. `docs/codex/01-code-convention.md`
-3. `docs/codex/02-project-structure.md`
-4. `docs/codex/07-backend-architecture.md`
-5. `docs/codex/11-code-map.md`
-6. `docs/codex/18-tool-usage-rules.md`
+1. `docs/aiden-docs/00-tech-stack.md`
+2. `docs/aiden-docs/01-code-convention.md`
+3. `docs/aiden-docs/02-project-structure.md`
+4. `docs/aiden-docs/07-backend-architecture.md`
+5. `docs/aiden-docs/11-code-map.md`
+6. `docs/aiden-docs/18-tool-usage-rules.md`
 
 작업이 문서 작성, PR 작성, 단순 질의처럼 코드 수정이 아닌 경우에는 해당 작업에 필요한 라우팅 문서만 읽어도 된다.
 
@@ -98,9 +98,9 @@ Windows PowerShell 환경에서는 `&&`를 사용하지 않는다.
 
 읽을 문서:
 
-- `docs/codex/00-tech-stack.md`
-- `docs/codex/04-env-variables.md`
-- `docs/codex/17-test-build-rules.md`
+- `docs/aiden-docs/00-tech-stack.md`
+- `docs/aiden-docs/04-env-variables.md`
+- `docs/aiden-docs/17-test-build-rules.md`
 
 반드시 읽는 경우:
 
@@ -114,9 +114,9 @@ Windows PowerShell 환경에서는 `&&`를 사용하지 않는다.
 
 읽을 문서:
 
-- `docs/codex/01-code-convention.md`
-- `docs/codex/02-project-structure.md`
-- `docs/codex/03-comment-convention.md`
+- `docs/aiden-docs/01-code-convention.md`
+- `docs/aiden-docs/02-project-structure.md`
+- `docs/aiden-docs/03-comment-convention.md`
 
 반드시 읽는 경우:
 
@@ -130,9 +130,9 @@ Windows PowerShell 환경에서는 `&&`를 사용하지 않는다.
 
 읽을 문서:
 
-- `docs/codex/02-project-structure.md`
-- `docs/codex/07-backend-architecture.md`
-- `docs/codex/11-code-map.md`
+- `docs/aiden-docs/02-project-structure.md`
+- `docs/aiden-docs/07-backend-architecture.md`
+- `docs/aiden-docs/11-code-map.md`
 
 반드시 읽는 경우:
 
@@ -146,8 +146,8 @@ Windows PowerShell 환경에서는 `&&`를 사용하지 않는다.
 
 읽을 문서:
 
-- `docs/codex/11-code-map.md`
-- `docs/codex/18-tool-usage-rules.md`
+- `docs/aiden-docs/11-code-map.md`
+- `docs/aiden-docs/18-tool-usage-rules.md`
 
 확인할 코드:
 
@@ -174,7 +174,7 @@ Windows PowerShell 환경에서는 `&&`를 사용하지 않는다.
 
 읽을 문서:
 
-- `docs/codex/03-comment-convention.md`
+- `docs/aiden-docs/03-comment-convention.md`
 
 반드시 읽는 경우:
 
@@ -187,8 +187,8 @@ Windows PowerShell 환경에서는 `&&`를 사용하지 않는다.
 
 읽을 문서:
 
-- `docs/codex/04-env-variables.md`
-- `docs/codex/00-tech-stack.md`
+- `docs/aiden-docs/04-env-variables.md`
+- `docs/aiden-docs/00-tech-stack.md`
 
 반드시 읽는 경우:
 
@@ -201,9 +201,9 @@ Windows PowerShell 환경에서는 `&&`를 사용하지 않는다.
 
 읽을 문서:
 
-- `docs/codex/05-db-redis-design.md`
-- `docs/codex/06-data-enum.md`
-- `docs/codex/07-backend-architecture.md`
+- `docs/aiden-docs/05-db-redis-design.md`
+- `docs/aiden-docs/06-data-enum.md`
+- `docs/aiden-docs/07-backend-architecture.md`
 
 반드시 읽는 경우:
 
@@ -217,8 +217,8 @@ Windows PowerShell 환경에서는 `&&`를 사용하지 않는다.
 
 읽을 문서:
 
-- `docs/codex/06-data-enum.md`
-- `docs/codex/19-frontend-external-contract.md`
+- `docs/aiden-docs/06-data-enum.md`
+- `docs/aiden-docs/19-frontend-external-contract.md`
 
 규칙:
 
@@ -241,15 +241,15 @@ Windows PowerShell 환경에서는 `&&`를 사용하지 않는다.
 
 읽을 문서:
 
-- `docs/codex/07-backend-architecture.md`
-- `docs/codex/08-api-design.md`
-- `docs/codex/14-spring-action-contract.md`
-- `docs/codex/15-agent-api-contract.md`
+- `docs/aiden-docs/07-backend-architecture.md`
+- `docs/aiden-docs/08-api-design.md`
+- `docs/aiden-docs/14-spring-action-contract.md`
+- `docs/aiden-docs/15-agent-api-contract.md`
 
 핵심 원칙:
 
 - Agent는 판단, 응답 생성, action plan, payload 생성을 담당한다.
-- Agent가 반환하는 actionPlan, payload, robotTaskPayload, systemControlPayload 구조를 확인할 때는 `docs/codex/15-agent-api-contract.md`를 먼저 확인한다.
+- Agent가 반환하는 actionPlan, payload, robotTaskPayload, systemControlPayload 구조를 확인할 때는 `docs/aiden-docs/15-agent-api-contract.md`를 먼저 확인한다.
 - Spring Boot는 DB 저장, Redis 갱신, WebSocket 발행, Control PC 호출을 담당한다.
 - Agent가 직접 DB, Redis, Control PC를 실행하는 구조를 만들지 않는다.
 
@@ -265,16 +265,16 @@ Windows PowerShell 환경에서는 `&&`를 사용하지 않는다.
 
 읽을 문서:
 
-- `docs/codex/12-b-runtime-controlpc-check.md`
-- `docs/codex/13-b-runtime-controlpc-implementation-order.md`
-- `docs/codex/14-spring-action-contract.md`
-- `docs/codex/16-controlpc-grpc-contract.md`
+- `docs/aiden-docs/12-b-runtime-controlpc-check.md`
+- `docs/aiden-docs/13-b-runtime-controlpc-implementation-order.md`
+- `docs/aiden-docs/14-spring-action-contract.md`
+- `docs/aiden-docs/16-controlpc-grpc-contract.md`
 
 필요 시 함께 확인:
 
-- `docs/codex/05-db-redis-design.md`
-- `docs/codex/06-data-enum.md`
-- `docs/codex/08-api-design.md`
+- `docs/aiden-docs/05-db-redis-design.md`
+- `docs/aiden-docs/06-data-enum.md`
+- `docs/aiden-docs/08-api-design.md`
 
 핵심 원칙:
 
@@ -295,25 +295,25 @@ Windows PowerShell 환경에서는 `&&`를 사용하지 않는다.
 
 읽을 문서:
 
-- `docs/codex/08-api-design.md`
-- `docs/codex/07-backend-architecture.md`
-- `docs/codex/19-frontend-external-contract.md`
+- `docs/aiden-docs/08-api-design.md`
+- `docs/aiden-docs/07-backend-architecture.md`
+- `docs/aiden-docs/19-frontend-external-contract.md`
 
 Agent API 작업이면 추가로 읽는다.
 
-- `docs/codex/14-spring-action-contract.md`
-- `docs/codex/15-agent-api-contract.md`
+- `docs/aiden-docs/14-spring-action-contract.md`
+- `docs/aiden-docs/15-agent-api-contract.md`
 
 Control PC gRPC 작업이면 추가로 읽는다.
 
-- `docs/codex/12-b-runtime-controlpc-check.md`
-- `docs/codex/13-b-runtime-controlpc-implementation-order.md`
-- `docs/codex/16-controlpc-grpc-contract.md`
+- `docs/aiden-docs/12-b-runtime-controlpc-check.md`
+- `docs/aiden-docs/13-b-runtime-controlpc-implementation-order.md`
+- `docs/aiden-docs/16-controlpc-grpc-contract.md`
 
 Redis runtime / WebSocket realtime 작업이면 추가로 읽는다.
 
-- `docs/codex/05-db-redis-design.md`
-- `docs/codex/08-api-design.md`
+- `docs/aiden-docs/05-db-redis-design.md`
+- `docs/aiden-docs/08-api-design.md`
 
 반드시 읽는 경우:
 
@@ -333,8 +333,8 @@ Redis runtime / WebSocket realtime 작업이면 추가로 읽는다.
 
 읽을 문서:
 
-- `docs/codex/09-product-scope.md`
-- `docs/codex/07-backend-architecture.md`
+- `docs/aiden-docs/09-product-scope.md`
+- `docs/aiden-docs/07-backend-architecture.md`
 
 규칙:
 
@@ -353,9 +353,9 @@ Redis runtime / WebSocket realtime 작업이면 추가로 읽는다.
 
 읽을 문서:
 
-- `docs/codex/17-test-build-rules.md`
-- `docs/codex/00-tech-stack.md`
-- `docs/codex/18-tool-usage-rules.md`
+- `docs/aiden-docs/17-test-build-rules.md`
+- `docs/aiden-docs/00-tech-stack.md`
+- `docs/aiden-docs/18-tool-usage-rules.md`
 
 규칙:
 
@@ -376,7 +376,7 @@ Redis runtime / WebSocket realtime 작업이면 추가로 읽는다.
 
 읽을 문서:
 
-- `docs/codex/18-tool-usage-rules.md`
+- `docs/aiden-docs/18-tool-usage-rules.md`
 
 기본 규칙:
 
@@ -430,7 +430,7 @@ RTK를 우선 사용할 명령:
 
 읽을 문서:
 
-- `docs/codex/10-git-pr-commit-review.md`
+- `docs/aiden-docs/10-git-pr-commit-review.md`
 
 규칙:
 
@@ -483,7 +483,7 @@ RTK를 우선 사용할 명령:
 수정 전에는 다음을 확인한다.
 
 1. 기존 패키지 구조
-2. `docs/codex/11-code-map.md`의 현재 구현 위치
+2. `docs/aiden-docs/11-code-map.md`의 현재 구현 위치
 3. 기존 DTO, Entity, Repository, Service, Controller 패턴
 4. 이미 존재하는 enum 값
 5. 이미 존재하는 API path
@@ -498,7 +498,7 @@ RTK를 우선 사용할 명령:
 
 ## 코드 수정 후 확인 사항
 
-수정 후에는 `docs/codex/17-test-build-rules.md`와 `docs/codex/18-tool-usage-rules.md` 기준에 따라 검증한다.
+수정 후에는 `docs/aiden-docs/17-test-build-rules.md`와 `docs/aiden-docs/18-tool-usage-rules.md` 기준에 따라 검증한다.
 
 기본 순서:
 

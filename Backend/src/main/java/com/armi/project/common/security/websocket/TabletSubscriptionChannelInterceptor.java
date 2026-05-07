@@ -19,7 +19,7 @@ import com.armi.project.common.security.jwt.JwtAuthenticationPrincipal;
 @Component
 public class TabletSubscriptionChannelInterceptor implements ChannelInterceptor {
 
-	private static final Pattern TABLET_TOPIC_PATTERN = Pattern.compile("^/topic/tablets/([^/]+)$");
+	private static final Pattern TABLET_TOPIC_PATTERN = Pattern.compile("^/topic/tablets/([^/]+)(?:/sessions/[^/]+)?$");
 
 	@Override
 	public Message<?> preSend(Message<?> message, MessageChannel channel) {

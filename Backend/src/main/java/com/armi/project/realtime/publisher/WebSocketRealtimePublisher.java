@@ -10,6 +10,8 @@ import com.armi.project.common.websocket.dto.payload.MissionCreatedEventPayload;
 import com.armi.project.common.websocket.dto.payload.NurseCallEventPayload;
 import com.armi.project.common.websocket.dto.payload.PatientInquiryEventPayload;
 import com.armi.project.common.websocket.dto.payload.SafetyStopEventPayload;
+import com.armi.project.common.websocket.dto.payload.SessionChatMessageEventPayload;
+import com.armi.project.common.websocket.dto.payload.SessionConfirmationRequiredEventPayload;
 import com.armi.project.common.websocket.dto.payload.TabletAiResponseEventPayload;
 import com.armi.project.common.websocket.dto.payload.TabletChatMessageEventPayload;
 import com.armi.project.common.websocket.dto.payload.TabletRequestEventPayload;
@@ -62,6 +64,24 @@ public class WebSocketRealtimePublisher implements RealtimePublisher {
 	}
 
 	@Override
+	public void publishSessionChatMessage(
+		String tabletId,
+		Long sessionId,
+		Long chatMessageId,
+		String speaker,
+		String text,
+		String intent,
+		Long missionId,
+		OffsetDateTime createdAt
+	) {
+		tabletWebSocketPublisher.publishSessionChatMessage(
+			tabletId,
+			sessionId,
+			new SessionChatMessageEventPayload(sessionId, chatMessageId, speaker, text, intent, missionId, createdAt)
+		);
+	}
+
+	@Override
 	public void publishTabletMissionCreated(
 		String tabletId,
 		Long missionId,
@@ -98,6 +118,31 @@ public class WebSocketRealtimePublisher implements RealtimePublisher {
 		tabletWebSocketPublisher.confirmationRequired(
 			tabletId,
 			new ConfirmationRequiredEventPayload(sessionId, requestId, chatMessageId, message, intent, true)
+		);
+	}
+
+	@Override
+	public void publishSessionConfirmationRequired(
+		String tabletId,
+		Long sessionId,
+		String speaker,
+		String text,
+		String intent,
+		String missionStatus,
+		Boolean requiresConfirmation,
+		OffsetDateTime createdAt
+	) {
+		tabletWebSocketPublisher.publishSessionConfirmationRequired(
+			tabletId,
+			sessionId,
+			new SessionConfirmationRequiredEventPayload(
+				sessionId,
+				new SessionConfirmationRequiredEventPayload.Message(speaker, text),
+				intent,
+				missionStatus,
+				requiresConfirmation,
+				createdAt
+			)
 		);
 	}
 

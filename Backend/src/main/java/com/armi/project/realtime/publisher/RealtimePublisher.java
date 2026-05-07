@@ -1,5 +1,7 @@
 package com.armi.project.realtime.publisher;
 
+import java.time.OffsetDateTime;
+
 import com.armi.project.domain.mission.entity.MissionStatus;
 import com.armi.project.realtime.event.InquiryEvent;
 import com.armi.project.realtime.event.MissionEvent;
@@ -20,6 +22,17 @@ public interface RealtimePublisher {
 		String content
 	);
 
+	void publishSessionChatMessage(
+		String tabletId,
+		Long sessionId,
+		Long chatMessageId,
+		String speaker,
+		String text,
+		String intent,
+		Long missionId,
+		OffsetDateTime createdAt
+	);
+
 	void publishTabletMissionCreated(
 		String tabletId,
 		Long missionId,
@@ -37,6 +50,17 @@ public interface RealtimePublisher {
 		Long chatMessageId,
 		String message,
 		String intent
+	);
+
+	void publishSessionConfirmationRequired(
+		String tabletId,
+		Long sessionId,
+		String speaker,
+		String text,
+		String intent,
+		String missionStatus,
+		Boolean requiresConfirmation,
+		OffsetDateTime createdAt
 	);
 
 	void publishTabletSafetyStop(
