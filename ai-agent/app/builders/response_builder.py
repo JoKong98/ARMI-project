@@ -120,7 +120,10 @@ def build_response_text(state: dict[str, Any]) -> str:
 
 
 def build_info_answer_draft(search_results: Any) -> str | None:
-    return _search_answer(search_results)
+    answer = _search_answer(search_results)
+    if not answer:
+        return None
+    return _format_info_answer_for_speech(answer, query=_search_query(search_results))
 
 
 def _search_answer(search_results: Any) -> str | None:
@@ -323,6 +326,38 @@ def _limit_info_answer(text: str) -> str:
     return trimmed or text.strip()
 
 
+def info_answer_needs_polish(text: str | None) -> bool:
+    if not isinstance(text, str):
+        return True
+    normalized = text.strip()
+    if not normalized:
+        return True
+    if any(token in normalized for token in ("[", "]", "[!", "[[")):
+        return True
+    if any(keyword in normalized for keyword in SEARCH_UI_ARTIFACT_KEYWORDS):
+        return True
+    if re.search(r"(^|[.!?]\s*)(오늘|내일|모레)\s+\S+$", normalized):
+        return True
+    if not re.search(r"(요|니다|예요|이에요|습니다|와요|내려요|불어요)[.!?]?$", normalized):
+        return True
+    return False
+
+
+def search_results_need_polish(search_results: Any) -> bool:
+    if not isinstance(search_results, dict):
+        return False
+    answer = search_results.get("answer")
+    if isinstance(answer, str):
+        normalized = answer.strip()
+        if any(token in normalized for token in ("[", "]", "[!", "[[")):
+            return True
+        if any(keyword in normalized for keyword in SEARCH_UI_ARTIFACT_KEYWORDS):
+            return True
+        if normalized.startswith("##"):
+            return True
+    return False
+
+
 def _search_query(search_results: Any) -> str:
     if not isinstance(search_results, dict):
         return ""
@@ -342,3 +377,56 @@ def _state_query(state: dict[str, Any]) -> str:
 def _looks_like_weather_query(query: str) -> bool:
     lowered = query.lower()
     return any(keyword in query for keyword in WEATHER_QUERY_KEYWORDS) or "weather" in lowered
+
+
+def _format_info_answer_for_speech(text: str, *, query: str) -> str:
+    normalized = text.strip()
+    if _looks_like_weather_query(query):
+        return _format_weather_answer(normalized)
+    return _format_general_info_answer(normalized)
+
+
+def _format_weather_answer(text: str) -> str:
+    normalized = text.strip()
+    normalized = re.sub(r"^\[+!*\s*", "", normalized)
+    normalized = re.sub(r"^\[+[^]]+\]+\s*", "", normalized)
+    normalized = re.sub(r"^날씨\s*[:\-]?\s*", "", normalized, flags=re.IGNORECASE)
+    normalized = re.sub(r"\s+", " ", normalized).strip(" .")
+    if normalized.startswith("오늘 ") and not re.match(r"오늘\s+\S+은\b", normalized):
+        normalized = "오늘은 " + normalized[len("오늘 ") :]
+    region_pattern = (
+        r"(전국|중부|남부|수도권|서울|경기|강원|충청|호남|영남|제주)(?:에는|에)?\s*"
+        r"(약한\s*)?(비|눈)"
+    )
+    normalized = re.sub(
+        region_pattern,
+        lambda match: (
+            f"{match.group(1)}에는 "
+            f"{(match.group(2) or '').strip() + ' ' if match.group(2) else ''}"
+            f"{match.group(3)}가 와요"
+        ).replace("  ", " "),
+        normalized,
+    )
+    normalized = re.sub(r"(약한\s*비|비)(?!가|가\s|가와|가 와|가와요|가 와요)", r"\1가 와요", normalized)
+    normalized = re.sub(r"(약한\s*눈|눈)(?!이|이\s|이와|이 와|이와요|이 와요)", r"\1이 와요", normalized)
+    normalized = re.sub(r"\s+", " ", normalized).strip(" .")
+    if not normalized:
+        return "날씨 정보를 다시 확인해서 알려드릴게요."
+    if re.search(r"(요|니다|예요|이에요|습니다|와요|내려요|불어요)$", normalized):
+        return normalized + "."
+    if any(keyword in normalized for keyword in WEATHER_ANSWER_KEYWORDS):
+        return normalized + "예요."
+    return "오늘 날씨 정보를 확인해보니 " + normalized + "예요."
+
+
+def _format_general_info_answer(text: str) -> str:
+    normalized = re.sub(r"\s+", " ", text).strip(" .")
+    if not normalized:
+        return "지금은 필요한 정보를 바로 확인하지 못했어요."
+    if re.search(r"(요|니다|예요|이에요|습니다|와요|내려요|불어요)$", normalized):
+        return normalized + "."
+    if re.search(r"(이다|합니다|됩니다|있습니다|없습니다)$", normalized):
+        return normalized + "."
+    if len(normalized) <= 36:
+        return normalized + "예요."
+    return normalized + "라고 해요."

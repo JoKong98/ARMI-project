@@ -21,6 +21,8 @@ from app.builders.payload_builder import build_payloads
 from app.builders.response_builder import (
     BANNED_COMPLETION_CLAIMS,
     build_info_answer_draft,
+    info_answer_needs_polish,
+    search_results_need_polish,
     build_response_text,
     safe_response_text,
     unwrap_response_text,
@@ -2688,7 +2690,11 @@ class GraphNodes:
         llm_latency = 0
         llm_update: dict[str, int] = {}
 
-        if not self.dependencies.settings.info_answer_polish_enabled:
+        should_polish = self.dependencies.settings.info_answer_polish_enabled or (
+            deterministic_draft is not None and info_answer_needs_polish(deterministic_draft)
+        ) or search_results_need_polish(state.get("search_results"))
+
+        if not should_polish:
             response_text = self._limit_sentences(
                 self._safe_response_text(response_text, fallback_response_text),
                 max_sentences=2,
