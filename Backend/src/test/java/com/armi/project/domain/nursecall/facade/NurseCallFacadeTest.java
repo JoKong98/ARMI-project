@@ -138,6 +138,8 @@ class NurseCallFacadeTest {
 		assertThat(event.requestId()).isEqualTo(7003L);
 		assertThat(event.sessionId()).isEqualTo(3001L);
 		assertThat(event.patientId()).isEqualTo(101L);
+		assertThat(event.bedStationId()).isEqualTo(12L);
+		assertThat(event.roomCode()).isEqualTo("301");
 		assertThat(event.nurseCallStatus()).isEqualTo(NurseCallStatus.PENDING);
 		assertThat(event.priority()).isEqualTo(NurseCallPriority.EMERGENCY);
 		assertThat(event.createdAt()).isNotNull();

@@ -38,6 +38,7 @@ import com.armi.project.common.security.jwt.JwtAuthenticationPrincipal;
 import com.armi.project.common.security.jwt.TokenType;
 import com.armi.project.common.websocket.enums.WebSocketEventType;
 import com.armi.project.common.websocket.publisher.MissionWebSocketPublisher;
+import com.armi.project.common.websocket.publisher.StaffNurseCallWebSocketPublisher;
 import com.armi.project.common.websocket.publisher.TabletWebSocketPublisher;
 import com.armi.project.common.websocket.publisher.NurseCallWebSocketPublisher;
 import com.armi.project.common.websocket.publisher.WebSocketEventPublisher;
@@ -150,6 +151,7 @@ class MissionCancelFacadeTest {
 			new MissionWebSocketPublisher(eventPublisher),
 			new TabletWebSocketPublisher(eventPublisher),
 			new NurseCallWebSocketPublisher(eventPublisher),
+			new StaffNurseCallWebSocketPublisher(eventPublisher),
 			eventPublisher
 		);
 		MissionCancelFacade facade = createFacade();

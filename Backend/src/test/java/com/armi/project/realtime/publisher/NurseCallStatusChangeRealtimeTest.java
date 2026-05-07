@@ -27,6 +27,9 @@ import com.armi.project.domain.nursecall.entity.NurseCallPriority;
 import com.armi.project.domain.nursecall.entity.NurseCallStatus;
 import com.armi.project.realtime.event.NurseCallEvent;
 
+import com.armi.project.common.websocket.dto.payload.NurseCallStatusChangedEventPayload;
+import com.armi.project.common.websocket.publisher.StaffNurseCallWebSocketPublisher;
+
 @ExtendWith(MockitoExtension.class)
 class NurseCallStatusChangeRealtimeTest {
 
@@ -42,6 +45,9 @@ class NurseCallStatusChangeRealtimeTest {
 
 	@Mock
 	private NurseCallWebSocketPublisher nurseCallWebSocketPublisher;
+
+	@Mock
+	private StaffNurseCallWebSocketPublisher staffNurseCallWebSocketPublisher;
 
 	@Mock
 	private WebSocketEventPublisher webSocketEventPublisher;
@@ -61,9 +67,12 @@ class NurseCallStatusChangeRealtimeTest {
 			7001L,
 			3001L,
 			101L,
+			12L,
+			"301",
 			NurseCallStatus.IN_PROGRESS,
 			NurseCallPriority.EMERGENCY,
 			OffsetDateTime.now(),
+			null,
 			null,
 			false,
 			"간호사 호출 상태가 변경되었습니다."
@@ -80,7 +89,7 @@ class NurseCallStatusChangeRealtimeTest {
 		verify(nurseCallWebSocketPublisher).nurseCallStatusChanged(eq(TABLET_ID), eq(NURSE_CALL_ID), any(NurseCallEventPayload.class));
 
 		// 3. 의료진 호출 채널
-		verify(webSocketEventPublisher).publishToStaffNurseCalls(eq(WebSocketEventType.NURSE_CALL_STATUS_CHANGED), any(NurseCallEventPayload.class));
+		verify(staffNurseCallWebSocketPublisher).publishStatusChanged(any(NurseCallStatusChangedEventPayload.class));
 	}
 
 	@Test
@@ -111,9 +120,12 @@ class NurseCallStatusChangeRealtimeTest {
 			7001L,
 			3001L,
 			101L,
+			12L,
+			"301",
 			status,
 			NurseCallPriority.EMERGENCY,
 			OffsetDateTime.now(),
+			null,
 			null,
 			cancelEnabled,
 			"test message"
