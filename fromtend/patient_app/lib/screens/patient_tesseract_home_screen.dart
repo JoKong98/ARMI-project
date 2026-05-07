@@ -7,6 +7,8 @@ import '../features/api/armi_api_exception.dart';
 import '../features/api/armi_tablet_session_store.dart';
 import '../features/api/models/armi_api_models.dart';
 import '../features/api/repositories/spring_armi_api_repository.dart';
+import '../features/realtime/armi_realtime_event.dart';
+import '../features/realtime/armi_realtime_service.dart';
 import '../features/voice/armi_wake_word_engine.dart';
 import '../features/voice/armi_voice_engine.dart';
 import '../features/voice/mock_wake_word_engine.dart';
@@ -180,6 +182,12 @@ class _PatientTesseractHomeScreenState
   bool _isRobotMissionFlowActive = false;
   bool _isNurseCallFlowActive = false;
 
+  // ── Realtime (WebSocket/STOMP) ─────────────────────────────────────────────
+  final ArmiRealtimeService _realtimeService = ArmiRealtimeService();
+  StreamSubscription<ArmiRealtimeEvent>? _realtimeSubscription;
+  int? _subscribedSessionId;
+  int? _subscribedMissionId;
+
   // ── Lifecycle ──────────────────────────────────────────────────────────────
   @override
   void initState() {
@@ -190,11 +198,14 @@ class _PatientTesseractHomeScreenState
       duration: const Duration(seconds: 18),
     )..repeat();
     unawaited(_initializeWakeWord());
+    _initializeRealtimeIfPossible();
   }
 
   @override
   void dispose() {
     _conversationVoiceRestartTimer?.cancel();
+    _realtimeSubscription?.cancel();
+    unawaited(_realtimeService.dispose());
     _hudController.dispose();
     _textController.dispose();
     _textFocusNode.dispose();
@@ -298,6 +309,206 @@ class _PatientTesseractHomeScreenState
       _activeMissionId != null &&
       _isCancelableMissionStatus(_activeMissionStatus) &&
       !_isCancelingMission;
+
+  // ── Realtime helpers ───────────────────────────────────────────────────────
+
+  /// tabletId와 accessToken이 준비돼 있으면 WebSocket 연결을 시작한다.
+  ///
+  /// 장애 시 앱을 크래시시키지 않는다.
+  void _initializeRealtimeIfPossible() {
+    final tabletId = ArmiTabletSessionStore.tabletId;
+    if (tabletId == null || tabletId.isEmpty) {
+      debugPrint('[Realtime] skip init: no tabletId');
+      return;
+    }
+
+    try {
+      _realtimeService.connect(
+        tabletId: tabletId,
+        token: ArmiTabletSessionStore.accessToken,
+      );
+      _realtimeSubscription = _realtimeService.events.listen(
+        _handleRealtimeEvent,
+        onError: (error) => debugPrint('[Realtime] stream error: $error'),
+      );
+    } catch (error) {
+      debugPrint('[Realtime] init failed (non-fatal): $error');
+    }
+  }
+
+  /// sessionId가 새로 생겼거나 바뀌었을 때 호출한다.
+  void _subscribeSessionIfNeeded(int sessionId) {
+    if (_subscribedSessionId == sessionId) return;
+    final tabletId = ArmiTabletSessionStore.tabletId;
+    if (tabletId == null || tabletId.isEmpty) return;
+    _subscribedSessionId = sessionId;
+    try {
+      _realtimeService.subscribeSession(
+        tabletId: tabletId,
+        sessionId: sessionId,
+      );
+    } catch (error) {
+      debugPrint('[Realtime] subscribeSession failed (non-fatal): $error');
+    }
+  }
+
+  /// missionId가 새로 생겼거나 바뀌었을 때 호출한다.
+  void _subscribeMissionIfNeeded(int missionId) {
+    if (_subscribedMissionId == missionId) return;
+    _subscribedMissionId = missionId;
+    try {
+      _realtimeService.subscribeMission(missionId);
+    } catch (error) {
+      debugPrint('[Realtime] subscribeMission failed (non-fatal): $error');
+    }
+  }
+
+  // ── 실시간 이벤트 핸들러 ───────────────────────────────────────────────────
+
+  void _handleRealtimeEvent(ArmiRealtimeEvent event) {
+    if (!mounted) return;
+    debugPrint('[Realtime] handleEvent: $event');
+
+    // nurse call 흐름 중에는 nurse call 신호 우선.
+    // 서버가 같은 이벤트에 missionId를 함께 실어도 잘못 라우팅되지 않도록 한다.
+    if (_isNurseCallFlowActive && event.hasNurseCallSignal) {
+      _handleRealtimeNurseCallEvent(event);
+      return;
+    }
+
+    if (event.hasMissionSignal) {
+      _handleRealtimeMissionEvent(event);
+    } else if (event.hasNurseCallSignal) {
+      _handleRealtimeNurseCallEvent(event);
+    } else if (event.hasSessionSignal) {
+      _handleRealtimeSessionEvent(event);
+    }
+  }
+
+  void _handleRealtimeSessionEvent(ArmiRealtimeEvent event) {
+    final sessionId = event.sessionId;
+    if (sessionId != null && sessionId > 0) {
+      if (mounted) {
+        setState(() {
+          _activeSessionId = sessionId;
+        });
+      } else {
+        _activeSessionId = sessionId;
+      }
+      ArmiTabletSessionStore.sessionId = sessionId;
+      _subscribeSessionIfNeeded(sessionId);
+    }
+    // 최신 메시지 갱신
+    unawaited(_loadSessionMessagesIfNeeded(force: true));
+  }
+
+  void _handleRealtimeMissionEvent(ArmiRealtimeEvent event) {
+    final missionId = event.missionId ?? _activeMissionId;
+    if (missionId == null) return;
+
+    final missionStatus = event.missionStatus ?? _activeMissionStatus ?? '';
+    final taskStatus = event.taskStatus ?? '';
+
+    if (_isCompletedStatus(missionStatus) || _isCompletedStatus(taskStatus)) {
+      if (mounted) {
+        setState(() {
+          _selectedAction = null;
+          _clearActiveMission();
+          _isRobotMissionFlowActive = false;
+        });
+      } else {
+        _selectedAction = null;
+        _clearActiveMission();
+        _isRobotMissionFlowActive = false;
+      }
+      unawaited(() async {
+        await _switchState(
+          avatarState: ArmiAvatarState.confirm,
+          title: '요청이 완료됐어요.',
+          subtitle: '필요한 게 있으면 이어서 말씀해 주세요.',
+          panelMode: _PanelMode.voice,
+        );
+        // conversation mode와 무관하게 TTS 재생 (대화창은 열지 않음)
+        await _speakLatestAssistantMessageNoConversation();
+      }());
+      return;
+    }
+
+    if (_isFailedStatus(missionStatus) || _isFailedStatus(taskStatus)) {
+      if (mounted) {
+        setState(() {
+          _isRobotMissionFlowActive = false;
+        });
+      } else {
+        _isRobotMissionFlowActive = false;
+      }
+      const failedMessage = '요청을 처리하지 못했어요. 다시 한 번 말씀해 주세요.';
+      unawaited(() async {
+        await _autoCancelCurrentRequestAfterFailure(userMessage: failedMessage);
+        // conversation mode와 무관하게 TTS 재생 (STT 재시작 없음)
+        await _speakSystemOrMissionMessage(failedMessage);
+      }());
+      return;
+    }
+
+    // in-progress: 미션 상태 업데이트
+    _applyMissionUiState(
+      missionId: missionId,
+      missionStatus: missionStatus,
+      taskStatus: taskStatus,
+      message: event.message,
+    );
+  }
+
+  void _handleRealtimeNurseCallEvent(ArmiRealtimeEvent event) {
+    if (!_isNurseCallFlowActive) return;
+    final status = event.nurseCallStatus;
+    unawaited(_switchState(
+      avatarState: _nurseCallAvatarState(status),
+      title: _nurseCallTitleForStatus(status),
+      subtitle: _nurseCallSubtitleForStatus(status),
+      panelMode: _PanelMode.emergency,
+    ));
+  }
+
+  /// REST 응답과 WebSocket 이벤트 양쪽에서 공유하는 미션 진행 상태 UI 적용 메서드.
+  void _applyMissionUiState({
+    required int missionId,
+    required String missionStatus,
+    required String taskStatus,
+    String? message,
+  }) {
+    if (mounted) {
+      setState(() {
+        _activeMissionId = missionId;
+        _activeMissionStatus = missionStatus;
+        if (_activeSessionId != null) {
+          ArmiTabletSessionStore.sessionId = _activeSessionId;
+        }
+      });
+    } else {
+      _activeMissionId = missionId;
+      _activeMissionStatus = missionStatus;
+    }
+
+    final missionAvatarState = switch (taskStatus.toUpperCase()) {
+      final value when value.contains('GRAB') => ArmiAvatarState.grabbing,
+      final value when value.contains('MOVE') => ArmiAvatarState.moving,
+      final value when value.contains('SEARCH') => ArmiAvatarState.searching,
+      final value when value.contains('SPEAK') => ArmiAvatarState.speaking,
+      _ => ArmiAvatarState.thinking,
+    };
+
+    final subtitle = (message != null && message.trim().isNotEmpty)
+        ? message.trim()
+        : '요청을 처리하고 있어요.';
+
+    unawaited(_switchState(
+      avatarState: missionAvatarState,
+      title: '요청을 처리하고 있어요.',
+      subtitle: subtitle,
+    ));
+  }
 
   void _clearActiveMission() {
     _activeMissionId = null;
@@ -873,6 +1084,36 @@ class _PatientTesseractHomeScreenState
     }
   }
 
+  /// 대화 모드 여부와 무관하게 TTS를 재생하는 시스템/미션 전용 메서드.
+  ///
+  /// - [_isConversationMode] 가드 없음 → 퀵버튼·로봇 미션 흐름에서 사용 가능
+  /// - STT 재시작 없음 → 대화창이 갑자기 열리는 부작용 없음
+  Future<void> _speakSystemOrMissionMessage(String text) async {
+    if (!mounted) return;
+    try {
+      await _setAvatarState(ArmiAvatarState.speaking);
+      await _voiceEngine.speak(text);
+    } catch (error) {
+      debugPrint('[ARMI TTS] speak failed: $error');
+    } finally {
+      if (mounted) {
+        await _setAvatarState(ArmiAvatarState.idle);
+      }
+    }
+  }
+
+  /// 서버 session messages를 갱신한 뒤 최신 assistant 메시지를
+  /// [_speakSystemOrMissionMessage]로 읽는다.
+  ///
+  /// [_isConversationMode] 가드 없음. STT 재시작 없음.
+  /// 읽을 메시지가 없거나 이미 읽은 메시지면 무음으로 넘어간다.
+  Future<void> _speakLatestAssistantMessageNoConversation() async {
+    final message = await _refreshAndGetLatestAssistantMessage();
+    if (!_shouldSpeakAssistantMessage(message)) return;
+    _lastSpokenAssistantMessageId = message!.id;
+    await _speakSystemOrMissionMessage(message.text);
+  }
+
   /// TTS 완료 후 STT 재시작을 예약한다.
   ///
   /// 직접입력 모드이거나, 루프 플래그가 꺼져 있거나, 대화 모드를 벗어나면 재시작하지 않는다.
@@ -1164,6 +1405,9 @@ class _PatientTesseractHomeScreenState
         _activeSessionId = created.sessionId > 0 ? created.sessionId : null;
       }
       ArmiTabletSessionStore.sessionId = _activeSessionId;
+      if (_activeSessionId != null) {
+        _subscribeSessionIfNeeded(_activeSessionId!);
+      }
       unawaited(_loadSessionMessagesIfNeeded(force: true));
 
       debugPrint('[UI FLOW] request created only, not completed');
@@ -1268,6 +1512,10 @@ class _PatientTesseractHomeScreenState
           _activeSessionId = mission.sessionId > 0 ? mission.sessionId : _activeSessionId;
         }
         ArmiTabletSessionStore.sessionId = _activeSessionId;
+        if (_activeSessionId != null) {
+          _subscribeSessionIfNeeded(_activeSessionId!);
+        }
+        _subscribeMissionIfNeeded(missionId);
         unawaited(_loadSessionMessagesIfNeeded(force: true));
 
         if (_isCompletedStatus(mission.missionStatus) ||
@@ -1325,18 +1573,11 @@ class _PatientTesseractHomeScreenState
           }
         }
 
-        final missionAvatarState = switch (mission.taskStatus.toUpperCase()) {
-          final value when value.contains('GRAB') => ArmiAvatarState.grabbing,
-          final value when value.contains('MOVE') => ArmiAvatarState.moving,
-          final value when value.contains('SEARCH') => ArmiAvatarState.searching,
-          final value when value.contains('SPEAK') => ArmiAvatarState.speaking,
-          _ => ArmiAvatarState.thinking,
-        };
-
-        await _switchState(
-          avatarState: missionAvatarState,
-          title: '요청을 처리하고 있어요.',
-          subtitle: _missionDisplayMessage(mission, action: action),
+        _applyMissionUiState(
+          missionId: missionId,
+          missionStatus: mission.missionStatus,
+          taskStatus: mission.taskStatus,
+          message: _missionDisplayMessage(mission, action: action),
         );
         _scheduleConversationVoiceRestart();
         return;
