@@ -40,4 +40,14 @@ public final class WebSocketDestinations {
 	public static String staffInquiries() {
 		return TOPIC_PREFIX + "/staff/inquiries";
 	}
+
+	public static String tabletNurseCall(String tabletId, Long nurseCallId) {
+		if (!StringUtils.hasText(tabletId)) {
+			throw new IllegalArgumentException("tabletId must not be null or blank");
+		}
+		if (nurseCallId == null) {
+			throw new IllegalArgumentException("nurseCallId must not be null");
+		}
+		return TOPIC_PREFIX + "/tablets/" + tabletId + "/nurse-calls/" + nurseCallId;
+	}
 }
