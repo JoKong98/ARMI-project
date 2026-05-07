@@ -16,6 +16,16 @@ public final class WebSocketDestinations {
 		return TOPIC_PREFIX + "/tablets/" + tabletId;
 	}
 
+	public static String tabletSession(String tabletId, Long sessionId) {
+		if (!StringUtils.hasText(tabletId)) {
+			throw new IllegalArgumentException("tabletId must not be null or blank");
+		}
+		if (sessionId == null) {
+			throw new IllegalArgumentException("sessionId must not be null");
+		}
+		return TOPIC_PREFIX + "/tablets/" + tabletId + "/sessions/" + sessionId;
+	}
+
 	public static String mission(Long missionId) {
 		if (missionId == null) {
 			throw new IllegalArgumentException("missionId must not be null");
