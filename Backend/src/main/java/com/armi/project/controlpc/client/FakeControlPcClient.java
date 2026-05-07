@@ -26,19 +26,9 @@ public class FakeControlPcClient implements ControlPcClient {
 		log.info("Fake Control PC submitTask command={}", command);
 		return new ControlSubmitResult(
 			true,
-			"SUCCESS",
-			"COMPLETED",
-			null,
+			command.controlRequestId(),
+			"RECEIVED",
 			"Fake Control PC accepted task.",
-			null,
-			null,
-			null,
-			null,
-			0,
-			0L,
-			null,
-			null,
-			null,
 			null
 		);
 	}
@@ -48,20 +38,10 @@ public class FakeControlPcClient implements ControlPcClient {
 		log.info("Fake Control PC emergencyStop command={}", command);
 		return new ControlSubmitResult(
 			true,
-			"SUCCESS",
+			command.controlRequestId(),
 			"SAFETY_STOP",
-			"ESTOP_TRIGGERED",
 			"Fake Control PC accepted emergency stop.",
-			null,
-			null,
-			null,
-			null,
-			0,
-			0L,
-			null,
-			null,
-			null,
-			null
+			"ESTOP_TRIGGERED"
 		);
 	}
 }

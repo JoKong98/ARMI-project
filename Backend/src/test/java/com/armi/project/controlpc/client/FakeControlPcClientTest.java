@@ -31,35 +31,50 @@ class FakeControlPcClientTest {
 	@DisplayName("Fake Control PC submitTask는 성공 결과를 반환한다")
 	void submitTask_success() {
 		ControlTaskCommand command = new ControlTaskCommand(
-			"mission-1",
-			ControlTaskType.PICK_AND_DELIVER,
+			"ctrl-fake-id",
+			1L,
+			1L,
+			1L,
+			"TAB-01",
+			1L,
+			null,
+			"ROBOT-01",
+			ControlTaskType.PICK_AND_PLACE,
 			"water",
 			"patient_hand_zone",
 			null,
-			true,
-			0,
-			true,
 			null,
+			null,
+			null,
+			false,
 			null
 		);
 
 		ControlSubmitResult result = fakeControlPcClient.submitTask(command);
 
-		assertThat(result.success()).isTrue();
-		assertThat(result.result()).isEqualTo("SUCCESS");
-		assertThat(result.taskStatus()).isEqualTo("COMPLETED");
+		assertThat(result.accepted()).isTrue();
+		assertThat(result.taskStatus()).isEqualTo("RECEIVED");
 		assertThat(result.errorCode()).isNull();
 	}
 
 	@Test
 	@DisplayName("Fake Control PC emergencyStop은 안전 정지 성공 결과를 반환한다")
 	void emergencyStop_success() {
-		EmergencyStopCommand command = new EmergencyStopCommand("mission-1", "test safety stop");
+		EmergencyStopCommand command = new EmergencyStopCommand(
+			"ctrl-fake-id",
+			1L,
+			1L,
+			1L,
+			"TAB-01",
+			1L,
+			null,
+			"ROBOT-01",
+			"test safety stop"
+		);
 
 		ControlSubmitResult result = fakeControlPcClient.emergencyStop(command);
 
-		assertThat(result.success()).isTrue();
-		assertThat(result.result()).isEqualTo("SUCCESS");
+		assertThat(result.accepted()).isTrue();
 		assertThat(result.taskStatus()).isEqualTo("SAFETY_STOP");
 		assertThat(result.errorCode()).isEqualTo("ESTOP_TRIGGERED");
 	}

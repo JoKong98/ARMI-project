@@ -540,20 +540,10 @@ class TabletRequestFacadeTest {
 		when(robotControlDispatchService.emergencyStop(any(EmergencyStopDispatchCommand.class)))
 			.thenReturn(RobotControlDispatchResult.success(5008L, new com.armi.project.controlpc.dto.ControlSubmitResult(
 				true,
-				"SUCCESS",
+				"ctrl-fake-id",
 				RobotControlDispatchService.SAFETY_STOP_TASK_STATUS,
-				RobotControlDispatchService.EMERGENCY_STOP_ERROR_CODE,
 				"accepted",
-				null,
-				null,
-				null,
-				null,
-				0,
-				0L,
-				null,
-				null,
-				null,
-				null
+				RobotControlDispatchService.EMERGENCY_STOP_ERROR_CODE
 			)));
 
 		EmergencyStopResponse response = facade.emergencyStop("TAB-05", createPrincipal("TAB-05"));

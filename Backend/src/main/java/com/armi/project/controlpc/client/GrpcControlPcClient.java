@@ -10,8 +10,8 @@ import com.armi.project.controlpc.config.ControlPcProperties;
 import com.armi.project.controlpc.dto.ControlHealthResult;
 import com.armi.project.controlpc.dto.ControlSubmitResult;
 import com.armi.project.controlpc.dto.ControlTaskCommand;
+import com.armi.project.controlpc.dto.ControlTaskType;
 import com.armi.project.controlpc.dto.EmergencyStopCommand;
-import com.armi.project.controlpc.dto.PointCommand;
 import com.armi.project.controlpc.grpc.ControlTaskServiceGrpc;
 import com.armi.project.controlpc.grpc.ControlTaskServiceGrpc.ControlTaskServiceBlockingStub;
 import com.armi.project.controlpc.grpc.HealthRequest;
@@ -73,9 +73,15 @@ public class GrpcControlPcClient implements ControlPcClient {
 	public ControlSubmitResult emergencyStop(EmergencyStopCommand command) {
 		try {
 			SubmitTaskRequest request = SubmitTaskRequest.newBuilder()
-				.setMissionId(nullToEmpty(command.missionId()))
-				.setTaskType(com.armi.project.controlpc.dto.ControlTaskType.EMERGENCY_STOP.name())
-				.setExecute(true)
+				.setControlRequestId(nullToEmpty(command.controlRequestId()))
+				.setMissionId(command.missionId() != null ? command.missionId() : 0L)
+				.setRequestId(command.requestId() != null ? command.requestId() : 0L)
+				.setSessionId(command.sessionId() != null ? command.sessionId() : 0L)
+				.setTabletId(nullToEmpty(command.tabletId()))
+				.setPatientId(command.patientId() != null ? command.patientId() : 0L)
+				.setBedStationId(command.bedStationId() != null ? command.bedStationId() : 0L)
+				.setRobotId(nullToEmpty(command.robotId()))
+				.setTaskType(ControlTaskType.STOP.name())
 				.build();
 			SubmitTaskResponse response = stubWithDeadline().submitTask(request);
 			return toControlSubmitResult(response);
@@ -101,10 +107,16 @@ public class GrpcControlPcClient implements ControlPcClient {
 
 	private SubmitTaskRequest toSubmitTaskRequest(ControlTaskCommand command) {
 		SubmitTaskRequest.Builder builder = SubmitTaskRequest.newBuilder()
-			.setMissionId(nullToEmpty(command.missionId()))
+			.setControlRequestId(nullToEmpty(command.controlRequestId()))
+			.setMissionId(command.missionId() != null ? command.missionId() : 0L)
+			.setRequestId(command.requestId() != null ? command.requestId() : 0L)
+			.setSessionId(command.sessionId() != null ? command.sessionId() : 0L)
+			.setTabletId(nullToEmpty(command.tabletId()))
+			.setPatientId(command.patientId() != null ? command.patientId() : 0L)
+			.setBedStationId(command.bedStationId() != null ? command.bedStationId() : 0L)
+			.setRobotId(nullToEmpty(command.robotId()))
 			.setTaskType(command.controlTaskType().name())
-			.setExecute(command.execute() != null && command.execute())
-			.setMaxRetries(command.maxRetries() != null ? command.maxRetries() : 0);
+			.setPlanOnly(command.planOnly() != null && command.planOnly());
 
 		if (StringUtils.hasText(command.targetItem())) {
 			builder.setTargetItem(command.targetItem());
@@ -125,6 +137,9 @@ public class GrpcControlPcClient implements ControlPcClient {
 		if (command.timeoutSec() != null) {
 			builder.setTimeoutSec(command.timeoutSec());
 		}
+		if (command.maxRetries() != null) {
+			builder.setMaxRetries(command.maxRetries());
+		}
 		if (StringUtils.hasText(command.planMode())) {
 			builder.setPlanMode(command.planMode());
 		}
@@ -132,28 +147,12 @@ public class GrpcControlPcClient implements ControlPcClient {
 	}
 
 	private ControlSubmitResult toControlSubmitResult(SubmitTaskResponse response) {
-		PointCommand selectedPosition = null;
-		if (response.hasSelectedPosition()) {
-			Point p = response.getSelectedPosition();
-			selectedPosition = new PointCommand(p.getX(), p.getY(), p.getZ());
-		}
-		String selectedLabel = emptyToNull(response.getSelectedLabel());
 		return new ControlSubmitResult(
-			response.getSuccess(),
-			emptyToNull(response.getResult()),
+			response.getAccepted(),
+			emptyToNull(response.getControlRequestId()),
 			emptyToNull(response.getTaskStatus()),
-			emptyToNull(response.getErrorCode()),
 			emptyToNull(response.getMessage()),
-			selectedLabel,
-			selectedLabel != null ? (double) response.getSelectedScore() : null,
-			selectedPosition,
-			emptyToNull(response.getSnapshotPath()),
-			response.getRetryCount(),
-			response.getExecutionTimeMs(),
-			emptyToNull(response.getSelectedGraspType()),
-			response.getSelectedGraspQuality() != 0f ? response.getSelectedGraspQuality() : null,
-			emptyToNull(response.getSelectedGraspSource()),
-			emptyToNull(response.getPlanMode())
+			emptyToNull(response.getErrorCode())
 		);
 	}
 
@@ -162,18 +161,8 @@ public class GrpcControlPcClient implements ControlPcClient {
 			false,
 			null,
 			null,
-			e.getStatus().getCode().name(),
 			"gRPC 호출 실패: " + e.getMessage(),
-			null,
-			null,
-			null,
-			null,
-			0,
-			0L,
-			null,
-			null,
-			null,
-			null
+			e.getStatus().getCode().name()
 		);
 	}
 

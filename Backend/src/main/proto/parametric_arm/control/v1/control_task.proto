@@ -19,59 +19,75 @@ message Point {
 }
 
 message SubmitTaskRequest {
-	string mission_id = 1;
-	string task_type = 2;
-	string target_item = 3;
-	string delivery_zone = 4;
-	Point delivery_position = 5;
-	bool delivery_z_is_surface = 6;
-	int32 timeout_sec = 7;
-	int32 max_retries = 8;
-	bool execute = 9;
-	string plan_mode = 10;
+	string control_request_id = 1;
+	int64 mission_id = 2;
+	int64 request_id = 3;
+	int64 session_id = 4;
+	string tablet_id = 5;
+	int64 patient_id = 6;
+	int64 bed_station_id = 7;
+	string robot_id = 8;
+	string task_type = 9;
+	string target_item = 10;
+	string delivery_zone = 11;
+	Point delivery_position = 12;
+	bool delivery_z_is_surface = 13;
+	int32 timeout_sec = 14;
+	int32 max_retries = 15;
+	bool plan_only = 16;
+	string plan_mode = 17;
 }
 
 message SubmitTaskResponse {
-	bool success = 1;
-	string result = 2;
+	bool accepted = 1;
+	string control_request_id = 2;
 	string task_status = 3;
-	string error_code = 4;
-	string message = 5;
-	string selected_label = 6;
-	float selected_score = 7;
-	Point selected_position = 8;
-	string snapshot_path = 9;
-	int32 retry_count = 10;
-	int64 execution_time_ms = 11;
-	string selected_grasp_type = 12;
-	float selected_grasp_quality = 13;
-	string selected_grasp_source = 14;
-	string plan_mode = 15;
+	string message = 4;
+	string error_code = 5;
 }
 
 message StreamTaskEventsRequest {
-	string mission_id = 1;
+	string control_request_id = 1;
+	string robot_id = 2;
+	int64 from_sequence_no = 3;
 }
 
 message TaskEvent {
-	int64 timestamp_unix_ms = 1;
-	string mission_id = 2;
-	string task_type = 3;
-	string task_status = 4;
-	string current_step = 5;
-	float progress_percent = 6;
-	string message = 7;
-	string error_code = 8;
-	string selected_label = 9;
-	float selected_score = 10;
-	Point selected_position = 11;
-	string snapshot_path = 12;
-	int32 retry_count = 13;
+	int64 sequence_no = 1;
+	string event_type = 2;
+	int64 timestamp_unix_ms = 3;
+	string control_request_id = 4;
+	int64 mission_id = 5;
+	string robot_id = 6;
+	string task_type = 7;
+	string task_status = 8;
+	string current_step = 9;
+	double progress_percent = 10;
+	string message = 11;
+	string error_code = 12;
+	string fail_reason = 13;
+	string result = 14;
+	int32 retry_count = 15;
+	int32 eta_seconds = 16;
+	int64 execution_time_ms = 17;
+	string selected_label = 18;
+	double selected_score = 19;
+	Point selected_position = 20;
+	string snapshot_path = 21;
+	string selected_grasp_type = 22;
+	float selected_grasp_quality = 23;
+	string selected_grasp_source = 24;
+	string plan_mode = 25;
 }
 
-message HealthRequest {}
+message HealthRequest {
+	string robot_id = 1;
+}
 
 message HealthResponse {
 	bool ready = 1;
 	string message = 2;
+	string robot_status = 3;
+	map<string, string> dependencies = 4;
+	int64 checked_at_unix_ms = 5;
 }

@@ -153,7 +153,7 @@ class RobotControlDispatchServiceTest {
 		assertThat(mission.getMissionStatus()).isEqualTo(MissionStatus.CANCELED);
 		assertThat(mission.getFailReason()).isEqualTo(RobotControlDispatchService.EMERGENCY_STOP_FAIL_REASON);
 		verify(controlPcClient).emergencyStop(commandCaptor.capture());
-		assertThat(commandCaptor.getValue().missionId()).isEqualTo("5008");
+		assertThat(commandCaptor.getValue().missionId()).isEqualTo(5008L);
 		verify(robotActionLogRepository).save(any(RobotActionLog.class));
 		ArgumentCaptor<UpdateRobotRuntimeStateCommand> runtimeCaptor =
 			ArgumentCaptor.forClass(UpdateRobotRuntimeStateCommand.class);
@@ -743,40 +743,20 @@ class RobotControlDispatchServiceTest {
 	private ControlSubmitResult success(String taskStatus, String errorCode) {
 		return new ControlSubmitResult(
 			true,
-			"SUCCESS",
+			"ctrl-fake-id",
 			taskStatus,
-			errorCode,
 			"accepted",
-			null,
-			null,
-			null,
-			null,
-			0,
-			0L,
-			null,
-			null,
-			null,
-			null
+			errorCode
 		);
 	}
 
 	private ControlSubmitResult failure(String errorCode, String message) {
 		return new ControlSubmitResult(
 			false,
-			null,
+			"ctrl-fake-id",
 			"FAILED",
-			errorCode,
 			message,
-			null,
-			null,
-			null,
-			null,
-			0,
-			0L,
-			null,
-			null,
-			null,
-			null
+			errorCode
 		);
 	}
 }
