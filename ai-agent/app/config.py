@@ -3,7 +3,6 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
-from pathlib import Path
 
 from app.clients.context_client import ContextClient, HttpContextClient, MockContextClient
 from app.clients.llm_client import LLMClient, get_llm_client
@@ -132,7 +131,10 @@ class Settings:
         default_factory=lambda: _env_float("WEB_SEARCH_CACHE_TTL_SECONDS", 60.0)
     )
     info_answer_polish_enabled: bool = field(
-        default_factory=lambda: _env_bool("INFO_ANSWER_POLISH_ENABLED", True)
+        default_factory=lambda: _env_bool("INFO_ANSWER_POLISH_ENABLED", False)
+    )
+    action_response_polish_enabled: bool = field(
+        default_factory=lambda: _env_bool("ACTION_RESPONSE_POLISH_ENABLED", False)
     )
     agent_session_memory_enabled: bool = field(
         default_factory=lambda: _env_bool(
@@ -252,71 +254,6 @@ def build_dependencies(settings: Settings | None = None) -> AgentDependencies:
             if settings.agent_session_memory_enabled
             else None
         ),
-    )
-
-
-def _build_web_search_client(settings: Settings) -> WebSearchClient:
-    provider = settings.web_search_provider.strip().lower()
-    if settings.use_mock_clients or provider == "mock":
-        return MockWebSearchClient()
-
-    selected = provider
-    if selected == "auto":
-        if settings.tavily_api_key or settings.web_search_api_key:
-            selected = "tavily"
-        elif settings.brave_search_api_key:
-            selected = "brave"
-        elif settings.google_search_api_key and settings.google_search_engine_id:
-            selected = "google"
-        else:
-            return MockWebSearchClient()
-
-    if selected == "tavily":
-        api_key = settings.tavily_api_key or settings.web_search_api_key
-        if not api_key:
-            return MockWebSearchClient()
-        client: WebSearchClient = TavilyWebSearchClient(
-            api_key=api_key,
-            timeout_seconds=settings.web_search_timeout_seconds,
-            max_results=settings.web_search_max_results,
-            search_depth=settings.web_search_depth,
-            country=settings.web_search_country,
-            topic=settings.web_search_topic,
-            time_range=settings.web_search_time_range,
-            include_domains=settings.web_search_include_domains,
-            news_include_domains=settings.web_search_news_include_domains,
-            exclude_domains=settings.web_search_exclude_domains,
-        )
-    elif selected == "brave":
-        api_key = settings.brave_search_api_key or settings.web_search_api_key
-        if not api_key:
-            return MockWebSearchClient()
-        client = BraveWebSearchClient(
-            api_key=api_key,
-            timeout_seconds=settings.web_search_timeout_seconds,
-            max_results=settings.web_search_max_results,
-            country=settings.brave_search_country,
-            search_lang=settings.web_search_language,
-        )
-    elif selected == "google":
-        api_key = settings.google_search_api_key or settings.web_search_api_key
-        if not api_key or not settings.google_search_engine_id:
-            return MockWebSearchClient()
-        client = GoogleCustomSearchClient(
-            api_key=api_key,
-            search_engine_id=settings.google_search_engine_id,
-            timeout_seconds=settings.web_search_timeout_seconds,
-            max_results=settings.web_search_max_results,
-            language_restrict=settings.google_language_restrict,
-        )
-    else:
-        return MockWebSearchClient()
-
-    if settings.web_search_cache_ttl_seconds <= 0:
-        return client
-    return CachingWebSearchClient(
-        client,
-        ttl_seconds=settings.web_search_cache_ttl_seconds,
     )
 
 

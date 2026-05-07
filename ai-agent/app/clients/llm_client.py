@@ -137,6 +137,15 @@ class MockLLMClient:
     ) -> dict[str, Any]:
         if schema_name == "router":
             return self._mock_router(messages)
+        if schema_name in {
+            "delivery_slots",
+            "info_slots",
+            "staff_message_slots",
+            "nurse_call_slots",
+            "system_control_slots",
+            "return_home_slots",
+        }:
+            return self._mock_slots(messages, schema_name)
         if schema_name == "reference_resolution":
             return self._mock_reference_resolution(messages)
         if schema_name == "reflection":
@@ -154,6 +163,61 @@ class MockLLMClient:
             "required_outcome": "추가 확인 요청",
             "constraints": ["Agent는 직접 실행하지 않는다."],
         }
+
+    @staticmethod
+    def _mock_slots(messages: list[dict[str, str]], schema_name: str) -> dict[str, Any]:
+        payload = MockLLMClient._message_payload(messages)
+        text = str(payload.get("normalizedText") or payload.get("normalized_text") or "")
+        utterance = str(payload.get("utterance") or text)
+        existing = payload.get("existingEntities") or payload.get("existing_entities") or {}
+        entities = dict(existing) if isinstance(existing, dict) else {}
+
+        if schema_name == "delivery_slots":
+            target = entities.get("target_object") or entities.get("targetObject")
+            target = target or MockLLMClient._extract_korean_target(text)
+            return {
+                "targetObject": target,
+                "targetLocationHint": None,
+                "handoverTargetLocation": None,
+                "replaceActiveRobotMission": False,
+                "missingFields": [] if target else ["targetObject"],
+            }
+        if schema_name == "info_slots":
+            info_kind = entities.get("info_kind") or entities.get("infoKind") or "GENERAL"
+            return {
+                "query": entities.get("query") or utterance,
+                "infoKind": info_kind,
+                "requiresWebSearch": info_kind not in {"CURRENT_TIME", "CURRENT_DATE"},
+                "missingFields": [],
+            }
+        if schema_name == "staff_message_slots":
+            return {
+                "message": entities.get("message") or entities.get("staffMessage") or utterance,
+                "messageType": entities.get("message_type") or "OTHER",
+                "bodyPart": entities.get("body_part"),
+                "targetRole": "NURSE",
+                "urgency": entities.get("urgency") or "NORMAL",
+                "missingFields": [],
+            }
+        if schema_name == "nurse_call_slots":
+            return {
+                "callReason": entities.get("call_reason") or utterance,
+                "urgency": entities.get("urgency") or "HIGH",
+                "missingFields": [],
+            }
+        if schema_name == "system_control_slots":
+            return {
+                "systemCommand": entities.get("system_command") or "EMERGENCY_STOP",
+                "urgency": "EMERGENCY",
+                "missingFields": [],
+            }
+        if schema_name == "return_home_slots":
+            return {
+                "systemCommand": entities.get("system_command") or "RETURN_HOME",
+                "urgency": entities.get("urgency") or "NORMAL",
+                "missingFields": [],
+            }
+        return {}
 
     async def complete_text(self, messages: list[dict[str, str]]) -> str:
         system_prompt = messages[0].get("content", "") if messages else ""

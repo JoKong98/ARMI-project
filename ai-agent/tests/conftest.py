@@ -12,7 +12,7 @@ os.environ["WEB_SEARCH_PROVIDER"] = "mock"
 os.environ["INFO_ANSWER_POLISH_ENABLED"] = "true"
 
 if sys.platform == "win32":
-    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+    asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
 
 
 class LocalResponse:

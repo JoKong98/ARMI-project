@@ -10,12 +10,6 @@ TAVILY_SEARCH_URL = "https://api.tavily.com/search"
 BRAVE_WEB_SEARCH_URL = "https://api.search.brave.com/res/v1/web/search"
 GOOGLE_CUSTOM_SEARCH_URL = "https://www.googleapis.com/customsearch/v1"
 
-import httpx
-
-TAVILY_SEARCH_URL = "https://api.tavily.com/search"
-BRAVE_WEB_SEARCH_URL = "https://api.search.brave.com/res/v1/web/search"
-GOOGLE_CUSTOM_SEARCH_URL = "https://www.googleapis.com/customsearch/v1"
-
 
 class WebSearchClient(Protocol):
     async def search(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -33,7 +27,6 @@ class MockWebSearchClient:
             answer = "요청하신 정보를 확인했어요. 현재는 Mock 검색 결과를 바탕으로 안내드려요."
         return {
             "success": True,
-            "provider": "mock",
             "provider": "mock",
             "query": query,
             "answer": answer,

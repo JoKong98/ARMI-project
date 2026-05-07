@@ -6,10 +6,40 @@ from app.schemas.enums import AgentStateStatus, Intent, NextAction, RuntimeTool,
 
 
 def route_after_router(state: dict[str, Any]) -> str:
+    if state.get("agent_state") == AgentStateStatus.POLICY_BLOCKED.value:
+        return "finalization"
+    if state.get("agent_state") in {
+        AgentStateStatus.FALLBACK.value,
+        AgentStateStatus.ERROR.value,
+    }:
+        return "reflection"
+    if state.get("pre_policy_guard_applied"):
+        return _route_after_planning_state(state)
+
+    required_tools = set(state.get("required_tools", []))
+    used_tools = set(state.get("used_tools", []))
+    if (
+        RuntimeTool.GET_RECENT_CONTEXT.value in required_tools
+        and RuntimeTool.GET_RECENT_CONTEXT.value not in used_tools
+    ):
+        return "get_recent_context"
+    return "slot_fill"
+
+
+def route_after_slot_fill(state: dict[str, Any]) -> str:
     return _route_after_planning_state(state)
 
 
 def route_after_reference_resolution(state: dict[str, Any]) -> str:
+    if state.get("agent_state") == AgentStateStatus.POLICY_BLOCKED.value:
+        return "finalization"
+    if state.get("agent_state") in {
+        AgentStateStatus.FALLBACK.value,
+        AgentStateStatus.ERROR.value,
+    }:
+        return "reflection"
+    if not state.get("slot_fill_completed"):
+        return "slot_fill"
     return _route_after_planning_state(state)
 
 
@@ -46,24 +76,23 @@ def route_after_object_policy(state: dict[str, Any]) -> str:
 
 
 def route_after_reflection(state: dict[str, Any]) -> str:
-    if state.get("loop_count", 0) >= 3 and state.get("next_action") != NextAction.FINAL.value:
+    next_action = state.get("next_action")
+    if next_action == NextAction.FALLBACK.value:
         return "fallback"
-    if state.get("next_action") == NextAction.FALLBACK.value:
-        return "fallback"
-    if state.get("next_action") == NextAction.FINAL.value:
+    if next_action == NextAction.FINAL.value:
         return "finalization"
-    if state.get("next_action") == NextAction.GET_RECENT_CONTEXT.value:
+    if next_action == NextAction.GET_RECENT_CONTEXT.value:
         return "get_recent_context"
-    if state.get("next_action") == NextAction.GET_OBJECT_POLICY.value:
+    if next_action == NextAction.GET_OBJECT_POLICY.value:
         return "fetch_object_policy"
-    if state.get("next_action") == NextAction.WEB_SEARCH.value:
+    if next_action == NextAction.WEB_SEARCH.value:
         return "internal_tool_execution"
-    if state.get("next_action") == NextAction.BUILD_PAYLOAD.value:
+    if next_action == NextAction.BUILD_PAYLOAD.value:
         return "payload_build"
-    if state.get("next_action") == NextAction.GENERATE_ANSWER.value:
+    if next_action == NextAction.GENERATE_ANSWER.value:
         return "final_answer"
-    if state.get("continue_loop") and state.get("loop_count", 0) < 3:
-        return "action_selection"
+    if state.get("continue_loop"):
+        return "fallback"
     return "finalization"
 
 
