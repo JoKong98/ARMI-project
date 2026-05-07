@@ -24,6 +24,7 @@ class ArmiConversationSheet extends StatefulWidget {
     super.key,
     required this.controller,
     required this.messages,
+    required this.messageCount,
     required this.canCancelMission,
     required this.isCancelingMission,
     required this.onClose,
@@ -34,11 +35,20 @@ class ArmiConversationSheet extends StatefulWidget {
     required this.inputFocusNode,
     required this.onSubmitDirectInput,
     required this.collapseRequestId,
+    required this.expandRequestId,
   });
 
   /// 패널 외부에서 collapse를 요청하는 단조 증가 카운터.
   /// didUpdateWidget이 변화를 감지해 _collapseSheet()를 호출한다.
   final int collapseRequestId;
+
+  /// 패널 외부에서 expand를 요청하는 단조 증가 카운터.
+  /// AI 응답이 도착하면 증가시켜 시트를 자동으로 펼친다.
+  final int expandRequestId;
+
+  /// 메시지 목록의 논리적 변경 횟수. 동일한 List 객체를 재사용하므로
+  /// length 비교 대신 이 값을 비교해 스크롤을 트리거한다.
+  final int messageCount;
 
   // API 호환을 위해 유지하되 패널 높이 제어에는 사용하지 않는다.
   final DraggableScrollableController controller;
@@ -82,9 +92,15 @@ class _ArmiConversationSheetState extends State<ArmiConversationSheet> {
   void didUpdateWidget(covariant ArmiConversationSheet oldWidget) {
     super.didUpdateWidget(oldWidget);
 
-    if (widget.messages.length != oldWidget.messages.length) {
+    if (widget.messageCount != oldWidget.messageCount) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _scrollToLatest(force: true);
+      });
+    }
+
+    if (widget.expandRequestId != oldWidget.expandRequestId) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_expandSheet());
       });
     }
 

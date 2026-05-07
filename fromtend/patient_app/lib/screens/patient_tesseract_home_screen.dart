@@ -174,6 +174,8 @@ class _PatientTesseractHomeScreenState
   _ConversationPanelState _conversationPanelState =
       _ConversationPanelState.collapsed;
   int _conversationCollapseRequestId = 0;
+  int _conversationExpandRequestId = 0;
+  int _conversationMessageCount = 0;
   Timer? _conversationVoiceRestartTimer;
   bool _isConversationVoiceLoopActive = false;
   bool _shouldKeepListeningInConversation = false;
@@ -531,7 +533,9 @@ class _PatientTesseractHomeScreenState
 
     for (final message in incoming) {
       final hasDuplicate = merged.any((existing) {
-        if (existing.id == message.id) {
+        // id + isUser 둘 다 같아야 동일 메시지로 판단한다.
+        // chatMessageId를 USER/AI가 공유하는 경우 id만 비교하면 오dedupe된다.
+        if (existing.id == message.id && existing.isUser == message.isUser) {
           return true;
         }
 
@@ -550,6 +554,13 @@ class _PatientTesseractHomeScreenState
     _conversationMessages
       ..clear()
       ..addAll(merged);
+    _conversationMessageCount = _conversationMessages.length;
+
+    final userCount = _conversationMessages.where((m) => m.isUser).length;
+    final aiCount = _conversationMessages.where((m) => !m.isUser).length;
+    debugPrint(
+      '[CONVERSATION MERGE] userCount=$userCount aiCount=$aiCount total=${_conversationMessages.length}',
+    );
   }
 
   Future<void> _loadSessionMessagesIfNeeded({bool force = false}) async {
@@ -571,10 +582,13 @@ class _PatientTesseractHomeScreenState
 
     try {
       final sessionMessages = await _repository.fetchSessionMessages(sessionId);
+      debugPrint('[SESSION MESSAGES] raw=${sessionMessages.chatMessages.length} messages for session=$sessionId');
+
       final mapped = sessionMessages.chatMessages
           .map(
             (message) => ArmiConversationMessage(
-              id: 'server-${message.chatMessageId}',
+              // speaker를 포함해 USER/AI가 같은 chatMessageId를 가져도 충돌하지 않는다.
+              id: 'server-${message.chatMessageId}_${message.speaker.toLowerCase()}',
               text: message.text,
               isUser: message.speaker.toUpperCase() == 'USER',
               createdAt: _parseConversationCreatedAt(message.createdAt),
@@ -588,9 +602,12 @@ class _PatientTesseractHomeScreenState
           )
           .toList();
 
+      debugPrint('[SESSION MESSAGES] mapped=${mapped.length} after filter, total before merge=${_conversationMessages.length}');
+
       if (!mounted) {
         _mergeConversationMessages(mapped);
         _loadedConversationSessionId = sessionId;
+        debugPrint('[SESSION MESSAGES] merged (unmounted), total=${_conversationMessages.length}');
         return;
       }
 
@@ -598,6 +615,7 @@ class _PatientTesseractHomeScreenState
         _mergeConversationMessages(mapped);
         _loadedConversationSessionId = sessionId;
       });
+      debugPrint('[SESSION MESSAGES] merged (setState), total=${_conversationMessages.length}');
     } catch (error) {
       debugPrint('[SESSION MESSAGES] load failed: $error');
     } finally {
@@ -914,6 +932,7 @@ class _PatientTesseractHomeScreenState
   void _appendConversationMessage({
     required bool isUser,
     required String text,
+    String? id,
   }) {
     final trimmed = text.trim();
     if (trimmed.isEmpty) {
@@ -929,15 +948,50 @@ class _PatientTesseractHomeScreenState
 
     _mergeConversationMessages([
       ArmiConversationMessage(
-        id: DateTime.now().microsecondsSinceEpoch.toString(),
+        id: id ?? DateTime.now().microsecondsSinceEpoch.toString(),
         text: trimmed,
         isUser: isUser,
         createdAt: DateTime.now(),
       ),
     ]);
 
+    // AI 응답이 도착하면 대화 시트를 자동으로 펼쳐 메시지가 보이도록 한다.
+    if (!isUser) {
+      _conversationExpandRequestId++;
+    }
+
     if (mounted) {
       setState(() {});
+    }
+  }
+
+  /// requestStatus COMPLETED 후 session messages가 아직 비어 있을 경우를 위한 fallback.
+  /// latestUserText / latestResponseText 를 대화창에 직접 추가한다.
+  void _appendLatestMessageFallbackFromStatus(dynamic status) {
+    try {
+      final userText = (status.latestUserText as String?)?.trim() ?? '';
+      final aiText = (status.latestResponseText as String?)?.trim();
+      // requestId가 있으면 고정 id 사용 → 같은 요청의 fallback이 두 번 불려도 dedupe된다.
+      final requestId = status.requestId as int?;
+
+      debugPrint('[SESSION MESSAGES] fallback userText="$userText" aiText="$aiText" requestId=$requestId');
+
+      if (userText.isNotEmpty) {
+        _appendConversationMessage(
+          isUser: true,
+          text: userText,
+          id: requestId != null ? 'request_${requestId}_user' : null,
+        );
+      }
+      if (aiText != null && aiText.isNotEmpty && !_isSystemStatusText(aiText)) {
+        _appendConversationMessage(
+          isUser: false,
+          text: aiText,
+          id: requestId != null ? 'request_${requestId}_ai' : null,
+        );
+      }
+    } catch (error) {
+      debugPrint('[SESSION MESSAGES] fallback error: $error');
     }
   }
 
@@ -1482,6 +1536,13 @@ class _PatientTesseractHomeScreenState
           _clearActiveMission();
         }
         debugPrint('[UI FLOW] completed status confirmed');
+
+        // latestUserText/latestResponseText를 fallback으로 먼저 표시
+        _appendLatestMessageFallbackFromStatus(status);
+
+        // 서버 session messages로 정합성 보정
+        await _loadSessionMessagesIfNeeded(force: true);
+
         await _switchState(
           avatarState: ArmiAvatarState.idle,
           title: '대화할 준비가 됐어요.',
@@ -1608,6 +1669,15 @@ class _PatientTesseractHomeScreenState
           userMessage: unavailableMessage,
         );
         await _speakThenRestartConversationListening(unavailableMessage);
+        return;
+      }
+
+      // 이전 요청이 처리 중인 경우(409) — 취소 없이 안내만
+      if (error is ArmiApiException && error.statusCode == 409) {
+        debugPrint('[UI FLOW] 409 conflict, previous request still active');
+        const conflictMessage = '이전 요청을 처리하고 있어요. 잠시만 기다려 주세요.';
+        _appendConversationMessage(isUser: false, text: conflictMessage);
+        await _speakThenRestartConversationListening(conflictMessage);
         return;
       }
 
@@ -2597,6 +2667,7 @@ class _PatientTesseractHomeScreenState
                           child: ArmiConversationSheet(
                             controller: _conversationSheetController,
                             messages: _conversationMessages,
+                            messageCount: _conversationMessageCount,
                             canCancelMission: _canCancelActiveMission,
                             isCancelingMission: _isCancelingMission,
                             onClose: () {
@@ -2612,6 +2683,7 @@ class _PatientTesseractHomeScreenState
                                 : null,
                             onExtentChanged: _onConversationSheetDragChanged,
                             collapseRequestId: _conversationCollapseRequestId,
+                            expandRequestId: _conversationExpandRequestId,
                             showDirectInputComposer: showDirectInputComposer,
                             inputController: _textController,
                             inputFocusNode: _textFocusNode,

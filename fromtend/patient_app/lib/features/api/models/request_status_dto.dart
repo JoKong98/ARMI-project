@@ -34,13 +34,19 @@ class RequestStatusResDto {
   final String updatedAt;
 
   factory RequestStatusResDto.fromJson(Map<String, dynamic> json) {
+    // 서버는 latestMessage: { userText, aiResponseText } 중첩 구조로 반환한다.
+    // flat 필드(latestUserText, latestResponseText)는 fallback으로만 사용.
+    final nested = json['latestMessage'] as Map<String, dynamic>?;
+
     return RequestStatusResDto(
       requestId: json['requestId'] as int? ?? 0,
       sessionId: json['sessionId'] as int? ?? 0,
       patientId: json['patientId'] as int? ?? 0,
       requestStatus: json['requestStatus'] as String? ?? '',
-      latestUserText: json['latestUserText'] as String? ?? '',
-      latestResponseText: json['latestResponseText'] as String?,
+      latestUserText: nested?['userText'] as String? ??
+          json['latestUserText'] as String? ?? '',
+      latestResponseText: nested?['aiResponseText'] as String? ??
+          json['latestResponseText'] as String?,
       derivedMissions: (json['derivedMissions'] as List<dynamic>? ?? const [])
           .map((item) => DerivedMissionDto.fromJson(item as Map<String, dynamic>))
           .toList(),
