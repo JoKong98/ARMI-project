@@ -82,6 +82,27 @@ Health check:
 curl http://localhost:8000/health
 ```
 
+## 5. 테스트 방법
+
+```bash
+cd /c/Users/SSAFY/Desktop/pjt3/S14P31A208/ai-agent
+source .venv/Scripts/activate
+
+python -m pytest -p no:cacheprovider
+python -m ruff check .
+```
+
+## Internal API token split
+
+Use separate tokens per direction:
+
+- `SPRING_TO_AGENT_TOKEN`: Spring -> Agent request verification token.
+- `AGENT_TO_SPRING_TOKEN`: Agent -> Spring Runtime Tool request token.
+- `INTERNAL_API_TOKEN_HEADER`: shared internal token header name. Default: `X-Internal-Token`.
+
+Legacy `SPRING_API_KEY` and `SPRING_API_KEY_HEADER` are not used by the internal API token split.
+
+현재 테스트는 Mock client 기반으로 외부 API 없이 통과해야 합니다.
 
 ## 주요 환경 변수
 

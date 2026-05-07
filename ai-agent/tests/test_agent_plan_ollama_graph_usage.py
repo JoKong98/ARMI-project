@@ -33,16 +33,14 @@ def test_agent_plan_route_uses_selected_ollama_client(
     ) -> dict[str, Any]:
         del messages
         calls.append((type(self), schema_name or ""))
-        if schema_name == "problem_definition":
+        if schema_name == "router":
             return {
-                "problem_type": "SMALL_TALK",
-                "problem_definition": "환자가 인사를 건넸다.",
-                "task_type": "SMALL_TALK",
+                "problemDefinition": "환자가 인사를 건넸다.",
+                "taskType": "SMALL_TALK",
                 "intent": "SMALL_TALK",
-                "intent_confidence": 0.91,
-                "entities": {},
-                "required_outcome": "자연어 응답 생성",
-                "constraints": ["Agent는 직접 실행하지 않는다."],
+                "intentConfidence": 0.91,
+                "needsContext": False,
+                "reason": "small talk",
             }
         if schema_name == "planning":
             return {"plan": ["answer generation"]}
@@ -74,7 +72,7 @@ def test_agent_plan_route_uses_selected_ollama_client(
     assert data["agentState"] == "SUCCESS"
     assert data["responseText"] == "네, 말씀해주세요."
     assert (client_cls, "router") in calls
-    assert (client_cls, "problem_definition") in calls
+    assert (client_cls, "problem_definition") not in calls
     assert (client_cls, "planning") not in calls
     assert (client_cls, "action_selection") not in calls
     assert (client_cls, "complete_text") in calls
@@ -93,17 +91,17 @@ def test_payload_build_does_not_use_payload_builder_llm(
     ) -> dict[str, Any]:
         del self, messages
         calls.append(schema_name or "")
-        if schema_name == "problem_definition":
+        if schema_name == "router":
             return {
-                "problem_type": "ROBOT_ACTION",
-                "problem_definition": "환자가 휴대폰 전달을 요청했다.",
-                "task_type": "ROBOT_ACTION",
+                "problemDefinition": "환자가 휴대폰 전달을 요청했다.",
+                "taskType": "ROBOT_ACTION",
                 "intent": "DELIVER_OBJECT",
-                "intent_confidence": 0.93,
-                "entities": {"target_object": "휴대폰"},
-                "required_outcome": "Spring actionPlan/payload 생성",
-                "constraints": ["Agent는 직접 실행하지 않는다."],
+                "intentConfidence": 0.93,
+                "needsContext": False,
+                "reason": "delivery request",
             }
+        if schema_name == "delivery_slots":
+            return {"targetObject": "휴대폰", "missingFields": []}
         if schema_name == "planning":
             return {"plan": ["payload build"]}
         if schema_name == "action_selection":
@@ -168,16 +166,14 @@ def test_final_answer_sanitizes_llm_completion_claims(
         schema_name: str | None = None,
     ) -> dict[str, Any]:
         del self, messages
-        if schema_name == "problem_definition":
+        if schema_name == "router":
             return {
-                "problem_type": "SMALL_TALK",
-                "problem_definition": "환자가 인사를 건넸다.",
-                "task_type": "SMALL_TALK",
+                "problemDefinition": "환자가 인사를 건넸다.",
+                "taskType": "SMALL_TALK",
                 "intent": "SMALL_TALK",
-                "intent_confidence": 0.91,
-                "entities": {},
-                "required_outcome": "자연어 응답 생성",
-                "constraints": ["Agent는 직접 실행하지 않는다."],
+                "intentConfidence": 0.91,
+                "needsContext": False,
+                "reason": "small talk",
             }
         if schema_name == "planning":
             return {"plan": ["answer generation"]}
@@ -218,16 +214,14 @@ def test_final_answer_unwraps_nested_response_text_json(
         schema_name: str | None = None,
     ) -> dict[str, Any]:
         del self, messages
-        if schema_name == "problem_definition":
+        if schema_name == "router":
             return {
-                "problem_type": "SMALL_TALK",
-                "problem_definition": "환자가 대화를 요청했다.",
-                "task_type": "SMALL_TALK",
+                "problemDefinition": "환자가 대화를 요청했다.",
+                "taskType": "SMALL_TALK",
                 "intent": "SMALL_TALK",
-                "intent_confidence": 0.95,
-                "entities": {},
-                "required_outcome": "자연어 응답 생성",
-                "constraints": ["Agent는 직접 실행하지 않는다."],
+                "intentConfidence": 0.95,
+                "needsContext": False,
+                "reason": "small talk",
             }
         if schema_name == "planning":
             return {"plan": ["answer generation"]}

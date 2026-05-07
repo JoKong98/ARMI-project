@@ -64,6 +64,7 @@ class AgentState(TypedDict, total=False):
     error_code: str | None
     error_message: str | None
     loop_trace: list[str]
+    llm_trace: list[dict[str, Any]]
     started_at: str
     elapsed_ms: int
     final_reason: str | None
@@ -100,6 +101,7 @@ class AgentState(TypedDict, total=False):
     post_processed_response_text: str | None
     detected_intent: str | None
     context_required: bool
+    slot_fill_completed: bool
     _started_monotonic: float
 
 
@@ -164,6 +166,7 @@ def initial_agent_state(request: AgentPlanRequest) -> AgentState:
         error_code=None,
         error_message=None,
         loop_trace=[],
+        llm_trace=[],
         started_at=datetime.now(UTC).isoformat(),
         elapsed_ms=0,
         final_reason=None,
@@ -200,6 +203,7 @@ def initial_agent_state(request: AgentPlanRequest) -> AgentState:
         post_processed_response_text=None,
         detected_intent=None,
         context_required=True,
+        slot_fill_completed=False,
         _started_monotonic=time.perf_counter(),
     )
 
