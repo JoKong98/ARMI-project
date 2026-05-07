@@ -120,6 +120,15 @@ Domain Status
 | `INQUIRY_SAVED` | `type`, `patientInquiryId`, `inquiryStatus`, `message` |
 | `ERROR` | `type`, `code`, `message` |
 
+### Session Channel Payloads
+
+새로 추가된 세션 채널(`/topic/tablets/{tabletId}/sessions/{sessionId}`) 주요 flat payload 기준:
+
+| Event Type | 주요 필드 | 비고 |
+| --- | --- | --- |
+| `CHAT_MESSAGE_CREATED` | `type`, `sessionId`, `chatMessageId`, `speaker`, `text`, `intent`, `missionId`, `createdAt` | 특정 세션에 대한 채팅 메시지 append용 |
+| `CONFIRMATION_REQUIRED` | `type`, `sessionId`, `message` (객체), `intent`, `missionStatus`, `requiresConfirmation`, `createdAt` | 대화 중 재질문/확인 필요 시 발행 |
+
 현재 구현된 의미 분리:
 
 - `CHAT_MESSAGE_CREATED`: 채팅 목록 append용. USER/AI 메시지를 `speaker`, `text`로 전달한다.

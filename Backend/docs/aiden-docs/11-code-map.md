@@ -122,7 +122,7 @@ src/main/java/com/armi/project
 현재 WebSocket security 추가 구현:
 
 - `common.security.websocket.JwtChannelInterceptor`: STOMP CONNECT tablet token 검증
-- `common.security.websocket.TabletSubscriptionChannelInterceptor`: `/topic/tablets/{tabletId}` SUBSCRIBE 권한 검증. 인증 tabletId와 destination tabletId를 비교
+- `common.security.websocket.TabletSubscriptionChannelInterceptor`: `/topic/tablets/{tabletId}` 및 `/topic/tablets/{tabletId}/sessions/{sessionId}` SUBSCRIBE 권한 검증. 인증 tabletId와 destination tabletId를 비교
 - `common.websocket.config.WebSocketConfig`: inbound channel에 두 interceptor를 등록
 
 ### `common.runtime`
@@ -168,7 +168,7 @@ src/main/java/com/armi/project
 | 파일 | 역할 |
 | --- | --- |
 | `config/WebSocketConfig` | STOMP endpoint `/ws`, broker prefix `/topic`, application prefix `/app` 설정. inbound channel에 `JwtChannelInterceptor` 등록 |
-| `destination/WebSocketDestinations` | `/topic/tablets/{tabletId}`, `/topic/missions/{missionId}`, staff topic destination 생성 규칙 |
+| `destination/WebSocketDestinations` | `/topic/tablets/{tabletId}`, `/topic/tablets/{tabletId}/sessions/{sessionId}`, `/topic/missions/{missionId}`, staff topic destination 생성 규칙 |
 | `dto/WebSocketEvent` | `eventId`, `eventType`, `occurredAt`, `payload`를 담는 공통 WebSocket envelope DTO |
 | `dto/payload/*` | 태블릿, 미션 채널, 간호사 호출, 의료진 문의 이벤트 payload DTO |
 | `dto/payload/MissionProgressEventPayload` | `/topic/missions/{missionId}` 진행 이벤트 payload |
@@ -179,7 +179,7 @@ src/main/java/com/armi/project
 | `enums/WebSocketEventType` | FE 분기용 WebSocket event type enum. `MISSION_PROGRESS`, `MISSION_COMPLETED`, `MISSION_FAILED`, `SAFETY_STOP`, `MISSION_CANCELED` 포함 |
 | `publisher/WebSocketPayloadFlattener` | 내부 `WebSocketEvent` envelope의 `eventType + payload`를 외부 WebSocket flat payload로 변환하는 책임 클래스 |
 | `publisher/WebSocketEventPublisher` | `SimpMessagingTemplate` 기반 공통 WebSocket publisher. 내부에서는 `WebSocketEvent` envelope를 유지하고, 실제 `convertAndSend(...)` 직전에 flat payload로 변환해 발행한다. 발행 실패 시 boolean false 반환 |
-| `publisher/TabletWebSocketPublisher` | `/topic/tablets/{tabletId}` 채널 전용 WebSocket event publisher. `REQUEST_RECEIVED`, `AI_RESPONSE`, `CHAT_MESSAGE_CREATED`, `MISSION_CREATED`, `MISSION_CANCELED`, `ERROR` 발행 지원 |
+| `publisher/TabletWebSocketPublisher` | `/topic/tablets/{tabletId}` 및 세션 채널 전용 WebSocket event publisher. `REQUEST_RECEIVED`, `AI_RESPONSE`, `CHAT_MESSAGE_CREATED`, `CONFIRMATION_REQUIRED`, `MISSION_CREATED`, `MISSION_CANCELED`, `ERROR` 발행 지원 |
 | `publisher/MissionWebSocketPublisher` | `/topic/missions/{missionId}` 채널 전용 WebSocket event publisher. `MISSION_PROGRESS`, `MISSION_COMPLETED`, `MISSION_FAILED`, `SAFETY_STOP`, `MISSION_CANCELED` 발행 지원 |
 | `publisher/SimpWebSocketEventPublisher` | 기존 이름 호출 호환용 subclass. Spring bean으로 등록하지 않음 |
 
