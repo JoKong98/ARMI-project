@@ -58,9 +58,14 @@ class Settings:
     llm_provider: str = field(default_factory=lambda: os.getenv("LLM_PROVIDER", "mock"))
     llm_api_key: str | None = field(default_factory=lambda: os.getenv("LLM_API_KEY"))
     spring_base_url: str | None = field(default_factory=lambda: os.getenv("SPRING_BASE_URL"))
-    spring_api_key: str | None = field(default_factory=lambda: os.getenv("SPRING_API_KEY"))
-    spring_api_key_header: str = field(
-        default_factory=lambda: os.getenv("SPRING_API_KEY_HEADER", "X-Internal-Token")
+    spring_to_agent_token: str | None = field(
+        default_factory=lambda: _env_value("SPRING_TO_AGENT_TOKEN")
+    )
+    agent_to_spring_token: str | None = field(
+        default_factory=lambda: _env_value("AGENT_TO_SPRING_TOKEN")
+    )
+    internal_api_token_header: str = field(
+        default_factory=lambda: _env_value("INTERNAL_API_TOKEN_HEADER") or "X-Internal-Token"
     )
     use_mock_clients: bool = field(default_factory=lambda: _env_bool("USE_MOCK_CLIENTS", False))
     spring_tool_timeout_seconds: float = field(
@@ -121,7 +126,10 @@ class Settings:
         default_factory=lambda: _env_float("WEB_SEARCH_CACHE_TTL_SECONDS", 60.0)
     )
     info_answer_polish_enabled: bool = field(
-        default_factory=lambda: _env_bool("INFO_ANSWER_POLISH_ENABLED", True)
+        default_factory=lambda: _env_bool("INFO_ANSWER_POLISH_ENABLED", False)
+    )
+    action_response_polish_enabled: bool = field(
+        default_factory=lambda: _env_bool("ACTION_RESPONSE_POLISH_ENABLED", False)
     )
     agent_session_memory_enabled: bool = field(
         default_factory=lambda: _env_bool(
@@ -145,7 +153,7 @@ class Settings:
         default_factory=lambda: _env_float("RESPONSE_MODEL_TIMEOUT_SECONDS", 2.5)
     )
     info_model_timeout_seconds: float = field(
-        default_factory=lambda: _env_float("INFO_MODEL_TIMEOUT_SECONDS", 2.5)
+        default_factory=lambda: _env_float("INFO_MODEL_TIMEOUT_SECONDS", 30.0)
     )
     reference_model_timeout_seconds: float = field(
         default_factory=lambda: _env_float("REFERENCE_MODEL_TIMEOUT_SECONDS", 5.0)
@@ -213,14 +221,14 @@ def build_dependencies(settings: Settings | None = None) -> AgentDependencies:
     else:
         context_client = HttpContextClient(
             spring_base_url=settings.spring_base_url,
-            api_key=settings.spring_api_key,
-            api_key_header=settings.spring_api_key_header,
+            api_key=settings.agent_to_spring_token,
+            api_key_header=settings.internal_api_token_header,
             timeout_seconds=settings.spring_tool_timeout_seconds,
         )
         object_policy_client = HttpObjectPolicyClient(
             spring_base_url=settings.spring_base_url,
-            api_key=settings.spring_api_key,
-            api_key_header=settings.spring_api_key_header,
+            api_key=settings.agent_to_spring_token,
+            api_key_header=settings.internal_api_token_header,
             timeout_seconds=settings.spring_tool_timeout_seconds,
         )
 
@@ -303,10 +311,7 @@ def _build_web_search_client(settings: Settings) -> WebSearchClient:
 
     if settings.web_search_cache_ttl_seconds <= 0:
         return client
-    return CachingWebSearchClient(
-        client,
-        ttl_seconds=settings.web_search_cache_ttl_seconds,
-    )
+    return CachingWebSearchClient(client, ttl_seconds=settings.web_search_cache_ttl_seconds)
 
 
 def _env_bool(name: str, default: bool) -> bool:
@@ -314,6 +319,13 @@ def _env_bool(name: str, default: bool) -> bool:
     if raw_value is None:
         return default
     return raw_value.lower() in {"1", "true", "yes", "on"}
+
+
+def _env_value(name: str) -> str | None:
+    raw_value = os.getenv(name)
+    if raw_value is not None and raw_value.strip():
+        return raw_value
+    return None
 
 
 def _env_float(name: str, default: float) -> float:
