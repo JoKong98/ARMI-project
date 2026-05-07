@@ -13,10 +13,13 @@ public record NurseCallEvent(
 	Long requestId,
 	Long sessionId,
 	Long patientId,
+	Long bedStationId,
+	String roomCode,
 	NurseCallStatus nurseCallStatus,
 	NurseCallPriority priority,
 	OffsetDateTime createdAt,
 	OffsetDateTime resolvedAt,
+	Long resolvedBy,
 	boolean cancelEnabled,
 	String message
 ) {
