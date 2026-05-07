@@ -337,6 +337,91 @@ def test_delivery_responses_reflect_target_object() -> None:
     assert phone != water
 
 
+def test_symptom_report_routes_to_staff_message_without_web_search() -> None:
+    state = _invoke_state(
+        "지금 허리가 좀 아파 불편하고 뻐근하게 아픈 것 같아",
+        reasoning_client=MockLLMClient(),
+        web_search_client=StaticSearchClient(
+            {"success": False, "provider": "unused", "query": "", "answer": None, "results": [], "error": "unused"}
+        ),
+    )
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert data["taskType"] == "STAFF_MESSAGE"
+    assert data["intent"] == "SAVE_STAFF_MESSAGE"
+    assert "WEB_SEARCH" not in data["loopMeta"]["usedTools"]
+    assert data["payload"]["staffPayload"] is not None
+    assert data["payload"]["staffPayload"]["bodyPart"] == "허리"
+    assert data["payload"]["staffPayload"]["messageType"] in {"DISCOMFORT_REPORT", "SYMPTOM_REPORT"}
+
+
+def test_severe_abdominal_pain_routes_with_high_urgency() -> None:
+    state = _invoke_state(
+        "배가 너무 아파",
+        reasoning_client=MockLLMClient(),
+        web_search_client=StaticSearchClient(
+            {"success": False, "provider": "unused", "query": "", "answer": None, "results": [], "error": "unused"}
+        ),
+    )
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert data["intent"] in {"CALL_NURSE", "SAVE_STAFF_MESSAGE"}
+    if data["intent"] == "CALL_NURSE":
+        assert data["payload"]["nurseCallPayload"]["urgency"] in {"HIGH", "EMERGENCY"}
+    else:
+        assert data["payload"]["staffPayload"]["urgency"] in {"HIGH", "EMERGENCY"}
+
+
+def test_dizzy_and_upset_stomach_routes_to_staff_message() -> None:
+    state = _invoke_state(
+        "어지럽고 속이 안 좋아",
+        reasoning_client=MockLLMClient(),
+        web_search_client=StaticSearchClient(
+            {"success": False, "provider": "unused", "query": "", "answer": None, "results": [], "error": "unused"}
+        ),
+    )
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert data["taskType"] == "STAFF_MESSAGE"
+    assert data["intent"] == "SAVE_STAFF_MESSAGE"
+    assert "WEB_SEARCH" not in data["loopMeta"]["usedTools"]
+
+
+def test_medical_question_request_to_doctor_routes_to_staff_message() -> None:
+    state = _invoke_state(
+        "의사선생님께 허리 아픈 거 물어봐줘",
+        reasoning_client=MockLLMClient(),
+        web_search_client=StaticSearchClient(
+            {"success": False, "provider": "unused", "query": "", "answer": None, "results": [], "error": "unused"}
+        ),
+    )
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert data["taskType"] == "STAFF_MESSAGE"
+    assert data["intent"] == "SAVE_STAFF_MESSAGE"
+    assert data["payload"]["staffPayload"]["targetRole"] == "DOCTOR"
+
+
+def test_symptom_cause_question_can_remain_info_request() -> None:
+    state = _invoke_state(
+        "허리 통증 원인이 뭐야?",
+        reasoning_client=MockLLMClient(),
+        web_search_client=StaticSearchClient(
+            {
+                "success": True,
+                "provider": "test",
+                "query": "허리 통증 원인이 뭐야?",
+                "answer": "허리 통증은 자세 문제나 근육 긴장 등 여러 원인이 있을 수 있습니다.",
+                "results": [{"title": "허리 통증 원인", "snippet": "허리 통증은 자세 문제나 근육 긴장 등 여러 원인이 있을 수 있습니다."}],
+                "error": None,
+            }
+        ),
+    )
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert data["intent"] == "INFO_REQUEST"
+
+
 def _invoke_state(
     utterance: str,
     *,

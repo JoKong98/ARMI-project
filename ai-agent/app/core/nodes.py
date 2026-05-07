@@ -81,6 +81,9 @@ from app.validators.object_policy_validator import get_policy_data, validate_obj
 from app.validators.policy_guard import extract_direct_dangerous_object, is_direct_medical_request
 from app.validators.route_guard import (
     extract_finance_symbol,
+    infer_body_part,
+    infer_symptom_message_type,
+    infer_symptom_urgency,
     extract_staff_target_role,
     extract_target_object,
     has_context_reference,
@@ -90,6 +93,7 @@ from app.validators.route_guard import (
     is_finance_quote_request,
     is_info_request_text,
     is_service_complaint_text,
+    is_symptom_report_text,
     is_object_delivery_text,
     is_small_talk_text,
     needs_recent_context,
@@ -1073,7 +1077,22 @@ class GraphNodes:
                 **normalized_entities,
                 "message": state.get("utterance", ""),
                 "target_role": extract_staff_target_role(state.get("utterance", "")),
-                "message_type": normalized_entities.get("message_type") or "PATIENT_QUESTION",
+                "message_type": (
+                    normalized_entities.get("message_type")
+                    or (
+                        infer_symptom_message_type(state.get("utterance", ""))
+                        if is_symptom_report_text(state.get("utterance", ""))
+                        else "PATIENT_QUESTION"
+                    )
+                ),
+                "body_part": normalized_entities.get("body_part")
+                or infer_body_part(state.get("utterance", "")),
+                "urgency": normalized_entities.get("urgency")
+                or (
+                    infer_symptom_urgency(state.get("utterance", ""))
+                    if is_symptom_report_text(state.get("utterance", ""))
+                    else "NORMAL"
+                ),
             }
             required_tools = self._required_tools_for_router_result(
                 state,
@@ -1084,7 +1103,7 @@ class GraphNodes:
             )
             problem_definition = "환자가 의료진에게 전달하거나 확인받고 싶은 내용을 요청했다."
             required_outcome = self._required_outcome_for_slot(intent, task_type)
-            urgency = "HIGH" if any(token in str(state.get("utterance") or "") for token in ("아파", "통증", "수술", "퇴원")) else "NORMAL"
+            urgency = str(normalized_entities.get("urgency") or "NORMAL")
         elif (
             intent == Intent.SMALL_TALK.value
             and task_type == TaskType.SMALL_TALK.value

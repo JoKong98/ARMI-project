@@ -136,6 +136,43 @@ PERSONAL_MEDICAL_KEYWORDS = (
 )
 PERSONAL_PRONOUNS = ("나 ", "나는", "나도", "내 ", "내가", "저 ", "저는", "제가", "제 ")
 FINANCE_QUOTE_KEYWORDS = ("주식", "주가", "현재가", "종가", "시세", "stock", "ticker")
+SYMPTOM_REPORT_KEYWORDS = (
+    "아파",
+    "아픈",
+    "통증",
+    "불편",
+    "뻐근",
+    "쑤셔",
+    "쑤시는",
+    "어지러",
+    "메스꺼",
+    "답답",
+    "열이",
+    "숨쉬기 힘들어",
+    "속이 안 좋아",
+    "속이 안좋아",
+)
+URGENT_SYMPTOM_KEYWORDS = (
+    "못 참",
+    "못참",
+    "숨쉬기 힘들어",
+    "숨이 차",
+    "가슴이 아파",
+    "너무 아파",
+    "심하게 아파",
+    "극심한 통증",
+)
+INFO_QUESTION_KEYWORDS = (
+    "뭐야",
+    "왜",
+    "원인",
+    "무슨 뜻",
+    "어때",
+    "알아",
+    "얼마",
+    "몇",
+    "설명",
+)
 CONTEXT_REFERENCE_KEYWORDS = (
     "그거",
     "저거",
@@ -212,7 +249,17 @@ def route_override_for_text(
                 **base_entities,
                 "message": text,
                 "target_role": extract_staff_target_role(normalized),
-                "message_type": "PATIENT_QUESTION",
+                "message_type": (
+                    infer_symptom_message_type(normalized)
+                    if is_symptom_report_text(normalized)
+                    else "PATIENT_QUESTION"
+                ),
+                "body_part": infer_body_part(normalized),
+                "urgency": (
+                    infer_symptom_urgency(normalized)
+                    if is_symptom_report_text(normalized)
+                    else "NORMAL"
+                ),
             },
             problem_definition="환자가 의료진에게 전달하거나 확인받고 싶은 내용을 남기려 한다.",
             required_outcome="Spring용 staff message payload를 생성한다.",
@@ -341,7 +388,9 @@ def is_emergency_stop_text(text: str) -> bool:
 
 def is_nurse_call_text(text: str) -> bool:
     normalized = normalize_text(text)
-    return any(keyword in normalized for keyword in NURSE_CALL_KEYWORDS)
+    return any(keyword in normalized for keyword in NURSE_CALL_KEYWORDS) or is_urgent_symptom_text(
+        normalized
+    )
 
 
 def is_staff_message_text(text: str) -> bool:
@@ -400,6 +449,10 @@ def requires_external_knowledge(text: str) -> bool:
 
 def requires_staff_message_routing(text: str) -> bool:
     normalized = normalize_text(text)
+    if is_urgent_symptom_text(normalized):
+        return False
+    if is_symptom_report_text(normalized):
+        return True
     if any(keyword in normalized for keyword in STAFF_RELAY_KEYWORDS):
         return True
     if any(keyword in normalized for keyword in STAFF_TARGET_KEYWORDS) and any(
@@ -460,6 +513,59 @@ def extract_finance_symbol(text: str) -> str | None:
         candidate = candidate.replace(token, " ")
     candidate = normalize_text(candidate)
     return candidate or None
+
+
+def is_symptom_report_text(text: str) -> bool:
+    normalized = normalize_text(text)
+    if _is_explicit_information_question(normalized):
+        return False
+    strong_keywords = tuple(keyword for keyword in SYMPTOM_REPORT_KEYWORDS if keyword != "불편")
+    if any(keyword in normalized for keyword in strong_keywords):
+        return True
+    if "불편" not in normalized:
+        return False
+    return bool(
+        infer_body_part(normalized)
+        or any(keyword in normalized for keyword in ("몸", "속", "아파", "쑤셔", "뻐근", "메스꺼", "어지러", "답답"))
+    )
+
+
+def is_urgent_symptom_text(text: str) -> bool:
+    normalized = normalize_text(text)
+    return any(keyword in normalized for keyword in URGENT_SYMPTOM_KEYWORDS)
+
+
+def infer_symptom_message_type(text: str) -> str:
+    normalized = normalize_text(text)
+    if any(keyword in normalized for keyword in ("어지러", "메스꺼", "숨", "열", "속이 안 좋아", "속이 안좋아")):
+        return "SYMPTOM_REPORT"
+    if any(keyword in normalized for keyword in ("불편", "뻐근", "쑤셔", "쑤시는")):
+        return "DISCOMFORT_REPORT"
+    return "SYMPTOM_REPORT"
+
+
+def infer_symptom_urgency(text: str) -> str:
+    normalized = normalize_text(text)
+    if any(keyword in normalized for keyword in ("숨쉬기 힘들어", "숨이 차", "가슴이 아파")):
+        return "EMERGENCY"
+    if is_urgent_symptom_text(normalized):
+        return "HIGH"
+    return "NORMAL"
+
+
+def infer_body_part(text: str) -> str | None:
+    normalized = normalize_text(text)
+    for body_part in ("허리", "배", "속", "가슴", "머리", "목", "어깨", "등", "무릎", "다리"):
+        if body_part in normalized:
+            return body_part
+    return None
+
+
+def _is_explicit_information_question(text: str) -> bool:
+    normalized = normalize_text(text)
+    if "?" in text:
+        return True
+    return any(keyword in normalized for keyword in INFO_QUESTION_KEYWORDS)
 
 
 def is_service_complaint_text(text: str) -> bool:

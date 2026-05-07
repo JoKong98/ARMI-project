@@ -148,6 +148,12 @@ def _staff_message_response_text(state: dict[str, Any]) -> str:
     target_role = str(entities.get("target_role") or entities.get("targetRole") or "NURSE").upper()
     role_text = "의사 선생님" if target_role == "DOCTOR" else "간호사 선생님"
     utterance = str(state.get("utterance") or "")
+    message_type = str(entities.get("message_type") or entities.get("messageType") or "")
+    body_part = str(entities.get("body_part") or entities.get("bodyPart") or "").strip()
+    if message_type in {"DISCOMFORT_REPORT", "SYMPTOM_REPORT"}:
+        if body_part:
+            return f"{body_part}가 불편하다고 기록해둘게요. 의료진이 확인할 수 있도록 전달하겠습니다."
+        return "불편하신 증상을 기록해둘게요. 의료진이 확인할 수 있도록 전달하겠습니다."
     if any(keyword in utterance for keyword in ("퇴원", "수술", "먹어도", "복용", "검사 결과")):
         return f"{role_text}께 확인이 필요한 내용으로 보고 있어요. 전달할 수 있게 정리해둘게요."
     variants = (
