@@ -8,6 +8,8 @@ import com.armi.project.common.websocket.dto.payload.MissionEventPayload;
 import com.armi.project.common.websocket.dto.payload.NurseCallEventPayload;
 import com.armi.project.common.websocket.dto.payload.PatientInquiryEventPayload;
 import com.armi.project.common.websocket.dto.payload.SafetyStopEventPayload;
+import com.armi.project.common.websocket.dto.payload.SessionChatMessageEventPayload;
+import com.armi.project.common.websocket.dto.payload.SessionConfirmationRequiredEventPayload;
 import com.armi.project.common.websocket.dto.payload.TabletAiResponseEventPayload;
 import com.armi.project.common.websocket.dto.payload.TabletChatMessageEventPayload;
 import com.armi.project.common.websocket.dto.payload.TabletRequestEventPayload;
@@ -22,7 +24,11 @@ public class TabletWebSocketPublisher {
 	private final WebSocketEventPublisher webSocketEventPublisher;
 
 	public boolean requestReceived(String tabletId, TabletRequestEventPayload payload) {
-		return publish(tabletId, WebSocketEventType.REQUEST_RECEIVED, payload);
+		return webSocketEventPublisher.publishFlat(
+			WebSocketDestinations.tablet(tabletId),
+			WebSocketEventType.REQUEST_RECEIVED,
+			payload
+		);
 	}
 
 	public boolean aiResponse(String tabletId, TabletAiResponseEventPayload payload) {
@@ -30,11 +36,39 @@ public class TabletWebSocketPublisher {
 	}
 
 	public boolean chatMessageCreated(String tabletId, TabletChatMessageEventPayload payload) {
-		return publish(tabletId, WebSocketEventType.CHAT_MESSAGE_CREATED, payload);
+		return webSocketEventPublisher.publishFlat(
+			WebSocketDestinations.tablet(tabletId),
+			WebSocketEventType.CHAT_MESSAGE_CREATED,
+			payload
+		);
+	}
+
+	public boolean publishSessionChatMessage(
+		String tabletId,
+		Long sessionId,
+		SessionChatMessageEventPayload payload
+	) {
+		return webSocketEventPublisher.publishFlat(
+			WebSocketDestinations.tabletSession(tabletId, sessionId),
+			WebSocketEventType.CHAT_MESSAGE_CREATED,
+			payload
+		);
 	}
 
 	public boolean confirmationRequired(String tabletId, ConfirmationRequiredEventPayload payload) {
 		return publish(tabletId, WebSocketEventType.CONFIRMATION_REQUIRED, payload);
+	}
+
+	public boolean publishSessionConfirmationRequired(
+		String tabletId,
+		Long sessionId,
+		SessionConfirmationRequiredEventPayload payload
+	) {
+		return webSocketEventPublisher.publishFlat(
+			WebSocketDestinations.tabletSession(tabletId, sessionId),
+			WebSocketEventType.CONFIRMATION_REQUIRED,
+			payload
+		);
 	}
 
 	public boolean missionCreated(String tabletId, MissionCreatedEventPayload payload) {
@@ -79,5 +113,9 @@ public class TabletWebSocketPublisher {
 
 	private boolean publish(String tabletId, WebSocketEventType type, Object payload) {
 		return webSocketEventPublisher.publish(WebSocketDestinations.tablet(tabletId), type, payload);
+	}
+
+	private boolean publishSession(String tabletId, Long sessionId, WebSocketEventType type, Object payload) {
+		return webSocketEventPublisher.publish(WebSocketDestinations.tabletSession(tabletId, sessionId), type, payload);
 	}
 }

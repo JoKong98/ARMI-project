@@ -46,6 +46,28 @@ public class WebSocketEventPublisher {
 		}
 	}
 
+	public boolean publishFlat(String destination, WebSocketEventType type, Object payload) {
+		WebSocketEvent<Object> event = new WebSocketEvent<>(
+			UUID.randomUUID().toString(),
+			type,
+			Instant.now(),
+			payload
+		);
+		try {
+			Map<String, Object> flatPayload = webSocketPayloadFlattener.flatten(event);
+			messagingTemplate.convertAndSend(destination, flatPayload);
+			return true;
+		} catch (RuntimeException e) {
+			log.warn(
+				"Failed to publish flat WebSocket event. destination={}, eventType={}",
+				destination,
+				type,
+				e
+			);
+			return false;
+		}
+	}
+
 	public boolean publishToTablet(String tabletId, WebSocketEvent<?> event) {
 		return publish(WebSocketDestinations.tablet(tabletId), event);
 	}

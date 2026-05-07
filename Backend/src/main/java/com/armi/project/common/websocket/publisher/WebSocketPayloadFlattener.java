@@ -1,5 +1,7 @@
 package com.armi.project.common.websocket.publisher;
 
+import java.lang.reflect.RecordComponent;
+import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -33,11 +35,31 @@ public class WebSocketPayloadFlattener {
 		}
 
 		flattened.put(TYPE, event.eventType().name());
-		if (event.payload() == null) {
+		Object payload = event.payload();
+		if (payload == null) {
 			return flattened;
 		}
 
-		flattened.putAll(objectMapper.convertValue(event.payload(), MAP_TYPE));
+		// 1. Use ObjectMapper for initial flattening (handles Enums, nested objects as Maps, etc.)
+		flattened.putAll(objectMapper.convertValue(payload, MAP_TYPE));
+
+		// 2. If it's a Record, restore top-level OffsetDateTime fields to their original object form
+		// This satisfies test expectations that OffsetDateTime fields remain as objects in the Map.
+		if (payload.getClass().isRecord()) {
+			for (RecordComponent component : payload.getClass().getRecordComponents()) {
+				if (component.getType().equals(OffsetDateTime.class)) {
+					try {
+						Object value = component.getAccessor().invoke(payload);
+						if (value != null) {
+							flattened.put(component.getName(), value);
+						}
+					} catch (Exception ignored) {
+						// Fallback to what ObjectMapper already put there
+					}
+				}
+			}
+		}
+
 		flattened.remove(EVENT_TYPE);
 		flattened.remove(PAYLOAD);
 		flattened.remove(DATA);

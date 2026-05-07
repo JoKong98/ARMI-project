@@ -19,6 +19,8 @@ import com.armi.project.common.websocket.dto.payload.ConfirmationRequiredEventPa
 import com.armi.project.common.websocket.dto.payload.MissionCreatedEventPayload;
 import com.armi.project.common.websocket.dto.payload.NurseCallEventPayload;
 import com.armi.project.common.websocket.dto.payload.PatientInquiryEventPayload;
+import com.armi.project.common.websocket.dto.payload.SessionChatMessageEventPayload;
+import com.armi.project.common.websocket.dto.payload.SessionConfirmationRequiredEventPayload;
 import com.armi.project.common.websocket.dto.payload.TabletAiResponseEventPayload;
 import com.armi.project.common.websocket.dto.payload.TabletChatMessageEventPayload;
 import com.armi.project.common.websocket.dto.payload.TabletRequestEventPayload;
@@ -31,6 +33,7 @@ class TabletWebSocketPublisherTest {
 
 	private static final String TABLET_ID = "TAB-01";
 	private static final String TABLET_DESTINATION = "/topic/tablets/TAB-01";
+	private static final String TABLET_SESSION_DESTINATION = "/topic/tablets/TAB-01/sessions/3001";
 
 	private TabletWebSocketPublisher publisher;
 	private SimpMessagingTemplate messagingTemplate;
@@ -69,6 +72,29 @@ class TabletWebSocketPublisherTest {
 			.containsEntry("chatMessageId", 3L)
 			.containsEntry("speaker", "USER")
 			.containsEntry("text", "content")
+			.doesNotContainKeys("eventType", "payload", "data", "eventId", "occurredAt");
+	}
+
+	@Test
+	@DisplayName("CHAT_MESSAGE_CREATED publishes to tablet session channel")
+	void publishSessionChatMessage_publishesToTabletSessionChannel() {
+		OffsetDateTime createdAt = OffsetDateTime.parse("2026-05-07T09:00:00+09:00");
+
+		publisher.publishSessionChatMessage(
+			TABLET_ID,
+			3001L,
+			new SessionChatMessageEventPayload(3001L, 11001L, "AI", "content", "INFO_REQUEST", null, createdAt)
+		);
+
+		assertThat(capturePublishedPayload(TABLET_SESSION_DESTINATION))
+			.containsEntry("type", "CHAT_MESSAGE_CREATED")
+			.containsEntry("sessionId", 3001L)
+			.containsEntry("chatMessageId", 11001L)
+			.containsEntry("speaker", "AI")
+			.containsEntry("text", "content")
+			.containsEntry("intent", "INFO_REQUEST")
+			.containsEntry("missionId", null)
+			.containsEntry("createdAt", createdAt)
 			.doesNotContainKeys("eventType", "payload", "data", "eventId", "occurredAt");
 	}
 
@@ -127,6 +153,35 @@ class TabletWebSocketPublisherTest {
 			.containsEntry("intent", "DELIVER_OBJECT")
 			.containsEntry("confirmationRequired", true)
 			.doesNotContainKeys("eventType", "payload", "data", "eventId", "occurredAt", "missionStatus");
+	}
+
+	@Test
+	@DisplayName("CONFIRMATION_REQUIRED publishes to tablet session channel")
+	void publishSessionConfirmationRequired_publishesToTabletSessionChannel() {
+		OffsetDateTime createdAt = OffsetDateTime.parse("2026-05-07T09:00:00+09:00");
+
+		publisher.publishSessionConfirmationRequired(
+			TABLET_ID,
+			3001L,
+			new SessionConfirmationRequiredEventPayload(
+				3001L,
+				new SessionConfirmationRequiredEventPayload.Message("AI", "Which drink would you like?"),
+				"DELIVER_OBJECT",
+				null,
+				true,
+				createdAt
+			)
+		);
+
+		assertThat(capturePublishedPayload(TABLET_SESSION_DESTINATION))
+			.containsEntry("type", "CONFIRMATION_REQUIRED")
+			.containsEntry("sessionId", 3001L)
+			.containsEntry("message", Map.of("speaker", "AI", "text", "Which drink would you like?"))
+			.containsEntry("intent", "DELIVER_OBJECT")
+			.containsEntry("missionStatus", null)
+			.containsEntry("requiresConfirmation", true)
+			.containsEntry("createdAt", createdAt)
+			.doesNotContainKeys("eventType", "payload", "data", "eventId", "occurredAt");
 	}
 
 	@Test
@@ -235,8 +290,12 @@ class TabletWebSocketPublisherTest {
 	}
 
 	private Map<String, Object> capturePublishedPayload() {
+		return capturePublishedPayload(TABLET_DESTINATION);
+	}
+
+	private Map<String, Object> capturePublishedPayload(String destination) {
 		ArgumentCaptor<Map<String, Object>> captor = ArgumentCaptor.forClass(Map.class);
-		verify(messagingTemplate).convertAndSend(eq(TABLET_DESTINATION), captor.capture());
+		verify(messagingTemplate).convertAndSend(eq(destination), captor.capture());
 		return captor.getValue();
 	}
 }
