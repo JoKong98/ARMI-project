@@ -69,7 +69,9 @@ class FakeControlPcClientTest {
 			1L,
 			null,
 			"ROBOT-01",
-			"test safety stop"
+			"test safety stop",
+			null,
+			null
 		);
 
 		ControlSubmitResult result = fakeControlPcClient.emergencyStop(command);

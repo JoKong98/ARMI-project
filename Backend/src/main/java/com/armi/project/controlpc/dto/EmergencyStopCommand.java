@@ -9,6 +9,8 @@ public record EmergencyStopCommand(
 	Long patientId,
 	Long bedStationId,
 	String robotId,
-	String reason
+	String reason,
+	Integer timeoutSec,
+	Integer maxRetries
 ) {
 }

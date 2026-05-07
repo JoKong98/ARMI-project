@@ -113,12 +113,17 @@ class RobotControlDispatchServiceTest {
 			12L,
 			Intent.DELIVER_OBJECT,
 			"water",
-			"PATIENT_REACHABLE_AREA"
+			"PATIENT_REACHABLE_AREA",
+			3500,
+			2
 		));
 
+		ArgumentCaptor<ControlTaskCommand> commandCaptor = ArgumentCaptor.forClass(ControlTaskCommand.class);
 		assertThat(result.success()).isTrue();
 		assertThat(mission.getMissionStatus()).isEqualTo(MissionStatus.IN_PROGRESS);
-		verify(controlPcClient).submitTask(any(ControlTaskCommand.class));
+		verify(controlPcClient).submitTask(commandCaptor.capture());
+		assertThat(commandCaptor.getValue().timeoutSec()).isEqualTo(4);
+		assertThat(commandCaptor.getValue().maxRetries()).isEqualTo(2);
 		verify(robotActionLogRepository).save(any(RobotActionLog.class));
 	}
 
@@ -148,7 +153,9 @@ class RobotControlDispatchServiceTest {
 			3001L,
 			101L,
 			12L,
-			"stop"
+			"stop",
+			null,
+			null
 		));
 
 		ArgumentCaptor<EmergencyStopCommand> commandCaptor = ArgumentCaptor.forClass(EmergencyStopCommand.class);
@@ -170,7 +177,10 @@ class RobotControlDispatchServiceTest {
 	}
 
 	@ParameterizedTest
-	@EnumSource(value = RobotRuntimeStatus.class, names = {"EXECUTING", "RETURNING_HOME", "STOPPED", "ERROR", "OFFLINE", "UNKNOWN"})
+	@EnumSource(
+		value = RobotRuntimeStatus.class,
+		names = {"EXECUTING", "RETURNING_HOME", "STOPPED", "ERROR", "OFFLINE", "UNKNOWN"}
+	)
 	@DisplayName("DELIVER_OBJECT dispatch is blocked when robot runtime is not ready")
 	void dispatchRobotTask_nonIdleRobot_blocksGeneralRobotTask(RobotRuntimeStatus robotRuntimeStatus) {
 		RobotControlDispatchService service = createService();
@@ -194,7 +204,9 @@ class RobotControlDispatchServiceTest {
 			12L,
 			Intent.DELIVER_OBJECT,
 			"water",
-			"PATIENT_REACHABLE_AREA"
+			"PATIENT_REACHABLE_AREA",
+			null,
+			null
 		));
 
 		assertThat(result.success()).isFalse();
@@ -277,6 +289,8 @@ class RobotControlDispatchServiceTest {
 			12L,
 			Intent.RETURN_HOME,
 			null,
+			null,
+			null,
 			null
 		));
 
@@ -311,6 +325,8 @@ class RobotControlDispatchServiceTest {
 			"TAB-05",
 			12L,
 			Intent.RETURN_HOME,
+			null,
+			null,
 			null,
 			null
 		));
@@ -398,6 +414,8 @@ class RobotControlDispatchServiceTest {
 			"TAB-05",
 			12L,
 			Intent.RETURN_HOME,
+			null,
+			null,
 			null,
 			null
 		));
@@ -706,7 +724,9 @@ class RobotControlDispatchServiceTest {
 			12L,
 			Intent.DELIVER_OBJECT,
 			"water",
-			"PATIENT_REACHABLE_AREA"
+			"PATIENT_REACHABLE_AREA",
+			null,
+			null
 		);
 	}
 
@@ -718,7 +738,9 @@ class RobotControlDispatchServiceTest {
 			3001L,
 			101L,
 			12L,
-			"stop"
+			"stop",
+			null,
+			null
 		);
 	}
 

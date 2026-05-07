@@ -72,7 +72,7 @@ public class GrpcControlPcClient implements ControlPcClient {
 	@Override
 	public ControlSubmitResult emergencyStop(EmergencyStopCommand command) {
 		try {
-			SubmitTaskRequest request = SubmitTaskRequest.newBuilder()
+			SubmitTaskRequest.Builder request = SubmitTaskRequest.newBuilder()
 				.setControlRequestId(nullToEmpty(command.controlRequestId()))
 				.setMissionId(command.missionId() != null ? command.missionId() : 0L)
 				.setRequestId(command.requestId() != null ? command.requestId() : 0L)
@@ -81,9 +81,14 @@ public class GrpcControlPcClient implements ControlPcClient {
 				.setPatientId(command.patientId() != null ? command.patientId() : 0L)
 				.setBedStationId(command.bedStationId() != null ? command.bedStationId() : 0L)
 				.setRobotId(nullToEmpty(command.robotId()))
-				.setTaskType(ControlTaskType.STOP.name())
-				.build();
-			SubmitTaskResponse response = stubWithDeadline().submitTask(request);
+				.setTaskType(ControlTaskType.STOP.name());
+			if (command.timeoutSec() != null) {
+				request.setTimeoutSec(command.timeoutSec());
+			}
+			if (command.maxRetries() != null) {
+				request.setMaxRetries(command.maxRetries());
+			}
+			SubmitTaskResponse response = stubWithDeadline().submitTask(request.build());
 			return toControlSubmitResult(response);
 		} catch (StatusRuntimeException e) {
 			log.warn("Control PC emergencyStop 실패: {}", e.getMessage());

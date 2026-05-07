@@ -160,6 +160,8 @@ class AgentPlanActionLinkedExecutorTest {
 		assertThat(commandCaptor.getValue().intent()).isEqualTo(Intent.RETURN_HOME);
 		assertThat(commandCaptor.getValue().targetObject()).isNull();
 		assertThat(commandCaptor.getValue().deliveryZone()).isNull();
+		assertThat(commandCaptor.getValue().timeoutMs()).isEqualTo(3000);
+		assertThat(commandCaptor.getValue().maxRetry()).isEqualTo(1);
 	}
 
 	@Test
@@ -184,6 +186,8 @@ class AgentPlanActionLinkedExecutorTest {
 		assertThat(commandCaptor.getValue().tabletId()).isEqualTo("TAB-05");
 		assertThat(commandCaptor.getValue().sessionId()).isEqualTo(3001L);
 		assertThat(commandCaptor.getValue().patientId()).isEqualTo(101L);
+		assertThat(commandCaptor.getValue().timeoutMs()).isEqualTo(3000);
+		assertThat(commandCaptor.getValue().maxRetry()).isEqualTo(1);
 	}
 
 	@Test

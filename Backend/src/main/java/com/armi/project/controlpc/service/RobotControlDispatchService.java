@@ -72,7 +72,11 @@ public class RobotControlDispatchService {
 
 	public RobotControlDispatchResult dispatchRobotTask(RobotTaskDispatchCommand command) {
 		if (isBlank(command.robotId())) {
-			return RobotControlDispatchResult.failure(command.missionId(), ROBOT_ID_NOT_FOUND_ERROR_CODE, "로봇 ID가 없습니다.");
+			return RobotControlDispatchResult.failure(
+				command.missionId(),
+				ROBOT_ID_NOT_FOUND_ERROR_CODE,
+				"로봇 ID가 없습니다."
+			);
 		}
 		Optional<RobotControlDispatchResult> blockedResult = validateRobotRuntime(command);
 		if (blockedResult.isPresent()) {
@@ -167,7 +171,9 @@ public class RobotControlDispatchService {
 				command.patientId(),
 				command.bedStationId(),
 				command.robotId(),
-				command.reason()
+				command.reason(),
+				toTimeoutSec(command.timeoutMs()),
+				command.maxRetry()
 			));
 		} catch (RuntimeException e) {
 			return RobotControlDispatchResult.failure(
@@ -354,11 +360,18 @@ public class RobotControlDispatchService {
 			command.deliveryZone(),
 			null,
 			null,
-			null,
-			null,
+			command.maxRetry(),
+			toTimeoutSec(command.timeoutMs()),
 			false,
 			null
 		);
+	}
+
+	private Integer toTimeoutSec(Integer timeoutMs) {
+		if (timeoutMs == null) {
+			return null;
+		}
+		return Math.ceilDiv(timeoutMs, 1000);
 	}
 
 	private String generateControlRequestId() {
