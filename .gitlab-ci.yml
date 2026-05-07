@@ -166,5 +166,6 @@ deploy-dev:
         echo "CI_COMMIT_SHA: $CI_COMMIT_SHA"
         exit 1
       fi
+      git reset --hard origin/dev
       bash "$DEV_DEPLOY_SCRIPT" dev
       REMOTE
