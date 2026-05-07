@@ -12,9 +12,7 @@ from app.clients.object_policy_client import (
     ObjectPolicyClient,
 )
 from app.clients.web_search_client import (
-    BraveWebSearchClient,
     CachingWebSearchClient,
-    GoogleCustomSearchClient,
     MockWebSearchClient,
     TavilyWebSearchClient,
     WebSearchClient,
@@ -85,20 +83,7 @@ class Settings:
     web_search_provider: str = field(
         default_factory=lambda: os.getenv("WEB_SEARCH_PROVIDER", "auto")
     )
-    web_search_api_key: str | None = field(
-        default_factory=lambda: os.getenv("WEB_SEARCH_API_KEY")
-    )
     tavily_api_key: str | None = field(default_factory=lambda: os.getenv("TAVILY_API_KEY"))
-    brave_search_api_key: str | None = field(
-        default_factory=lambda: os.getenv("BRAVE_SEARCH_API_KEY")
-    )
-    google_search_api_key: str | None = field(
-        default_factory=lambda: os.getenv("GOOGLE_SEARCH_API_KEY")
-    )
-    google_search_engine_id: str | None = field(
-        default_factory=lambda: os.getenv("GOOGLE_SEARCH_ENGINE_ID")
-        or os.getenv("GOOGLE_CSE_ID")
-    )
     web_search_max_results: int = field(
         default_factory=lambda: _env_int("WEB_SEARCH_MAX_RESULTS", 5)
     )
@@ -120,15 +105,6 @@ class Settings:
     )
     web_search_exclude_domains: list[str] = field(
         default_factory=lambda: _env_csv("WEB_SEARCH_EXCLUDE_DOMAINS")
-    )
-    brave_search_country: str = field(
-        default_factory=lambda: os.getenv("BRAVE_SEARCH_COUNTRY", "KR")
-    )
-    web_search_language: str = field(
-        default_factory=lambda: os.getenv("WEB_SEARCH_LANGUAGE", "ko")
-    )
-    google_language_restrict: str | None = field(
-        default_factory=lambda: os.getenv("GOOGLE_SEARCH_LANGUAGE_RESTRICT")
     )
     web_search_cache_ttl_seconds: float = field(
         default_factory=lambda: _env_float("WEB_SEARCH_CACHE_TTL_SECONDS", 60.0)
@@ -267,17 +243,13 @@ def _build_web_search_client(settings: Settings) -> WebSearchClient:
 
     selected = provider
     if selected == "auto":
-        if settings.tavily_api_key or settings.web_search_api_key:
+        if settings.tavily_api_key:
             selected = "tavily"
-        elif settings.brave_search_api_key:
-            selected = "brave"
-        elif settings.google_search_api_key and settings.google_search_engine_id:
-            selected = "google"
         else:
             return MockWebSearchClient()
 
     if selected == "tavily":
-        api_key = settings.tavily_api_key or settings.web_search_api_key
+        api_key = settings.tavily_api_key
         if not api_key:
             return MockWebSearchClient()
         client: WebSearchClient = TavilyWebSearchClient(
@@ -291,28 +263,6 @@ def _build_web_search_client(settings: Settings) -> WebSearchClient:
             include_domains=settings.web_search_include_domains,
             news_include_domains=settings.web_search_news_include_domains,
             exclude_domains=settings.web_search_exclude_domains,
-        )
-    elif selected == "brave":
-        api_key = settings.brave_search_api_key or settings.web_search_api_key
-        if not api_key:
-            return MockWebSearchClient()
-        client = BraveWebSearchClient(
-            api_key=api_key,
-            timeout_seconds=settings.web_search_timeout_seconds,
-            max_results=settings.web_search_max_results,
-            country=settings.brave_search_country,
-            search_lang=settings.web_search_language,
-        )
-    elif selected == "google":
-        api_key = settings.google_search_api_key or settings.web_search_api_key
-        if not api_key or not settings.google_search_engine_id:
-            return MockWebSearchClient()
-        client = GoogleCustomSearchClient(
-            api_key=api_key,
-            search_engine_id=settings.google_search_engine_id,
-            timeout_seconds=settings.web_search_timeout_seconds,
-            max_results=settings.web_search_max_results,
-            language_restrict=settings.google_language_restrict,
         )
     else:
         return MockWebSearchClient()

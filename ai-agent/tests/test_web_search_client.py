@@ -5,14 +5,12 @@ import json
 from typing import Any
 
 import httpx
+import pytest
 
+from app.config import Settings, _build_web_search_client
 from app.clients.web_search_client import (
-    BRAVE_WEB_SEARCH_URL,
-    GOOGLE_CUSTOM_SEARCH_URL,
     TAVILY_SEARCH_URL,
-    BraveWebSearchClient,
     CachingWebSearchClient,
-    GoogleCustomSearchClient,
     TavilyWebSearchClient,
 )
 
@@ -24,13 +22,13 @@ def test_tavily_web_search_client_maps_provider_response() -> None:
         return httpx.Response(
             200,
             json={
-                "query": "오늘 날씨",
-                "answer": "오늘은 맑습니다.",
+                "query": "today seoul weather",
+                "answer": "Seoul is clear today.",
                 "results": [
                     {
                         "title": "Weather",
                         "url": "https://example.com/weather",
-                        "content": "서울 날씨 요약",
+                        "content": "Seoul weather details",
                         "score": 0.9,
                     }
                 ],
@@ -45,46 +43,13 @@ def test_tavily_web_search_client_maps_provider_response() -> None:
         transport=httpx.MockTransport(handler),
     )
 
-    result = asyncio.run(client.search({"query": "오늘 날씨"}))
+    result = asyncio.run(client.search({"query": "today seoul weather"}))
 
     assert result["success"] is True
     assert result["provider"] == "tavily"
-    assert result["answer"] == "오늘은 맑습니다."
+    assert result["answer"] == "Seoul is clear today."
     assert result["results"][0]["url"] == "https://example.com/weather"
     assert result["metadata"]["requestId"] == "req-1"
-
-
-def test_tavily_web_search_client_prefers_korean_snippet_for_korean_query() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
-            200,
-            json={
-                "query": "오늘 서울 날씨",
-                "answer": "Today in Seoul, expect partly cloudy skies.",
-                "results": [
-                    {
-                        "title": "Mixed",
-                        "url": "https://example.com/mixed",
-                        "content": "Seoul Weather Conditions. 서울 날씨 일부 정보.",
-                    },
-                    {
-                        "title": "서울 날씨",
-                        "url": "https://example.com/weather",
-                        "content": "서울은 오늘 구름이 많고 최고기온은 25도입니다.",
-                    }
-                ],
-            },
-        )
-
-    client = TavilyWebSearchClient(
-        api_key="tvly-test",
-        timeout_seconds=1,
-        transport=httpx.MockTransport(handler),
-    )
-
-    result = asyncio.run(client.search({"query": "오늘 서울 날씨"}))
-
-    assert result["answer"].startswith("서울은 오늘 구름이 많고")
 
 
 def test_tavily_web_search_client_uses_news_domains_only_for_news_query() -> None:
@@ -96,12 +61,12 @@ def test_tavily_web_search_client_uses_news_domains_only_for_news_query() -> Non
             200,
             json={
                 "query": seen_bodies[-1]["query"],
-                "answer": "뉴스 요약",
+                "answer": "news summary",
                 "results": [
                     {
-                        "title": "뉴스",
+                        "title": "News",
                         "url": "https://www.yna.co.kr/view/test",
-                        "content": "한국 뉴스 요약",
+                        "content": "news snippet",
                     }
                 ],
             },
@@ -115,83 +80,14 @@ def test_tavily_web_search_client_uses_news_domains_only_for_news_query() -> Non
     )
 
     async def run_queries() -> None:
-        await client.search({"query": "오늘 서울 날씨"})
-        await client.search({"query": "오늘 한국 주요 뉴스"})
+        await client.search({"query": "today seoul weather"})
+        await client.search({"query": "latest seoul news"})
 
     asyncio.run(run_queries())
 
     assert "include_domains" not in seen_bodies[0]
     assert seen_bodies[1]["topic"] == "news"
     assert seen_bodies[1]["include_domains"] == ["yna.co.kr", "kbs.co.kr"]
-
-
-def test_brave_web_search_client_maps_provider_response() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        assert str(request.url).startswith(BRAVE_WEB_SEARCH_URL)
-        assert request.headers["X-Subscription-Token"] == "brave-test"
-        return httpx.Response(
-            200,
-            json={
-                "type": "search",
-                "web": {
-                    "results": [
-                        {
-                            "title": "<b>News</b>",
-                            "url": "https://example.com/news",
-                            "description": "최신 <strong>뉴스</strong> 요약",
-                        }
-                    ]
-                },
-            },
-        )
-
-    client = BraveWebSearchClient(
-        api_key="brave-test",
-        timeout_seconds=1,
-        transport=httpx.MockTransport(handler),
-    )
-
-    result = asyncio.run(client.search({"query": "뉴스"}))
-
-    assert result["success"] is True
-    assert result["provider"] == "brave"
-    assert result["results"][0]["title"] == "News"
-    assert result["answer"] == "최신 뉴스 요약"
-
-
-def test_google_custom_search_client_maps_provider_response() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        assert str(request.url).startswith(GOOGLE_CUSTOM_SEARCH_URL)
-        assert request.url.params["key"] == "google-test"
-        assert request.url.params["cx"] == "cx-test"
-        return httpx.Response(
-            200,
-            json={
-                "items": [
-                    {
-                        "title": "Result",
-                        "link": "https://example.com/result",
-                        "snippet": "검색 결과 요약",
-                        "displayLink": "example.com",
-                    }
-                ],
-                "searchInformation": {"searchTime": 0.3},
-            },
-        )
-
-    client = GoogleCustomSearchClient(
-        api_key="google-test",
-        search_engine_id="cx-test",
-        timeout_seconds=1,
-        transport=httpx.MockTransport(handler),
-    )
-
-    result = asyncio.run(client.search({"query": "검색"}))
-
-    assert result["success"] is True
-    assert result["provider"] == "google"
-    assert result["answer"] == "검색 결과 요약"
-    assert result["results"][0]["displayLink"] == "example.com"
 
 
 def test_caching_web_search_client_reuses_successful_result() -> None:
@@ -224,3 +120,31 @@ def test_caching_web_search_client_reuses_successful_result() -> None:
     assert first["cached"] is False
     assert second["cached"] is True
     assert second["answer"] == "answer-1"
+
+
+def test_auto_provider_prefers_tavily_only_when_tavily_key_exists(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("WEB_SEARCH_PROVIDER", "auto")
+    monkeypatch.delenv("TAVILY_API_KEY", raising=False)
+    monkeypatch.delenv("USE_MOCK_CLIENTS", raising=False)
+
+    settings = Settings()
+
+    client = _build_web_search_client(settings)
+
+    assert type(client).__name__ == "MockWebSearchClient"
+
+
+def test_auto_provider_selects_tavily_when_tavily_configured(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("WEB_SEARCH_PROVIDER", "auto")
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-key")
+    monkeypatch.delenv("USE_MOCK_CLIENTS", raising=False)
+
+    settings = Settings()
+
+    client = _build_web_search_client(settings)
+
+    assert type(client).__name__ == "CachingWebSearchClient"

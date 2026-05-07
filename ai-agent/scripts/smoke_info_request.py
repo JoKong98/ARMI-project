@@ -114,7 +114,7 @@ def _fail_if_real_web_search_fell_back_to_mock(
         return
     raise SystemExit(
         "WEB_SEARCH_PROVIDER was set to a real provider, but MockWebSearchClient was selected. "
-        "Check USE_MOCK_CLIENTS=false and provider API key env, e.g. TAVILY_API_KEY."
+        "Check USE_MOCK_CLIENTS=false and TAVILY_API_KEY."
     )
 
 
