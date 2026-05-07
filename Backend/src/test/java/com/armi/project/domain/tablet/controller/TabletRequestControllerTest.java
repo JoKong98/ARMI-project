@@ -1,0 +1,93 @@
+package com.armi.project.domain.tablet.controller;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.time.OffsetDateTime;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.web.method.annotation.AuthenticationPrincipalArgumentResolver;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+import com.armi.project.common.exception.BusinessException;
+import com.armi.project.common.exception.GlobalExceptionHandler;
+import com.armi.project.common.exception.RequestErrorCode;
+import com.armi.project.common.security.jwt.JwtAuthenticationPrincipal;
+import com.armi.project.common.security.jwt.TokenType;
+import com.armi.project.controlpc.service.RobotControlDispatchService;
+import com.armi.project.domain.tablet.dto.response.EmergencyStopResponse;
+import com.armi.project.domain.tablet.facade.TabletRequestFacade;
+
+class TabletRequestControllerTest {
+
+	private TabletRequestFacade tabletRequestFacade;
+	private MockMvc mockMvc;
+
+	@BeforeEach
+	void setUp() {
+		tabletRequestFacade = mock(TabletRequestFacade.class);
+		mockMvc = MockMvcBuilders
+			.standaloneSetup(new TabletRequestController(tabletRequestFacade))
+			.setControllerAdvice(new GlobalExceptionHandler())
+			.setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver())
+			.build();
+	}
+
+	@Test
+	@DisplayName("POST emergency-stop returns success response")
+	void emergencyStop_success() throws Exception {
+		when(tabletRequestFacade.emergencyStop(eq("TAB-05"), any()))
+			.thenReturn(new EmergencyStopResponse(
+				5008L,
+				"ROBOT-01",
+				"CANCELED",
+				RobotControlDispatchService.SAFETY_STOP_TASK_STATUS,
+				RobotControlDispatchService.EMERGENCY_STOP_ERROR_CODE,
+				RobotControlDispatchService.EMERGENCY_STOP_FAIL_REASON,
+				OffsetDateTime.parse("2026-05-05T16:30:00+09:00")
+			));
+
+		mockMvc.perform(post("/api/v1/tablets/TAB-05/emergency-stop")
+				.with(authentication(authenticationToken())))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.success").value(true))
+			.andExpect(jsonPath("$.data.missionId").value(5008))
+			.andExpect(jsonPath("$.data.robotId").value("ROBOT-01"))
+			.andExpect(jsonPath("$.data.missionStatus").value("CANCELED"))
+			.andExpect(jsonPath("$.data.taskStatus").value(RobotControlDispatchService.SAFETY_STOP_TASK_STATUS))
+			.andExpect(jsonPath("$.data.errorCode").value(RobotControlDispatchService.EMERGENCY_STOP_ERROR_CODE))
+			.andExpect(jsonPath("$.data.failReason").value(RobotControlDispatchService.EMERGENCY_STOP_FAIL_REASON));
+
+		verify(tabletRequestFacade).emergencyStop(eq("TAB-05"), any());
+	}
+
+	@Test
+	@DisplayName("POST emergency-stop maps BusinessException through global handler")
+	void emergencyStop_businessException() throws Exception {
+		when(tabletRequestFacade.emergencyStop(eq("TAB-05"), any()))
+			.thenThrow(new BusinessException(RequestErrorCode.ACTIVE_MISSION_NOT_FOUND));
+
+		mockMvc.perform(post("/api/v1/tablets/TAB-05/emergency-stop")
+				.with(authentication(authenticationToken())))
+			.andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.code").value("MISSION_404_ACTIVE_NOT_FOUND"));
+	}
+
+	private UsernamePasswordAuthenticationToken authenticationToken() {
+		return new UsernamePasswordAuthenticationToken(
+			new JwtAuthenticationPrincipal("TAB-05", TokenType.TABLET, "TAB-05", 101L, 12L, null, null, null, null),
+			null
+		);
+	}
+}

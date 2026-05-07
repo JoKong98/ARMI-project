@@ -1,0 +1,201 @@
+from __future__ import annotations
+
+import time
+from datetime import UTC, datetime
+from typing import Any, TypedDict
+
+from app.schemas.api import AgentPlanRequest
+from app.schemas.enums import AgentStateStatus, Intent, TaskType
+from app.schemas.payloads import empty_payload
+
+
+class AgentState(TypedDict, total=False):
+    request_id: int | str
+    trace_id: str | None
+    session_id: int | str
+    tablet_id: str
+    patient_id: int | str
+    input_type: str
+    quick_action_code: str | None
+    utterance: str
+    normalized_text: str
+    recent_context: list[dict[str, Any]]
+    active_mission: dict[str, Any] | None
+    active_nurse_call: dict[str, Any] | None
+    tablet_runtime: dict[str, Any] | None
+    context_summary: str | None
+    context_window_size: int
+    channel: str
+    metadata: dict[str, Any]
+    problem_type: str
+    problem_definition: str
+    task_type: str
+    intent: str
+    intent_confidence: float
+    urgency: str
+    required_outcome: str
+    constraints: list[str]
+    entities: dict[str, Any]
+    required_tools: list[str]
+    required_actions: list[str]
+    requires_spring_action: bool
+    requires_confirmation: bool
+    confirmation_question: str | None
+    replace_active_robot_mission: bool
+    plan: list[str]
+    next_action: str
+    tool_plan: list[str]
+    tool_results: dict[str, Any]
+    search_payload: dict[str, Any] | None
+    search_results: dict[str, Any] | None
+    search_summary: str | None
+    observations: list[str]
+    reflections: list[dict[str, Any]]
+    loop_count: int
+    continue_loop: bool
+    action_plan: list[dict[str, Any]]
+    robot_task_payload: dict[str, Any] | None
+    request_record_payload: dict[str, Any] | None
+    staff_payload: dict[str, Any] | None
+    nurse_call_payload: dict[str, Any] | None
+    system_control_payload: dict[str, Any] | None
+    response_text: str
+    agent_state: str
+    error_code: str | None
+    error_message: str | None
+    loop_trace: list[str]
+    started_at: str
+    elapsed_ms: int
+    final_reason: str | None
+    object_policy: dict[str, Any] | None
+    allowed_objects: list[dict[str, Any]]
+    dangerous_objects: list[dict[str, Any]]
+    object_aliases: list[str]
+    target_object_validation: str | None
+    object_policy_loaded: bool
+    object_policy_error: str | None
+    pre_policy_guard_applied: bool
+    pre_policy_guard_reason: str | None
+    task_intent_pair_repaired: bool
+    task_intent_pair_error: str | None
+    payload_validation_summary: dict[str, Any]
+    action_plan_summary: dict[str, Any]
+    used_tools: list[str]
+    latency: dict[str, Any]
+    llm_call_count: int
+    runtime_tool_call_count: int
+    fast_path_used: bool
+    fast_path_reason: str | None
+    light_path_used: bool
+    light_path_reason: str | None
+    reference_resolution_mode: str | None
+    response_model_used: str | None
+    response_generation_mode: str | None
+    response_model_elapsed_ms: int
+    response_timeout_fallback_used: bool
+    response_fallback_reason: str | None
+    final_answer_input: dict[str, Any] | None
+    final_answer_prompt: str | None
+    final_answer_raw_output: str | None
+    post_processed_response_text: str | None
+    detected_intent: str | None
+    context_required: bool
+    _started_monotonic: float
+
+
+def initial_agent_state(request: AgentPlanRequest) -> AgentState:
+    payloads = empty_payload()
+    utterance = request.utterance or request.quick_action_code or ""
+    return AgentState(
+        request_id=request.request_id,
+        trace_id=request.trace_id,
+        session_id=request.session_id,
+        tablet_id=request.tablet_id,
+        patient_id=request.patient_id,
+        input_type=request.input_type,
+        quick_action_code=request.quick_action_code,
+        utterance=utterance,
+        normalized_text=" ".join(utterance.strip().split()),
+        recent_context=[],
+        active_mission=None,
+        active_nurse_call=None,
+        tablet_runtime=None,
+        context_summary=None,
+        context_window_size=request.context_window_size,
+        channel=request.channel or request.input_type,
+        metadata=request.metadata,
+        problem_type=TaskType.FALLBACK.value,
+        problem_definition="",
+        task_type=TaskType.FALLBACK.value,
+        intent=Intent.UNKNOWN.value,
+        intent_confidence=0.0,
+        urgency="NORMAL",
+        required_outcome="",
+        constraints=[],
+        entities={},
+        required_tools=[],
+        required_actions=[],
+        requires_spring_action=False,
+        requires_confirmation=False,
+        confirmation_question=None,
+        replace_active_robot_mission=False,
+        plan=[],
+        next_action="",
+        tool_plan=[],
+        tool_results={},
+        search_payload=None,
+        search_results=None,
+        search_summary=None,
+        observations=[],
+        reflections=[],
+        loop_count=0,
+        continue_loop=False,
+        action_plan=[],
+        robot_task_payload=payloads["robot_task_payload"],
+        request_record_payload=payloads["request_record_payload"],
+        staff_payload=payloads["staff_payload"],
+        nurse_call_payload=payloads["nurse_call_payload"],
+        system_control_payload=payloads["system_control_payload"],
+        response_text="",
+        agent_state=AgentStateStatus.SUCCESS.value,
+        error_code=None,
+        error_message=None,
+        loop_trace=[],
+        started_at=datetime.now(UTC).isoformat(),
+        elapsed_ms=0,
+        final_reason=None,
+        object_policy=None,
+        allowed_objects=[],
+        dangerous_objects=[],
+        object_aliases=[],
+        target_object_validation=None,
+        object_policy_loaded=False,
+        object_policy_error=None,
+        pre_policy_guard_applied=False,
+        pre_policy_guard_reason=None,
+        task_intent_pair_repaired=False,
+        task_intent_pair_error=None,
+        payload_validation_summary={},
+        action_plan_summary={},
+        used_tools=[],
+        latency={},
+        llm_call_count=0,
+        runtime_tool_call_count=0,
+        fast_path_used=False,
+        fast_path_reason=None,
+        light_path_used=False,
+        light_path_reason=None,
+        reference_resolution_mode=None,
+        response_model_used=None,
+        response_generation_mode=None,
+        response_model_elapsed_ms=0,
+        response_timeout_fallback_used=False,
+        response_fallback_reason=None,
+        final_answer_input=None,
+        final_answer_prompt=None,
+        final_answer_raw_output=None,
+        post_processed_response_text=None,
+        detected_intent=None,
+        context_required=True,
+        _started_monotonic=time.perf_counter(),
+    )

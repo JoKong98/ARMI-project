@@ -1,0 +1,51 @@
+spring:
+  mvc:
+    pathmatch:
+      matching-strategy: ant_path_matcher
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration
+      - org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration
+
+app:
+  security:
+    public-paths:
+      - /error
+      - /test/public
+      - /swagger-ui/**
+      - /v3/api-docs
+      - /v3/api-docs/**
+      - /ws
+      - /ws/**
+      - /api/v1/tablets/auth/setup
+      - /api/v1/staff/auth/login
+      - /api/v1/staff/auth/refresh
+  jwt:
+    secret: test-secret-key-for-unit-testing-min-32bytes!!
+    tablet-expiration-seconds: 86400
+    staff-expiration-seconds: 86400
+    staff-refresh-expiration-seconds: 604800
+  tablet-setup:
+    setup-password: hospital-setup-password
+  cors:
+    allowed-origins:
+      - http://localhost:3000
+    allowed-methods:
+      - GET
+      - POST
+      - PUT
+      - PATCH
+      - DELETE
+      - OPTIONS
+    allowed-headers:
+      - "*"
+    exposed-headers: []
+    allow-credentials: true
+    max-age: 3600
+  agent:
+    base-url: http://localhost:8000
+    outbound-token: test-outbound-token
+    inbound-token: test-inbound-token
+    connect-timeout: 1s
+    read-timeout: 1s
