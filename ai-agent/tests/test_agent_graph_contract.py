@@ -42,7 +42,8 @@ def test_staff_message_not_nurse_call() -> None:
 
     assert data["taskType"] == "STAFF_MESSAGE"
     assert data["intent"] == "SAVE_STAFF_MESSAGE"
-    assert action_types == {"SAVE_STAFF_MESSAGE"}
+    assert action_types == {"SAVE_REQUEST_MISSION", "SAVE_STAFF_MESSAGE"}
+    assert data["payload"]["requestRecordPayload"] is not None
     assert data["payload"]["staffPayload"] is not None
     assert data["payload"]["nurseCallPayload"] is None
 
@@ -53,7 +54,8 @@ def test_nurse_call_not_staff_message() -> None:
 
     assert data["taskType"] == "NURSE_CALL"
     assert data["intent"] == "CALL_NURSE"
-    assert action_types == {"TRIGGER_NURSE_CALL"}
+    assert action_types == {"SAVE_REQUEST_MISSION", "TRIGGER_NURSE_CALL"}
+    assert data["payload"]["requestRecordPayload"] is not None
     assert data["payload"]["nurseCallPayload"] is not None
     assert data["payload"]["staffPayload"] is None
 

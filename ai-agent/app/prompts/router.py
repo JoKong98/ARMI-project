@@ -58,6 +58,11 @@ Allowed taskType-intent pairs:
 - SMALL_TALK: SMALL_TALK
 - FALLBACK: UNKNOWN
 
+Required Spring actions:
+- DELIVER_OBJECT: SAVE_REQUEST_MISSION, then INVOKE_CONTROL_PC.
+- RETURN_HOME: SAVE_REQUEST_MISSION, then INVOKE_CONTROL_PC.
+- EMERGENCY_STOP: INVOKE_CONTROL_PC only.
+
 Classify record/relay requests as STAFF_MESSAGE/SAVE_STAFF_MESSAGE:
 - "기록해줘", "남겨줘", "전달해줘", "메모해줘"
 - "회진 때 물어봐줘", "불편하다고 적어줘"
