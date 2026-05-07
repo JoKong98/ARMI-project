@@ -77,13 +77,9 @@ message ControlTaskEvent {
 }
 
 message HealthRequest {
-	string robot_id = 1;
 }
 
 message HealthResponse {
 	bool ready = 1;
 	string message = 2;
-	string robot_status = 3;
-	map<string, string> dependencies = 4;
-	int64 checked_at_unix_ms = 5;
 }
