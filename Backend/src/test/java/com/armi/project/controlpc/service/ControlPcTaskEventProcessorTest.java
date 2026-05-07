@@ -17,10 +17,12 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.factory.ObjectProvider;
 
 import com.armi.project.common.runtime.model.RobotRuntimeStatus;
+import com.armi.project.common.runtime.model.UpdateMissionRuntimeStateCommand;
 import com.armi.project.common.runtime.model.UpdateRobotRuntimeStateCommand;
 import com.armi.project.common.runtime.store.MissionRuntimeStateStore;
 import com.armi.project.common.runtime.store.RobotRuntimeStateStore;
 import com.armi.project.common.websocket.dto.payload.MissionProgressEventPayload;
+import com.armi.project.common.websocket.dto.payload.SafetyStopEventPayload;
 import com.armi.project.common.websocket.publisher.MissionWebSocketPublisher;
 import com.armi.project.controlpc.dto.ControlPcTaskEvent;
 import com.armi.project.controlpc.dto.ControlRequestMapEntry;
@@ -61,6 +63,9 @@ class ControlPcTaskEventProcessorTest {
 
 	@Mock
 	private ControlRequestMapStore controlRequestMapStore;
+
+	@Mock
+	private MissionRuntimeStateStore missionRuntimeStateStore;
 
 	@Test
 	@DisplayName("COMPLETED 이벤트는 RobotRuntime을 IDLE로 해제한다")
@@ -131,6 +136,54 @@ class ControlPcTaskEventProcessorTest {
 		assertThat(captor.getValue().missionId()).isEqualTo(5001L);
 	}
 
+	@Test
+	@DisplayName("ControlRequestMap으로 복원한 robotId를 WebSocket safety-stop payload에 담는다")
+	void process_mappedRobotId_usesResolvedRobotIdInSafetyStopPayload() {
+		ControlPcTaskEventProcessor processor = createProcessor();
+		when(controlRequestMapStoreProvider.getIfAvailable()).thenReturn(controlRequestMapStore);
+		when(controlRequestMapStore.findByControlRequestId("ctrl-1"))
+			.thenReturn(Optional.of(controlRequestMapEntry()));
+		when(missionService.getMission(5001L)).thenReturn(createMission(5001L, MissionStatus.IN_PROGRESS));
+
+		processor.process(taskEvent(null, null, "SAFETY_STOP", "ESTOP_TRIGGERED"));
+
+		ArgumentCaptor<SafetyStopEventPayload> captor =
+			ArgumentCaptor.forClass(SafetyStopEventPayload.class);
+		verify(missionWebSocketPublisher).publishSafetyStop(org.mockito.ArgumentMatchers.eq(5001L), captor.capture());
+		assertThat(captor.getValue().missionId()).isEqualTo(5001L);
+		assertThat(captor.getValue().robotId()).isEqualTo("ROBOT-01");
+	}
+
+	@Test
+	@DisplayName("ControlRequestMap으로 복원한 robotId를 MissionRuntime에도 반영한다")
+	void process_mappedRobotId_updatesMissionRuntimeRobotId() {
+		ControlPcTaskEventProcessor processor = createProcessor();
+		when(controlRequestMapStoreProvider.getIfAvailable()).thenReturn(controlRequestMapStore);
+		when(controlRequestMapStore.findByControlRequestId("ctrl-1"))
+			.thenReturn(Optional.of(controlRequestMapEntry()));
+		when(missionRuntimeStateStoreProvider.getIfAvailable()).thenReturn(missionRuntimeStateStore);
+
+		processor.process(taskEvent(null, null, "EXECUTING", null));
+
+		UpdateMissionRuntimeStateCommand command = captureMissionRuntimeCommand();
+		assertThat(command.missionId()).isEqualTo(5001L);
+		assertThat(command.robotId()).isEqualTo("ROBOT-01");
+	}
+
+	@Test
+	@DisplayName("FAILED 이벤트 message가 없으면 errorCode를 DB 실패 사유로 사용한다")
+	void process_failedEvent_usesErrorCodeAsDbFailureReasonWhenMessageMissing() {
+		ControlPcTaskEventProcessor processor = createProcessor();
+		when(missionService.getMission(5001L)).thenReturn(createMission(5001L, MissionStatus.IN_PROGRESS));
+
+		processor.process(taskEventWithMessage(5001L, "ROBOT-01", "FAILED", "CONTROL_TIMEOUT", null));
+
+		verify(missionService).failMission(
+			org.mockito.ArgumentMatchers.any(Mission.class),
+			org.mockito.ArgumentMatchers.eq("CONTROL_TIMEOUT")
+		);
+	}
+
 	private ControlPcTaskEventProcessor createProcessor() {
 		return new ControlPcTaskEventProcessor(
 			controlRequestMapStoreProvider,
@@ -147,6 +200,13 @@ class ControlPcTaskEventProcessorTest {
 		ArgumentCaptor<UpdateRobotRuntimeStateCommand> captor =
 			ArgumentCaptor.forClass(UpdateRobotRuntimeStateCommand.class);
 		verify(robotRuntimeStateStore).update(captor.capture());
+		return captor.getValue();
+	}
+
+	private UpdateMissionRuntimeStateCommand captureMissionRuntimeCommand() {
+		ArgumentCaptor<UpdateMissionRuntimeStateCommand> captor =
+			ArgumentCaptor.forClass(UpdateMissionRuntimeStateCommand.class);
+		verify(missionRuntimeStateStore).update(captor.capture());
 		return captor.getValue();
 	}
 
@@ -172,6 +232,16 @@ class ControlPcTaskEventProcessorTest {
 	}
 
 	private ControlPcTaskEvent taskEvent(Long missionId, String robotId, String taskStatus, String errorCode) {
+		return taskEventWithMessage(missionId, robotId, taskStatus, errorCode, "message");
+	}
+
+	private ControlPcTaskEvent taskEventWithMessage(
+		Long missionId,
+		String robotId,
+		String taskStatus,
+		String errorCode,
+		String message
+	) {
 		return new ControlPcTaskEvent(
 			missionId,
 			robotId,
@@ -179,7 +249,7 @@ class ControlPcTaskEventProcessorTest {
 			taskStatus,
 			"grasp",
 			100,
-			"message",
+			message,
 			errorCode,
 			null,
 			"SUCCESS",

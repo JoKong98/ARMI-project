@@ -59,7 +59,7 @@ public class ControlPcTaskEventProcessor {
 		ControlRequestMapEntry mapEntry = lookupControlRequestMap(event.controlRequestId());
 
 		updateMissionRuntimeState(event, missionId, mapEntry);
-		publishMissionWebSocketEvent(event, missionId);
+		publishMissionWebSocketEvent(event, missionId, mapEntry);
 
 		if (isFinalEvent(event)) {
 			updateFinalActionLog(event);
@@ -100,7 +100,10 @@ public class ControlPcTaskEventProcessor {
 			valueFrom(mapEntry != null ? mapEntry.patientId() : null, current != null ? current.patientId() : null),
 			valueFrom(mapEntry != null ? mapEntry.tabletId() : null, current != null ? current.tabletId() : null),
 			valueFrom(mapEntry != null ? mapEntry.bedStationId() : null, current != null ? current.bedStationId() : null),
-			valueFrom(event.robotId(), current != null ? current.robotId() : null),
+			valueFrom(
+				event.robotId(),
+				valueFrom(mapEntry != null ? mapEntry.robotId() : null, current != null ? current.robotId() : null)
+			),
 			current != null ? current.intent() : null,
 			toMissionStatus(event.taskStatus(), current != null ? current.missionStatus() : MissionStatus.IN_PROGRESS),
 			current != null ? current.requestedTarget() : null,
@@ -112,15 +115,15 @@ public class ControlPcTaskEventProcessor {
 			event.message(),
 			event.errorCode(),
 			event.retryCount(),
-			event.failReason(),
+			failureReason(event),
 			OffsetDateTime.now()
 		));
 	}
 
-	private void publishMissionWebSocketEvent(ControlPcTaskEvent event, Long missionId) {
+	private void publishMissionWebSocketEvent(ControlPcTaskEvent event, Long missionId, ControlRequestMapEntry mapEntry) {
 		try {
 			MappedMissionWebSocketEvent mapped = webSocketMapper.toMissionWebSocketEvent(
-				withResolvedMissionId(event, missionId)
+				withResolvedEventContext(event, missionId, mapEntry)
 			);
 			switch (mapped.eventType()) {
 				case MISSION_PROGRESS -> missionWebSocketPublisher.publishMissionProgress(
@@ -138,20 +141,28 @@ public class ControlPcTaskEventProcessor {
 		}
 	}
 
-	private ControlPcTaskEvent withResolvedMissionId(ControlPcTaskEvent event, Long missionId) {
-		if (event.missionId() != null && event.missionId() != 0L) {
+	private ControlPcTaskEvent withResolvedEventContext(ControlPcTaskEvent event, Long missionId, ControlRequestMapEntry mapEntry) {
+		Long resolvedMissionId = event.missionId() != null && event.missionId() != 0L ? event.missionId() : missionId;
+		String resolvedRobotId = StringUtils.hasText(event.robotId())
+			? event.robotId()
+			: mapEntry != null ? mapEntry.robotId() : null;
+		String resolvedFailReason = failureReason(event);
+
+		if (event.missionId() != null && event.missionId() != 0L
+			&& StringUtils.hasText(event.robotId())
+			&& sameValue(event.failReason(), resolvedFailReason)) {
 			return event;
 		}
 		return new ControlPcTaskEvent(
-			missionId,
-			event.robotId(),
+			resolvedMissionId,
+			resolvedRobotId,
 			event.taskType(),
 			event.taskStatus(),
 			event.currentStep(),
 			event.progressPercent(),
 			event.message(),
 			event.errorCode(),
-			event.failReason(),
+			resolvedFailReason,
 			event.result(),
 			event.retryCount(),
 			event.timestampUnixMs(),
@@ -180,13 +191,13 @@ public class ControlPcTaskEventProcessor {
 			actionLog.recordResult(
 				toActionResult(event.taskStatus()),
 				toTaskStatus(event.taskStatus()),
-				event.message(),
+				failureReason(event),
 				event.executionTimeMs(),
 				event.retryCount()
 			);
 			RobotErrorCode errorCode = toErrorCode(event.errorCode());
 			if (errorCode != null) {
-				actionLog.recordError(errorCode, event.message());
+				actionLog.recordError(errorCode, failureReason(event));
 			}
 			repository.save(actionLog);
 		});
@@ -202,9 +213,9 @@ public class ControlPcTaskEventProcessor {
 			if (COMPLETED_STATUSES.contains(status)) {
 				missionService.changeStatus(mission, MissionStatus.COMPLETED);
 			} else if (FAILED_STATUSES.contains(status)) {
-				missionService.failMission(mission, event.message());
+				missionService.failMission(mission, failureReason(event));
 			} else if (SAFETY_STOP_STATUSES.contains(status)) {
-				missionService.cancelMission(mission, event.message());
+				missionService.cancelMission(mission, failureReason(event));
 			}
 		} catch (RuntimeException e) {
 			log.warn("Mission DB 상태 갱신 실패: missionId={}", missionId, e);
@@ -315,5 +326,13 @@ public class ControlPcTaskEventProcessor {
 
 	private <T> T valueFrom(T primary, T fallback) {
 		return primary != null ? primary : fallback;
+	}
+
+	private String failureReason(ControlPcTaskEvent event) {
+		return valueFrom(event.failReason(), valueFrom(event.message(), event.errorCode()));
+	}
+
+	private boolean sameValue(Object left, Object right) {
+		return left == null ? right == null : left.equals(right);
 	}
 }
