@@ -548,15 +548,15 @@ MissionCancelFacade
 
 주의:
 
-- nurse call runtime store 갱신과 tablet WebSocket 발행은 구현되어 있다. staff topic 실제 도메인 발행 연결은 후속 작업이다.
+- nurse call runtime store 갱신과 tablet WebSocket 발행은 구현되어 있다.
+- 호출 상태 변경 시 환자 공통 태블릿 채널, 호출 상세 채널, 의료진 호출 채널로 실시간 이벤트를 발행한다.
 
 현재 nurse call 추가 구현:
 
 - `NurseCallFacade`는 간호사 호출 생성 후 `NURSE_CALL_CREATED`를 tablet 공통 채널로 발행한다.
-- `StaffNurseCallFacade`는 호출 상태 변경 후 `NURSE_CALL_STATUS_CHANGED`를 tablet 공통 채널로 발행한다.
+- `StaffNurseCallFacade`는 호출 상태 변경 후 `NURSE_CALL_STATUS_CHANGED`를 tablet 공통 채널, 상세 채널, 의료진 공통 채널로 발행한다.
 - 생성 시 `nurse_call_state:{nurse_call_id}`와 `tablet_runtime:{tablet_id}`를 갱신한다.
 - terminal 상태(`RESOLVED`, `CANCELED`)에서는 `tablet_runtime:{tablet_id}.nurse_call_id=null`, `has_active_nurse_call=false`로 clear한다.
-- staff topic 실제 도메인 발행 연결은 후속 작업이다.
 
 ### `domain.patientinquiry`
 

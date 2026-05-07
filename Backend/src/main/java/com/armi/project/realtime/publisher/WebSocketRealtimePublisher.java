@@ -18,6 +18,8 @@ import com.armi.project.common.websocket.dto.payload.TabletRequestEventPayload;
 import com.armi.project.common.websocket.enums.WebSocketEventType;
 import com.armi.project.common.websocket.publisher.MissionWebSocketPublisher;
 import com.armi.project.common.websocket.publisher.TabletWebSocketPublisher;
+import com.armi.project.common.websocket.publisher.NurseCallWebSocketPublisher;
+import com.armi.project.common.websocket.publisher.WebSocketEventPublisher;
 import com.armi.project.domain.mission.entity.MissionStatus;
 import com.armi.project.realtime.event.InquiryEvent;
 import com.armi.project.realtime.event.MissionEvent;
@@ -32,6 +34,8 @@ public class WebSocketRealtimePublisher implements RealtimePublisher {
 
 	private final MissionWebSocketPublisher missionWebSocketPublisher;
 	private final TabletWebSocketPublisher tabletWebSocketPublisher;
+	private final NurseCallWebSocketPublisher nurseCallWebSocketPublisher;
+	private final WebSocketEventPublisher webSocketEventPublisher;
 
 	@Override
 	public void publishTabletRequestReceived(String tabletId, Long requestId, Long sessionId, String requestStatus) {
@@ -220,7 +224,16 @@ public class WebSocketRealtimePublisher implements RealtimePublisher {
 			return;
 		}
 		if (type == WebSocketEventType.NURSE_CALL_STATUS_CHANGED) {
+			// 1. 공통 태블릿 채널
 			tabletWebSocketPublisher.nurseCallStatusChanged(event.tabletId(), payload);
+			// 2. 호출 상세 채널
+			nurseCallWebSocketPublisher.nurseCallStatusChanged(event.tabletId(), event.nurseCallId(), payload);
+			// 3. 의료진 호출 채널
+			webSocketEventPublisher.publishToStaffNurseCalls(WebSocketEventType.NURSE_CALL_STATUS_CHANGED, payload);
+			return;
+		}
+		if (type == WebSocketEventType.NURSE_CALL_STATUS_UPDATED) {
+			nurseCallWebSocketPublisher.nurseCallStatusUpdated(event.tabletId(), event.nurseCallId(), payload);
 		}
 	}
 

@@ -49,6 +49,14 @@ class WebSocketDestinationsTest {
 	}
 
 	@Test
+	@DisplayName("tabletId와 nurseCallId로 tablet nurse call topic destination을 생성한다")
+	void tabletNurseCall_returnsTabletNurseCallDestination() {
+		String destination = WebSocketDestinations.tabletNurseCall("TAB-001", 5001L);
+
+		assertThat(destination).isEqualTo("/topic/tablets/TAB-001/nurse-calls/5001");
+	}
+
+	@Test
 	@DisplayName("tabletId가 null이면 예외가 발생한다")
 	void tablet_withNullTabletId_throwsException() {
 		assertThatThrownBy(() -> WebSocketDestinations.tablet(null))

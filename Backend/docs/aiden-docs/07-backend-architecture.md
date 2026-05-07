@@ -491,6 +491,7 @@ MissionCancelFacade
 - 실제 STOMP 발행은 `common.websocket.publisher.WebSocketEventPublisher`가 담당한다.
 - tablet 채널 발행은 `TabletWebSocketPublisher`를 사용한다.
 - mission 채널 발행은 `MissionWebSocketPublisher`를 사용한다.
+- staff nurse-call 채널 발행은 `NurseCallWebSocketPublisher`를 사용한다.
 - topic 문자열 생성은 `common.websocket.destination.WebSocketDestinations` 기준을 따른다.
 
 미션 취소 이벤트 발행 흐름:
@@ -499,7 +500,7 @@ MissionCancelFacade
 MissionCancelFacade
 -> RealtimePublisher
 -> WebSocketRealtimePublisher
--> MissionWebSocketPublisher / TabletWebSocketPublisher
+-> MissionWebSocketPublisher / TabletWebSocketPublisher / NurseCallWebSocketPublisher
 -> WebSocketEventPublisher
 ```
 
