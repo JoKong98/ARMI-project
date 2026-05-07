@@ -47,7 +47,15 @@ from app.prompts.response_generation import (
     INFO_ANSWER_POLISH_PROMPT,
     SMALL_TALK_RESPONSE_PROMPT,
 )
-from app.prompts.router import ROUTER_PROMPT
+from app.prompts.router import (
+    DELIVERY_SLOT_PROMPT,
+    INFO_SLOT_PROMPT,
+    INTENT_ROUTER_PROMPT,
+    NURSE_CALL_SLOT_PROMPT,
+    RETURN_HOME_SLOT_PROMPT,
+    STAFF_MESSAGE_SLOT_PROMPT,
+    SYSTEM_CONTROL_SLOT_PROMPT,
+)
 from app.schemas.enums import (
     ActionType,
     AgentStateStatus,
@@ -89,6 +97,7 @@ LATENCY_KEYS = (
     "contextFetchMs",
     "objectPolicyMs",
     "problemDefinitionLlmMs",
+    "slotFillLlmMs",
     "planningLlmMs",
     "actionSelectionLlmMs",
     "payloadBuildMs",
@@ -193,45 +202,42 @@ class GraphNodes:
                 node_start,
             )
         router_input = build_router_input(state)
-        llm_start = time.perf_counter()
-        try:
-            raw_result = self._call_async(
-                self._reasoning_client().complete_json,
-                build_json_messages(ROUTER_PROMPT, router_input),
-                schema_name="router",
-            )
-            if not raw_result:
-                raw_result = self._call_async(
-                    self._reasoning_client().analyze,
-                    router_input.model_dump(mode="json"),
+        router_messages = build_json_messages(INTENT_ROUTER_PROMPT, router_input)
+        raw_result, trace_entry, llm_error = self._call_llm_json_with_trace(
+            state,
+            node_name="router",
+            schema_name="router",
+            client=self._reasoning_client(),
+            messages=router_messages,
+        )
+        llm_trace_update = self._llm_trace_update(state, trace_entry)
+        llm_latency = int(trace_entry.get("elapsedMs", 0) or 0)
+        if llm_error is not None:
+            exc = llm_error
+            if isinstance(exc, LLMJsonParseError):
+                return self._with_latency(
+                    state,
+                    {
+                        **update,
+                        **self._fallback_update(
+                            state,
+                            "LLM_JSON_PARSE_FAILED",
+                            str(exc),
+                            validation="ERROR",
+                        ),
+                        "problem_type": TaskType.FALLBACK.value,
+                        "problem_definition": "Router LLM response could not be parsed as JSON.",
+                        "task_type": TaskType.FALLBACK.value,
+                        "intent": Intent.UNKNOWN.value,
+                        "intent_confidence": 0.0,
+                        "entities": {},
+                        **self._llm_count_update(state),
+                        **llm_trace_update,
+                        "latency": {"problemDefinitionLlmMs": llm_latency},
+                    },
+                    "problemDefinitionLlmMs",
+                    node_start,
                 )
-            router_output = self._normalize_router_output(state, raw_result)
-            llm_update = self._llm_count_update(state)
-            llm_latency = self._elapsed_ms(llm_start)
-        except LLMJsonParseError as exc:
-            return self._with_latency(
-                state,
-                {
-                    **update,
-                    **self._fallback_update(
-                        state,
-                        "LLM_JSON_PARSE_FAILED",
-                        str(exc),
-                        validation="ERROR",
-                    ),
-                    "problem_type": TaskType.FALLBACK.value,
-                    "problem_definition": "Router LLM response could not be parsed as JSON.",
-                    "task_type": TaskType.FALLBACK.value,
-                    "intent": Intent.UNKNOWN.value,
-                    "intent_confidence": 0.0,
-                    "entities": {},
-                    **self._llm_count_update(state),
-                    "latency": {"problemDefinitionLlmMs": self._elapsed_ms(llm_start)},
-                },
-                "problemDefinitionLlmMs",
-                node_start,
-            )
-        except Exception as exc:
             return self._with_latency(
                 state,
                 {
@@ -249,21 +255,101 @@ class GraphNodes:
                     "intent_confidence": 0.0,
                     "entities": {},
                     **self._llm_count_update(state),
-                    "latency": {"problemDefinitionLlmMs": self._elapsed_ms(llm_start)},
+                    **llm_trace_update,
+                    "latency": {"problemDefinitionLlmMs": llm_latency},
                 },
                 "problemDefinitionLlmMs",
                 node_start,
             )
+
+        raw_result = raw_result or {}
+        router_output = self._normalize_intent_router_output(state, raw_result)
+        needs_context = self._coerce_bool(raw_result.get("needsContext"), False)
+        llm_update = self._llm_count_update(
+            state,
+            count=len(llm_trace_update.get("llm_trace", [])) - len(state.get("llm_trace", [])),
+        )
 
         return self._with_latency(
             state,
             {
                 **update,
                 **llm_update,
-                **self._router_state_update(state, router_output),
+                **llm_trace_update,
+                **self._router_state_update(
+                    state,
+                    router_output,
+                    needs_context=needs_context,
+                ),
                 "latency": {"problemDefinitionLlmMs": llm_latency},
             },
             "problemDefinitionLlmMs",
+            node_start,
+        )
+
+    def slot_fill(self, state: dict[str, Any]) -> dict[str, Any]:
+        node_start = time.perf_counter()
+        update = self._trace_update(state, "slot_fill")
+        if state.get("agent_state") in {
+            AgentStateStatus.FALLBACK.value,
+            AgentStateStatus.POLICY_BLOCKED.value,
+            AgentStateStatus.ERROR.value,
+        }:
+            return self._with_latency(
+                state,
+                {**update, "slot_fill_completed": True, "latency": {"slotFillLlmMs": 0}},
+                "slotFillLlmMs",
+                node_start,
+            )
+        if state.get("pre_policy_guard_applied"):
+            return self._with_latency(
+                state,
+                {**update, "slot_fill_completed": True, "latency": {"slotFillLlmMs": 0}},
+                "slotFillLlmMs",
+                node_start,
+            )
+
+        slot_config = self._slot_fill_config(state.get("intent"))
+        if slot_config is None:
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    **self._slot_state_update(state, {}),
+                    "slot_fill_completed": True,
+                    "latency": {"slotFillLlmMs": 0},
+                },
+                "slotFillLlmMs",
+                node_start,
+            )
+
+        prompt, schema_name = slot_config
+        slot_payload = self._slot_fill_payload(state)
+        slot_result, trace_entry, llm_error = self._call_llm_json_with_trace(
+            state,
+            node_name="slot_fill",
+            schema_name=schema_name,
+            client=self._reasoning_client(),
+            messages=build_json_messages(prompt, slot_payload),
+        )
+        llm_trace_update = self._llm_trace_update(state, trace_entry)
+        llm_latency = int(trace_entry.get("elapsedMs", 0) or 0)
+        llm_update = self._llm_count_update(state)
+        if llm_error is not None:
+            slot_result = {}
+
+        slot_update = self._slot_state_update(state, slot_result or {})
+        return self._with_latency(
+            state,
+            {
+                **update,
+                **llm_update,
+                **llm_trace_update,
+                **slot_update,
+                "slot_fill_completed": True,
+                "latency": {"slotFillLlmMs": llm_latency},
+            },
+            "slotFillLlmMs",
             node_start,
         )
 
@@ -537,24 +623,26 @@ class GraphNodes:
             )
 
         llm_start = time.perf_counter()
-        try:
-            resolution = self._call_async_with_timeout(
-                self._reference_resolution_client().complete_json,
-                self.dependencies.settings.reference_model_timeout_seconds,
-                build_json_messages(
-                    REFERENCE_RESOLUTION_PROMPT,
-                    build_reference_resolution_input({**state, **update}),
-                ),
-                schema_name="reference_resolution",
-            )
-            llm_update = self._llm_count_update(state)
-        except Exception:
+        resolution_messages = build_json_messages(
+            REFERENCE_RESOLUTION_PROMPT,
+            build_reference_resolution_input({**state, **update}),
+        )
+        resolution, trace_entry, llm_error = self._call_llm_json_with_trace(
+            state,
+            node_name="reference_resolution",
+            schema_name="reference_resolution",
+            client=self._reference_resolution_client(),
+            messages=resolution_messages,
+            timeout_seconds=self.dependencies.settings.reference_model_timeout_seconds,
+        )
+        llm_update = self._llm_count_update(state)
+        llm_trace_update = self._llm_trace_update(state, trace_entry)
+        if llm_error is not None:
             resolution = {
                 "resolvedTargetObject": None,
                 "confidence": 0.0,
                 "reason": "reference resolution LLM failed",
             }
-            llm_update = self._llm_count_update(state)
         llm_latency = self._elapsed_ms(llm_start)
         target_object = self._coerce_optional_string(
             resolution.get("resolvedTargetObject") or resolution.get("resolved_target_object")
@@ -588,6 +676,7 @@ class GraphNodes:
                     "response_text": build_response_text(fallback_state),
                     "reference_resolution_mode": "LLM",
                     **llm_update,
+                    **llm_trace_update,
                     "latency": {"resolveReferenceLlmMs": llm_latency},
                 },
                 "resolveReferenceLlmMs",
@@ -606,6 +695,7 @@ class GraphNodes:
                 ),
                 "reference_resolution_mode": "LLM",
                 **llm_update,
+                **llm_trace_update,
                 "latency": {"resolveReferenceLlmMs": llm_latency},
             },
             "resolveReferenceLlmMs",
@@ -721,30 +811,33 @@ class GraphNodes:
             )
 
         deterministic_plan = self._deterministic_plan(state)
-        try:
-            llm_start = time.perf_counter()
-            planning = self._call_async(
-                self._reasoning_client().complete_json,
-                self._llm_messages(
-                    PLANNING_PROMPT,
-                    state,
-                    {"deterministic_plan": deterministic_plan},
-                ),
-                schema_name="planning",
-            )
+        llm_start = time.perf_counter()
+        planning_messages = self._llm_messages(
+            PLANNING_PROMPT,
+            state,
+            {"deterministic_plan": deterministic_plan},
+        )
+        planning, trace_entry, llm_error = self._call_llm_json_with_trace(
+            state,
+            node_name="planning",
+            schema_name="planning",
+            client=self._reasoning_client(),
+            messages=planning_messages,
+        )
+        llm_update = self._llm_count_update(state)
+        llm_trace_update = self._llm_trace_update(state, trace_entry)
+        llm_latency = self._elapsed_ms(llm_start)
+        if llm_error is None and planning is not None:
             plan = self._coerce_string_list(planning.get("plan"), deterministic_plan)
-            llm_update = self._llm_count_update(state)
-            llm_latency = self._elapsed_ms(llm_start)
-        except Exception:
+        else:
             plan = deterministic_plan
-            llm_update = self._llm_count_update(state)
-            llm_latency = self._elapsed_ms(llm_start)
 
         return self._with_latency(
             state,
             {
                 **update,
                 **llm_update,
+                **llm_trace_update,
                 "plan": plan,
                 "latency": {"planningLlmMs": llm_latency},
             },
@@ -798,10 +891,77 @@ class GraphNodes:
             data["reason"] = "router structured output"
         return router_output_from_raw(data)
 
+    def _normalize_intent_router_output(
+        self,
+        state: dict[str, Any],
+        raw_result: dict[str, Any],
+    ) -> RouterOutput:
+        data = dict(raw_result)
+        intent = data.get("intent") or Intent.UNKNOWN.value
+        if "taskType" not in data and "task_type" not in data:
+            data["taskType"] = self._task_type_for_intent(intent)
+        if "problemDefinition" not in data and "problem_definition" not in data:
+            data["problemDefinition"] = self._problem_definition_for_intent(intent)
+        if "intentConfidence" not in data and "intent_confidence" not in data:
+            data["intentConfidence"] = 0.0 if intent == Intent.UNKNOWN.value else 0.5
+        data.setdefault("entities", {})
+        data.setdefault("requiredTools", [])
+        data.setdefault("requiredActions", [])
+        data.setdefault("requiresSpringAction", False)
+        data.setdefault("urgency", self._urgency_for_router_result(data))
+        data.setdefault("reason", "intent router structured output")
+        data.pop("needsContext", None)
+        data.pop("needs_context", None)
+        try:
+            return router_output_from_raw(data)
+        except Exception:
+            fallback = {
+                "problemDefinition": "환자 요청의 의도를 확정하기 어렵다.",
+                "taskType": TaskType.FALLBACK.value,
+                "intent": Intent.UNKNOWN.value,
+                "intentConfidence": 0.0,
+                "entities": {},
+                "requiredTools": [],
+                "requiredActions": [],
+                "requiresSpringAction": False,
+                "urgency": "NORMAL",
+                "reason": "intent router output validation failed",
+            }
+            return router_output_from_raw(fallback)
+
+    @staticmethod
+    def _task_type_for_intent(intent: Any) -> str:
+        mapping = {
+            Intent.DELIVER_OBJECT.value: TaskType.ROBOT_ACTION.value,
+            Intent.RETURN_HOME.value: TaskType.ROBOT_ACTION.value,
+            Intent.EMERGENCY_STOP.value: TaskType.SYSTEM_CONTROL.value,
+            Intent.CALL_NURSE.value: TaskType.NURSE_CALL.value,
+            Intent.SAVE_STAFF_MESSAGE.value: TaskType.STAFF_MESSAGE.value,
+            Intent.INFO_REQUEST.value: TaskType.INFO_REQUEST.value,
+            Intent.SMALL_TALK.value: TaskType.SMALL_TALK.value,
+            Intent.UNKNOWN.value: TaskType.FALLBACK.value,
+        }
+        return mapping.get(_enum_text(intent), TaskType.FALLBACK.value)
+
+    @staticmethod
+    def _problem_definition_for_intent(intent: Any) -> str:
+        mapping = {
+            Intent.DELIVER_OBJECT.value: "환자가 물품 전달을 요청했다.",
+            Intent.RETURN_HOME.value: "환자가 로봇 복귀를 요청했다.",
+            Intent.EMERGENCY_STOP.value: "환자가 동작 중지를 요청했다.",
+            Intent.CALL_NURSE.value: "환자가 간호사 호출을 요청했다.",
+            Intent.SAVE_STAFF_MESSAGE.value: "환자가 의료진에게 전달할 내용 기록을 요청했다.",
+            Intent.INFO_REQUEST.value: "환자가 정보성 답변을 요청했다.",
+            Intent.SMALL_TALK.value: "환자가 일반 대화를 요청했다.",
+        }
+        return mapping.get(_enum_text(intent), "환자 요청의 의도를 확정하기 어렵다.")
+
     def _router_state_update(
         self,
         state: dict[str, Any],
         router_output: RouterOutput,
+        *,
+        needs_context: bool = False,
     ) -> dict[str, Any]:
         entities = router_output.entities.model_dump(mode="json", exclude_none=True)
         intent = _enum_text(router_output.intent)
@@ -814,26 +974,6 @@ class GraphNodes:
         urgency = router_output.urgency
         route_override_applied = False
         route_override_reason = None
-
-        text = state.get("normalized_text", state.get("utterance", ""))
-        if not has_context_reference(text):
-            route_decision = route_override_for_text(text, normalized_entities)
-            if route_decision is not None:
-                task_type = route_decision.task_type
-                intent = route_decision.intent
-                normalized_entities = self._legacy_entities(intent, route_decision.entities)
-                problem_definition = route_decision.problem_definition
-                required_outcome = route_decision.required_outcome
-                urgency = self._urgency_for_router_result(
-                    {"intent": intent, "entities": normalized_entities}
-                )
-                required_tools = self._required_tools_for_router_result(
-                    state,
-                    {"intent": intent, "taskType": task_type},
-                )
-                required_actions = self._required_actions_for_intent(intent)
-                route_override_applied = True
-                route_override_reason = route_decision.reason
 
         pair_guard = guard_task_intent_pair(task_type, intent)
         pair_fallback_update: dict[str, Any] = {}
@@ -854,22 +994,10 @@ class GraphNodes:
         elif pair_guard.repaired:
             task_type = pair_guard.task_type
             intent = pair_guard.intent
-            required_tools = self._required_tools_for_router_result(
-                state,
-                {"intent": intent, "taskType": task_type},
-            )
-            required_actions = self._required_actions_for_intent(intent)
-
-        if (
-            intent == Intent.DELIVER_OBJECT.value
-            and RuntimeTool.GET_OBJECT_POLICY.value not in required_tools
-        ):
-            required_tools.append(RuntimeTool.GET_OBJECT_POLICY.value)
+            required_actions = []
         if (
             RuntimeTool.GET_RECENT_CONTEXT.value not in required_tools
-            and self._has_context_reference(
-                state.get("normalized_text", state.get("utterance", ""))
-            )
+            and needs_context
         ):
             required_tools.append(RuntimeTool.GET_RECENT_CONTEXT.value)
 
@@ -923,6 +1051,141 @@ class GraphNodes:
         if intent == Intent.INFO_REQUEST.value and "query" not in normalized:
             normalized["query"] = normalized.get("staff_message")
         return normalized
+
+    @staticmethod
+    def _router_result_needs_analyze_fallback(data: dict[str, Any]) -> bool:
+        if not data:
+            return True
+        task_type = data.get("taskType") or data.get("task_type") or data.get("problem_type")
+        intent = data.get("intent")
+        return not task_type or not intent
+
+    @staticmethod
+    def _slot_fill_config(intent: Any) -> tuple[str, str] | None:
+        if intent == Intent.DELIVER_OBJECT.value:
+            return DELIVERY_SLOT_PROMPT, "delivery_slots"
+        if intent == Intent.INFO_REQUEST.value:
+            return INFO_SLOT_PROMPT, "info_slots"
+        if intent == Intent.SAVE_STAFF_MESSAGE.value:
+            return STAFF_MESSAGE_SLOT_PROMPT, "staff_message_slots"
+        if intent == Intent.CALL_NURSE.value:
+            return NURSE_CALL_SLOT_PROMPT, "nurse_call_slots"
+        if intent == Intent.EMERGENCY_STOP.value:
+            return SYSTEM_CONTROL_SLOT_PROMPT, "system_control_slots"
+        if intent == Intent.RETURN_HOME.value:
+            return RETURN_HOME_SLOT_PROMPT, "return_home_slots"
+        return None
+
+    @staticmethod
+    def _slot_fill_payload(state: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "utterance": state.get("utterance"),
+            "normalizedText": state.get("normalized_text"),
+            "taskType": state.get("task_type"),
+            "intent": state.get("intent"),
+            "intentConfidence": state.get("intent_confidence"),
+            "contextSummary": state.get("context_summary"),
+            "existingEntities": state.get("entities", {}),
+            "activeMissionSummary": state.get("active_mission"),
+            "activeNurseCallSummary": state.get("active_nurse_call"),
+        }
+
+    def _slot_state_update(
+        self,
+        state: dict[str, Any],
+        raw_slots: dict[str, Any],
+    ) -> dict[str, Any]:
+        intent = state.get("intent")
+        task_type = state.get("task_type")
+        slot_entities = self._legacy_entities(intent, raw_slots)
+        entities = {
+            **state.get("entities", {}),
+            **{
+                key: value
+                for key, value in slot_entities.items()
+                if key != "missing_fields" and value is not None and value != ""
+            },
+        }
+        required_tools = list(state.get("required_tools", []))
+        required_actions = self._required_actions_for_intent(intent)
+        urgency = self._slot_urgency(intent, raw_slots, state.get("urgency", "NORMAL"))
+
+        if intent == Intent.DELIVER_OBJECT.value:
+            required_tools = self._append_unique(
+                required_tools,
+                RuntimeTool.GET_OBJECT_POLICY.value,
+            )
+        elif intent == Intent.INFO_REQUEST.value:
+            info_kind = str(
+                entities.get("info_kind")
+                or raw_slots.get("infoKind")
+                or raw_slots.get("info_kind")
+                or ""
+            )
+            requires_web_search = self._coerce_bool(
+                raw_slots.get("requiresWebSearch")
+                if "requiresWebSearch" in raw_slots
+                else raw_slots.get("requires_web_search"),
+                info_kind not in {"CURRENT_TIME", "CURRENT_DATE"},
+            )
+            tool = (
+                RuntimeTool.WEB_SEARCH.value
+                if requires_web_search
+                else RuntimeTool.SYSTEM_TIME.value
+            )
+            required_tools = self._append_unique(required_tools, tool)
+
+        return {
+            "entities": entities,
+            "urgency": urgency,
+            "required_tools": required_tools,
+            "required_actions": required_actions,
+            "requires_spring_action": bool(required_actions),
+            "required_outcome": self._required_outcome_for_slot(intent, task_type),
+            "replace_active_robot_mission": self._slot_replace_active_mission(
+                state,
+                raw_slots,
+            ),
+            "context_required": RuntimeTool.GET_RECENT_CONTEXT.value in required_tools,
+        }
+
+    @staticmethod
+    def _slot_urgency(intent: Any, raw_slots: dict[str, Any], default: str) -> str:
+        urgency = raw_slots.get("urgency")
+        if isinstance(urgency, str) and urgency:
+            return urgency
+        if intent == Intent.EMERGENCY_STOP.value:
+            return "EMERGENCY"
+        if intent == Intent.CALL_NURSE.value:
+            return "HIGH"
+        return default or "NORMAL"
+
+    @staticmethod
+    def _slot_replace_active_mission(
+        state: dict[str, Any],
+        raw_slots: dict[str, Any],
+    ) -> bool:
+        if "replaceActiveRobotMission" in raw_slots:
+            return bool(raw_slots.get("replaceActiveRobotMission"))
+        if "replace_active_robot_mission" in raw_slots:
+            return bool(raw_slots.get("replace_active_robot_mission"))
+        return bool(state.get("replace_active_robot_mission", False))
+
+    @staticmethod
+    def _required_outcome_for_slot(intent: Any, task_type: Any) -> str:
+        if intent in {
+            Intent.DELIVER_OBJECT.value,
+            Intent.RETURN_HOME.value,
+            Intent.EMERGENCY_STOP.value,
+            Intent.SAVE_STAFF_MESSAGE.value,
+            Intent.CALL_NURSE.value,
+        }:
+            return "Build deterministic payload/actionPlan for Spring execution."
+        if task_type == TaskType.INFO_REQUEST.value or intent == Intent.INFO_REQUEST.value:
+            return "Use selected runtime information tool and generate a safe answer."
+        if task_type == TaskType.SMALL_TALK.value:
+            return "Generate a conversational response."
+        return "Produce a safe final response without Spring actionPlan."
 
     @staticmethod
     def _required_tools_for_router_result(
@@ -1171,27 +1434,29 @@ class GraphNodes:
 
         deterministic_update = self._deterministic_action_selection(state)
         allowed_next_action = deterministic_update["next_action"]
-        try:
-            llm_start = time.perf_counter()
-            selection = self._call_async(
-                self._reasoning_client().complete_json,
-                self._llm_messages(
-                    ACTION_SELECTION_PROMPT,
-                    state,
-                    {"allowed_next_action": allowed_next_action},
-                ),
-                schema_name="action_selection",
-            )
+        llm_start = time.perf_counter()
+        selection_messages = self._llm_messages(
+            ACTION_SELECTION_PROMPT,
+            state,
+            {"allowed_next_action": allowed_next_action},
+        )
+        selection, trace_entry, llm_error = self._call_llm_json_with_trace(
+            state,
+            node_name="action_selection",
+            schema_name="action_selection",
+            client=self._reasoning_client(),
+            messages=selection_messages,
+        )
+        llm_update = self._llm_count_update(state)
+        llm_trace_update = self._llm_trace_update(state, trace_entry)
+        llm_latency = self._elapsed_ms(llm_start)
+        if llm_error is None and selection is not None:
             selected_next_action = self._coerce_next_action(
                 selection.get("next_action") or selection.get("nextAction"),
                 allowed_next_action,
             )
-            llm_update = self._llm_count_update(state)
-            llm_latency = self._elapsed_ms(llm_start)
-        except Exception:
+        else:
             selected_next_action = allowed_next_action
-            llm_update = self._llm_count_update(state)
-            llm_latency = self._elapsed_ms(llm_start)
 
         return self._with_latency(
             state,
@@ -1199,6 +1464,7 @@ class GraphNodes:
                 **update,
                 **deterministic_update,
                 **llm_update,
+                **llm_trace_update,
                 "next_action": selected_next_action,
                 "latency": {"actionSelectionLlmMs": llm_latency},
             },
@@ -1629,27 +1895,29 @@ class GraphNodes:
                 node_start,
             )
 
-        try:
-            llm_start = time.perf_counter()
-            raw_reflection = self._call_async_with_timeout(
-                self._reasoning_client().complete_json,
-                self.dependencies.settings.llm_timeout_seconds,
-                build_json_messages(
-                    REFLECTION_PROMPT,
-                    build_reflection_input(
-                        {**state, **update, "loop_count": loop_count},
-                        max_loop_count=max_loop_count,
-                    ),
-                ),
-                schema_name="reflection",
-            )
+        llm_start = time.perf_counter()
+        reflection_messages = build_json_messages(
+            REFLECTION_PROMPT,
+            build_reflection_input(
+                {**state, **update, "loop_count": loop_count},
+                max_loop_count=max_loop_count,
+            ),
+        )
+        raw_reflection, trace_entry, llm_error = self._call_llm_json_with_trace(
+            state,
+            node_name="reflection",
+            schema_name="reflection",
+            client=self._reasoning_client(),
+            messages=reflection_messages,
+            timeout_seconds=self.dependencies.settings.llm_timeout_seconds,
+        )
+        llm_update = self._llm_count_update(state)
+        llm_trace_update = self._llm_trace_update(state, trace_entry)
+        llm_latency = self._elapsed_ms(llm_start)
+        if llm_error is None and raw_reflection is not None:
             reflection_output = self._normalize_reflection_output(raw_reflection, deterministic)
-            llm_update = self._llm_count_update(state)
-            llm_latency = self._elapsed_ms(llm_start)
-        except Exception:
+        else:
             reflection_output = deterministic
-            llm_update = self._llm_count_update(state)
-            llm_latency = self._elapsed_ms(llm_start)
 
         if loop_count >= max_loop_count:
             reflection_output.should_retry = False
@@ -1680,6 +1948,7 @@ class GraphNodes:
             {
                 **update,
                 **llm_update,
+                **llm_trace_update,
                 "loop_count": loop_count,
                 "continue_loop": should_retry and next_action != NextAction.FINAL.value,
                 "next_action": next_action,
@@ -1934,14 +2203,6 @@ class GraphNodes:
         agent_state: str,
     ) -> dict[str, Any]:
         response_text = fallback_response_text
-        response_client = self._response_client()
-        response_model_used = self._client_model_name(response_client)
-        response_mode = RESPONSE_MODE_RESPONSE_MODEL
-        timeout_fallback_used = False
-        llm_latency = 0
-        llm_update: dict[str, int] = {}
-        fallback_reason: str | None = None
-        raw_response_text: str | None = None
         final_answer_input = build_final_answer_input(state)
         prompt_payload = {
             **final_answer_input.model_dump(
@@ -1951,18 +2212,57 @@ class GraphNodes:
             ),
             "fallbackResponseText": fallback_response_text,
         }
+        if not self.dependencies.settings.action_response_polish_enabled:
+            response_text = self._limit_sentences(
+                self._safe_response_text(response_text, fallback_response_text),
+                max_sentences=2,
+            )
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    "response_text": response_text,
+                    "agent_state": agent_state,
+                    "response_model_used": None,
+                    "response_generation_mode": RESPONSE_MODE_DETERMINISTIC,
+                    "response_model_elapsed_ms": 0,
+                    "response_timeout_fallback_used": False,
+                    "response_fallback_reason": None,
+                    "final_answer_input": prompt_payload,
+                    "final_answer_prompt": None,
+                    "final_answer_raw_output": None,
+                    "post_processed_response_text": response_text,
+                    "latency": {
+                        "finalAnswerLlmMs": 0,
+                        "responseModelElapsedMs": 0,
+                    },
+                },
+                "finalAnswerLlmMs",
+                node_start,
+            )
+
+        response_client = self._response_client()
+        response_model_used = self._client_model_name(response_client)
+        response_mode = RESPONSE_MODE_RESPONSE_MODEL
+        timeout_fallback_used = False
+        fallback_reason: str | None = None
+        raw_response_text: str | None = None
         prompt_messages = build_json_messages(FINAL_ANSWER_PROMPT, prompt_payload)
 
-        try:
-            llm_start = time.perf_counter()
-            response_text = self._call_async_with_timeout(
-                response_client.complete_text,
-                self.dependencies.settings.response_model_timeout_seconds,
-                prompt_messages,
-            )
+        generated_text, trace_entry, llm_error = self._call_llm_text_with_trace(
+            state,
+            node_name="final_answer",
+            schema_name="final_answer_text",
+            client=response_client,
+            messages=prompt_messages,
+            timeout_seconds=self.dependencies.settings.response_model_timeout_seconds,
+        )
+        llm_update = self._llm_count_update(state)
+        llm_trace_update = self._llm_trace_update(state, trace_entry)
+        llm_latency = int(trace_entry.get("elapsedMs", 0) or 0)
+        if llm_error is None and generated_text is not None:
+            response_text = generated_text
             raw_response_text = response_text
-            llm_latency = self._elapsed_ms(llm_start)
-            llm_update = self._llm_count_update(state)
             response_text, fallback_reason = self._post_process_response_model_output(
                 response_text,
                 fallback_response_text,
@@ -1970,9 +2270,7 @@ class GraphNodes:
             )
             if fallback_reason:
                 response_mode = RESPONSE_MODE_FALLBACK_TEMPLATE
-        except Exception:
-            llm_latency = self._elapsed_ms(llm_start)
-            llm_update = self._llm_count_update(state)
+        else:
             response_text = fallback_response_text
             response_mode = RESPONSE_MODE_FALLBACK_TEMPLATE
             timeout_fallback_used = True
@@ -1987,6 +2285,7 @@ class GraphNodes:
             {
                 **update,
                 **llm_update,
+                **llm_trace_update,
                 "response_text": response_text,
                 "agent_state": agent_state,
                 "response_model_used": response_model_used,
@@ -2020,28 +2319,31 @@ class GraphNodes:
         llm_latency = 0
         llm_update: dict[str, int] = {}
 
-        try:
-            llm_start = time.perf_counter()
-            response_text = self._call_async_with_timeout(
-                response_client.complete_text,
-                self.dependencies.settings.response_model_timeout_seconds,
-                build_json_messages(
-                    SMALL_TALK_RESPONSE_PROMPT,
-                    {
-                        **build_final_answer_input(state).model_dump(
-                            mode="json",
-                            by_alias=True,
-                            exclude_none=True,
-                        ),
-                        "fallbackResponseText": fallback_response_text,
-                    },
+        prompt_messages = build_json_messages(
+            SMALL_TALK_RESPONSE_PROMPT,
+            {
+                **build_final_answer_input(state).model_dump(
+                    mode="json",
+                    by_alias=True,
+                    exclude_none=True,
                 ),
-            )
-            llm_latency = self._elapsed_ms(llm_start)
-            llm_update = self._llm_count_update(state)
-        except Exception:
-            llm_latency = self._elapsed_ms(llm_start)
-            llm_update = self._llm_count_update(state)
+                "fallbackResponseText": fallback_response_text,
+            },
+        )
+        generated_text, trace_entry, llm_error = self._call_llm_text_with_trace(
+            state,
+            node_name="small_talk_final_answer",
+            schema_name="small_talk_text",
+            client=response_client,
+            messages=prompt_messages,
+            timeout_seconds=self.dependencies.settings.response_model_timeout_seconds,
+        )
+        llm_update = self._llm_count_update(state)
+        llm_trace_update = self._llm_trace_update(state, trace_entry)
+        llm_latency = int(trace_entry.get("elapsedMs", 0) or 0)
+        if llm_error is None and generated_text is not None:
+            response_text = generated_text
+        else:
             response_text = fallback_response_text
             response_mode = RESPONSE_MODE_FALLBACK_TEMPLATE
             timeout_fallback_used = True
@@ -2060,6 +2362,7 @@ class GraphNodes:
             {
                 **update,
                 **llm_update,
+                **llm_trace_update,
                 "response_text": response_text,
                 "agent_state": agent_state,
                 "response_model_used": response_model_used,
@@ -2151,6 +2454,7 @@ class GraphNodes:
         response_model_used = self._client_model_name(info_client)
         response_mode = RESPONSE_MODE_DETERMINISTIC
         timeout_fallback_used = False
+        fallback_reason: str | None = None
         llm_latency = 0
         llm_update: dict[str, int] = {}
 
@@ -2179,30 +2483,33 @@ class GraphNodes:
                 node_start,
             )
 
-        try:
-            llm_start = time.perf_counter()
-            polished_text = self._call_async_with_timeout(
-                info_client.complete_text,
-                self.dependencies.settings.info_model_timeout_seconds,
-                build_json_messages(
-                    INFO_ANSWER_POLISH_PROMPT,
-                    {
-                        **build_final_answer_input(
-                            {**state, "response_text": response_text}
-                        ).model_dump(mode="json", by_alias=True, exclude_none=True),
-                        "deterministicAnswerDraft": response_text,
-                        "fallbackResponseText": response_text,
-                    },
-                ),
-            )
-            llm_latency = self._elapsed_ms(llm_start)
-            llm_update = self._llm_count_update(state)
+        prompt_messages = build_json_messages(
+            INFO_ANSWER_POLISH_PROMPT,
+            {
+                **build_final_answer_input(
+                    {**state, "response_text": response_text}
+                ).model_dump(mode="json", by_alias=True, exclude_none=True),
+                "deterministicAnswerDraft": response_text,
+                "fallbackResponseText": response_text,
+            },
+        )
+        polished_text, trace_entry, llm_error = self._call_llm_text_with_trace(
+            state,
+            node_name="info_final_answer",
+            schema_name="info_answer_polish",
+            client=info_client,
+            messages=prompt_messages,
+            timeout_seconds=self.dependencies.settings.info_model_timeout_seconds,
+        )
+        llm_update = self._llm_count_update(state)
+        llm_trace_update = self._llm_trace_update(state, trace_entry)
+        llm_latency = int(trace_entry.get("elapsedMs", 0) or 0)
+        if llm_error is None and polished_text is not None:
             response_text = self._safe_response_text(polished_text, response_text)
             response_mode = RESPONSE_MODE_RESPONSE_MODEL
-        except Exception:
-            llm_latency = self._elapsed_ms(llm_start)
-            llm_update = self._llm_count_update(state)
+        else:
             timeout_fallback_used = True
+            fallback_reason = trace_entry.get("errorMessage")
 
         response_text = self._limit_sentences(
             self._safe_response_text(response_text, fallback_response_text),
@@ -2218,12 +2525,14 @@ class GraphNodes:
             {
                 **update,
                 **llm_update,
+                **llm_trace_update,
                 "response_text": response_text,
                 "agent_state": agent_state,
                 "response_model_used": response_model_used,
                 "response_generation_mode": response_mode,
                 "response_model_elapsed_ms": llm_latency,
                 "response_timeout_fallback_used": timeout_fallback_used,
+                "response_fallback_reason": fallback_reason,
                 "latency": latency_update,
             },
             "finalAnswerLlmMs",
@@ -2296,6 +2605,9 @@ class GraphNodes:
                 "totalElapsedMs": elapsed_ms,
             }
         )
+        loop = getattr(self._thread_local, "event_loop", None)
+        if loop is not None:
+            self._close_thread_loop(loop)
         return {
             **update,
             "response_text": final_state["response_text"],
@@ -2435,6 +2747,134 @@ class GraphNodes:
             "Synchronous graph.invoke cannot call async clients inside an event loop."
         )
 
+    def _call_llm_json_with_trace(
+        self,
+        state: dict[str, Any],
+        *,
+        node_name: str,
+        schema_name: str,
+        client: Any,
+        messages: list[dict[str, str]],
+        timeout_seconds: float | None = None,
+    ) -> tuple[dict[str, Any] | None, dict[str, Any], Exception | None]:
+        started_at = time.perf_counter()
+        try:
+            if timeout_seconds is None:
+                result = self._call_async(
+                    client.complete_json,
+                    messages,
+                    schema_name=schema_name,
+                )
+            else:
+                result = self._call_async_with_timeout(
+                    client.complete_json,
+                    timeout_seconds,
+                    messages,
+                    schema_name=schema_name,
+                )
+            trace = self._llm_trace_entry(
+                state,
+                node_name=node_name,
+                schema_name=schema_name,
+                client=client,
+                started_at=started_at,
+                success=True,
+                messages=messages,
+                output=result,
+            )
+            return result, trace, None
+        except Exception as exc:
+            trace = self._llm_trace_entry(
+                state,
+                node_name=node_name,
+                schema_name=schema_name,
+                client=client,
+                started_at=started_at,
+                success=False,
+                messages=messages,
+                error=exc,
+            )
+            return None, trace, exc
+
+    def _call_llm_text_with_trace(
+        self,
+        state: dict[str, Any],
+        *,
+        node_name: str,
+        schema_name: str,
+        client: Any,
+        messages: list[dict[str, str]],
+        timeout_seconds: float | None = None,
+    ) -> tuple[str | None, dict[str, Any], Exception | None]:
+        started_at = time.perf_counter()
+        try:
+            if timeout_seconds is None:
+                result = self._call_async(client.complete_text, messages)
+            else:
+                result = self._call_async_with_timeout(
+                    client.complete_text,
+                    timeout_seconds,
+                    messages,
+                )
+            trace = self._llm_trace_entry(
+                state,
+                node_name=node_name,
+                schema_name=schema_name,
+                client=client,
+                started_at=started_at,
+                success=True,
+                messages=messages,
+                output=result,
+            )
+            return result, trace, None
+        except Exception as exc:
+            trace = self._llm_trace_entry(
+                state,
+                node_name=node_name,
+                schema_name=schema_name,
+                client=client,
+                started_at=started_at,
+                success=False,
+                messages=messages,
+                error=exc,
+            )
+            return None, trace, exc
+
+    def _call_analyze_with_trace(
+        self,
+        state: dict[str, Any],
+        *,
+        node_name: str,
+        schema_name: str,
+        client: Any,
+    ) -> tuple[dict[str, Any] | None, dict[str, Any], Exception | None]:
+        started_at = time.perf_counter()
+        try:
+            result = self._call_async(client.analyze, state)
+            trace = self._llm_trace_entry(
+                state,
+                node_name=node_name,
+                schema_name=schema_name,
+                client=client,
+                started_at=started_at,
+                success=True,
+                messages=[],
+                output=result,
+            )
+            return result, trace, None
+        except Exception as exc:
+            trace = self._llm_trace_entry(
+                state,
+                node_name=node_name,
+                schema_name=schema_name,
+                client=client,
+                started_at=started_at,
+                success=False,
+                messages=[],
+                error=exc,
+            )
+            return None, trace, exc
+
     def _call_async_with_timeout(
         self,
         method: Callable[..., Awaitable[T]],
@@ -2512,6 +2952,12 @@ class GraphNodes:
     def _coerce_bool(value: Any, default: bool) -> bool:
         if isinstance(value, bool):
             return value
+        if isinstance(value, str):
+            lowered = value.strip().lower()
+            if lowered in {"true", "1", "yes", "y"}:
+                return True
+            if lowered in {"false", "0", "no", "n"}:
+                return False
         return default
 
     @staticmethod
@@ -2824,6 +3270,55 @@ class GraphNodes:
     @staticmethod
     def _llm_count_update(state: dict[str, Any], count: int = 1) -> dict[str, int]:
         return {"llm_call_count": state.get("llm_call_count", 0) + count}
+
+    @staticmethod
+    def _llm_trace_update(
+        state: dict[str, Any],
+        entry: dict[str, Any],
+    ) -> dict[str, list[dict[str, Any]]]:
+        return {"llm_trace": [*state.get("llm_trace", []), entry]}
+
+    def _llm_trace_entry(
+        self,
+        state: dict[str, Any],
+        *,
+        node_name: str,
+        schema_name: str,
+        client: Any,
+        started_at: float,
+        success: bool,
+        messages: list[dict[str, str]],
+        output: Any | None = None,
+        error: Exception | None = None,
+    ) -> dict[str, Any]:
+        input_chars = sum(len(str(message.get("content", ""))) for message in messages)
+        output_chars = len(str(output)) if output is not None else 0
+        entry: dict[str, Any] = {
+            "node": node_name,
+            "schemaName": schema_name,
+            "modelRole": self._model_role_for_node(node_name),
+            "model": self._client_model_name(client),
+            "provider": getattr(client, "provider", None),
+            "elapsedMs": self._elapsed_ms(started_at),
+            "success": success,
+            "inputChars": input_chars,
+            "outputChars": output_chars,
+            "loopCount": state.get("loop_count", 0),
+        }
+        if error is not None:
+            entry["errorType"] = type(error).__name__
+            entry["errorMessage"] = str(error)
+        return entry
+
+    @staticmethod
+    def _model_role_for_node(node_name: str) -> str:
+        if node_name in {"final_answer", "small_talk_final_answer"}:
+            return "response"
+        if node_name == "info_final_answer":
+            return "info"
+        if node_name == "reference_resolution":
+            return "reference"
+        return "reasoning"
 
     @staticmethod
     def _with_latency(

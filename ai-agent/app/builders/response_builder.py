@@ -22,17 +22,17 @@ BANNED_COMPLETION_CLAIMS = (
 )
 
 COMPLETION_CLAIM_REPLACEMENTS = {
-    "저장 완료": "말씀하신 내용을 전달할 수 있도록 정리했어요.",
-    "기록 완료": "말씀하신 내용을 전달할 수 있도록 정리했어요.",
-    "호출 완료": "간호사 호출을 요청할게요. 잠시만 기다려주세요.",
-    "간호사를 호출했습니다": "간호사 호출을 요청할게요. 잠시만 기다려주세요.",
-    "간호사가 오고 있습니다": "간호사 호출을 요청할게요. 잠시만 기다려주세요.",
+    "저장 완료": "의료진이 확인할 수 있도록 말씀하신 내용을 정리해둘게요.",
+    "기록 완료": "의료진이 확인할 수 있도록 말씀하신 내용을 정리해둘게요.",
+    "호출 완료": "간호사 호출 요청을 전달할게요. 잠시만 기다려주세요.",
+    "간호사를 호출했습니다": "간호사 호출 요청을 전달할게요. 잠시만 기다려주세요.",
+    "간호사가 오고 있습니다": "간호사 호출 요청을 전달할게요. 잠시만 기다려주세요.",
     "로봇이 실행했습니다": "물품을 가져올 수 있도록 요청을 준비할게요.",
     "로봇 실행 완료": "물품을 가져올 수 있도록 요청을 준비할게요.",
     "가져왔어요": "물품을 가져올 수 있도록 요청을 준비할게요.",
     "가져다드렸어요": "물품을 가져올 수 있도록 요청을 준비할게요.",
     "가져다드렸습니다": "물품을 가져올 수 있도록 요청을 준비할게요.",
-    "전달 완료": "말씀하신 내용을 전달할 수 있도록 정리했어요.",
+    "전달 완료": "의료진이 확인할 수 있도록 말씀하신 내용을 정리해둘게요.",
     "처리가 완료되었습니다": "요청을 처리할 수 있도록 준비할게요.",
 }
 
@@ -57,19 +57,20 @@ def build_response_text(state: dict[str, Any]) -> str:
     intent = state.get("intent")
     if intent == Intent.DELIVER_OBJECT.value:
         target_object = state.get("entities", {}).get("target_object", "요청하신 물품")
-        return f"{target_object}을 가져올 수 있도록 요청을 준비할게요."
+        particle = _object_particle(target_object)
+        return f"{target_object}{particle} 가져올 수 있도록 요청을 준비할게요."
 
     if intent == Intent.RETURN_HOME.value:
-        return "로봇팔을 제자리로 이동하도록 요청할게요."
+        return "로봇팔 복귀 요청을 전달할게요."
 
     if intent == Intent.EMERGENCY_STOP.value:
-        return "멈춤 요청을 전달할게요."
+        return "멈춤 요청을 바로 전달할게요."
 
     if intent == Intent.SAVE_STAFF_MESSAGE.value:
-        return "말씀하신 내용을 전달할 수 있도록 정리했어요."
+        return "의료진이 확인할 수 있도록 말씀하신 내용을 정리해둘게요."
 
     if intent == Intent.CALL_NURSE.value:
-        return "간호사 호출을 요청할게요. 잠시만 기다려주세요."
+        return "간호사 호출 요청을 전달할게요. 잠시만 기다려주세요."
 
     if intent == Intent.INFO_REQUEST.value:
         answer = _search_answer(state.get("search_results"))
@@ -83,6 +84,16 @@ def build_response_text(state: dict[str, Any]) -> str:
 
 def build_info_answer_draft(search_results: Any) -> str | None:
     return _search_answer(search_results)
+
+
+def _object_particle(text: Any) -> str:
+    value = str(text or "").strip()
+    if not value:
+        return "을"
+    code = ord(value[-1])
+    if 0xAC00 <= code <= 0xD7A3:
+        return "을" if (code - 0xAC00) % 28 else "를"
+    return "을"
 
 
 def _search_answer(search_results: Any) -> str | None:
