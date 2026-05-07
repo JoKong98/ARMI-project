@@ -114,8 +114,11 @@ def test_tavily_web_search_client_uses_news_domains_only_for_news_query() -> Non
         transport=httpx.MockTransport(handler),
     )
 
-    asyncio.run(client.search({"query": "오늘 서울 날씨"}))
-    asyncio.run(client.search({"query": "오늘 한국 주요 뉴스"}))
+    async def run_queries() -> None:
+        await client.search({"query": "오늘 서울 날씨"})
+        await client.search({"query": "오늘 한국 주요 뉴스"})
+
+    asyncio.run(run_queries())
 
     assert "include_domains" not in seen_bodies[0]
     assert seen_bodies[1]["topic"] == "news"
@@ -210,8 +213,12 @@ def test_caching_web_search_client_reuses_successful_result() -> None:
     base_client = CountingClient()
     client = CachingWebSearchClient(base_client, ttl_seconds=60)
 
-    first = asyncio.run(client.search({"query": "same"}))
-    second = asyncio.run(client.search({"query": "same"}))
+    async def run_queries() -> tuple[dict[str, Any], dict[str, Any]]:
+        first_result = await client.search({"query": "same"})
+        second_result = await client.search({"query": "same"})
+        return first_result, second_result
+
+    first, second = asyncio.run(run_queries())
 
     assert base_client.calls == 1
     assert first["cached"] is False
