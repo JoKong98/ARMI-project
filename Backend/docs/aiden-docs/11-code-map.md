@@ -118,12 +118,20 @@ src/main/java/com/armi/project
 | `jwt/JwtAuthenticationPrincipal` | 인증 principal |
 | `jwt/JwtClaims`, `JwtConstants`, `TokenType` | JWT claim과 token type |
 | `websocket/JwtChannelInterceptor` | STOMP CONNECT 시 tablet token 검증 |
+| `websocket/TabletSubscriptionChannelInterceptor` | `/topic/tablets/{tabletId}` SUBSCRIBE 시 tabletId 일치 검증 |
+| `websocket/MissionSubscriptionChannelInterceptor` | `/topic/missions/{missionId}` SUBSCRIBE 시 해당 미션의 session tabletId와 요청자 tabletId 일치 검증 |
+| `websocket/WebSocketStompErrorHandler` | STOMP ERROR 프레임을 JSON(`WebSocketErrorResponse`)으로 변환 |
+| `websocket/WebSocketErrorCode` | STOMP ERROR 발생 시 사용할 에러 코드 enum |
+| `websocket/WebSocketErrorResponse` | STOMP ERROR 응답 JSON 규격 DTO |
+| `websocket/WebSocketSubscriptionException` | 커스텀 WebSocket 구독 예외 |
 
 현재 WebSocket security 추가 구현:
 
 - `common.security.websocket.JwtChannelInterceptor`: STOMP CONNECT tablet token 검증
 - `common.security.websocket.TabletSubscriptionChannelInterceptor`: `/topic/tablets/{tabletId}` 및 `/topic/tablets/{tabletId}/sessions/{sessionId}` SUBSCRIBE 권한 검증. 인증 tabletId와 destination tabletId를 비교
-- `common.websocket.config.WebSocketConfig`: inbound channel에 두 interceptor를 등록
+- `common.security.websocket.MissionSubscriptionChannelInterceptor`: `/topic/missions/{missionId}` SUBSCRIBE 권한 검증. 미션과 연관된 세션의 tabletId 일치 여부 비교
+- `common.security.websocket.WebSocketStompErrorHandler`: 인증/인가 실패 등 STOMP 예외를 표준 JSON 에러 형식으로 변환하여 ERROR 프레임으로 전달
+- `common.websocket.config.WebSocketConfig`: inbound channel에 interceptor 등록 및 `StompSubProtocolErrorHandler` 등록
 
 ### `common.runtime`
 
