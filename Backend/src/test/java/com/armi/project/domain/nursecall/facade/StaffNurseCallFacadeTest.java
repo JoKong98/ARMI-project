@@ -185,7 +185,7 @@ class StaffNurseCallFacadeTest {
 		ArgumentCaptor<NurseCallEvent> eventCaptor = ArgumentCaptor.forClass(NurseCallEvent.class);
 		verify(realtimePublisher).publishNurseCallEvent(eventCaptor.capture());
 		NurseCallEvent event = eventCaptor.getValue();
-		assertThat(event.eventType()).isEqualTo(WebSocketEventType.NURSE_CALL_STATUS_CHANGED.name());
+		assertThat(event.eventType()).isEqualTo("NURSE_CALL_STATUS_CHANGED");
 		assertThat(event.tabletId()).isEqualTo("TAB-05");
 		assertThat(event.nurseCallId()).isEqualTo(9001L);
 		assertThat(event.missionId()).isEqualTo(5008L);
