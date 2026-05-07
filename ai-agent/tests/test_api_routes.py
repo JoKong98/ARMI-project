@@ -7,7 +7,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from starlette.datastructures import Headers
 
-from app.api.routes_agent import _verify_internal_token
+from app.api.routes_agent import _internal_response_headers, _verify_internal_token
 from app.config import Settings
 from app.main import app
 from app.schemas.api import AgentHealthResponse, AgentPlanResponse
@@ -173,6 +173,35 @@ def test_settings_use_directional_internal_tokens(monkeypatch: pytest.MonkeyPatc
     assert settings.internal_api_token_header == "X-Internal-Token"
 
 
+def test_settings_accept_agent_token_aliases(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("SPRING_TO_AGENT_TOKEN", raising=False)
+    monkeypatch.delenv("AGENT_TO_SPRING_TOKEN", raising=False)
+    monkeypatch.setenv("AGENT_OUTBOUND_TOKEN", "spring-outbound-token")
+    monkeypatch.setenv("AGENT_INBOUND_TOKEN", "spring-inbound-token")
+    monkeypatch.setenv("INTERNAL_API_TOKEN_HEADER", "X-Internal-Token")
+
+    settings = Settings()
+
+    assert settings.spring_to_agent_token == "spring-outbound-token"
+    assert settings.agent_to_spring_token == "spring-inbound-token"
+    assert settings.internal_api_token_header == "X-Internal-Token"
+
+
+def test_settings_fall_back_to_shared_agent_internal_token(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("SPRING_TO_AGENT_TOKEN", raising=False)
+    monkeypatch.delenv("AGENT_TO_SPRING_TOKEN", raising=False)
+    monkeypatch.delenv("AGENT_OUTBOUND_TOKEN", raising=False)
+    monkeypatch.delenv("AGENT_INBOUND_TOKEN", raising=False)
+    monkeypatch.setenv("AGENT_INTERNAL_TOKEN", "shared-agent-token")
+
+    settings = Settings()
+
+    assert settings.spring_to_agent_token == "shared-agent-token"
+    assert settings.agent_to_spring_token == "shared-agent-token"
+
+
 def test_settings_do_not_fall_back_to_legacy_shared_token(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -189,9 +218,44 @@ def test_settings_do_not_fall_back_to_legacy_shared_token(
     assert settings.internal_api_token_header == "X-Internal-Token"
 
 
-def _internal_request(settings: SimpleNamespace, headers: dict[str, str]) -> SimpleNamespace:
+def test_internal_response_headers_use_agent_to_spring_token_only_on_internal_paths() -> None:
+    request = _internal_request(
+        settings=SimpleNamespace(
+            spring_to_agent_token="spring-to-agent",
+            agent_to_spring_token="agent-to-spring",
+            internal_api_token_header="X-Internal-Token",
+        ),
+        headers={},
+        path="/internal/api/v1/agent/plan",
+    )
+
+    headers = _internal_response_headers(request)
+
+    assert headers == {"X-Internal-Token": "agent-to-spring"}
+
+
+def test_internal_response_headers_are_not_exposed_on_public_paths() -> None:
+    request = _internal_request(
+        settings=SimpleNamespace(
+            spring_to_agent_token="spring-to-agent",
+            agent_to_spring_token="agent-to-spring",
+            internal_api_token_header="X-Internal-Token",
+        ),
+        headers={},
+        path="/health",
+    )
+
+    assert _internal_response_headers(request) == {}
+
+
+def _internal_request(
+    settings: SimpleNamespace,
+    headers: dict[str, str],
+    path: str = "/internal/api/v1/agent/plan",
+) -> SimpleNamespace:
     return SimpleNamespace(
         headers=Headers(headers),
+        url=SimpleNamespace(path=path),
         app=SimpleNamespace(
             state=SimpleNamespace(
                 agent_dependencies=SimpleNamespace(settings=settings),

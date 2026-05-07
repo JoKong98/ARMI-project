@@ -59,10 +59,18 @@ class Settings:
     llm_api_key: str | None = field(default_factory=lambda: os.getenv("LLM_API_KEY"))
     spring_base_url: str | None = field(default_factory=lambda: os.getenv("SPRING_BASE_URL"))
     spring_to_agent_token: str | None = field(
-        default_factory=lambda: _env_value("SPRING_TO_AGENT_TOKEN")
+        default_factory=lambda: _env_first(
+            "SPRING_TO_AGENT_TOKEN",
+            "AGENT_OUTBOUND_TOKEN",
+            "AGENT_INTERNAL_TOKEN",
+        )
     )
     agent_to_spring_token: str | None = field(
-        default_factory=lambda: _env_value("AGENT_TO_SPRING_TOKEN")
+        default_factory=lambda: _env_first(
+            "AGENT_TO_SPRING_TOKEN",
+            "AGENT_INBOUND_TOKEN",
+            "AGENT_INTERNAL_TOKEN",
+        )
     )
     internal_api_token_header: str = field(
         default_factory=lambda: _env_value("INTERNAL_API_TOKEN_HEADER") or "X-Internal-Token"
@@ -325,6 +333,14 @@ def _env_value(name: str) -> str | None:
     raw_value = os.getenv(name)
     if raw_value is not None and raw_value.strip():
         return raw_value
+    return None
+
+
+def _env_first(*names: str) -> str | None:
+    for name in names:
+        value = _env_value(name)
+        if value is not None:
+            return value
     return None
 
 

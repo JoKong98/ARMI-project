@@ -3,7 +3,7 @@ from __future__ import annotations
 import hmac
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 
 from app.schemas.api import AgentHealthResponse, AgentPlanRequest, AgentPlanResponse
@@ -23,9 +23,9 @@ INVALID_INTERNAL_TOKEN = "INVALID_INTERNAL_TOKEN"
     response_model=AgentHealthResponse,
     response_model_by_alias=True,
 )
-def health_agent(request: Request) -> AgentHealthResponse | JSONResponse:
+def health_agent(request: Request, response: Response) -> AgentHealthResponse | JSONResponse:
     _verify_internal_token(request)
-    return _agent_health_response(request)
+    return _agent_health_response(request, response)
 
 
 @router.get(
@@ -33,11 +33,15 @@ def health_agent(request: Request) -> AgentHealthResponse | JSONResponse:
     response_model=AgentHealthResponse,
     response_model_by_alias=True,
 )
-def health(request: Request) -> AgentHealthResponse | JSONResponse:
-    return _agent_health_response(request)
+def health(request: Request, response: Response) -> AgentHealthResponse | JSONResponse:
+    return _agent_health_response(request, response)
 
 
-def _agent_health_response(request: Request) -> AgentHealthResponse | JSONResponse:
+def _agent_health_response(
+    request: Request,
+    response: Response,
+) -> AgentHealthResponse | JSONResponse:
+    internal_headers = _internal_response_headers(request)
     graph_ready = getattr(request.app.state, "agent_graph", None) is not None
     dependencies = getattr(request.app.state, "agent_dependencies", None)
     model_ready = dependencies is not None and getattr(dependencies, "llm_client", None) is not None
@@ -49,7 +53,7 @@ def _agent_health_response(request: Request) -> AgentHealthResponse | JSONRespon
     schema_ready = True
     ready = graph_ready and model_ready and tool_client_ready and schema_ready
 
-    response = AgentHealthResponse.model_validate(
+    health_response = AgentHealthResponse.model_validate(
         {
             "success": ready,
             "data": {
@@ -70,10 +74,12 @@ def _agent_health_response(request: Request) -> AgentHealthResponse | JSONRespon
         }
     )
     if ready:
-        return response
+        _set_response_headers(response, internal_headers)
+        return health_response
     return JSONResponse(
         status_code=503,
-        content=response.model_dump(mode="json", by_alias=True),
+        content=health_response.model_dump(mode="json", by_alias=True),
+        headers=internal_headers,
     )
 
 
@@ -87,16 +93,22 @@ def _agent_health_response(request: Request) -> AgentHealthResponse | JSONRespon
     response_model=AgentPlanResponse,
     response_model_by_alias=True,
 )
-def plan_agent(request_body: AgentPlanRequest, request: Request) -> AgentPlanResponse:
+def plan_agent(
+    request_body: AgentPlanRequest,
+    request: Request,
+    response: Response,
+) -> AgentPlanResponse:
     _verify_internal_token(request)
     try:
         graph = getattr(request.app.state, "agent_graph", None)
         if graph is None:
             raise RuntimeError("Agent graph is not initialized.")
         dependencies = getattr(request.app.state, "agent_dependencies", None)
-        return run_agent_plan(request_body, graph, dependencies)
+        plan_response = run_agent_plan(request_body, graph, dependencies)
+        _set_response_headers(response, _internal_response_headers(request))
+        return plan_response
     except Exception:
-        return _internal_error_response(request_body)
+        return _internal_error_response(request_body, request)
 
 
 def _verify_internal_token(request: Request) -> None:
@@ -126,12 +138,12 @@ def _extract_internal_token(header_name: str, header_value: str | None) -> str |
     return token
 
 
-def _internal_error_response(request_body: AgentPlanRequest) -> AgentPlanResponse:
+def _internal_error_response(request_body: AgentPlanRequest, request: Request) -> JSONResponse:
     error = {
         "code": "AGENT_INTERNAL_ERROR",
         "message": "Agent internal error occurred.",
     }
-    return AgentPlanResponse.model_validate(
+    response = AgentPlanResponse.model_validate(
         {
             "success": False,
             "data": {
@@ -167,3 +179,38 @@ def _internal_error_response(request_body: AgentPlanRequest) -> AgentPlanRespons
             "error": error,
         }
     )
+    return JSONResponse(
+        status_code=200,
+        content=response.model_dump(mode="json", by_alias=True),
+        headers=_internal_response_headers(request),
+    )
+
+
+def _internal_response_headers(request: Request) -> dict[str, str]:
+    path = str(getattr(getattr(request, "url", None), "path", ""))
+    if not path.startswith("/internal/api/v1/agent"):
+        return {}
+
+    dependencies = getattr(request.app.state, "agent_dependencies", None)
+    settings = getattr(dependencies, "settings", None)
+    if settings is None:
+        return {}
+
+    header_name = getattr(settings, "internal_api_token_header", "X-Internal-Token")
+    response_token = getattr(settings, "agent_to_spring_token", None) or getattr(
+        settings, "spring_to_agent_token", None
+    )
+    if not response_token:
+        return {}
+    return {header_name: _format_internal_token_header(header_name, response_token)}
+
+
+def _format_internal_token_header(header_name: str, token: str) -> str:
+    if header_name.lower() == "authorization":
+        return f"Bearer {token}"
+    return token
+
+
+def _set_response_headers(response: Response, headers: dict[str, str]) -> None:
+    for key, value in headers.items():
+        response.headers[key] = value
