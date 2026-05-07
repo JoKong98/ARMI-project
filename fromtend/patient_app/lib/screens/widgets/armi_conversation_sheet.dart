@@ -33,9 +33,16 @@ class ArmiConversationSheet extends StatefulWidget {
     required this.inputController,
     required this.inputFocusNode,
     required this.onSubmitDirectInput,
+    required this.collapseRequestId,
   });
 
+  /// 패널 외부에서 collapse를 요청하는 단조 증가 카운터.
+  /// didUpdateWidget이 변화를 감지해 _collapseSheet()를 호출한다.
+  final int collapseRequestId;
+
+  // API 호환을 위해 유지하되 패널 높이 제어에는 사용하지 않는다.
   final DraggableScrollableController controller;
+
   final List<ArmiConversationMessage> messages;
   final bool canCancelMission;
   final bool isCancelingMission;
@@ -52,16 +59,23 @@ class ArmiConversationSheet extends StatefulWidget {
 }
 
 class _ArmiConversationSheetState extends State<ArmiConversationSheet> {
-  ScrollController? _messageScrollController;
-  bool _shouldScrollToLatest = false;
-  bool _forceScrollToLatest = false;
+  late final ScrollController _messageScrollController;
+  bool _isExpanded = false;
   bool _isAnimatingSheet = false;
+
+  static const double _collapsedHeightRatio = 0.28;
+  static const double _expandedHeightRatio = 0.88;
 
   @override
   void initState() {
     super.initState();
-    _shouldScrollToLatest = widget.messages.isNotEmpty;
-    _forceScrollToLatest = true;
+    _messageScrollController = ScrollController();
+    widget.onExtentChanged(_collapsedHeightRatio);
+    if (widget.messages.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _scrollToLatest(force: true);
+      });
+    }
   }
 
   @override
@@ -69,128 +83,127 @@ class _ArmiConversationSheetState extends State<ArmiConversationSheet> {
     super.didUpdateWidget(oldWidget);
 
     if (widget.messages.length != oldWidget.messages.length) {
-      _shouldScrollToLatest = true;
-      _forceScrollToLatest = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _scrollToLatest(force: true);
+      });
+    }
+
+    if (widget.collapseRequestId != oldWidget.collapseRequestId) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_collapseSheet());
+      });
     }
   }
 
-  bool _isNearBottom() {
-    final controller = _messageScrollController;
-    if (controller == null || !controller.hasClients) {
-      return true;
-    }
+  @override
+  void dispose() {
+    _messageScrollController.dispose();
+    super.dispose();
+  }
 
-    final position = controller.position;
+  // ── 스크롤 헬퍼 ─────────────────────────────────────────────────────────────
+
+  bool _isNearBottom() {
+    if (!_messageScrollController.hasClients) return true;
+    final position = _messageScrollController.position;
     return position.maxScrollExtent - position.pixels < 120;
   }
 
   void _scrollToLatest({bool force = false}) {
-    final controller = _messageScrollController;
-    if (controller == null || !controller.hasClients) {
-      return;
-    }
-
-    if (!force && !_isNearBottom()) {
-      return;
-    }
-
-    controller.animateTo(
-      controller.position.maxScrollExtent,
+    if (!_messageScrollController.hasClients) return;
+    if (!force && !_isNearBottom()) return;
+    _messageScrollController.animateTo(
+      _messageScrollController.position.maxScrollExtent,
       duration: const Duration(milliseconds: 260),
       curve: Curves.easeOutCubic,
     );
   }
 
-  void _scheduleScrollIfNeeded(ScrollController scrollController) {
-    _messageScrollController = scrollController;
-
-    if (!_shouldScrollToLatest) {
-      return;
-    }
-
-    final force = _forceScrollToLatest;
-    _shouldScrollToLatest = false;
-    _forceScrollToLatest = false;
-
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) {
-        return;
-      }
-      _scrollToLatest(force: force);
-    });
-  }
+  // ── 패널 높이 제어 ──────────────────────────────────────────────────────────
 
   Future<void> _expandSheet() async {
-    if (_isAnimatingSheet || !widget.controller.isAttached) return;
-    _isAnimatingSheet = true;
-    try {
-      await widget.controller.animateTo(
-        0.96,
-        duration: const Duration(milliseconds: 260),
-        curve: Curves.easeOutCubic,
-      );
-      _scrollToLatest(force: true);
-    } finally {
+    if (_isExpanded || _isAnimatingSheet) return;
+    setState(() {
+      _isAnimatingSheet = true;
+      _isExpanded = true;
+    });
+    widget.onExtentChanged(_expandedHeightRatio);
+    await Future<void>.delayed(const Duration(milliseconds: 270));
+    if (!mounted) return;
+    setState(() {
       _isAnimatingSheet = false;
-    }
+    });
+    _scrollToLatest(force: true);
   }
 
   Future<void> _collapseSheet() async {
-    if (_isAnimatingSheet || !widget.controller.isAttached) return;
-    _isAnimatingSheet = true;
-    try {
-      await widget.controller.animateTo(
-        0.20,
-        duration: const Duration(milliseconds: 240),
-        curve: Curves.easeOutCubic,
-      );
-      _scrollToLatest(force: true);
-    } finally {
+    if (!_isExpanded || _isAnimatingSheet) return;
+    setState(() {
+      _isAnimatingSheet = true;
+      _isExpanded = false;
+    });
+    widget.onExtentChanged(_collapsedHeightRatio);
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    if (!mounted) return;
+    setState(() {
       _isAnimatingSheet = false;
+    });
+    _scrollToLatest(force: true);
+  }
+
+  void _toggleSheet() {
+    if (_isExpanded) {
+      unawaited(_collapseSheet());
+    } else {
+      unawaited(_expandSheet());
     }
   }
 
+  void _handleWholeSheetVerticalDrag(DragUpdateDetails details) {
+    final dy = details.primaryDelta ?? 0;
+    if (!_isExpanded && dy < -3) unawaited(_expandSheet());
+  }
+
+  // ── Build ───────────────────────────────────────────────────────────────────
+
   @override
   Widget build(BuildContext context) {
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0, end: 1),
-      duration: const Duration(milliseconds: 640),
-      curve: Curves.easeOutCubic,
-      builder: (context, progress, child) {
-        return Opacity(
-          opacity: progress,
-          child: Transform.translate(
-            offset: Offset(0, (1 - progress) * 72),
-            child: child,
-          ),
-        );
-      },
-      child: NotificationListener<DraggableScrollableNotification>(
-        onNotification: (notification) {
-          widget.onExtentChanged(notification.extent);
-          return false;
+    final screenHeight = MediaQuery.sizeOf(context).height;
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    final horizontalInset =
+        (MediaQuery.sizeOf(context).width * 0.10).clamp(52.0, 120.0);
+    final targetHeight =
+        screenHeight * (_isExpanded ? _expandedHeightRatio : _collapsedHeightRatio);
+
+    return Align(
+      alignment: Alignment.bottomCenter,
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(begin: 0, end: 1),
+        duration: const Duration(milliseconds: 640),
+        curve: Curves.easeOutCubic,
+        builder: (context, progress, child) {
+          return Opacity(
+            opacity: progress,
+            child: Transform.translate(
+              offset: Offset(0, (1 - progress) * 72),
+              child: child,
+            ),
+          );
         },
-        child: DraggableScrollableSheet(
-          controller: widget.controller,
-          initialChildSize: 0.20,
-          minChildSize: 0.18,
-          maxChildSize: 0.96,
-          snap: true,
-          snapSizes: const [0.20, 0.96],
-          builder: (context, scrollController) {
-            _scheduleScrollIfNeeded(scrollController);
-
-            final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
-            final horizontalInset =
-                (MediaQuery.sizeOf(context).width * 0.10).clamp(52.0, 120.0);
-
-            return Padding(
-              padding: EdgeInsets.fromLTRB(
-                horizontalInset,
-                0,
-                horizontalInset,
-                bottomInset + 12,
-              ),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+            horizontalInset,
+            0,
+            horizontalInset,
+            bottomInset + 12,
+          ),
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onVerticalDragUpdate: _handleWholeSheetVerticalDrag,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 260),
+              curve: Curves.easeOutCubic,
+              height: targetHeight,
               child: ClipRRect(
                 borderRadius:
                     const BorderRadius.vertical(top: Radius.circular(28)),
@@ -218,12 +231,21 @@ class _ArmiConversationSheetState extends State<ArmiConversationSheet> {
                         // ── 고정 헤더: 드래그 바 + 제목 + X ──────────────
                         GestureDetector(
                           behavior: HitTestBehavior.opaque,
+                          onTap: _toggleSheet,
+                          onVerticalDragUpdate: (details) {
+                            final dy = details.primaryDelta ?? 0;
+                            if (dy < -3) {
+                              unawaited(_expandSheet());
+                            } else if (dy > 3) {
+                              unawaited(_collapseSheet());
+                            }
+                          },
                           onVerticalDragEnd: (details) {
                             final velocity = details.primaryVelocity ?? 0;
-                            if (velocity > 120) {
-                              unawaited(_collapseSheet());
-                            } else if (velocity < -120) {
+                            if (velocity < -100) {
                               unawaited(_expandSheet());
+                            } else if (velocity > 100) {
+                              unawaited(_collapseSheet());
                             }
                           },
                           child: Padding(
@@ -338,7 +360,7 @@ class _ArmiConversationSheetState extends State<ArmiConversationSheet> {
                         // ── 스크롤 가능한 메시지 영역 ─────────────────────
                         Expanded(
                           child: CustomScrollView(
-                            controller: scrollController,
+                            controller: _messageScrollController,
                             slivers: [
                               if (widget.messages.isEmpty)
                                 const SliverToBoxAdapter(
@@ -469,8 +491,8 @@ class _ArmiConversationSheetState extends State<ArmiConversationSheet> {
                   ),
                 ),
               ),
-            );
-          },
+            ),
+          ),
         ),
       ),
     );
@@ -495,9 +517,8 @@ class _ConversationBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Align(
-      alignment: message.isUser
-          ? Alignment.centerRight
-          : Alignment.centerLeft,
+      alignment:
+          message.isUser ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
         constraints: const BoxConstraints(maxWidth: 420),
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
@@ -520,9 +541,7 @@ class _ConversationBubble extends StatelessWidget {
               style: TextStyle(
                 fontSize: 19,
                 fontWeight: FontWeight.w700,
-                color: message.isUser
-                    ? Colors.white70
-                    : ArmiColors.textMuted,
+                color: message.isUser ? Colors.white70 : ArmiColors.textMuted,
               ),
             ),
             const SizedBox(height: 6),
@@ -532,9 +551,7 @@ class _ConversationBubble extends StatelessWidget {
                 fontSize: 27,
                 fontWeight: FontWeight.w600,
                 height: 1.42,
-                color: message.isUser
-                    ? Colors.white
-                    : ArmiColors.textPrimary,
+                color: message.isUser ? Colors.white : ArmiColors.textPrimary,
               ),
             ),
             const SizedBox(height: 8),
@@ -543,9 +560,7 @@ class _ConversationBubble extends StatelessWidget {
               style: TextStyle(
                 fontSize: 19,
                 fontWeight: FontWeight.w600,
-                color: message.isUser
-                    ? Colors.white70
-                    : ArmiColors.textMuted,
+                color: message.isUser ? Colors.white70 : ArmiColors.textMuted,
               ),
             ),
           ],

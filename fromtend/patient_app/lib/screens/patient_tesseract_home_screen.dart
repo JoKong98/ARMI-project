@@ -161,7 +161,6 @@ class _PatientTesseractHomeScreenState
   bool _isWakeWordHandling = false;
   bool _isConversationMode = false;
   bool _isEnteringConversationMode = false;
-  bool _isConversationSheetSnapping = false;
   bool _isCancelingMission = false;
   bool _isLoadingConversationMessages = false;
   int? _activeMissionId;
@@ -170,6 +169,7 @@ class _PatientTesseractHomeScreenState
   int? _loadedConversationSessionId;
   _ConversationPanelState _conversationPanelState =
       _ConversationPanelState.collapsed;
+  int _conversationCollapseRequestId = 0;
   final List<ArmiConversationMessage> _conversationMessages = [];
 
   // ── Lifecycle ──────────────────────────────────────────────────────────────
@@ -558,14 +558,6 @@ class _PatientTesseractHomeScreenState
   Future<void> _exitConversationMode({bool animated = true}) async {
     _textFocusNode.unfocus();
 
-    if (_conversationSheetController.isAttached) {
-      await _conversationSheetController.animateTo(
-        0.26,
-        duration: const Duration(milliseconds: 520),
-        curve: Curves.easeOutCubic,
-      );
-    }
-
     if (mounted) {
       setState(() {
         _isConversationMode = false;
@@ -582,13 +574,7 @@ class _PatientTesseractHomeScreenState
 
   Future<void> _collapseConversationSheet() async {
     _textFocusNode.unfocus();
-    if (_conversationSheetController.isAttached) {
-      await _conversationSheetController.animateTo(
-        0.20,
-        duration: const Duration(milliseconds: 240),
-        curve: Curves.easeOutCubic,
-      );
-    }
+    _requestCollapseConversationSheet();
     if (mounted) {
       setState(() {
         _conversationPanelState = _ConversationPanelState.collapsed;
@@ -596,8 +582,23 @@ class _PatientTesseractHomeScreenState
     }
   }
 
+  void _requestCollapseConversationSheet() {
+    if (!mounted) return;
+    setState(() {
+      _conversationCollapseRequestId++;
+    });
+  }
+
   Future<void> _handleVoiceRequestPressed() async {
     await _enterConversationMode();
+
+    await _switchState(
+      avatarState: ArmiAvatarState.idle,
+      title: '대화할 준비가 됐어요.',
+      subtitle: '필요한 것을 말씀해 주세요.',
+      panelMode: _PanelMode.voice,
+    );
+
     await _startVoiceFlow();
   }
 
@@ -626,59 +627,10 @@ class _PatientTesseractHomeScreenState
   }
 
   void _onConversationSheetDragChanged(double extent) {
-    if (_isConversationSheetSnapping ||
-        !_conversationSheetController.isAttached) {
-      return;
-    }
-
-    if (_conversationPanelState == _ConversationPanelState.collapsed &&
-        extent > 0.28) {
-      _isConversationSheetSnapping = true;
-      setState(() {
-        _conversationPanelState = _ConversationPanelState.expanded;
-      });
-      unawaited(
-        _conversationSheetController
-            .animateTo(
-              0.96,
-              duration: const Duration(milliseconds: 260),
-              curve: Curves.easeOutCubic,
-            )
-            .whenComplete(() {
-              _isConversationSheetSnapping = false;
-            }),
-      );
-      return;
-    }
-
-    if (_conversationPanelState == _ConversationPanelState.expanded &&
-        extent < 0.88) {
-      _isConversationSheetSnapping = true;
-      setState(() {
-        _conversationPanelState = _ConversationPanelState.collapsed;
-      });
-      unawaited(
-        _conversationSheetController
-            .animateTo(
-              0.20,
-              duration: const Duration(milliseconds: 260),
-              curve: Curves.easeOutCubic,
-            )
-            .whenComplete(() {
-              _isConversationSheetSnapping = false;
-            }),
-      );
-      return;
-    }
-
     final nextState = extent >= 0.5
         ? _ConversationPanelState.expanded
         : _ConversationPanelState.collapsed;
-
-    if (_conversationPanelState == nextState || !mounted) {
-      return;
-    }
-
+    if (_conversationPanelState == nextState || !mounted) return;
     setState(() {
       _conversationPanelState = nextState;
     });
@@ -863,13 +815,6 @@ class _PatientTesseractHomeScreenState
 
   Future<void> _openDirectInput() async {
     _textController.clear();
-    if (_conversationSheetController.isAttached) {
-      await _conversationSheetController.animateTo(
-        0.34,
-        duration: const Duration(milliseconds: 520),
-        curve: Curves.easeOutCubic,
-      );
-    }
     await _switchState(
       avatarState: ArmiAvatarState.idle,
       title: '직접 입력',
@@ -2187,6 +2132,7 @@ class _PatientTesseractHomeScreenState
                                   }
                                 : null,
                             onExtentChanged: _onConversationSheetDragChanged,
+                            collapseRequestId: _conversationCollapseRequestId,
                             showDirectInputComposer: showDirectInputComposer,
                             inputController: _textController,
                             inputFocusNode: _textFocusNode,
