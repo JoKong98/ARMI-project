@@ -1,6 +1,7 @@
 package com.armi.project.realtime.publisher;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -36,6 +37,7 @@ import com.armi.project.domain.nursecall.entity.NurseCallStatus;
 import com.armi.project.domain.patientinquiry.entity.InquiryStatus;
 import com.armi.project.common.websocket.publisher.MissionWebSocketPublisher;
 import com.armi.project.common.websocket.publisher.TabletWebSocketPublisher;
+import com.armi.project.common.websocket.publisher.NurseCallWebSocketPublisher;
 import com.armi.project.common.websocket.publisher.WebSocketEventPublisher;
 import com.armi.project.common.websocket.publisher.WebSocketPayloadFlattener;
 import com.armi.project.domain.mission.entity.MissionStatus;
@@ -59,6 +61,12 @@ class WebSocketRealtimePublisherTest {
 
 	@Mock
 	private TabletWebSocketPublisher tabletWebSocketPublisher;
+
+	@Mock
+	private NurseCallWebSocketPublisher nurseCallWebSocketPublisher;
+
+	@Mock
+	private WebSocketEventPublisher webSocketEventPublisher;
 
 	@Test
 	@DisplayName("tablet request received event delegates to tablet WebSocket publisher")
@@ -253,6 +261,30 @@ class WebSocketRealtimePublisherTest {
 	}
 
 	@Test
+	@DisplayName("NURSE_CALL_STATUS_UPDATED event delegates to nurse call WebSocket publisher")
+	void publishNurseCallEvent_statusUpdated_delegatesToNurseCallPublisher() {
+		NurseCallEvent event = new NurseCallEvent(
+			"NURSE_CALL_STATUS_UPDATED",
+			TABLET_ID,
+			9001L,
+			MISSION_ID,
+			7001L,
+			3001L,
+			101L,
+			NurseCallStatus.IN_PROGRESS,
+			NurseCallPriority.NORMAL,
+			OffsetDateTime.parse("2026-05-07T09:00:00+09:00"),
+			null,
+			true,
+			"간호사 호출 상태가 변경되었습니다."
+		);
+
+		publisher.publishNurseCallEvent(event);
+
+		verify(nurseCallWebSocketPublisher).nurseCallStatusUpdated(eq(TABLET_ID), eq(9001L), any(NurseCallEventPayload.class));
+	}
+
+	@Test
 	@DisplayName("INQUIRY_SAVED event delegates to tablet WebSocket publisher")
 	void publishInquiryEvent_saved_delegatesToTabletPublisher() {
 		InquiryEvent event = new InquiryEvent(
@@ -362,9 +394,12 @@ class WebSocketRealtimePublisherTest {
 		SimpMessagingTemplate messagingTemplate = mock(SimpMessagingTemplate.class);
 		WebSocketPayloadFlattener flattener =
 			new WebSocketPayloadFlattener(new ObjectMapper().findAndRegisterModules());
+		WebSocketEventPublisher eventPublisher = new WebSocketEventPublisher(messagingTemplate, flattener);
 		WebSocketRealtimePublisher realtimePublisher = new WebSocketRealtimePublisher(
-			new MissionWebSocketPublisher(new WebSocketEventPublisher(messagingTemplate, flattener)),
-			new TabletWebSocketPublisher(new WebSocketEventPublisher(messagingTemplate, flattener))
+			new MissionWebSocketPublisher(eventPublisher),
+			new TabletWebSocketPublisher(eventPublisher),
+			new NurseCallWebSocketPublisher(eventPublisher),
+			eventPublisher
 		);
 		TabletEvent event = new TabletEvent(
 			WebSocketEventType.MISSION_CANCELED.name(),
