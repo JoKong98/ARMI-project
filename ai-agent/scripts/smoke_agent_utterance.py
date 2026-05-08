@@ -14,7 +14,7 @@ if str(ROOT_DIR) not in sys.path:
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Run an end-to-end INFO_REQUEST smoke test through the Agent graph."
+        description="Run an end-to-end Agent utterance smoke test through the Agent graph."
     )
     parser.add_argument("--utterance", default="오늘 서울 날씨 알려줘")
     parser.add_argument("--llm-provider", help="Override LLM_PROVIDER, e.g. mock or ollama_qwen")

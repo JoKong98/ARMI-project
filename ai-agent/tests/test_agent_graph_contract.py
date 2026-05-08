@@ -4,7 +4,7 @@ from app.config import build_dependencies
 from app.core.graph import compile_graph
 from app.core.state import initial_agent_state
 from app.schemas.api import AgentPlanRequest, response_from_state
-from scripts.agent_graph_assertions import evaluate_expected, find_case, load_cases
+from scripts.agent_graph_case_assertions import evaluate_expected, find_case, load_cases
 
 CASES = load_cases()
 

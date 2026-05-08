@@ -15,7 +15,7 @@ if str(ROOT_DIR) not in sys.path:
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Run an HTTP smoke test against the Agent /agent/plan API."
+        description="Run an HTTP smoke test against the Agent plan API."
     )
     parser.add_argument("--base-url", default="http://127.0.0.1:8000")
     parser.add_argument("--path", default="/agent/plan")

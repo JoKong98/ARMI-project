@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from scripts.smoke_agent_api import _build_headers
+from scripts.smoke_agent_plan_api import _build_headers
 
 
 def test_build_headers_uses_default_internal_header() -> None:
