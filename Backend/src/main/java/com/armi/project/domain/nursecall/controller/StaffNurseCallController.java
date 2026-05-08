@@ -96,15 +96,13 @@ public class StaffNurseCallController {
 	public ResponseEntity<ApiResponse<NurseCallListResponse>> getNurseCallList(
 		@RequestParam(required = false) String status,
 		@RequestParam(required = false) String priority,
-		@RequestParam(required = false) Integer page,
-		@RequestParam(required = false) Integer size,
+		@RequestParam(required = false) Long patientId,
 		@AuthenticationPrincipal JwtAuthenticationPrincipal principal
 	) {
 		NurseCallListResponse response = staffNurseCallFacade.getNurseCallList(
 			status,
 			priority,
-			page,
-			size,
+			patientId,
 			principal
 		);
 		return ResponseEntity.ok(ApiResponse.success(response));

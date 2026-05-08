@@ -94,4 +94,8 @@ public class RobotActionLog {
 		this.errorCode = errorCode;
 		this.errorDetails = errorDetails;
 	}
+
+	public void assignControlRequestId(String controlRequestId) {
+		this.controlRequestId = controlRequestId;
+	}
 }

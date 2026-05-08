@@ -12,7 +12,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.domain.PageRequest;
 
 import com.armi.project.common.exception.BusinessException;
 import com.armi.project.common.security.jwt.JwtAuthenticationPrincipal;
@@ -64,19 +63,17 @@ class StaffPatientInquiryFacadeTest {
 	void getPatientInquiryList_success() {
 		StaffPatientInquiryFacade facade = createFacade();
 		PatientInquiryListItemContext context = createContext();
-		PageRequest pageable = PageRequest.of(0, 10);
 
 		when(patientInquiryService.getPatientInquiryList(
 			InquiryStatus.PENDING,
 			InquiryCategory.SYMPTOM_REPORT,
-			pageable
+			null
 		)).thenReturn(List.of(context));
 
 		PatientInquiryListResponse response = facade.getPatientInquiryList(
 			"PENDING",
 			"SYMPTOM_REPORT",
-			0,
-			10,
+			null,
 			createStaffPrincipal()
 		);
 
@@ -102,7 +99,7 @@ class StaffPatientInquiryFacadeTest {
 			null
 		);
 
-		assertThatThrownBy(() -> facade.getPatientInquiryList(null, null, null, null, principal))
+		assertThatThrownBy(() -> facade.getPatientInquiryList(null, null, null, principal))
 			.isInstanceOf(BusinessException.class)
 			.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 				.isEqualTo(StaffErrorCode.STAFF_ACCESS_DENIED));
@@ -113,7 +110,7 @@ class StaffPatientInquiryFacadeTest {
 	void getPatientInquiryList_invalidStatus() {
 		StaffPatientInquiryFacade facade = createFacade();
 
-		assertThatThrownBy(() -> facade.getPatientInquiryList("DONE", null, null, null, createStaffPrincipal()))
+		assertThatThrownBy(() -> facade.getPatientInquiryList("DONE", null, null, createStaffPrincipal()))
 			.isInstanceOf(BusinessException.class)
 			.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 				.isEqualTo(PatientInquiryErrorCode.INVALID_STATUS));
@@ -124,7 +121,7 @@ class StaffPatientInquiryFacadeTest {
 	void getPatientInquiryList_invalidCategory() {
 		StaffPatientInquiryFacade facade = createFacade();
 
-		assertThatThrownBy(() -> facade.getPatientInquiryList(null, "PAIN", null, null, createStaffPrincipal()))
+		assertThatThrownBy(() -> facade.getPatientInquiryList(null, "PAIN", null, createStaffPrincipal()))
 			.isInstanceOf(BusinessException.class)
 			.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 				.isEqualTo(PatientInquiryErrorCode.INVALID_CATEGORY));
@@ -201,6 +198,8 @@ class StaffPatientInquiryFacadeTest {
 			5102L,
 			101L,
 			"김수현",
+			null,
+			null,
 			12L,
 			"501",
 			"A",

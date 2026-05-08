@@ -231,7 +231,9 @@ public class TabletRequestFacade {
 			session == null ? null : session.getSessionId(),
 			context.patientId(),
 			context.bedStationId(),
-			"태블릿 긴급정지 API 요청"
+			"태블릿 긴급정지 API 요청",
+			null,
+			null
 		));
 		if (!result.success()) {
 			throwEmergencyStopException(result);
