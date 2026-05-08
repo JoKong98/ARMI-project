@@ -107,6 +107,10 @@ class AgentState(TypedDict, total=False):
     final_answer_raw_output: str | None
     post_processed_response_text: str | None
     detected_intent: str | None
+    dialogue_act: str | None
+    user_goal: str | None
+    response_strategy: list[str]
+    search_decision: dict[str, Any] | None
     context_required: bool
     slot_fill_completed: bool
     planning_required: bool
@@ -221,6 +225,10 @@ def initial_agent_state(request: AgentPlanRequest) -> AgentState:
         final_answer_raw_output=None,
         post_processed_response_text=None,
         detected_intent=None,
+        dialogue_act=None,
+        user_goal=None,
+        response_strategy=[],
+        search_decision=None,
         context_required=True,
         slot_fill_completed=False,
         planning_required=False,

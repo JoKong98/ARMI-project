@@ -417,11 +417,15 @@ def is_info_request_text(text: str) -> bool:
     normalized = normalize_text(text)
     if is_current_time_request(normalized) or is_current_date_request(normalized):
         return True
-    if requires_external_knowledge(normalized):
+    if is_finance_quote_request(normalized):
         return True
     if not any(keyword in normalized for keyword in INFO_KEYWORDS):
-        return False
+        return _looks_like_targeted_knowledge_question(normalized)
     if any(keyword in normalized for keyword in INFO_REQUEST_KEYWORDS):
+        return True
+    if _looks_like_targeted_knowledge_question(normalized):
+        return True
+    if requires_external_knowledge(normalized) and _is_explicit_information_question(text):
         return True
     return _looks_like_short_info_query(normalized)
 

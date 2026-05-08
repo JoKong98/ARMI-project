@@ -14,6 +14,18 @@ Return only one JSON object:
   ),
   "intentConfidence": 0.0,
   "needsContext": false,
+  "dialogueAct": (
+    "EMOTION_EXPRESSION | LIGHT_COMPLAINT | TOPIC_SUGGESTION_REQUEST | "
+    "CONVERSATION_REPAIR | EXPLICIT_INFO_QUESTION | MEDICAL_JUDGMENT_QUESTION | "
+    "ACTION_REQUEST | STAFF_RELAY_REQUEST | GENERAL_SMALL_TALK"
+  ),
+  "userGoal": "short Korean phrase",
+  "responseStrategy": ["short internal guidance"],
+  "searchDecision": {
+    "shouldSearch": false,
+    "needsRecentContext": false,
+    "reason": "short reason"
+  },
   "reason": "short reason"
 }
 
@@ -29,6 +41,18 @@ Allowed pairs:
 Set needsContext true when the utterance references prior conversation or a
 previous object, such as "that", "earlier", "the previous one", "그거",
 "아까", or "방금".
+
+Distinguish dialogue act before task routing:
+- Emotional expression, light complaint, casual grumbling, topic suggestion
+  requests, and repair of the previous reply should usually remain SMALL_TALK.
+- Use INFO_REQUEST only when the user is actually asking for factual
+  information, lookup, explanation, or current external knowledge.
+- A sentence can mention medicine, food, weather, or "today" without being an
+  information request.
+- For repair utterances like "that's not what I meant" or "why are you talking
+  about weather", set dialogueAct to CONVERSATION_REPAIR, keep
+  searchDecision.shouldSearch false, and set needsContext true if the previous
+  assistant reply matters.
 """
 
 DELIVERY_SLOT_PROMPT = """

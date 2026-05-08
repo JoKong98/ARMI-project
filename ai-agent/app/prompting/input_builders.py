@@ -40,7 +40,7 @@ def build_router_input(state: dict[str, Any]) -> RouterInput:
         input_type=str(state.get("input_type", "")),
         quick_action_code=state.get("quick_action_code"),
         metadata=_minimal_metadata(state.get("metadata")),
-        context_summary=state.get("context_summary"),
+        context_summary=state.get("context_summary") or summarize_context(state),
         allowed_task_types=[item.value for item in TaskType],
         allowed_intents=[item.value for item in Intent],
         allowed_tools=[item.value for item in RuntimeTool],
@@ -87,12 +87,23 @@ def build_reflection_input(state: dict[str, Any], *, max_loop_count: int) -> Ref
 
 def build_final_answer_input(state: dict[str, Any]) -> FinalAnswerInput:
     entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+    recent_context = _recent_context_for_final_answer(state)
+    last_user_utterance = _last_context_utterance(recent_context, role="user")
+    last_assistant_utterance = _last_context_utterance(recent_context, role="assistant")
     return FinalAnswerInput(
         utterance=state.get("utterance", ""),
         task_type=state.get("task_type", TaskType.FALLBACK.value),
         intent=state.get("intent", Intent.UNKNOWN.value),
         agent_state=state.get("agent_state", "SUCCESS"),
         problem_definition=truncate_text(state.get("problem_definition"), max_chars=220),
+        context_summary=state.get("context_summary") or summarize_context(state),
+        recent_context=recent_context,
+        last_user_utterance=last_user_utterance,
+        last_assistant_utterance=last_assistant_utterance,
+        dialogue_act=truncate_text(state.get("dialogue_act"), max_chars=80) or None,
+        user_goal=truncate_text(state.get("user_goal"), max_chars=160) or None,
+        response_strategy=_response_strategy(state),
+        search_decision=_search_decision_summary(state),
         target_object=_entity_text(entities, "target_object"),
         staff_message=_entity_text(entities, "staff_message")
         or _entity_text(entities, "message"),
@@ -344,6 +355,55 @@ def _payload_summary(state: dict[str, Any]) -> dict[str, Any]:
     if state.get("replace_active_robot_mission"):
         summary["replaceActiveRobotMission"] = True
     return summary
+
+
+def _recent_context_for_final_answer(state: dict[str, Any]) -> list[dict[str, Any]]:
+    recent_context: list[dict[str, Any]] = []
+    for item in take_recent(state.get("recent_context", []), limit=4):
+        if not isinstance(item, dict):
+            continue
+        text = truncate_text(item.get("text"), max_chars=120)
+        if not text:
+            continue
+        recent_context.append({"role": item.get("role"), "text": text})
+    return recent_context
+
+
+def _last_context_utterance(recent_context: list[dict[str, Any]], *, role: str) -> str | None:
+    for item in reversed(recent_context):
+        if str(item.get("role") or "") != role:
+            continue
+        text = truncate_text(item.get("text"), max_chars=120)
+        if text:
+            return text
+    return None
+
+
+def _response_strategy(state: dict[str, Any]) -> list[str]:
+    strategy = state.get("response_strategy")
+    if not isinstance(strategy, list):
+        return []
+    normalized: list[str] = []
+    for item in strategy:
+        text = truncate_text(item, max_chars=120)
+        if text:
+            normalized.append(text)
+    return normalized
+
+
+def _search_decision_summary(state: dict[str, Any]) -> dict[str, Any] | None:
+    decision = state.get("search_decision")
+    if not isinstance(decision, dict):
+        return None
+    summary: dict[str, Any] = {}
+    if "should_search" in decision:
+        summary["shouldSearch"] = bool(decision.get("should_search"))
+    if "needs_recent_context" in decision:
+        summary["needsRecentContext"] = bool(decision.get("needs_recent_context"))
+    reason = truncate_text(decision.get("reason"), max_chars=160)
+    if reason:
+        summary["reason"] = reason
+    return summary or None
 
 
 def _draft_response_text(state: dict[str, Any]) -> str:

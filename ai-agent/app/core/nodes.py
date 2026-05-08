@@ -93,6 +93,7 @@ from app.validators.route_guard import (
     is_finance_quote_request,
     is_info_request_text,
     is_object_delivery_text,
+    is_service_complaint_text,
     is_small_talk_text,
     is_symptom_report_text,
     needs_recent_context,
@@ -401,6 +402,7 @@ class GraphNodes:
                 **self._router_state_update(
                     state,
                     router_output,
+                    raw_result=raw_result,
                     needs_context=needs_context,
                 ),
                 "latency": {"problemDefinitionLlmMs": llm_latency},
@@ -1093,6 +1095,7 @@ class GraphNodes:
         state: dict[str, Any],
         router_output: RouterOutput,
         *,
+        raw_result: dict[str, Any] | None = None,
         needs_context: bool = False,
     ) -> dict[str, Any]:
         entities = router_output.entities.model_dump(mode="json", exclude_none=True)
@@ -1103,6 +1106,25 @@ class GraphNodes:
         problem_definition = router_output.problem_definition
         required_outcome = self._required_outcome_for_slot(intent, task_type)
         urgency = router_output.urgency
+        dialogue_act = self._dialogue_act_for_router_result(
+            state,
+            raw_result=raw_result,
+            task_type=task_type,
+            intent=intent,
+        )
+        user_goal = self._user_goal_for_router_result(
+            state,
+            raw_result=raw_result,
+            dialogue_act=dialogue_act,
+            task_type=task_type,
+            intent=intent,
+        )
+        response_strategy = self._response_strategy_for_router_result(
+            state,
+            raw_result=raw_result,
+            dialogue_act=dialogue_act,
+            task_type=task_type,
+        )
         route_override_applied = False
         route_override_reason = None
 
@@ -1146,52 +1168,6 @@ class GraphNodes:
             problem_definition = "환자가 의료진에게 전달하거나 확인받고 싶은 내용을 요청했다."
             required_outcome = self._required_outcome_for_slot(intent, task_type)
             urgency = str(normalized_entities.get("urgency") or "NORMAL")
-        elif (
-            intent == Intent.SMALL_TALK.value
-            and task_type == TaskType.SMALL_TALK.value
-            and requires_external_knowledge(state.get("utterance", ""))
-        ):
-            route_override_applied = True
-            route_override_reason = "post_router_guard:external_knowledge_required"
-            intent = Intent.INFO_REQUEST.value
-            task_type = TaskType.INFO_REQUEST.value
-            normalized_entities = {
-                **normalized_entities,
-                "query": state.get("utterance", ""),
-                "info_kind": (
-                    "CURRENT_TIME"
-                    if is_current_time_request(state.get("utterance", ""))
-                    else (
-                        "CURRENT_DATE"
-                        if is_current_date_request(state.get("utterance", ""))
-                        else (
-                            "FINANCE_QUOTE"
-                            if is_finance_quote_request(state.get("utterance", ""))
-                            else normalized_entities.get("info_kind") or "GENERAL"
-                        )
-                    )
-                ),
-                "finance_symbol": (
-                    extract_finance_symbol(state.get("utterance", ""))
-                    if is_finance_quote_request(state.get("utterance", ""))
-                    else normalized_entities.get("finance_symbol")
-                ),
-                "finance_metric": (
-                    "CURRENT_PRICE"
-                    if is_finance_quote_request(state.get("utterance", ""))
-                    else normalized_entities.get("finance_metric")
-                ),
-            }
-            required_tools = self._required_tools_for_router_result(
-                state,
-                {
-                    "intent": intent,
-                    "taskType": task_type,
-                },
-            )
-            problem_definition = "환자가 외부 지식이나 사실 확인이 필요한 정보를 물었다."
-            required_outcome = self._required_outcome_for_slot(intent, task_type)
-
         pair_guard = guard_task_intent_pair(task_type, intent)
         pair_fallback_update: dict[str, Any] = {}
         if pair_guard.fallback_required:
@@ -1215,8 +1191,22 @@ class GraphNodes:
             and needs_context
         ):
             required_tools.append(RuntimeTool.GET_RECENT_CONTEXT.value)
+        search_decision = self._search_decision_for_router_result(
+            state,
+            raw_result=raw_result,
+            dialogue_act=dialogue_act,
+            task_type=task_type,
+            intent=intent,
+            needs_context=needs_context,
+        )
+        if search_decision.get("needs_recent_context") and (
+            RuntimeTool.GET_RECENT_CONTEXT.value not in required_tools
+        ):
+            required_tools.append(RuntimeTool.GET_RECENT_CONTEXT.value)
         required_tools = [
-            tool for tool in required_tools if tool == RuntimeTool.GET_RECENT_CONTEXT.value
+            tool
+            for tool in required_tools
+            if tool in {RuntimeTool.GET_RECENT_CONTEXT.value, RuntimeTool.SYSTEM_TIME.value}
         ]
 
         update: dict[str, Any] = {
@@ -1236,6 +1226,10 @@ class GraphNodes:
             "required_outcome": required_outcome,
             "constraints": ["Agent is planner; Spring executes actionPlan."],
             "detected_intent": intent,
+            "dialogue_act": dialogue_act,
+            "user_goal": user_goal,
+            "response_strategy": response_strategy,
+            "search_decision": search_decision,
             "context_required": RuntimeTool.GET_RECENT_CONTEXT.value in required_tools,
             "route_override_applied": route_override_applied,
             "route_override_reason": route_override_reason,
@@ -1295,8 +1289,28 @@ class GraphNodes:
             task_type = pair_guard.task_type
             intent = pair_guard.intent
         required_tools = [
-            tool for tool in required_tools if tool == RuntimeTool.GET_RECENT_CONTEXT.value
+            tool
+            for tool in required_tools
+            if tool in {RuntimeTool.GET_RECENT_CONTEXT.value, RuntimeTool.SYSTEM_TIME.value}
         ]
+        dialogue_act = self._dialogue_act_for_router_result(
+            state,
+            raw_result=None,
+            task_type=task_type,
+            intent=intent,
+        )
+        search_decision = self._search_decision_for_router_result(
+            state,
+            raw_result=None,
+            dialogue_act=dialogue_act,
+            task_type=task_type,
+            intent=intent,
+            needs_context=RuntimeTool.GET_RECENT_CONTEXT.value in required_tools,
+        )
+        if search_decision.get("needs_recent_context") and (
+            RuntimeTool.GET_RECENT_CONTEXT.value not in required_tools
+        ):
+            required_tools.append(RuntimeTool.GET_RECENT_CONTEXT.value)
 
         update = {
             "problem_type": task_type,
@@ -1315,6 +1329,21 @@ class GraphNodes:
             "required_outcome": self._required_outcome_for_slot(intent, task_type),
             "constraints": ["Agent is planner; Spring executes actionPlan."],
             "detected_intent": intent,
+            "dialogue_act": dialogue_act,
+            "user_goal": self._user_goal_for_router_result(
+                state,
+                raw_result=None,
+                dialogue_act=dialogue_act,
+                task_type=task_type,
+                intent=intent,
+            ),
+            "response_strategy": self._response_strategy_for_router_result(
+                state,
+                raw_result=None,
+                dialogue_act=dialogue_act,
+                task_type=task_type,
+            ),
+            "search_decision": search_decision,
             "context_required": RuntimeTool.GET_RECENT_CONTEXT.value in required_tools,
             "route_override_applied": True,
             "route_override_reason": decision.reason,
@@ -1406,6 +1435,7 @@ class GraphNodes:
         required_tools = list(state.get("required_tools", []))
         required_actions = self._required_actions_for_intent(intent)
         urgency = self._slot_urgency(intent, raw_slots, state.get("urgency", "NORMAL"))
+        search_decision = state.get("search_decision")
 
         if intent == Intent.DELIVER_OBJECT.value:
             required_tools = self._append_unique(
@@ -1413,6 +1443,11 @@ class GraphNodes:
                 RuntimeTool.GET_OBJECT_POLICY.value,
             )
         elif intent == Intent.INFO_REQUEST.value:
+            required_tools = [
+                tool
+                for tool in required_tools
+                if tool not in {RuntimeTool.WEB_SEARCH.value, RuntimeTool.SYSTEM_TIME.value}
+            ]
             info_kind = str(
                 entities.get("info_kind")
                 or raw_slots.get("infoKind")
@@ -1432,13 +1467,18 @@ class GraphNodes:
             deterministic_current_info = self._is_deterministic_current_info_request(
                 {**state, "entities": entities}
             ) or info_kind in {"CURRENT_TIME", "CURRENT_DATE"}
-            requires_web_search = not deterministic_current_info
-            tool = (
-                RuntimeTool.WEB_SEARCH.value
-                if requires_web_search
-                else RuntimeTool.SYSTEM_TIME.value
+            search_decision = self._slot_search_decision(
+                state,
+                entities=entities,
+                raw_slots=raw_slots,
+                deterministic_current_info=deterministic_current_info,
             )
-            required_tools = self._append_unique(required_tools, tool)
+            if deterministic_current_info:
+                required_tools = self._append_unique(required_tools, RuntimeTool.SYSTEM_TIME.value)
+            elif search_decision.get("should_search"):
+                required_tools = self._append_unique(required_tools, RuntimeTool.WEB_SEARCH.value)
+        else:
+            search_decision = state.get("search_decision")
 
         update = {
             "entities": entities,
@@ -1447,6 +1487,7 @@ class GraphNodes:
             "required_actions": required_actions,
             "requires_spring_action": bool(required_actions),
             "required_outcome": self._required_outcome_for_slot(intent, task_type),
+            "search_decision": search_decision,
             "replace_active_robot_mission": self._slot_replace_active_mission(
                 state,
                 raw_slots,
@@ -1544,6 +1585,12 @@ class GraphNodes:
         entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
         planning_required = bool(state.get("planning_required"))
         required_tools = set(state.get("required_tools", []))
+        search_decision = (
+            state.get("search_decision") if isinstance(state.get("search_decision"), dict) else {}
+        )
+        should_search = bool(
+            search_decision.get("should_search", task_type == TaskType.INFO_REQUEST.value)
+        )
 
         if task_type == TaskType.INFO_REQUEST.value:
             if (
@@ -1552,6 +1599,8 @@ class GraphNodes:
             ):
                 return [NextAction.GENERATE_ANSWER.value]
             if state.get("search_results"):
+                return [NextAction.GENERATE_ANSWER.value]
+            if not should_search:
                 return [NextAction.GENERATE_ANSWER.value]
             if planning_required:
                 return [NextAction.WEB_SEARCH.value, NextAction.FALLBACK.value]
@@ -1583,16 +1632,232 @@ class GraphNodes:
         intent = data.get("intent")
         task_type = data.get("task_type") or data.get("taskType")
         tools: list[str] = []
+        raw_search_decision = data.get("searchDecision")
+        if not isinstance(raw_search_decision, dict):
+            raw_search_decision = data.get("search_decision")
         if has_context_reference(state.get("normalized_text", state.get("utterance", ""))):
             tools.append(RuntimeTool.GET_RECENT_CONTEXT.value)
+        if isinstance(raw_search_decision, dict):
+            needs_recent_context = bool(
+                raw_search_decision.get("needsRecentContext")
+                if "needsRecentContext" in raw_search_decision
+                else raw_search_decision.get("needs_recent_context")
+            )
+            if needs_recent_context and RuntimeTool.GET_RECENT_CONTEXT.value not in tools:
+                tools.append(RuntimeTool.GET_RECENT_CONTEXT.value)
         if intent == Intent.DELIVER_OBJECT.value:
             tools.append(RuntimeTool.GET_OBJECT_POLICY.value)
         if task_type == TaskType.INFO_REQUEST.value or intent == Intent.INFO_REQUEST.value:
             if GraphNodes._is_deterministic_current_info_request(state):
                 tools.append(RuntimeTool.SYSTEM_TIME.value)
-                return tools
-            tools.append(RuntimeTool.WEB_SEARCH.value)
         return tools
+
+    def _dialogue_act_for_router_result(
+        self,
+        state: dict[str, Any],
+        *,
+        raw_result: dict[str, Any] | None,
+        task_type: str,
+        intent: str,
+    ) -> str:
+        if isinstance(raw_result, dict):
+            value = self._coerce_optional_string(
+                raw_result.get("dialogueAct") or raw_result.get("dialogue_act")
+            )
+            if value:
+                return value
+        utterance = str(state.get("utterance") or "")
+        if intent == Intent.INFO_REQUEST.value:
+            return "EXPLICIT_INFO_QUESTION"
+        if intent == Intent.SAVE_STAFF_MESSAGE.value:
+            return "STAFF_RELAY_REQUEST"
+        if intent in {
+            Intent.DELIVER_OBJECT.value,
+            Intent.RETURN_HOME.value,
+            Intent.CALL_NURSE.value,
+            Intent.EMERGENCY_STOP.value,
+        }:
+            return "ACTION_REQUEST"
+        if needs_recent_context(utterance):
+            return "CONVERSATION_REPAIR"
+        if is_service_complaint_text(utterance):
+            return "LIGHT_COMPLAINT"
+        if task_type == TaskType.SMALL_TALK.value:
+            return "GENERAL_SMALL_TALK"
+        return "GENERAL_SMALL_TALK"
+
+    def _user_goal_for_router_result(
+        self,
+        state: dict[str, Any],
+        *,
+        raw_result: dict[str, Any] | None,
+        dialogue_act: str,
+        task_type: str,
+        intent: str,
+    ) -> str:
+        if isinstance(raw_result, dict):
+            value = self._coerce_optional_string(
+                raw_result.get("userGoal") or raw_result.get("user_goal")
+            )
+            if value:
+                return value
+        utterance = str(state.get("utterance") or "").strip()
+        if dialogue_act == "CONVERSATION_REPAIR":
+            return "Repair the flow after the previous reply felt off."
+        if dialogue_act == "TOPIC_SUGGESTION_REQUEST":
+            return "Get a natural topic suggestion that fits the current conversation."
+        if dialogue_act in {"LIGHT_COMPLAINT", "EMOTION_EXPRESSION"}:
+            return "Be understood and receive a brief empathetic response."
+        if intent == Intent.INFO_REQUEST.value:
+            return "Get a direct factual answer."
+        if task_type == TaskType.SMALL_TALK.value:
+            return "Continue the conversation naturally."
+        return utterance or "Handle the current request safely."
+
+    def _response_strategy_for_router_result(
+        self,
+        state: dict[str, Any],
+        *,
+        raw_result: dict[str, Any] | None,
+        dialogue_act: str,
+        task_type: str,
+    ) -> list[str]:
+        default_by_act = {
+            "LIGHT_COMPLAINT": [
+                "Acknowledge the complaint first.",
+                "Stay on the same topic and avoid unsolicited explanations.",
+            ],
+            "EMOTION_EXPRESSION": [
+                "Reflect the user's feeling briefly.",
+                "Keep the response short and calm.",
+            ],
+            "TOPIC_SUGGESTION_REQUEST": [
+                "Suggest one or two conversation directions tied to recent context.",
+                "If context is weak, ask a brief preference question instead of inventing a random topic.",
+            ],
+            "CONVERSATION_REPAIR": [
+                "Acknowledge that the previous reply missed the point.",
+                "Realign naturally without defending the system or changing the topic.",
+            ],
+            "EXPLICIT_INFO_QUESTION": [
+                "Answer directly and only with requested facts.",
+            ],
+            "GENERAL_SMALL_TALK": [
+                "Keep the tone natural and connected to the latest turn.",
+            ],
+        }
+        default_strategy = default_by_act.get(dialogue_act, [])
+        if task_type == TaskType.SMALL_TALK.value and not default_strategy:
+            default_strategy = default_by_act["GENERAL_SMALL_TALK"]
+        if isinstance(raw_result, dict):
+            value = raw_result.get("responseStrategy") or raw_result.get("response_strategy")
+            strategy = self._coerce_string_list(value, default_strategy)
+            return strategy or default_strategy
+        return default_strategy
+
+    def _search_decision_for_router_result(
+        self,
+        state: dict[str, Any],
+        *,
+        raw_result: dict[str, Any] | None,
+        dialogue_act: str,
+        task_type: str,
+        intent: str,
+        needs_context: bool,
+    ) -> dict[str, Any]:
+        raw_decision = {}
+        if isinstance(raw_result, dict):
+            raw_decision = raw_result.get("searchDecision") or raw_result.get("search_decision") or {}
+        if not isinstance(raw_decision, dict):
+            raw_decision = {}
+        deterministic_time = self._is_deterministic_current_info_request(state)
+        default_should_search = intent == Intent.INFO_REQUEST.value and not deterministic_time
+        if dialogue_act in {
+            "EMOTION_EXPRESSION",
+            "LIGHT_COMPLAINT",
+            "TOPIC_SUGGESTION_REQUEST",
+            "CONVERSATION_REPAIR",
+            "GENERAL_SMALL_TALK",
+        }:
+            default_should_search = False
+        needs_recent_context_default = needs_context or dialogue_act == "CONVERSATION_REPAIR"
+        should_search = self._coerce_bool(
+            raw_decision.get("shouldSearch")
+            if "shouldSearch" in raw_decision
+            else raw_decision.get("should_search"),
+            default_should_search,
+        )
+        if deterministic_time:
+            should_search = False
+        needs_recent_context_value = self._coerce_bool(
+            raw_decision.get("needsRecentContext")
+            if "needsRecentContext" in raw_decision
+            else raw_decision.get("needs_recent_context"),
+            needs_recent_context_default,
+        )
+        reason = self._coerce_optional_string(raw_decision.get("reason"))
+        if reason is None:
+            if deterministic_time:
+                reason = "Current time/date can be answered deterministically."
+            elif should_search:
+                reason = "User is explicitly asking for factual information."
+            elif dialogue_act == "CONVERSATION_REPAIR":
+                reason = "This is a repair of the previous reply, not a retrieval request."
+            else:
+                reason = "A conversational reply is more appropriate than external search."
+        return {
+            "should_search": should_search,
+            "needs_recent_context": needs_recent_context_value,
+            "reason": reason,
+        }
+
+    def _slot_search_decision(
+        self,
+        state: dict[str, Any],
+        *,
+        entities: dict[str, Any],
+        raw_slots: dict[str, Any],
+        deterministic_current_info: bool,
+    ) -> dict[str, Any]:
+        current = (
+            dict(state.get("search_decision"))
+            if isinstance(state.get("search_decision"), dict)
+            else {}
+        )
+        if deterministic_current_info:
+            return {
+                **current,
+                "should_search": False,
+                "needs_recent_context": False,
+                "reason": "Current time/date can be answered deterministically.",
+            }
+        requires_web_search = self._coerce_bool(
+            raw_slots.get("requiresWebSearch")
+            if "requiresWebSearch" in raw_slots
+            else raw_slots.get("requires_web_search"),
+            current.get("should_search", True),
+        )
+        if state.get("dialogue_act") == "EXPLICIT_INFO_QUESTION":
+            requires_web_search = True
+        if state.get("dialogue_act") in {
+            "EMOTION_EXPRESSION",
+            "LIGHT_COMPLAINT",
+            "TOPIC_SUGGESTION_REQUEST",
+            "CONVERSATION_REPAIR",
+            "GENERAL_SMALL_TALK",
+        }:
+            requires_web_search = False
+        return {
+            **current,
+            "should_search": requires_web_search,
+            "needs_recent_context": bool(current.get("needs_recent_context", False)),
+            "reason": current.get("reason")
+            or (
+                "User is explicitly asking for factual information."
+                if requires_web_search
+                else "A conversational reply is more appropriate than web search."
+            ),
+        }
 
     @staticmethod
     def _required_actions_for_intent(intent: Any) -> list[str]:
@@ -3520,11 +3785,13 @@ class GraphNodes:
         timeout_fallback_used = False
         llm_latency = 0
         llm_update: dict[str, int] = {}
+        raw_response_text: str | None = None
+        final_answer_input = build_final_answer_input(state)
 
         prompt_messages = build_json_messages(
             SMALL_TALK_RESPONSE_PROMPT,
             {
-                **build_final_answer_input(state).model_dump(
+                **final_answer_input.model_dump(
                     mode="json",
                     by_alias=True,
                     exclude_none=True,
@@ -3545,6 +3812,7 @@ class GraphNodes:
         llm_latency = int(trace_entry.get("elapsedMs", 0) or 0)
         if llm_error is None and generated_text is not None:
             response_text = generated_text
+            raw_response_text = generated_text
         else:
             response_text = fallback_response_text
             response_mode = RESPONSE_MODE_FALLBACK_TEMPLATE
@@ -3571,6 +3839,17 @@ class GraphNodes:
                 "response_generation_mode": response_mode,
                 "response_model_elapsed_ms": llm_latency,
                 "response_timeout_fallback_used": timeout_fallback_used,
+                "final_answer_input": {
+                    **final_answer_input.model_dump(
+                        mode="json",
+                        by_alias=True,
+                        exclude_none=True,
+                    ),
+                    "fallbackResponseText": fallback_response_text,
+                },
+                "final_answer_prompt": self._prompt_debug_text(prompt_messages),
+                "final_answer_raw_output": raw_response_text,
+                "post_processed_response_text": response_text,
                 "latency": latency_update,
             },
             "finalAnswerLlmMs",
@@ -3611,6 +3890,18 @@ class GraphNodes:
                 },
                 "finalAnswerLlmMs",
                 node_start,
+            )
+
+        search_decision = (
+            state.get("search_decision") if isinstance(state.get("search_decision"), dict) else {}
+        )
+        if not bool(search_decision.get("should_search", True)):
+            return self._small_talk_final_answer(
+                state,
+                update,
+                node_start,
+                fallback_response_text,
+                agent_state,
             )
 
         if not self._search_result_has_content(state.get("search_results")):
