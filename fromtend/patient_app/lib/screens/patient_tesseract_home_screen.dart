@@ -11,7 +11,7 @@ import '../features/realtime/armi_realtime_event.dart';
 import '../features/realtime/armi_realtime_service.dart';
 import '../features/voice/armi_wake_word_engine.dart';
 import '../features/voice/armi_voice_engine.dart';
-import '../features/voice/mock_wake_word_engine.dart';
+import '../features/voice/native_android_wake_word_engine.dart';
 import '../features/voice/native_android_voice_engine.dart';
 import '../screens/widgets/armi_conversation_sheet.dart';
 import '../theme/armi_colors.dart';
@@ -101,7 +101,7 @@ class _PatientTesseractHomeScreenState
     with SingleTickerProviderStateMixin {
   final SpringArmiApiRepository _repository = SpringArmiApiRepository();
   final ArmiVoiceEngine _voiceEngine = NativeAndroidVoiceEngine();
-  final ArmiWakeWordEngine _wakeWordEngine = MockWakeWordEngine();
+  final ArmiWakeWordEngine _wakeWordEngine = NativeAndroidWakeWordEngine();
   final GlobalKey<ArmiAvatarWebViewState> _avatarKey =
       GlobalKey<ArmiAvatarWebViewState>();
   final TextEditingController _textController = TextEditingController();

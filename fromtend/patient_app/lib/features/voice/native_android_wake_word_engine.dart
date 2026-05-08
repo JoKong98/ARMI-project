@@ -1,0 +1,82 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+
+import 'armi_wake_word_engine.dart';
+
+/// Android 네이티브 SpeechRecognizer 기반 Wake Word 엔진.
+///
+/// MethodChannel  : armi/wake_word  (start / pause / resume / stop)
+/// EventChannel   : armi/wake_word_events  (감지 이벤트 스트림)
+///
+/// 생명주기 매핑:
+///  [startListening] → 서비스 미기동 시 startWakeWord (서비스 기동 + 루프 시작),
+///                     서비스 기동 중이면 resumeWakeWord (루프만 재개)
+///  [stopListening]  → pauseWakeWord (서비스 유지, 루프 일시 정지)
+///  [dispose]        → stopWakeWord  (서비스 종료 + 루프 완전 해제)
+class NativeAndroidWakeWordEngine implements ArmiWakeWordEngine {
+  static const _methodChannel = MethodChannel('armi/wake_word');
+  static const _eventChannel = EventChannel('armi/wake_word_events');
+
+  bool _isListening = false;
+  bool _serviceStarted = false;
+
+  StreamSubscription<dynamic>? _subscription;
+  Future<void> Function()? _onWakeWordDetected;
+
+  @override
+  bool get isListening => _isListening;
+
+  @override
+  Future<void> initialize() async {
+    // 서비스는 startListening 시점에 기동하므로 여기서는 아무것도 하지 않는다.
+  }
+
+  @override
+  Future<void> startListening({
+    required Future<void> Function() onWakeWordDetected,
+  }) async {
+    _onWakeWordDetected = onWakeWordDetected;
+    _isListening = true;
+
+    if (_serviceStarted) {
+      // 서비스는 살아있으므로 루프만 재개
+      await _methodChannel.invokeMethod<void>('resumeWakeWord');
+    } else {
+      // EventChannel 구독 시작
+      _subscription = _eventChannel.receiveBroadcastStream().listen(
+        (_) => _handleDetection(),
+        onError: (Object err) {
+          // 채널 에러는 무시 — 루프가 자동으로 재시작함
+        },
+      );
+      await _methodChannel.invokeMethod<void>('startWakeWord');
+      _serviceStarted = true;
+    }
+  }
+
+  @override
+  Future<void> stopListening() async {
+    _isListening = false;
+    if (_serviceStarted) {
+      await _methodChannel.invokeMethod<void>('pauseWakeWord');
+    }
+  }
+
+  @override
+  Future<void> dispose() async {
+    _isListening = false;
+    _serviceStarted = false;
+    _onWakeWordDetected = null;
+
+    await _subscription?.cancel();
+    _subscription = null;
+
+    await _methodChannel.invokeMethod<void>('stopWakeWord');
+  }
+
+  Future<void> _handleDetection() async {
+    if (!_isListening) return;
+    await _onWakeWordDetected?.call();
+  }
+}

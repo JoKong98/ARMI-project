@@ -10,8 +10,11 @@ import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
+import com.example.armi_tablet_ui.voice.WakeWordDetector
+import com.example.armi_tablet_ui.voice.WakeWordService
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 import java.util.Locale
 
@@ -19,8 +22,15 @@ class MainActivity : FlutterActivity() {
 
     companion object {
         private const val CHANNEL = "armi/native_voice"
+        private const val WAKE_WORD_METHOD_CHANNEL = "armi/wake_word"
+        private const val WAKE_WORD_EVENT_CHANNEL = "armi/wake_word_events"
         private const val TAG = "ArmiNativeVoice"
     }
+
+    // ── Wake Word ─────────────────────────────────────────────────
+    private var wakeWordDetector: WakeWordDetector? = null
+    private var wakeWordEventSink: EventChannel.EventSink? = null
+    private var wakeWordServiceStarted = false
 
     // ── TTS ──────────────────────────────────────────────────────
     private var tts: TextToSpeech? = null
@@ -63,6 +73,36 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+
+        // ── Wake Word MethodChannel ───────────────────────────────
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            WAKE_WORD_METHOD_CHANNEL,
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "startWakeWord" -> startWakeWord(result)
+                "pauseWakeWord" -> pauseWakeWord(result)
+                "resumeWakeWord" -> resumeWakeWord(result)
+                "stopWakeWord" -> stopWakeWord(result)
+                else -> result.notImplemented()
+            }
+        }
+
+        // ── Wake Word EventChannel ────────────────────────────────
+        EventChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            WAKE_WORD_EVENT_CHANNEL,
+        ).setStreamHandler(object : EventChannel.StreamHandler {
+            override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                wakeWordEventSink = events
+                Log.d(TAG, "[WakeWord] EventChannel onListen")
+            }
+
+            override fun onCancel(arguments: Any?) {
+                wakeWordEventSink = null
+                Log.d(TAG, "[WakeWord] EventChannel onCancel")
+            }
+        })
     }
 
     // ── 초기화 ────────────────────────────────────────────────────
@@ -441,6 +481,53 @@ class MainActivity : FlutterActivity() {
         result.success(null)
     }
 
+    // ── Wake Word 제어 ────────────────────────────────────────────
+
+    private fun startWakeWord(result: MethodChannel.Result) {
+        Log.d(TAG, "[WakeWord] startWakeWord")
+        if (wakeWordDetector == null) {
+            wakeWordDetector = WakeWordDetector(applicationContext) {
+                mainHandler.post {
+                    Log.d(TAG, "[WakeWord] onDetected → sending event to Flutter")
+                    wakeWordEventSink?.success("wakeWord")
+                }
+            }
+        }
+        wakeWordDetector?.start()
+
+        if (!wakeWordServiceStarted) {
+            startService(Intent(this, WakeWordService::class.java))
+            wakeWordServiceStarted = true
+        }
+
+        result.success(null)
+    }
+
+    private fun pauseWakeWord(result: MethodChannel.Result) {
+        Log.d(TAG, "[WakeWord] pauseWakeWord")
+        wakeWordDetector?.pause()
+        result.success(null)
+    }
+
+    private fun resumeWakeWord(result: MethodChannel.Result) {
+        Log.d(TAG, "[WakeWord] resumeWakeWord")
+        wakeWordDetector?.resume()
+        result.success(null)
+    }
+
+    private fun stopWakeWord(result: MethodChannel.Result) {
+        Log.d(TAG, "[WakeWord] stopWakeWord")
+        wakeWordDetector?.stop()
+        wakeWordDetector = null
+
+        if (wakeWordServiceStarted) {
+            stopService(Intent(this, WakeWordService::class.java))
+            wakeWordServiceStarted = false
+        }
+
+        result.success(null)
+    }
+
     // ── Activity 생명주기 ─────────────────────────────────────────
 
     override fun onDestroy() {
@@ -449,6 +536,14 @@ class MainActivity : FlutterActivity() {
         pendingListenResult?.success(null)
         pendingSpeakResult?.success(null)
         tts?.shutdown()
+
+        wakeWordDetector?.stop()
+        wakeWordDetector = null
+        if (wakeWordServiceStarted) {
+            stopService(Intent(this, WakeWordService::class.java))
+            wakeWordServiceStarted = false
+        }
+
         super.onDestroy()
     }
 }
