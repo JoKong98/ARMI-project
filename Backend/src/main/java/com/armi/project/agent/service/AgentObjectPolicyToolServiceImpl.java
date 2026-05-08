@@ -17,7 +17,9 @@ import com.armi.project.domain.session.exception.SessionErrorCode;
 import com.armi.project.domain.session.repository.SessionRepository;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
@@ -35,7 +37,11 @@ public class AgentObjectPolicyToolServiceImpl implements AgentObjectPolicyToolSe
 		validateRequest(request);
 		validateSessionAccess(request);
 		String normalized = normalizeCandidateObject(request.candidateObject());
+		log.info("Object policy check. requestId={}, tabletId={}, candidateObject={}",
+			request.requestId(), request.tabletId(), normalized);
 		AgentObjectPolicyData data = findProhibitedItemPolicy(request.requestId(), normalized);
+		log.info("Object policy result. requestId={}, candidateObject={}, policy={}, deliverable={}",
+			request.requestId(), normalized, data.policy(), data.deliverable());
 		return AgentObjectPolicyToolResponse.success(data);
 	}
 
