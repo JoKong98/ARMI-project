@@ -7,7 +7,10 @@ COPY gradlew gradlew
 COPY settings.gradle.kts build.gradle.kts ./
 COPY src src
 
-RUN chmod +x gradlew && ./gradlew bootJar --no-daemon -x test
+RUN chmod +x gradlew && \
+    (./gradlew bootJar --no-daemon -x test || \
+     (find /home/gradle/.gradle/caches -name "*.exe" -exec chmod +x {} \; && \
+      ./gradlew bootJar --no-daemon -x test))
 
 FROM eclipse-temurin:21-jre-alpine
 
