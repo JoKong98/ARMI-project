@@ -9,6 +9,7 @@ from langgraph.graph import END, START, StateGraph
 from app.config import AgentDependencies, build_dependencies
 from app.core.nodes import GraphNodes
 from app.core.router import (
+    route_after_action_selection,
     route_after_object_policy,
     route_after_reference_resolution,
     route_after_reflection,
@@ -73,6 +74,8 @@ def compile_graph(
             "payload_build": "payload_build",
             "final_answer": "final_answer",
             "fallback": "fallback",
+            "planning": "planning",
+            "action_selection": "action_selection",
             "reflection": "reflection",
             "finalization": "finalization",
         },
@@ -87,6 +90,8 @@ def compile_graph(
             "payload_build": "payload_build",
             "slot_fill": "slot_fill",
             "final_answer": "final_answer",
+            "planning": "planning",
+            "action_selection": "action_selection",
             "reflection": "reflection",
             "finalization": "finalization",
             "fallback": "fallback",
@@ -101,9 +106,25 @@ def compile_graph(
             "internal_tool_execution": "internal_tool_execution",
             "payload_build": "payload_build",
             "final_answer": "final_answer",
+            "planning": "planning",
+            "action_selection": "action_selection",
             "fallback": "fallback",
             "reflection": "reflection",
             "finalization": "finalization",
+        },
+    )
+    graph.add_edge("planning", "action_selection")
+    graph.add_conditional_edges(
+        "action_selection",
+        route_after_action_selection,
+        {
+            "internal_tool_execution": "internal_tool_execution",
+            "fetch_object_policy": "fetch_object_policy",
+            "payload_build": "payload_build",
+            "final_answer": "final_answer",
+            "reflection": "reflection",
+            "finalization": "finalization",
+            "fallback": "fallback",
         },
     )
     graph.add_conditional_edges(

@@ -48,14 +48,38 @@ INFO_SLOT_PROMPT = """
 Extract only information-request slots.
 Return only one JSON object:
 {
-  "query": "searchable Korean query",
+  "query": "short searchable query",
   "infoKind": (
-    "CURRENT_TIME | CURRENT_DATE | WEATHER | NEWS | GENERAL"
+    "CURRENT_TIME | CURRENT_DATE | WEATHER | NEWS | FINANCE_QUOTE | GENERAL"
   ),
+  "financeSymbol": "stock name or ticker phrase or null",
+  "financeMetric": "CURRENT_PRICE | null",
+  "searchTopic": "general | news | null",
+  "searchTimeRange": "day | week | month | year | null",
+  "backupQueries": [],
+  "exactTerms": [],
+  "aliasTerms": [],
   "requiresWebSearch": true,
   "missingFields": []
 }
 Use requiresWebSearch false for CURRENT_TIME and CURRENT_DATE.
+Preserve the user's key noun phrase, compound noun, or unfamiliar term exactly
+in query.
+Do not split, paraphrase, or simplify coined terms when building query.
+If the user asks for a stock's current price, keep the stock name or ticker
+exactly and include the current price intent in query.
+Build query like a search engine query, not like a chat reply.
+Keep query short and single-intent. Prefer entity + attribute keywords over
+full sentences.
+Also return 1 to 3 backupQueries that would be useful if the first query fails.
+Use exactTerms for names that must remain unchanged in retrieval.
+Use aliasTerms for alternate language names, official English names, or
+common alternate spellings of the same entity.
+Remove filler such as "please", "tell me", "explain easily", or repeated
+politeness when it does not change retrieval.
+Do not pack multiple questions into one query. Keep only the core retrieval target.
+Use searchTopic/searchTimeRange for news or recentness constraints instead of
+stuffing every condition into query when possible.
 """
 
 STAFF_MESSAGE_SLOT_PROMPT = """
