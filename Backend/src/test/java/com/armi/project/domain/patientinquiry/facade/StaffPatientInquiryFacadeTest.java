@@ -29,6 +29,16 @@ import com.armi.project.domain.patientinquiry.entity.InquiryStatus;
 import com.armi.project.domain.patientinquiry.entity.PatientInquiry;
 import com.armi.project.domain.patientinquiry.exception.PatientInquiryErrorCode;
 import com.armi.project.domain.patientinquiry.service.PatientInquiryService;
+import com.armi.project.domain.mission.service.MissionService;
+import com.armi.project.domain.session.service.SessionService;
+import com.armi.project.domain.bedstation.service.BedStationService;
+import com.armi.project.realtime.publisher.RealtimePublisher;
+import com.armi.project.domain.mission.entity.Mission;
+import com.armi.project.domain.mission.entity.InputType;
+import com.armi.project.domain.mission.entity.Intent;
+import com.armi.project.domain.mission.entity.TaskType;
+import com.armi.project.domain.session.entity.Session;
+import com.armi.project.domain.bedstation.dto.response.BedStationHomeContext;
 import com.armi.project.domain.staff.exception.StaffErrorCode;
 
 @ExtendWith(MockitoExtension.class)
@@ -36,6 +46,18 @@ class StaffPatientInquiryFacadeTest {
 
 	@Mock
 	private PatientInquiryService patientInquiryService;
+
+	@Mock
+	private MissionService missionService;
+
+	@Mock
+	private SessionService sessionService;
+
+	@Mock
+	private BedStationService bedStationService;
+
+	@Mock
+	private RealtimePublisher realtimePublisher;
 
 	@Test
 	@DisplayName("의료진 문의 목록을 필터링해 조회한다")
@@ -163,7 +185,14 @@ class StaffPatientInquiryFacadeTest {
 	}
 
 	private StaffPatientInquiryFacade createFacade() {
-		return new StaffPatientInquiryFacade(patientInquiryService, new PatientInquiryConverter());
+		return new StaffPatientInquiryFacade(
+			patientInquiryService, 
+			new PatientInquiryConverter(),
+			missionService,
+			sessionService,
+			bedStationService,
+			realtimePublisher
+		);
 	}
 
 	private PatientInquiryListItemContext createContext() {
