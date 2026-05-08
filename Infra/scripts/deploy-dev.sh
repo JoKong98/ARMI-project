@@ -39,6 +39,7 @@ else
 fi
 
 git reset --hard "origin/$TARGET_BRANCH"
+git clean -fd
 
 DEPLOY_SHA="$(git rev-parse HEAD)"
 DEPLOY_SHORT_SHA="$(git rev-parse --short HEAD)"
