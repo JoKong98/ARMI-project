@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 from typing import Any
 
 from app.schemas.enums import Intent, TaskType
@@ -43,7 +44,7 @@ STAFF_MESSAGE_KEYWORDS = (
     "알려줘야 해",
     "알려 줘야 해",
 )
-INFO_KEYWORDS = ("날씨", "뉴스", "오늘 날짜", "날짜", "시간", "정보")
+INFO_KEYWORDS = ("날씨", "뉴스", "오늘 날짜", "날짜", "시간", "정보", "경기", "일정", "주가", "환율")
 INFO_REQUEST_KEYWORDS = (
     "알려",
     "말해",
@@ -57,6 +58,9 @@ INFO_REQUEST_KEYWORDS = (
     "궁금",
     "보여줘",
     "찾아줘",
+    "누구",
+    "누구랑",
+    "누구와",
 )
 EXTERNAL_KNOWLEDGE_KEYWORDS = (
     "오늘",
@@ -71,6 +75,8 @@ EXTERNAL_KNOWLEDGE_KEYWORDS = (
     "주식",
     "코인",
     "환율",
+    "경기",
+    "일정",
     "날씨",
     "뉴스",
     "뜻",
@@ -88,6 +94,8 @@ EXTERNAL_KNOWLEDGE_KEYWORDS = (
 )
 CURRENT_TIME_KEYWORDS = ("지금 몇 시", "지금 몇시", "몇 시야", "몇시야", "현재 시간")
 CURRENT_DATE_KEYWORDS = ("오늘 날짜", "오늘 며칠", "며칠이야", "무슨 날짜")
+CURRENT_INFO_TIME_KEYWORDS = ("오늘", "지금", "최신", "최근", "요즘")
+CURRENT_INFO_TOPIC_KEYWORDS = ("경기", "일정", "뉴스", "날씨", "주가", "환율", "시세", "현재가")
 SMALL_TALK_KEYWORDS = (
     "심심해",
     "답답해",
@@ -182,17 +190,17 @@ INFO_QUESTION_KEYWORDS = (
     "알아",
     "얼마",
     "몇",
+    "누구",
+    "누구랑",
+    "누구와",
     "설명",
 )
-CONTEXT_REFERENCE_KEYWORDS = (
-    "그거",
-    "저거",
-    "이거",
-    "아까 말한",
-    "방금 그거",
-    "방금",
-    "그 물건",
-    "저 물건",
+CONTEXT_REFERENCE_PATTERNS = (
+    r"(?<![0-9a-z가-힣])(그거|저거|이거)(?:를|을|는|은|가|이|로|랑|와|야|죠|지|요)?(?![0-9a-z가-힣])",
+    r"아까\s*말한",
+    r"(?<![0-9a-z가-힣])방금(?![0-9a-z가-힣])",
+    r"그\s*물건",
+    r"저\s*물건",
 )
 DELIVERY_KEYWORDS = (
     "가져다줘",
@@ -366,7 +374,7 @@ def is_object_delivery_text(text: str) -> bool:
 
 def needs_recent_context(text: str) -> bool:
     normalized = normalize_text(text)
-    return any(keyword in normalized for keyword in CONTEXT_REFERENCE_KEYWORDS)
+    return any(re.search(pattern, normalized) for pattern in CONTEXT_REFERENCE_PATTERNS)
 
 def has_context_reference(text: str) -> bool:
     return needs_recent_context(text)
@@ -419,6 +427,8 @@ def is_info_request_text(text: str) -> bool:
         return True
     if is_finance_quote_request(normalized):
         return True
+    if is_current_web_info_request(normalized):
+        return True
     if not any(keyword in normalized for keyword in INFO_KEYWORDS):
         return _looks_like_targeted_knowledge_question(normalized)
     if any(keyword in normalized for keyword in INFO_REQUEST_KEYWORDS):
@@ -454,6 +464,8 @@ def requires_external_knowledge(text: str) -> bool:
     if is_current_time_request(normalized) or is_current_date_request(normalized):
         return True
     if is_finance_quote_request(normalized):
+        return True
+    if is_current_web_info_request(normalized):
         return True
     if any(keyword in normalized for keyword in EXTERNAL_KNOWLEDGE_KEYWORDS):
         return True
@@ -601,6 +613,19 @@ def normalize_text(text: str) -> str:
     # .lower()를 추가하여 대소문자를 통일하고, 양 끝의 불필요한 문자를 제거합니다.
     normalized = text.lower().strip(" .,!?\t\r\n")
     return " ".join(normalized.split())
+
+
+def is_current_web_info_request(text: str) -> bool:
+    normalized = normalize_text(text)
+    has_topic = any(keyword in normalized for keyword in CURRENT_INFO_TOPIC_KEYWORDS)
+    if not has_topic:
+        return False
+    has_time_signal = any(keyword in normalized for keyword in CURRENT_INFO_TIME_KEYWORDS)
+    if _is_explicit_information_question(normalized):
+        return True
+    return has_time_signal and any(
+        keyword in normalized for keyword in ("누구", "누구랑", "누구와", "일정", "얼마", "어때")
+    )
 
 
 def _looks_like_short_info_query(text: str) -> bool:

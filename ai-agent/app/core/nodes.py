@@ -30,6 +30,7 @@ from app.builders.response_builder import (
 )
 from app.clients.llm_client import LLMJsonParseError
 from app.config import AgentDependencies
+from app.core.state import KST_LOCALE, KST_TIMEZONE, KST_TIMEZONE_NAME
 from app.prompting.input_builders import (
     build_final_answer_input,
     build_reference_resolution_input,
@@ -90,6 +91,7 @@ from app.validators.route_guard import (
     is_context_reference_delivery_text,
     is_current_date_request,
     is_current_time_request,
+    is_current_web_info_request,
     is_finance_quote_request,
     is_info_request_text,
     is_object_delivery_text,
@@ -166,6 +168,12 @@ INFO_REQUEST_SEARCH_STOPWORDS = {
     "현재가",
     "시세",
     "얼마",
+    "누구랑",
+    "누구와",
+    "해",
+    "하나",
+    "하니",
+    "하냐",
 }
 INFO_REQUEST_ANSWERABILITY_HINTS = (
     "맑음",
@@ -224,6 +232,28 @@ SEARCH_QUERY_RECENCY_HINTS = (
     "최신",
     "최근",
     "지금",
+)
+SEARCH_QUERY_CURRENT_TIME_HINTS = (
+    "today",
+    "latest",
+    "recent",
+    "currently",
+    "current",
+    "오늘",
+    "최신",
+    "최근",
+    "지금",
+    "요즘",
+)
+CURRENT_INFO_SEARCH_TOPIC_HINTS = (
+    "경기",
+    "일정",
+    "뉴스",
+    "날씨",
+    "주가",
+    "환율",
+    "시세",
+    "현재가",
 )
 SEARCH_PLAN_MAX_CANDIDATES = 4
 PROGRESS_STATE_SEARCHING = "SEARCHING"
@@ -1771,6 +1801,7 @@ class GraphNodes:
         if not isinstance(raw_decision, dict):
             raw_decision = {}
         deterministic_time = self._is_deterministic_current_info_request(state)
+        current_web_info = self._is_current_web_search_request(state)
         default_should_search = intent == Intent.INFO_REQUEST.value and not deterministic_time
         if dialogue_act in {
             "EMOTION_EXPRESSION",
@@ -1780,6 +1811,8 @@ class GraphNodes:
             "GENERAL_SMALL_TALK",
         }:
             default_should_search = False
+        elif current_web_info:
+            default_should_search = True
         needs_recent_context_default = needs_context or dialogue_act == "CONVERSATION_REPAIR"
         should_search = self._coerce_bool(
             raw_decision.get("shouldSearch")
@@ -1789,6 +1822,8 @@ class GraphNodes:
         )
         if deterministic_time:
             should_search = False
+        elif current_web_info:
+            should_search = True
         needs_recent_context_value = self._coerce_bool(
             raw_decision.get("needsRecentContext")
             if "needsRecentContext" in raw_decision
@@ -1847,6 +1882,8 @@ class GraphNodes:
             "GENERAL_SMALL_TALK",
         }:
             requires_web_search = False
+        elif self._is_current_web_search_request({**state, "entities": entities}):
+            requires_web_search = True
         return {
             **current,
             "should_search": requires_web_search,
@@ -2448,7 +2485,7 @@ class GraphNodes:
             "sessionId": state["session_id"],
             "patientId": state["patient_id"],
             "query": normalized_query or state.get("utterance"),
-            "metadata": state.get("metadata", {}),
+            "metadata": self._search_metadata(state),
         }
         search_topic = self._coerce_optional_string(
             entities.get("search_topic") or entities.get("searchTopic")
@@ -3096,6 +3133,14 @@ class GraphNodes:
             entities.get("backup_queries") or entities.get("backupQueries"),
             info_kind=info_kind,
         )
+        backup_queries = self._dedupe_strings(
+            backup_queries
+            + self._heuristic_backup_queries(
+                state,
+                primary_query=primary_query,
+                info_kind=info_kind,
+            )
+        )
         exact_terms = self._normalize_string_list(
             entities.get("exact_terms") or entities.get("exactTerms")
         )
@@ -3156,6 +3201,52 @@ class GraphNodes:
 
         deduped = self._dedupe_strings(queries)
         return deduped[:SEARCH_PLAN_MAX_CANDIDATES]
+
+    def _heuristic_backup_queries(
+        self,
+        state: dict[str, Any],
+        *,
+        primary_query: str,
+        info_kind: str,
+    ) -> list[str]:
+        if not primary_query or info_kind in {"CURRENT_TIME", "CURRENT_DATE"}:
+            return []
+        normalized = self._normalize_info_request_query(primary_query, info_kind=info_kind)
+        if not normalized:
+            return []
+
+        backups: list[str] = []
+        if self._is_current_web_search_request({**state, "entities": {"query": normalized}}):
+            anchor_terms = self._info_request_anchor_terms(normalized)
+            simplified = " ".join(anchor_terms).strip()
+            lowered = normalized.lower()
+            if simplified and simplified != normalized:
+                backups.append(simplified)
+            dated_query = self._dated_current_query(normalized, state=state)
+            if dated_query:
+                backups.append(dated_query)
+            if "경기" in lowered or "일정" in lowered:
+                team_terms = [
+                    term for term in anchor_terms if term not in {"경기", "일정"}
+                ]
+                if team_terms:
+                    team_phrase = " ".join(team_terms[:2]).strip()
+                    backups.append(f"{team_phrase} 경기 일정")
+                    backups.append(f"{team_phrase} 오늘 경기")
+        return self._dedupe_strings(backups)
+
+    def _dated_current_query(self, query: str, *, state: dict[str, Any]) -> str:
+        lowered = query.lower()
+        if not any(hint in lowered for hint in SEARCH_QUERY_CURRENT_TIME_HINTS):
+            return ""
+        requested = self._requested_datetime(state)
+        core = query
+        for hint in SEARCH_QUERY_CURRENT_TIME_HINTS:
+            core = re.sub(re.escape(hint), " ", core, flags=re.IGNORECASE)
+        core = re.sub(r"\s+", " ", core).strip()
+        if not core:
+            core = query
+        return f"{requested:%Y-%m-%d} {core}".strip()
 
     @staticmethod
     def _merge_search_term_with_facet(term: str, facet_text: str, *, quoted: bool) -> str:
@@ -3261,6 +3352,31 @@ class GraphNodes:
             keyword in lowered
             for keyword in ("주가", "현재가", "stock", "share", "quote", "price", "원", "달러", "usd", "krw")
         )
+
+    @staticmethod
+    def _is_current_web_search_request(state: dict[str, Any]) -> bool:
+        if GraphNodes._is_deterministic_current_info_request(state):
+            return False
+        entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+        query = str(entities.get("query") or state.get("normalized_text") or state.get("utterance") or "")
+        normalized = query.lower()
+        if is_current_web_info_request(query):
+            return True
+        if not any(keyword in normalized for keyword in CURRENT_INFO_SEARCH_TOPIC_HINTS):
+            return False
+        if needs_recent_context(query):
+            return False
+        return bool(re.search(r"\?|누구|누구랑|누구와|얼마|어때|일정|경기", normalized))
+
+    @staticmethod
+    def _search_metadata(state: dict[str, Any]) -> dict[str, Any]:
+        metadata = dict(state.get("metadata") or {}) if isinstance(state.get("metadata"), dict) else {}
+        metadata["timeZone"] = str(metadata.get("timeZone") or metadata.get("timezone") or KST_TIMEZONE_NAME)
+        metadata["locale"] = str(metadata.get("locale") or KST_LOCALE)
+        requested = GraphNodes._requested_datetime({**state, "metadata": metadata})
+        metadata["requestedAt"] = requested.isoformat()
+        metadata["timestamp"] = requested.isoformat()
+        return metadata
 
     def payload_build(self, state: dict[str, Any]) -> dict[str, Any]:
         node_start = time.perf_counter()
@@ -4530,10 +4646,12 @@ class GraphNodes:
         raw_value = metadata.get("requestedAt") or metadata.get("timestamp")
         if isinstance(raw_value, str) and raw_value.strip():
             try:
-                return datetime.fromisoformat(raw_value.strip().replace("Z", "+00:00"))
+                return datetime.fromisoformat(raw_value.strip().replace("Z", "+00:00")).astimezone(
+                    KST_TIMEZONE
+                )
             except ValueError:
                 pass
-        return datetime.now().astimezone()
+        return datetime.now(KST_TIMEZONE)
 
     def _post_process_response_model_output(
         self,

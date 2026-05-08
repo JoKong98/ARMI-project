@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Any, TypedDict
 
 from app.schemas.api import AgentPlanRequest
 from app.schemas.enums import AgentStateStatus, Intent, TaskType
 from app.schemas.payloads import empty_payload
+
+KST_TIMEZONE = timezone(timedelta(hours=9), name="KST")
+KST_TIMEZONE_NAME = "Asia/Seoul"
+KST_LOCALE = "ko-KR"
 
 
 class AgentState(TypedDict, total=False):
@@ -127,6 +131,7 @@ def initial_agent_state(request: AgentPlanRequest) -> AgentState:
     recent_context = _recent_context_from_request(request.conversation_history)
     active_mission = _active_mission_from_request(request)
     active_nurse_call = _active_nurse_call_from_request(request)
+    metadata = _metadata_with_kst_defaults(request.metadata)
     return AgentState(
         request_id=request.request_id,
         trace_id=request.trace_id,
@@ -144,7 +149,7 @@ def initial_agent_state(request: AgentPlanRequest) -> AgentState:
         context_summary=None,
         context_window_size=request.context_window_size,
         channel=request.channel or request.input_type,
-        metadata=request.metadata,
+        metadata=metadata,
         problem_type=TaskType.FALLBACK.value,
         problem_definition="",
         task_type=TaskType.FALLBACK.value,
@@ -238,6 +243,31 @@ def initial_agent_state(request: AgentPlanRequest) -> AgentState:
         interim_response_text=None,
         _started_monotonic=time.perf_counter(),
     )
+
+
+def _metadata_with_kst_defaults(metadata: dict[str, Any] | None) -> dict[str, Any]:
+    normalized = dict(metadata) if isinstance(metadata, dict) else {}
+    normalized["timeZone"] = str(
+        normalized.get("timeZone") or normalized.get("timezone") or KST_TIMEZONE_NAME
+    )
+    normalized["locale"] = str(normalized.get("locale") or KST_LOCALE)
+
+    timestamp_keys = ("requestedAt", "timestamp")
+    for key in timestamp_keys:
+        raw_value = normalized.get(key)
+        if not isinstance(raw_value, str) or not raw_value.strip():
+            continue
+        try:
+            parsed = datetime.fromisoformat(raw_value.strip().replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        normalized[key] = parsed.astimezone(KST_TIMEZONE).isoformat()
+
+    if not normalized.get("requestedAt") and isinstance(normalized.get("timestamp"), str):
+        normalized["requestedAt"] = normalized["timestamp"]
+    if not normalized.get("timestamp") and isinstance(normalized.get("requestedAt"), str):
+        normalized["timestamp"] = normalized["requestedAt"]
+    return normalized
 
 
 def _recent_context_from_request(history: list[dict[str, Any]]) -> list[dict[str, Any]]:
