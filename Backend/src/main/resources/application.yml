@@ -60,3 +60,5 @@ app:
     address: ${CONTROL_PC_ADDRESS:192.168.0.25:50051}
     connect-timeout: ${CONTROL_PC_CONNECT_TIMEOUT:3s}
     robot-id: ${CONTROL_PC_ROBOT_ID:ROBOT-01}
+  grpc:
+    server-port: ${GRPC_SERVER_PORT:9090}

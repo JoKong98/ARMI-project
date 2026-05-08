@@ -6,10 +6,20 @@ option java_package = "com.armi.project.controlpc.grpc";
 option java_outer_classname = "ControlTaskProto";
 option java_multiple_files = true;
 
-service ControlTaskService {
-	rpc SubmitTask(SubmitTaskRequest) returns (SubmitTaskResponse);
-	rpc StreamTaskEvents(StreamTaskEventsRequest) returns (stream ControlTaskEvent);
-	rpc Health(HealthRequest) returns (HealthResponse);
+service ControlBridgeService {
+	rpc OpenControlChannel(stream ControlPcMessage) returns (stream SpringMessage);
+}
+
+message ControlPcMessage {
+	oneof payload {
+		ControlTaskEvent task_event = 1;
+	}
+}
+
+message SpringMessage {
+	oneof payload {
+		SubmitTaskRequest submit_task = 1;
+	}
 }
 
 message Point {
@@ -38,20 +48,6 @@ message SubmitTaskRequest {
 	string plan_mode = 17;
 }
 
-message SubmitTaskResponse {
-	bool accepted = 1;
-	string control_request_id = 2;
-	string task_status = 3;
-	string message = 4;
-	string error_code = 5;
-}
-
-message StreamTaskEventsRequest {
-	string control_request_id = 1;
-	int64 mission_id = 2;
-	string robot_id = 3;
-}
-
 message ControlTaskEvent {
 	int64 timestamp_unix_ms = 1;
 	string control_request_id = 2;
@@ -74,12 +70,4 @@ message ControlTaskEvent {
 	int32 retry_count = 19;
 	string result = 20;
 	int64 execution_time_ms = 21;
-}
-
-message HealthRequest {
-}
-
-message HealthResponse {
-	bool ready = 1;
-	string message = 2;
 }

@@ -1,99 +1,60 @@
 package com.armi.project.controlpc.client;
 
-import java.util.concurrent.TimeUnit;
-
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
-import com.armi.project.controlpc.config.ControlPcProperties;
 import com.armi.project.controlpc.dto.ControlHealthResult;
 import com.armi.project.controlpc.dto.ControlSubmitResult;
 import com.armi.project.controlpc.dto.ControlTaskCommand;
-import com.armi.project.controlpc.dto.ControlTaskType;
 import com.armi.project.controlpc.dto.EmergencyStopCommand;
-import com.armi.project.controlpc.grpc.ControlTaskServiceGrpc;
-import com.armi.project.controlpc.grpc.ControlTaskServiceGrpc.ControlTaskServiceBlockingStub;
-import com.armi.project.controlpc.grpc.HealthRequest;
-import com.armi.project.controlpc.grpc.HealthResponse;
 import com.armi.project.controlpc.grpc.Point;
 import com.armi.project.controlpc.grpc.SubmitTaskRequest;
-import com.armi.project.controlpc.grpc.SubmitTaskResponse;
+import com.armi.project.controlpc.stream.GrpcControlBridgeService;
 
-import io.grpc.ManagedChannel;
-import io.grpc.ManagedChannelBuilder;
-import io.grpc.StatusRuntimeException;
-import jakarta.annotation.PreDestroy;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 @Component
 @Profile("prod")
+@RequiredArgsConstructor
 @Slf4j
 public class GrpcControlPcClient implements ControlPcClient {
 
 	private static final String EMERGENCY_STOP_TASK_TYPE = "EMERGENCY_STOP";
+	private static final String DISCONNECTED_ERROR_CODE = "CONTROL_PC_DISCONNECTED";
 
-	private final ManagedChannel channel;
-	private final ControlTaskServiceBlockingStub stub;
-	private final long connectTimeoutMs;
-
-	public GrpcControlPcClient(ControlPcProperties properties) {
-		this.channel = ManagedChannelBuilder
-			.forTarget(properties.address())
-			.usePlaintext()
-			.build();
-		this.stub = ControlTaskServiceGrpc.newBlockingStub(channel);
-		this.connectTimeoutMs = properties.connectTimeout() != null
-			? properties.connectTimeout().toMillis()
-			: 3000L;
-	}
+	private final GrpcControlBridgeService bridgeService;
 
 	@Override
 	public ControlHealthResult health() {
-		try {
-			HealthResponse response = stubWithDeadline().health(HealthRequest.newBuilder().build());
-			return new ControlHealthResult(response.getReady(), response.getMessage());
-		} catch (StatusRuntimeException e) {
-			log.warn("Control PC health 확인 실패: {}", e.getMessage());
-			return new ControlHealthResult(false, "gRPC 연결 실패: " + e.getStatus().getCode());
-		}
+		boolean connected = bridgeService.isConnected();
+		return new ControlHealthResult(connected,
+			connected ? "Control PC 연결됨" : "Control PC 미연결");
 	}
 
 	@Override
 	public ControlSubmitResult submitTask(ControlTaskCommand command) {
-		try {
-			SubmitTaskRequest request = toSubmitTaskRequest(command);
-			SubmitTaskResponse response = stubWithDeadline().submitTask(request);
-			return toControlSubmitResult(response);
-		} catch (StatusRuntimeException e) {
-			log.warn("Control PC submitTask 실패: {}", e.getMessage());
-			return toFailureResult(e);
+		SubmitTaskRequest request = toSubmitTaskRequest(command);
+		boolean sent = bridgeService.submitTask(request);
+		if (!sent) {
+			log.warn("Control PC submitTask 전송 실패: Control PC 미연결");
+			return new ControlSubmitResult(false, null, null,
+				"Control PC가 연결되어 있지 않습니다.", DISCONNECTED_ERROR_CODE);
 		}
+		return new ControlSubmitResult(true, command.controlRequestId(), "RECEIVED", null, null);
 	}
 
 	@Override
 	public ControlSubmitResult emergencyStop(EmergencyStopCommand command) {
-		try {
-			SubmitTaskResponse response = stubWithDeadline().submitTask(toEmergencyStopRequest(command));
-			return toControlSubmitResult(response);
-		} catch (StatusRuntimeException e) {
-			log.warn("Control PC emergencyStop 실패: {}", e.getMessage());
-			return toFailureResult(e);
+		SubmitTaskRequest request = toEmergencyStopRequest(command);
+		boolean sent = bridgeService.submitTask(request);
+		if (!sent) {
+			log.warn("Control PC emergencyStop 전송 실패: Control PC 미연결");
+			return new ControlSubmitResult(false, null, null,
+				"Control PC가 연결되어 있지 않습니다.", DISCONNECTED_ERROR_CODE);
 		}
-	}
-
-	@PreDestroy
-	public void shutdown() {
-		try {
-			channel.shutdown().awaitTermination(5, TimeUnit.SECONDS);
-		} catch (InterruptedException e) {
-			Thread.currentThread().interrupt();
-			channel.shutdownNow();
-		}
-	}
-
-	private ControlTaskServiceBlockingStub stubWithDeadline() {
-		return stub.withDeadlineAfter(connectTimeoutMs, TimeUnit.MILLISECONDS);
+		return new ControlSubmitResult(true, command.controlRequestId(), "RECEIVED", null, null);
 	}
 
 	private SubmitTaskRequest toSubmitTaskRequest(ControlTaskCommand command) {
@@ -157,31 +118,7 @@ public class GrpcControlPcClient implements ControlPcClient {
 		return builder.build();
 	}
 
-	private ControlSubmitResult toControlSubmitResult(SubmitTaskResponse response) {
-		return new ControlSubmitResult(
-			response.getAccepted(),
-			emptyToNull(response.getControlRequestId()),
-			emptyToNull(response.getTaskStatus()),
-			emptyToNull(response.getMessage()),
-			emptyToNull(response.getErrorCode())
-		);
-	}
-
-	private ControlSubmitResult toFailureResult(StatusRuntimeException e) {
-		return new ControlSubmitResult(
-			false,
-			null,
-			null,
-			"gRPC 호출 실패: " + e.getMessage(),
-			e.getStatus().getCode().name()
-		);
-	}
-
 	private String nullToEmpty(String value) {
 		return value != null ? value : "";
-	}
-
-	private String emptyToNull(String value) {
-		return StringUtils.hasText(value) ? value : null;
 	}
 }

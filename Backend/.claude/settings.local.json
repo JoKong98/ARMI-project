@@ -34,7 +34,9 @@
       "Bash(git fetch *)",
       "Bash(./gradlew build *)",
       "Bash(xargs grep *)",
-      "Bash(./gradlew clean *)"
+      "Bash(./gradlew clean *)",
+      "Bash(npm install *)",
+      "Bash(JAVA_HOME=\"/c/Program Files/Microsoft/jdk-21.0.5.11-hotspot\" ./gradlew test --tests \"com.armi.project.controlpc.*\" --no-daemon)"
     ]
   }
 }
