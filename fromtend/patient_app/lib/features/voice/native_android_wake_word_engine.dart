@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'armi_wake_word_engine.dart';
@@ -24,6 +25,15 @@ class NativeAndroidWakeWordEngine implements ArmiWakeWordEngine {
   StreamSubscription<dynamic>? _subscription;
   Future<void> Function()? _onWakeWordDetected;
 
+  String? _lastDetectedCommandText;
+
+  /// 마지막으로 감지된 commandText를 소비하고 반환한다 (한 번만 읽을 수 있음).
+  String? consumeLastDetectedCommandText() {
+    final value = _lastDetectedCommandText?.trim();
+    _lastDetectedCommandText = null;
+    return (value != null && value.isNotEmpty) ? value : null;
+  }
+
   @override
   bool get isListening => _isListening;
 
@@ -45,7 +55,7 @@ class NativeAndroidWakeWordEngine implements ArmiWakeWordEngine {
     } else {
       // EventChannel 구독 시작
       _subscription = _eventChannel.receiveBroadcastStream().listen(
-        (_) => _handleDetection(),
+        _handleEvent,
         onError: (Object err) {
           // 채널 에러는 무시 — 루프가 자동으로 재시작함
         },
@@ -75,8 +85,23 @@ class NativeAndroidWakeWordEngine implements ArmiWakeWordEngine {
     await _methodChannel.invokeMethod<void>('stopWakeWord');
   }
 
-  Future<void> _handleDetection() async {
+  /// EventChannel로 수신한 이벤트를 파싱한다.
+  /// - Map 형식: { type, text, wakeWord, commandText }
+  /// - String 형식: 구버전 호환 (commandText=null 처리)
+  void _handleEvent(dynamic event) {
     if (!_isListening) return;
-    await _onWakeWordDetected?.call();
+
+    if (event is Map) {
+      final commandText = event['commandText'] as String?;
+      _lastDetectedCommandText =
+          (commandText != null && commandText.isNotEmpty) ? commandText : null;
+      debugPrint('[ARMI WakeWord] detected commandText=$_lastDetectedCommandText');
+    } else {
+      // String "wakeWord" — 구버전 호환
+      _lastDetectedCommandText = null;
+      debugPrint('[ARMI WakeWord] detected (legacy string event)');
+    }
+
+    unawaited(_onWakeWordDetected?.call() ?? Future<void>.value());
   }
 }

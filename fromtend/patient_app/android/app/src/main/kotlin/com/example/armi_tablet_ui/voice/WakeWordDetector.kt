@@ -10,6 +10,14 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.util.Log
 
+/** wake word 감지 결과 및 함께 발화된 명령어 텍스트 */
+data class WakeWordParseResult(
+    val detected: Boolean,
+    val rawText: String,
+    val wakeWord: String?,
+    val commandText: String?,
+)
+
 /**
  * Android SpeechRecognizer 기반의 키워드 감지 루프.
  * MainActivity 에서 생성·소유하며, 메인 스레드에서만 사용한다.
@@ -25,15 +33,13 @@ import android.util.Log
  */
 class WakeWordDetector(
     private val context: Context,
-    private val onDetected: () -> Unit,
+    private val onDetected: (WakeWordParseResult) -> Unit,
 ) {
     companion object {
         private const val TAG = "WakeWordDetector"
         private const val DEBOUNCE_MS = 3_000L
         private const val RESTART_DELAY_MS = 300L
         private const val BUSY_RESTART_DELAY_MS = 1_000L
-
-        private val WAKE_WORDS = listOf("아미야", "아 미야", "아미 야", "armiya", "amiya")
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -164,8 +170,9 @@ class WakeWordDetector(
 
                 Log.d(TAG, "onResults='$text' session=$currentSession")
 
-                if (containsWakeWord(text)) {
-                    handleDetection()
+                val parseResult = parseWakeWordCommand(text)
+                if (parseResult.detected) {
+                    handleDetection(parseResult)
                 } else {
                     mainHandler.postDelayed({ startLoop() }, RESTART_DELAY_MS)
                 }
@@ -181,12 +188,18 @@ class WakeWordDetector(
                     ?.lowercase()
                     ?: return
 
-                if (containsWakeWord(text)) {
-                    Log.d(TAG, "onPartialResults wake='$text' session=$currentSession")
-                    // sessionId 증가로 이후 onResults/onError 콜백을 무효화
-                    sessionId++
-                    destroyRecognizer()
-                    handleDetection()
+                val parseResult = parseWakeWordCommand(text)
+                if (parseResult.detected) {
+                    if (parseResult.commandText != null) {
+                        // 뒤에 명령어가 붙어 있으면 최종 결과까지 대기 (commandText 완성 후 전달)
+                        Log.d(TAG, "onPartialResults wake+cmd='$text' waiting final session=$currentSession")
+                    } else {
+                        // wake word만 있으면 조기 취소 → 빠른 응답
+                        Log.d(TAG, "onPartialResults wake='$text' session=$currentSession")
+                        sessionId++
+                        destroyRecognizer()
+                        handleDetection(parseResult)
+                    }
                 }
             }
 
@@ -197,7 +210,7 @@ class WakeWordDetector(
         Log.d(TAG, "startListening session=$currentSession")
     }
 
-    private fun handleDetection() {
+    private fun handleDetection(parseResult: WakeWordParseResult) {
         val now = System.currentTimeMillis()
         if (now - lastDetectedMs < DEBOUNCE_MS) {
             Log.d(TAG, "detection debounced")
@@ -205,14 +218,48 @@ class WakeWordDetector(
             return
         }
         lastDetectedMs = now
-        Log.d(TAG, "wake word DETECTED")
-        onDetected()
+        Log.d(TAG, "[WakeWord] DETECTED raw='${parseResult.rawText}' commandText='${parseResult.commandText}'")
+        onDetected(parseResult)
         // 디바운스 시간 이후 루프 재시작
         mainHandler.postDelayed({ startLoop() }, DEBOUNCE_MS)
     }
 
-    private fun containsWakeWord(text: String): Boolean {
-        return WAKE_WORDS.any { word -> text.contains(word) }
+    /**
+     * wake word 포함 여부를 판단하고 뒤따르는 commandText를 추출한다.
+     *
+     * - 명시적 패턴 목록에서 순서대로 검색 (첫 번째 매칭 사용)
+     * - 매칭 실패 시 공백 제거 후 재시도 (STT 공백 삽입 대응)
+     * - commandText: wake word 이후 텍스트, 없으면 null
+     */
+    private fun parseWakeWordCommand(text: String): WakeWordParseResult {
+        val raw = text.trim()
+        if (raw.isEmpty()) return WakeWordParseResult(false, text, null, null)
+
+        val wakeWords = listOf("아미야", "아미아", "아미 야", "아 미야", "armiya", "amiya")
+        for (word in wakeWords) {
+            val index = raw.indexOf(word)
+            if (index >= 0) {
+                val after = raw.substring(index + word.length)
+                    .trim()
+                    .trimStart(',', '.', '!', '?')
+                    .trim()
+                val commandText = after.ifEmpty { null }
+                Log.d(TAG, "[WakeWord] parsed wakeWord='$word' commandText='$commandText'")
+                return WakeWordParseResult(true, raw, word, commandText)
+            }
+        }
+
+        // 공백 제거 후 재시도 — commandText 추출 불가이므로 commandText=null
+        val normalized = raw.replace(" ", "")
+        val normalizedWakeWords = listOf("아미야", "아미아", "armiya", "amiya")
+        for (word in normalizedWakeWords) {
+            if (normalized.contains(word)) {
+                Log.d(TAG, "[WakeWord] normalized match wakeWord='$word' commandText=null")
+                return WakeWordParseResult(true, raw, word, null)
+            }
+        }
+
+        return WakeWordParseResult(false, text, null, null)
     }
 
     private fun destroyRecognizer() {

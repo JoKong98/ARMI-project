@@ -1034,24 +1034,71 @@ class _PatientTesseractHomeScreenState
     }
   }
 
+  String? _consumeWakeWordCommandText() {
+    final engine = _wakeWordEngine;
+    if (engine is NativeAndroidWakeWordEngine) {
+      return engine.consumeLastDetectedCommandText();
+    }
+    return null;
+  }
+
   Future<void> _handleWakeWordDetected() async {
     if (!mounted || _isWakeWordHandling) {
       return;
     }
 
     _isWakeWordHandling = true;
-    debugPrint('[ARMI WakeWord] detected');
+    final commandText = _consumeWakeWordCommandText();
+    debugPrint('[ARMI WakeWord] detected commandText=$commandText');
 
     try {
-      await _handleWakeWordTriggered(
-        wakeWordPromptTitle: '네, 듣고 있어요.',
-        wakeWordPromptSubtitle: '필요한 것을 말씀해 주세요.',
-      );
+      if (commandText != null && commandText.isNotEmpty) {
+        debugPrint('[ARMI WakeWord] command text consumed; skip command STT');
+        await _handleWakeWordWithCommand(commandText);
+      } else {
+        debugPrint('[ARMI WakeWord] no command text; start command STT');
+        await _handleWakeWordTriggered(
+          wakeWordPromptTitle: '네, 듣고 있어요.',
+          wakeWordPromptSubtitle: '필요한 것을 말씀해 주세요.',
+        );
+      }
     } catch (error, stackTrace) {
       debugPrint('[ARMI WakeWord] handling failed: $error');
       debugPrintStack(stackTrace: stackTrace);
     } finally {
       _isWakeWordHandling = false;
+    }
+  }
+
+  Future<void> _handleWakeWordWithCommand(String commandText) async {
+    if (_isBusy) return;
+    _isBusy = true;
+    _isConversationVoiceLoopActive = true;
+    final shouldResumeWakeWord = _wakeWordEngine.isListening;
+    try {
+      if (_wakeWordEngine.isListening) await _wakeWordEngine.stopListening();
+      _shouldKeepListeningInConversation = true;
+      await _enterConversationMode();
+      await _switchState(
+        avatarState: ArmiAvatarState.thinking,
+        title: '요청을 확인하고 있어요.',
+        subtitle: '잠시만 기다려 주세요.',
+        panelMode: _PanelMode.voice,
+      );
+      _appendConversationMessage(isUser: true, text: commandText);
+      await _handleRequestFlow(
+        inputType: 'VOICE',
+        utterance: commandText,
+        quickActionCode: null,
+        thinkingTitle: '요청을 확인하고 있어요.',
+        thinkingSubtitle: '잠시만 기다려 주세요.',
+      );
+    } finally {
+      _isConversationVoiceLoopActive = false;
+      _isBusy = false;
+      if (mounted && shouldResumeWakeWord) {
+        await _startWakeWordListening();
+      }
     }
   }
 
@@ -1088,7 +1135,7 @@ class _PatientTesseractHomeScreenState
 
       final recognizedText = await _voiceEngine.listenOnce(
         localeId: 'ko-KR',
-        listenFor: const Duration(seconds: 8),
+        listenFor: const Duration(seconds: 10),
       );
 
       if (recognizedText == null || recognizedText.trim().isEmpty) {

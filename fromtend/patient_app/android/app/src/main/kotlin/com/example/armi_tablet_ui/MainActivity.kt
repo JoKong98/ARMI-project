@@ -11,6 +11,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import com.example.armi_tablet_ui.voice.WakeWordDetector
+import com.example.armi_tablet_ui.voice.WakeWordParseResult
 import com.example.armi_tablet_ui.voice.WakeWordService
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -43,7 +44,9 @@ class MainActivity : FlutterActivity() {
     private var pendingListenResult: MethodChannel.Result? = null
     private var activeListenToken: Long = 0L   // 세션 토큰: 이전 콜백 무시용
     private var isNativeListening: Boolean = false
-    private var latestPartialText: String? = null
+    private var latestPartialText: String = ""
+    private var latestFinalText: String = ""
+    private var lastSpeechUpdateAt: Long = 0L
     private var listenTimeoutHandler: Handler? = null
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -208,7 +211,37 @@ class MainActivity : FlutterActivity() {
         }
         speechRecognizer = null
         isNativeListening = false
-        latestPartialText = null
+        latestPartialText = ""
+        latestFinalText = ""
+        lastSpeechUpdateAt = 0L
+    }
+
+    /**
+     * partial/final 후보 목록에서 가장 긴 텍스트를 선택한다.
+     */
+    private fun selectBestText(matches: List<String>?): String {
+        return matches
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            ?.maxByOrNull { it.length }
+            ?: ""
+    }
+
+    /**
+     * final과 latestPartial 중 더 적절한 텍스트를 반환한다.
+     * - final이 비어 있으면 partial 사용
+     * - partial이 final보다 2자 이상 길면 partial 사용 (더 완전한 문장)
+     * - 그 외에는 final 사용
+     */
+    private fun resolveRecognizedText(finalText: String): String {
+        val finalTrimmed = finalText.trim()
+        val partialTrimmed = latestPartialText.trim()
+        return when {
+            finalTrimmed.isEmpty() && partialTrimmed.isNotEmpty() -> partialTrimmed
+            partialTrimmed.length > finalTrimmed.length + 2 -> partialTrimmed
+            finalTrimmed.isNotEmpty() -> finalTrimmed
+            else -> ""
+        }
     }
 
     /**
@@ -259,7 +292,9 @@ class MainActivity : FlutterActivity() {
         }
         speechRecognizer = null
         isNativeListening = false
-        latestPartialText = null
+        latestPartialText = ""
+        latestFinalText = ""
+        lastSpeechUpdateAt = 0L
 
         Log.d(TAG, "[STT] recognizer destroyed token=$token")
 
@@ -290,7 +325,9 @@ class MainActivity : FlutterActivity() {
 
         pendingListenResult = result
         isNativeListening = true
-        latestPartialText = null
+        latestPartialText = ""
+        latestFinalText = ""
+        lastSpeechUpdateAt = 0L
 
         val normalizedLocale = localeId.replace('_', '-')
 
@@ -310,9 +347,9 @@ class MainActivity : FlutterActivity() {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, normalizedLocale)
             putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, normalizedLocale)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-            // 사용자가 말할 수 있는 최소 유예 시간 확보
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 5000L)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+            // 환자 앱: 빠른 응답보다 "끝까지 듣기" 우선
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 4000L)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
         }
@@ -334,7 +371,7 @@ class MainActivity : FlutterActivity() {
                     Log.d(TAG, "[STT] ignore stale onReadyForSpeech token=$token active=$activeListenToken")
                     return
                 }
-                Log.d(TAG, "[STT] onReadyForSpeech token=$token")
+                Log.d(TAG, "[STT] ready token=$token")
             }
 
             override fun onBeginningOfSpeech() {
@@ -342,13 +379,11 @@ class MainActivity : FlutterActivity() {
                     Log.d(TAG, "[STT] ignore stale onBeginningOfSpeech token=$token active=$activeListenToken")
                     return
                 }
-                Log.d(TAG, "[STT] onBeginningOfSpeech token=$token")
+                lastSpeechUpdateAt = System.currentTimeMillis()
+                Log.d(TAG, "[STT] beginningOfSpeech token=$token")
             }
 
-            override fun onRmsChanged(rmsdB: Float) {
-                if (token != activeListenToken) return
-                Log.d(TAG, "[STT] onRmsChanged=$rmsdB token=$token")
-            }
+            override fun onRmsChanged(rmsdB: Float) {}
 
             override fun onBufferReceived(buffer: ByteArray?) {}
 
@@ -357,7 +392,8 @@ class MainActivity : FlutterActivity() {
                     Log.d(TAG, "[STT] ignore stale onEndOfSpeech token=$token active=$activeListenToken")
                     return
                 }
-                Log.d(TAG, "[STT] onEndOfSpeech token=$token")
+                // 즉시 결과를 보내지 않는다 — onResults가 올 때까지 대기
+                Log.d(TAG, "[STT] endOfSpeech, waiting final result token=$token latestPartial='$latestPartialText'")
             }
 
             override fun onError(error: Int) {
@@ -365,25 +401,27 @@ class MainActivity : FlutterActivity() {
                     Log.d(TAG, "[STT] ignore stale onError=$error token=$token active=$activeListenToken")
                     return
                 }
-                Log.e(TAG, "[STT] onError=$error latestPartial=$latestPartialText token=$token")
+                Log.e(TAG, "[STT] error=$error latestPartial='$latestPartialText' token=$token")
 
-                val partial = latestPartialText?.trim()?.takeIf { it.isNotEmpty() }
-
-                // partial이 있으면 성공으로 반환
-                if (partial != null) {
-                    finishListeningOnce(token, partial)
+                // ERROR_NO_MATCH / ERROR_SPEECH_TIMEOUT: 사용자가 실제로 말했으나 final이 안 온 경우
+                // → latestPartial로 살린다
+                if ((error == SpeechRecognizer.ERROR_NO_MATCH ||
+                     error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) &&
+                    latestPartialText.isNotBlank()) {
+                    Log.d(TAG, "[STT] fallback partial='$latestPartialText' token=$token")
+                    finishListeningOnce(token, latestPartialText)
                     return
                 }
 
                 when (error) {
                     SpeechRecognizer.ERROR_NO_MATCH,
                     SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
-                        // 정상 종료 (미인식): null 반환
+                        // partial도 없음 — 미인식 정상 종료
                         finishListeningOnce(token, null)
                     }
                     SpeechRecognizer.ERROR_CLIENT,
                     SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> {
-                        // 세션 충돌/클라이언트 오류: error로 반환 (Flutter catch에서 처리)
+                        // 세션 충돌/클라이언트 오류: Flutter catch에서 처리
                         finishListeningOnce(
                             token,
                             null,
@@ -404,29 +442,30 @@ class MainActivity : FlutterActivity() {
                 }
 
                 val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                // 한국어 우선, 없으면 첫 번째 결과
-                val text = (matches?.firstOrNull { containsKorean(it) }
-                    ?: matches?.firstOrNull())
-                    ?.trim()
-                    ?.takeIf { it.isNotEmpty() }
+                val finalText = selectBestText(matches)
+                latestFinalText = finalText
 
-                Log.d(TAG, "[STT] onResults token=$token text=$text matches=$matches")
+                Log.d(TAG, "[STT] final='$finalText' latestPartial='$latestPartialText' token=$token")
 
-                finishListeningOnce(token, text ?: latestPartialText?.trim()?.takeIf { it.isNotEmpty() })
+                val resolved = resolveRecognizedText(finalText)
+                Log.d(TAG, "[STT] resolved='$resolved' token=$token")
+
+                finishListeningOnce(token, resolved.takeIf { it.isNotEmpty() })
             }
 
             override fun onPartialResults(partialResults: Bundle?) {
                 if (token != activeListenToken) return
 
-                val text = partialResults
-                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    ?.firstOrNull()
-                    ?.trim()
-                    ?.takeIf { it.isNotEmpty() }
+                val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                val text = selectBestText(matches)
 
-                if (text != null) {
-                    latestPartialText = text
-                    Log.d(TAG, "[STT] onPartialResults=$text token=$token")
+                if (text.isNotEmpty()) {
+                    // 더 길거나 같은 길이일 때만 갱신 (퇴행 방지)
+                    if (text.length >= latestPartialText.length) {
+                        latestPartialText = text
+                    }
+                    lastSpeechUpdateAt = System.currentTimeMillis()
+                    Log.d(TAG, "[STT] partial='$text' latestPartial='$latestPartialText' token=$token")
                 }
             }
 
@@ -434,7 +473,7 @@ class MainActivity : FlutterActivity() {
         })
 
         recognizer.startListening(intent)
-        Log.d(TAG, "[STT] startListening token=$token locale=$normalizedLocale timeout=${listenForMs}ms")
+        Log.d(TAG, "[STT] startListening token=$token locale=$normalizedLocale timeout=${listenForMs}ms silence=2500ms minSpeech=4000ms")
     }
 
     private fun containsKorean(text: String): Boolean {
@@ -486,10 +525,16 @@ class MainActivity : FlutterActivity() {
     private fun startWakeWord(result: MethodChannel.Result) {
         Log.d(TAG, "[WakeWord] startWakeWord")
         if (wakeWordDetector == null) {
-            wakeWordDetector = WakeWordDetector(applicationContext) {
+            wakeWordDetector = WakeWordDetector(applicationContext) { result: WakeWordParseResult ->
                 mainHandler.post {
-                    Log.d(TAG, "[WakeWord] onDetected → sending event to Flutter")
-                    wakeWordEventSink?.success("wakeWord")
+                    Log.d(TAG, "[WakeWord] onDetected commandText='${result.commandText}'")
+                    val payload = mapOf(
+                        "type" to "wakeWordDetected",
+                        "text" to result.rawText,
+                        "wakeWord" to (result.wakeWord ?: ""),
+                        "commandText" to (result.commandText ?: ""),
+                    )
+                    wakeWordEventSink?.success(payload)
                 }
             }
         }
