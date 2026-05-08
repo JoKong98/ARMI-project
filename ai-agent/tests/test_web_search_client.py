@@ -7,18 +7,21 @@ from typing import Any
 import httpx
 import pytest
 
-from app.config import Settings, _build_web_search_client
 from app.clients.web_search_client import (
     TAVILY_SEARCH_URL,
     CachingWebSearchClient,
     TavilyWebSearchClient,
 )
+from app.config import Settings, _build_web_search_client
 
 
 def _run(coro: Any) -> Any:
     if hasattr(asyncio, "SelectorEventLoop"):
-        with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
-            return runner.run(coro)
+        try:
+            with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
+                return runner.run(coro)
+        except OSError:
+            pass
     return asyncio.run(coro)
 
 
@@ -97,6 +100,40 @@ def test_tavily_web_search_client_uses_news_domains_only_for_news_query() -> Non
     assert seen_bodies[1]["include_domains"] == ["yna.co.kr", "kbs.co.kr"]
 
 
+def test_tavily_web_search_client_uses_payload_topic_and_time_range() -> None:
+    seen_bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_bodies.append(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json={
+                "query": seen_bodies[-1]["query"],
+                "answer": "news summary",
+                "results": [],
+            },
+        )
+
+    client = TavilyWebSearchClient(
+        api_key="tvly-test",
+        timeout_seconds=1,
+        transport=httpx.MockTransport(handler),
+    )
+
+    _run(
+        client.search(
+            {
+                "query": "OpenAI pricing changes",
+                "topic": "news",
+                "timeRange": "month",
+            }
+        )
+    )
+
+    assert seen_bodies[0]["topic"] == "news"
+    assert seen_bodies[0]["time_range"] == "month"
+
+
 def test_caching_web_search_client_reuses_successful_result() -> None:
     class CountingClient:
         def __init__(self) -> None:
@@ -127,6 +164,37 @@ def test_caching_web_search_client_reuses_successful_result() -> None:
     assert first["cached"] is False
     assert second["cached"] is True
     assert second["answer"] == "answer-1"
+
+
+def test_caching_web_search_client_separates_topic_specific_queries() -> None:
+    class CountingClient:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def search(self, payload: dict[str, Any]) -> dict[str, Any]:
+            self.calls += 1
+            return {
+                "success": True,
+                "provider": "counting",
+                "query": payload["query"],
+                "answer": f"answer-{self.calls}",
+                "results": [],
+                "error": None,
+            }
+
+    base_client = CountingClient()
+    client = CachingWebSearchClient(base_client, ttl_seconds=60)
+
+    async def run_queries() -> tuple[dict[str, Any], dict[str, Any]]:
+        first_result = await client.search({"query": "same", "topic": "general"})
+        second_result = await client.search({"query": "same", "topic": "news"})
+        return first_result, second_result
+
+    first, second = _run(run_queries())
+
+    assert base_client.calls == 2
+    assert first["cached"] is False
+    assert second["cached"] is False
 
 
 def test_auto_provider_prefers_tavily_only_when_tavily_key_exists(

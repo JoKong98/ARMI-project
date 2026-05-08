@@ -443,3 +443,12 @@ python -m pytest tests/test_llm_client_ollama.py -p no:cacheprovider
 - in-memory session store를 운영에서도 그대로 쓸지, Redis/DB 기반으로 바꿀지 결정
 - Tavily 장애/timeout 시 사용자 응답 문구와 retry 정책 확정
 - Secret Manager 또는 VM env 주입 방식 확정
+
+
+## Query creator guidance
+
+- Build the search query as a short retrieval query, not as a conversational sentence.
+- Keep each query focused on a single intent.
+- Preserve exact entity names, stock symbols, and uncommon compound terms.
+- Move freshness and news constraints into `topic` and `time_range` when possible.
+- Avoid filler such as `please`, `tell me`, or `explain easily` unless it changes retrieval.

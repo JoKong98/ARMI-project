@@ -320,6 +320,63 @@ def test_finance_quote_query_keeps_symbol_and_rejects_missing_price() -> None:
     assert data["agentState"] == "FALLBACK"
 
 
+def test_info_request_normalizes_chatty_query_before_search() -> None:
+    search_client = CapturingSearchClient(
+        {
+            "success": True,
+            "provider": "test",
+            "query": "",
+            "answer": (
+                "OpenAI pricing changes include updated API pricing and "
+                "enterprise packaging."
+            ),
+            "results": [
+                {
+                    "title": "OpenAI pricing changes",
+                    "snippet": (
+                        "OpenAI pricing changes include updated API pricing and "
+                        "enterprise packaging."
+                    ),
+                }
+            ],
+            "error": None,
+        }
+    )
+    state = _invoke_state(
+        "Please tell me OpenAI pricing changes in simple terms",
+        reasoning_client=ChattyInfoSlotReasoningClient(),
+        web_search_client=search_client,
+    )
+
+    assert state["search_payload"]["query"] == "OpenAI pricing changes"
+
+
+def test_info_request_news_kind_sets_search_controls() -> None:
+    search_client = CapturingSearchClient(
+        {
+            "success": True,
+            "provider": "test",
+            "query": "",
+            "answer": "OpenAI pricing changes were covered in recent news reports.",
+            "results": [
+                {
+                    "title": "OpenAI pricing changes",
+                    "snippet": "OpenAI pricing changes were covered in recent news reports.",
+                }
+            ],
+            "error": None,
+        }
+    )
+    state = _invoke_state(
+        "OpenAI pricing changes",
+        reasoning_client=NewsInfoSlotReasoningClient(),
+        web_search_client=search_client,
+    )
+
+    assert state["search_payload"]["topic"] == "news"
+    assert state["search_payload"]["timeRange"] == "day"
+
+
 def test_nurse_call_response_reflects_pain_urgency() -> None:
     state = _invoke_state(
         "위가 너무너무 아파 간호사 좀 불러줘",
@@ -488,6 +545,18 @@ class StaticSearchClient:
         return result
 
 
+class CapturingSearchClient:
+    def __init__(self, result: dict[str, Any]) -> None:
+        self._result = result
+        self.payloads: list[dict[str, Any]] = []
+
+    async def search(self, payload: dict[str, Any]) -> dict[str, Any]:
+        self.payloads.append(dict(payload))
+        result = dict(self._result)
+        result["query"] = payload.get("query")
+        return result
+
+
 class SequentialSearchClient:
     def __init__(self, results: list[dict[str, Any]]) -> None:
         self._results = list(results)
@@ -521,6 +590,58 @@ class FollowUpInfoReasoningClient(MockLLMClient):
                 "intentConfidence": 0.82,
                 "needsContext": True,
                 "reason": "follow-up info question",
+            }
+        return await super().complete_json(messages, schema_name=schema_name)
+
+
+class ChattyInfoSlotReasoningClient(MockLLMClient):
+    async def complete_json(
+        self,
+        messages: list[dict[str, str]],
+        schema_name: str | None = None,
+    ) -> dict[str, Any]:
+        if schema_name == "router":
+            return {
+                "problemDefinition": "pricing info request",
+                "taskType": "INFO_REQUEST",
+                "intent": "INFO_REQUEST",
+                "intentConfidence": 0.91,
+                "needsContext": False,
+                "reason": "explicit external knowledge question",
+            }
+        if schema_name == "info_slots":
+            return {
+                "query": "Please tell me OpenAI pricing changes in simple terms",
+                "infoKind": "GENERAL",
+                "requiresWebSearch": True,
+                "missingFields": [],
+            }
+        return await super().complete_json(messages, schema_name=schema_name)
+
+
+class NewsInfoSlotReasoningClient(MockLLMClient):
+    async def complete_json(
+        self,
+        messages: list[dict[str, str]],
+        schema_name: str | None = None,
+    ) -> dict[str, Any]:
+        if schema_name == "router":
+            return {
+                "problemDefinition": "news info request",
+                "taskType": "INFO_REQUEST",
+                "intent": "INFO_REQUEST",
+                "intentConfidence": 0.91,
+                "needsContext": False,
+                "reason": "explicit external knowledge question",
+            }
+        if schema_name == "info_slots":
+            return {
+                "query": "OpenAI pricing changes",
+                "infoKind": "NEWS",
+                "searchTopic": None,
+                "searchTimeRange": None,
+                "requiresWebSearch": True,
+                "missingFields": [],
             }
         return await super().complete_json(messages, schema_name=schema_name)
 

@@ -194,6 +194,8 @@ class CachingWebSearchClient:
         metadata = payload.get("metadata") if isinstance(payload.get("metadata"), dict) else {}
         key_parts = [
             _query_from_payload(payload).lower(),
+            _clean_text(payload.get("topic")).lower(),
+            _clean_text(payload.get("timeRange")).lower(),
             str(metadata.get("locale") or ""),
             str(metadata.get("roomId") or ""),
             str(metadata.get("bedId") or ""),

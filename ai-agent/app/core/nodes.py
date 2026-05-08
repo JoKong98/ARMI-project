@@ -21,11 +21,11 @@ from app.builders.payload_builder import build_payloads
 from app.builders.response_builder import (
     BANNED_COMPLETION_CLAIMS,
     build_info_answer_draft,
+    build_response_text,
     info_answer_needs_polish,
+    safe_response_text,
     sanitize_info_response_text,
     search_results_need_polish,
-    build_response_text,
-    safe_response_text,
     unwrap_response_text,
 )
 from app.clients.llm_client import LLMJsonParseError
@@ -81,21 +81,20 @@ from app.validators.object_policy_validator import get_policy_data, validate_obj
 from app.validators.policy_guard import extract_direct_dangerous_object, is_direct_medical_request
 from app.validators.route_guard import (
     extract_finance_symbol,
-    infer_body_part,
-    infer_symptom_message_type,
-    infer_symptom_urgency,
     extract_staff_target_role,
     extract_target_object,
     has_context_reference,
+    infer_body_part,
+    infer_symptom_message_type,
+    infer_symptom_urgency,
     is_context_reference_delivery_text,
     is_current_date_request,
     is_current_time_request,
     is_finance_quote_request,
     is_info_request_text,
-    is_service_complaint_text,
-    is_symptom_report_text,
     is_object_delivery_text,
     is_small_talk_text,
+    is_symptom_report_text,
     needs_recent_context,
     requires_external_knowledge,
     requires_staff_message_routing,
@@ -188,6 +187,31 @@ INFO_REQUEST_ANSWERABILITY_HINTS = (
     "시간",
     "날짜",
     "뉴스",
+)
+
+
+SEARCH_QUERY_MAX_CHARS = 120
+SEARCH_QUERY_PREFIX_PATTERNS = (
+    r"^(?:please\s+)?(?:tell|show|find|search|explain|summarize)(?:\s+me)?\s+",
+    r"^(?:could|can)\s+you\s+(?:please\s+)?",
+    r"^(?:please\s+)?",
+    r"^(?:혹시\s*)?",
+)
+SEARCH_QUERY_SUFFIX_PATTERNS = (
+    r"\b(?:please|for me|in simple terms|simply|briefly)\s*$",
+    r"(?:쉽게|간단히|자세히|자연스럽게)?\s*(?:설명해줘|알려줘|말해줘|찾아줘|검색해줘|정리해줘)\s*$",
+)
+SEARCH_QUERY_NEWS_HINTS = (
+    "news",
+    "latest",
+    "recent",
+    "breaking",
+    "headline",
+    "headlines",
+    "뉴스",
+    "최신",
+    "최근",
+    "속보",
 )
 
 
@@ -1383,6 +1407,7 @@ class GraphNodes:
                 ) or extract_finance_symbol(str(entities.get("query") or state.get("utterance") or ""))
                 entities["finance_metric"] = "CURRENT_PRICE"
                 entities["query"] = self._finance_quote_search_query(entities)
+            entities = self._normalize_info_request_entities(entities)
             deterministic_current_info = self._is_deterministic_current_info_request(
                 {**state, "entities": entities}
             ) or info_kind in {"CURRENT_TIME", "CURRENT_DATE"}
@@ -2104,13 +2129,28 @@ class GraphNodes:
                 },
             }
 
+        entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+        normalized_query = self._normalize_info_request_query(
+            str(entities.get("query") or state.get("utterance") or ""),
+            info_kind=str(entities.get("info_kind") or entities.get("infoKind") or ""),
+        )
         base_payload = {
             "requestId": state["request_id"],
             "sessionId": state["session_id"],
             "patientId": state["patient_id"],
-            "query": state.get("entities", {}).get("query", state["utterance"]),
+            "query": normalized_query or state.get("utterance"),
             "metadata": state.get("metadata", {}),
         }
+        search_topic = self._coerce_optional_string(
+            entities.get("search_topic") or entities.get("searchTopic")
+        )
+        if search_topic:
+            base_payload["topic"] = search_topic
+        search_time_range = self._coerce_optional_string(
+            entities.get("search_time_range") or entities.get("searchTimeRange")
+        )
+        if search_time_range:
+            base_payload["timeRange"] = search_time_range
         update = {
             **update,
             **self._used_tool_update(state, RuntimeTool.WEB_SEARCH.value),
@@ -2461,7 +2501,14 @@ class GraphNodes:
             raw_result.get("rewriteQuery") or raw_result.get("rewrite_query")
         )
         if rewrite_query:
-            rewrite_query = rewrite_query.strip()
+            rewrite_query = self._normalize_info_request_query(
+                rewrite_query,
+                info_kind=str(
+                    state.get("entities", {}).get("info_kind")
+                    if isinstance(state.get("entities"), dict)
+                    else ""
+                ),
+            )
             if rewrite_query == query:
                 rewrite_query = None
         reason = self._coerce_optional_string(raw_result.get("reason")) or deterministic.get("reason")
@@ -2587,6 +2634,70 @@ class GraphNodes:
         return self._coerce_optional_string(entities.get("query")) or str(
             state.get("utterance") or ""
         )
+
+    def _normalize_info_request_entities(self, entities: dict[str, Any]) -> dict[str, Any]:
+        normalized = dict(entities)
+        info_kind = str(normalized.get("info_kind") or normalized.get("infoKind") or "")
+        query = self._normalize_info_request_query(
+            str(normalized.get("query") or ""),
+            info_kind=info_kind,
+        )
+        if query:
+            normalized["query"] = query
+
+        search_topic = self._normalize_search_topic(
+            normalized.get("search_topic") or normalized.get("searchTopic")
+        )
+        search_time_range = self._normalize_search_time_range(
+            normalized.get("search_time_range") or normalized.get("searchTimeRange")
+        )
+        if not search_topic and (
+            info_kind == "NEWS" or any(hint in query.lower() for hint in SEARCH_QUERY_NEWS_HINTS)
+        ):
+            search_topic = "news"
+        if search_topic == "news" and not search_time_range:
+            search_time_range = "day"
+        if search_topic:
+            normalized["search_topic"] = search_topic
+        if search_time_range:
+            normalized["search_time_range"] = search_time_range
+        return normalized
+
+    @staticmethod
+    def _normalize_info_request_query(query: str, *, info_kind: str = "") -> str:
+        text = re.sub(r"\s+", " ", str(query or "")).strip()
+        if not text:
+            return ""
+        text = text.strip(" \"'")
+        for pattern in SEARCH_QUERY_PREFIX_PATTERNS:
+            text = re.sub(pattern, "", text, flags=re.IGNORECASE).strip()
+        for pattern in SEARCH_QUERY_SUFFIX_PATTERNS:
+            text = re.sub(pattern, "", text, flags=re.IGNORECASE).strip()
+        text = re.sub(r"\s+", " ", text).strip(" ,.")
+        if info_kind in {"CURRENT_TIME", "CURRENT_DATE"}:
+            return text
+        text = re.sub(r"[!?]+$", "", text).strip()
+        if len(text) > SEARCH_QUERY_MAX_CHARS:
+            shortened = text[:SEARCH_QUERY_MAX_CHARS].rstrip()
+            last_space = shortened.rfind(" ")
+            if last_space >= int(SEARCH_QUERY_MAX_CHARS * 0.6):
+                shortened = shortened[:last_space]
+            text = shortened.strip()
+        return text
+
+    @staticmethod
+    def _normalize_search_topic(value: Any) -> str | None:
+        topic = str(value or "").strip().lower()
+        if topic in {"general", "news"}:
+            return topic
+        return None
+
+    @staticmethod
+    def _normalize_search_time_range(value: Any) -> str | None:
+        time_range = str(value or "").strip().lower()
+        if time_range in {"day", "week", "month", "year"}:
+            return time_range
+        return None
 
     @staticmethod
     def _finance_quote_search_query(entities: dict[str, Any]) -> str:
