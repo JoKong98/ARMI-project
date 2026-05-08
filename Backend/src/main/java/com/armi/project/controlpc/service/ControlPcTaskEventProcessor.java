@@ -14,6 +14,7 @@ import com.armi.project.common.runtime.model.UpdateMissionRuntimeStateCommand;
 import com.armi.project.common.runtime.model.UpdateRobotRuntimeStateCommand;
 import com.armi.project.common.runtime.store.MissionRuntimeStateStore;
 import com.armi.project.common.runtime.store.RobotRuntimeStateStore;
+import com.armi.project.common.websocket.dto.payload.MissionCanceledEventPayload;
 import com.armi.project.common.websocket.publisher.MissionWebSocketPublisher;
 import com.armi.project.controlpc.dto.ControlPcTaskEvent;
 import com.armi.project.controlpc.dto.ControlRequestMapEntry;
@@ -37,7 +38,8 @@ import lombok.extern.slf4j.Slf4j;
 public class ControlPcTaskEventProcessor {
 
 	private static final Set<String> COMPLETED_STATUSES = Set.of("COMPLETED");
-	private static final Set<String> FAILED_STATUSES = Set.of("FAILED", "CANCELED", "HW_ERROR");
+	private static final Set<String> FAILED_STATUSES = Set.of("FAILED", "HW_ERROR");
+	private static final Set<String> CANCELED_STATUSES = Set.of("CANCELED");
 	private static final Set<String> SAFETY_STOP_STATUSES = Set.of("SAFETY_STOP");
 
 	private final ObjectProvider<ControlRequestMapStore> controlRequestMapStoreProvider;
@@ -122,6 +124,20 @@ public class ControlPcTaskEventProcessor {
 
 	private void publishMissionWebSocketEvent(ControlPcTaskEvent event, Long missionId, ControlRequestMapEntry mapEntry) {
 		try {
+			String normalizedStatus = StringUtils.hasText(event.taskStatus()) ? event.taskStatus().toUpperCase() : "";
+			if (CANCELED_STATUSES.contains(normalizedStatus)) {
+				missionWebSocketPublisher.publishCanceled(missionId, new MissionCanceledEventPayload(
+					missionId,
+					mapEntry != null ? mapEntry.requestId() : null,
+					mapEntry != null ? mapEntry.sessionId() : null,
+					mapEntry != null ? mapEntry.tabletId() : null,
+					MissionStatus.CANCELED,
+					failureReason(event),
+					event.message(),
+					OffsetDateTime.now()
+				));
+				return;
+			}
 			MappedMissionWebSocketEvent mapped = webSocketMapper.toMissionWebSocketEvent(
 				withResolvedEventContext(event, missionId, mapEntry)
 			);
@@ -214,7 +230,7 @@ public class ControlPcTaskEventProcessor {
 				missionService.changeStatus(mission, MissionStatus.COMPLETED);
 			} else if (FAILED_STATUSES.contains(status)) {
 				missionService.failMission(mission, failureReason(event));
-			} else if (SAFETY_STOP_STATUSES.contains(status)) {
+			} else if (CANCELED_STATUSES.contains(status) || SAFETY_STOP_STATUSES.contains(status)) {
 				missionService.cancelMission(mission, failureReason(event));
 			}
 		} catch (RuntimeException e) {
@@ -256,6 +272,7 @@ public class ControlPcTaskEventProcessor {
 		String status = event.taskStatus().toUpperCase();
 		return COMPLETED_STATUSES.contains(status)
 			|| FAILED_STATUSES.contains(status)
+			|| CANCELED_STATUSES.contains(status)
 			|| SAFETY_STOP_STATUSES.contains(status);
 	}
 
@@ -265,8 +282,8 @@ public class ControlPcTaskEventProcessor {
 		}
 		return switch (taskStatus.toUpperCase()) {
 			case "COMPLETED" -> MissionStatus.COMPLETED;
-			case "FAILED", "CANCELED", "HW_ERROR" -> MissionStatus.FAILED;
-			case "SAFETY_STOP" -> MissionStatus.CANCELED;
+			case "FAILED", "HW_ERROR" -> MissionStatus.FAILED;
+			case "CANCELED", "SAFETY_STOP" -> MissionStatus.CANCELED;
 			default -> current != null ? current : MissionStatus.IN_PROGRESS;
 		};
 	}
@@ -297,7 +314,7 @@ public class ControlPcTaskEventProcessor {
 		if (COMPLETED_STATUSES.contains(normalizedStatus)) {
 			return RobotRuntimeStatus.IDLE;
 		}
-		if (SAFETY_STOP_STATUSES.contains(normalizedStatus) || "CANCELED".equals(normalizedStatus)) {
+		if (CANCELED_STATUSES.contains(normalizedStatus) || SAFETY_STOP_STATUSES.contains(normalizedStatus)) {
 			return RobotRuntimeStatus.STOPPED;
 		}
 		if (FAILED_STATUSES.contains(normalizedStatus)) {
