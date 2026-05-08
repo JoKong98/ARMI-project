@@ -3,7 +3,7 @@
  * EMERGENCY: 환자가 긴급 호출 버튼을 직접 누른 경우
  * NORMAL:    AI 대화 중 이관된 일반 요청
  */
-export type Priority = 'EMERGENCY' | 'NORMAL';
+export type Priority = 'EMERGENCY' | 'HIGH' | 'NORMAL';
 
 /**
  * API 명세 기준 상태 enum
