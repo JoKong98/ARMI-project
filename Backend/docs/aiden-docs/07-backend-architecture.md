@@ -12,6 +12,7 @@ Codex, Gemini는 비즈니스 로직, 외부 연동, 서비스 흐름을 작성�
 - Agent, Control PC, Frontend와의 책임 경계를 다룰 때
 - 요청 생성, 상태 전이, WebSocket 발행, 외부 호출 흐름을 변경할 때
 - Controller/Service/Repository 외에 facade, client, handler가 필요한지 판단할 때
+- Mission 생성, actionPlan 실행, 후속 action의 missionId 참조 방식을 변경할 때
 
 ## Core Principle
 
@@ -173,6 +174,68 @@ Frontend가 하지 않는다.
 - Backend DB/Redis 직접 접근
 - 내부 API 직접 호출
 
+## Mission 생성 책임
+
+Mission은 로봇 작업 전용 개념이 아니다.
+
+Mission은 Agent가 판별한 실행성 요청을 Spring Boot가 추적하기 위한 요청 처리 단위다.
+
+Spring Boot는 Agent가 반환한 `SAVE_REQUEST_MISSION` action을 실행해 Mission을 생성하고, 생성된 `missionId`를 후속 action 실행 context에 저장한다.
+
+`SAVE_REQUEST_MISSION` 실행 결과의 `resultRefId`는 생성된 `missionId`로 사용한다.
+
+후속 action executor는 Agent payload의 `missionId`를 기대하지 않고, `ActionExecutionContext`에 저장된 `SAVE_REQUEST_MISSION` 성공 결과에서 `missionId`를 조회한다.
+
+### Mission을 생성하는 요청
+
+아래 요청은 하위 도메인 기록 또는 제어 실행이 `mission_id`를 필요로 하므로 Mission을 생성한다.
+
+| 요청 유형 | taskType | intent | actionPlan |
+| --- | --- | --- | --- |
+| 물품 전달 | `ROBOT_ACTION` | `DELIVER_OBJECT` | `SAVE_REQUEST_MISSION` -> `INVOKE_CONTROL_PC` |
+| 로봇 복귀 | `ROBOT_ACTION` | `RETURN_HOME` | `SAVE_REQUEST_MISSION` -> `INVOKE_CONTROL_PC` |
+| 간호사 호출 | `NURSE_CALL` | `CALL_NURSE` | `SAVE_REQUEST_MISSION` -> `TRIGGER_NURSE_CALL` |
+| 의료진 전달 | `STAFF_MESSAGE` | `SAVE_STAFF_MESSAGE` | `SAVE_REQUEST_MISSION` -> `SAVE_STAFF_MESSAGE` |
+
+### Mission을 생성하지 않는 요청
+
+아래 요청은 Spring 실행 action이 없거나 새 Mission이 아니라 현재 active mission을 대상으로 하므로 새 Mission을 만들지 않는다.
+
+| 요청 유형 | taskType | intent | actionPlan |
+| --- | --- | --- | --- |
+| 정보 요청 | `INFO_REQUEST` | `INFO_REQUEST` | 빈 배열 |
+| 일반 대화 | `SMALL_TALK` | `SMALL_TALK` | 빈 배열 |
+| Fallback | `FALLBACK` | `UNKNOWN` | 빈 배열 |
+| 정책 차단 | `FALLBACK` | `UNKNOWN` | 빈 배열 |
+| 긴급 정지 | `SYSTEM_CONTROL` | `EMERGENCY_STOP` | `INVOKE_CONTROL_PC` |
+
+긴급 정지는 새 작업이 아니라 현재 작업 중단 명령이다. Spring Boot는 Redis runtime 또는 DB에서 현재 active missionId를 조회해 Control PC에 `EmergencyStopCommand`를 전송한다.
+
+### 하위 도메인 연결 기준
+
+| 하위 기록 | 연결 기준 | 생성 조건 |
+| --- | --- | --- |
+| `nurse_calls` | `mission_id` | `TRIGGER_NURSE_CALL` 실행 시 |
+| `patient_inquiries` | `mission_id` | `SAVE_STAFF_MESSAGE` 실행 시 |
+| `robot_action_logs` | `mission_id` | Control PC 또는 로봇 제어가 실제로 발생한 경우 |
+
+`robot_action_logs`는 모든 Mission에 생성하지 않는다. Control PC 호출 또는 로봇 제어 결과가 실제로 발생한 경우에만 생성한다.
+
+### 단독 실행 금지 action
+
+아래 action은 `mission_id`가 필요한 하위 도메인 기록 또는 제어 요청을 생성하므로 단독 실행하면 안 된다.
+
+| 단독 실행 금지 action | 이유 |
+| --- | --- |
+| `TRIGGER_NURSE_CALL` | `nurse_calls.mission_id`가 필요함 |
+| `SAVE_STAFF_MESSAGE` | `patient_inquiries.mission_id`가 필요함 |
+| `INVOKE_CONTROL_PC` | 제어 요청과 로봇 로그가 `missionId` 기준으로 연결됨 |
+
+예외:
+
+- `SYSTEM_CONTROL / EMERGENCY_STOP`은 새 Mission을 만들지 않는다.
+- Spring Boot는 현재 active missionId를 조회해 기존 작업을 중단한다.
+
 ## Communication Rules
 
 | 구간 | 프로토콜 | 이유 |
@@ -221,46 +284,117 @@ gRPC 유지 이유:
 4. Spring Boot: 요청 DB 저장(RECEIVED)
 5. Spring Boot: USER ChatMessage 저장 및 실시간 알림 발행
 6. Spring Boot -> AI Agent: AI 처리 요청
-7. AI Agent: 의도 분류 / 응답 생성 / 명령 데이터 생성
+7. AI Agent: 의도 분류 / 응답 생성 / actionPlan / payload 생성
 8. AI Agent -> Spring Boot: 처리 결과 반환
 9. Spring Boot: AI 응답 저장(respondToMessage) 및 실시간 알림 발행
 10. Spring Boot: Agent 응답 검증 및 actionPlan 실행
-11. Spring Boot: 액션 결과에 따라 요청 상태 전이 (COMPLETED, ACTION_PLANNED 등)
-12. Spring Boot: 액션 결과들을 취합하여 Tablet 런타임 상태 최종 갱신
-13. Spring Boot: 필요 시 WebSocket 상태 push (Mission 생성 등)
+11. Spring Boot: SAVE_REQUEST_MISSION이 있으면 Mission 생성 후 resultRefId를 missionId로 context에 저장
+12. Spring Boot: 후속 action executor가 context의 missionId를 참조해 실행
+13. Spring Boot: 액션 결과에 따라 요청 상태 전이 (COMPLETED, ACTION_PLANNED 등)
+14. Spring Boot: 액션 결과들을 취합하여 Tablet 런타임 상태 최종 갱신
+15. Spring Boot: 필요 시 WebSocket 상태 push (Mission 생성 등)
 ```
 
-### 로봇 작업이 필요한 요청 (DELIVER_OBJECT 등)
+### 로봇 작업이 필요한 요청
 
 ```text
 1. Spring Boot: Agent 처리 결과(ROBOT_ACTION) 수신
-2. Spring Boot: 활성 전달 미션 중복 여부 검증 (hasActiveDeliveryMission)
-3. Spring Boot: 로봇 런타임 가용 상태 검증 (RobotAvailabilityPolicy 적용)
-4. Spring Boot: 미션 생성 및 상태를 실행 준비 또는 진행 상태로 변경
-5. Spring Boot -> gRPC -> Control PC: 명령 전송
-6. Control PC: 작업 수행 및 상태 이벤트 반환
-7. Spring Boot: DB/Redis 상태 업데이트 및 robot_action_logs 저장
-8. Spring Boot: 필요 시 WebSocket push
+2. Spring Boot: Agent actionPlan 검증
+3. Spring Boot: SAVE_REQUEST_MISSION 실행
+4. Spring Boot: 생성된 missionId를 ActionExecutionContext에 저장
+5. Spring Boot: 활성 전달 미션 중복 여부 검증 (hasActiveDeliveryMission)
+6. Spring Boot: 로봇 런타임 가용 상태 검증 (RobotAvailabilityPolicy 적용)
+7. Spring Boot: context의 missionId로 Control PC command 생성
+8. Spring Boot -> gRPC -> Control PC: 명령 전송
+9. Control PC: 작업 수행 및 상태 이벤트 반환
+10. Spring Boot: DB/Redis 상태 업데이트 및 robot_action_logs 저장
+11. Spring Boot: 필요 시 WebSocket push
 ```
+
+로봇 작업 actionPlan 기준:
+
+```text
+DELIVER_OBJECT
+-> SAVE_REQUEST_MISSION
+-> INVOKE_CONTROL_PC
+
+RETURN_HOME
+-> SAVE_REQUEST_MISSION
+-> INVOKE_CONTROL_PC
+```
+
+`RETURN_HOME`도 새 실행 추적 단위가 필요하므로 Mission을 생성한다. 단, 정상 미션 내부에서 발생하는 `EXECUTING -> RETURNING_HOME` 전이는 외부 신규 `RETURN_HOME` 요청과 구분한다.
 
 ### 간호사 호출 요청
 
 ```text
 1. Spring Boot: 요청 접수 (태블릿 버튼 또는 음성 요청)
-2. Spring Boot: 활성 긴급 간호사 호출 중복 여부 검증 (hasActiveEmergencyNurseCall)
-3. Spring Boot: 간호사 호출 생성 및 DB 저장
-4. Spring Boot: 의료진 화면에 WebSocket push
+2. 대화 기반 요청이면 Agent Plan을 통해 NURSE_CALL / CALL_NURSE로 분류
+3. Spring Boot: SAVE_REQUEST_MISSION 실행
+4. Spring Boot: 생성된 missionId를 ActionExecutionContext에 저장
+5. Spring Boot: 활성 긴급 간호사 호출 중복 여부 검증 (hasActiveEmergencyNurseCall)
+6. Spring Boot: context의 missionId로 nurse_calls 생성
+7. Spring Boot: Redis nurse_call_state 갱신
+8. Spring Boot: 의료진 화면과 태블릿에 WebSocket push
 ```
+
+대화 기반 간호사 호출 actionPlan 기준:
+
+```text
+NURSE_CALL / CALL_NURSE
+-> SAVE_REQUEST_MISSION
+-> TRIGGER_NURSE_CALL
+```
+
+`TRIGGER_NURSE_CALL`은 단독 실행하지 않는다. `nurse_calls.mission_id`는 앞선 `SAVE_REQUEST_MISSION` 실행 결과의 `resultRefId`를 사용한다.
+
+직접 버튼 호출은 별도 API 흐름이지만 최종 저장 대상은 동일하게 `nurse_calls`다.
+
+### 의료진 전달 요청
+
+```text
+1. Spring Boot: 환자 요청 접수
+2. Agent: STAFF_MESSAGE / SAVE_STAFF_MESSAGE로 분류
+3. Spring Boot: SAVE_REQUEST_MISSION 실행
+4. Spring Boot: 생성된 missionId를 ActionExecutionContext에 저장
+5. Spring Boot: context의 missionId로 patient_inquiries 생성
+6. Spring Boot: 필요 시 문의 runtime 상태 갱신
+7. Spring Boot: 태블릿과 의료진 문의 채널에 WebSocket push
+```
+
+의료진 전달 actionPlan 기준:
+
+```text
+STAFF_MESSAGE / SAVE_STAFF_MESSAGE
+-> SAVE_REQUEST_MISSION
+-> SAVE_STAFF_MESSAGE
+```
+
+`SAVE_STAFF_MESSAGE`는 단독 실행하지 않는다. `patient_inquiries.mission_id`는 앞선 `SAVE_REQUEST_MISSION` 실행 결과의 `resultRefId`를 사용한다.
 
 ### 긴급 요청
 
 ```text
 1. Spring Boot: 긴급 요청 수신
-2. Spring Boot: 최우선 순위로 상태 저장
+2. Spring Boot: 최우선 순위로 상태 확인
 3. 필요 시 최소한의 AI 분류만 수행
-4. 로봇 동작 중이면 Spring Boot -> gRPC: EmergencyStop 호출
-5. Spring Boot: 간호사 알림 / 관리자 로그 / 상태 push 수행
+4. Spring Boot: 새 Mission을 만들지 않고 현재 active missionId 조회
+5. 로봇 동작 중이면 Spring Boot -> gRPC: EmergencyStop 호출
+6. Spring Boot: 기존 active Mission을 CANCELED 처리
+7. Spring Boot: failReason은 EMERGENCY_STOP_REQUESTED로 저장
+8. Spring Boot: robot runtime 상태를 STOPPED로 갱신
+9. Spring Boot: robot_action_logs에 EMERGENCY_STOP 결과 저장
+10. Spring Boot: 간호사 알림 / 관리자 로그 / 상태 push 수행
 ```
+
+긴급 정지 actionPlan 기준:
+
+```text
+SYSTEM_CONTROL / EMERGENCY_STOP
+-> INVOKE_CONTROL_PC
+```
+
+`EMERGENCY_STOP`은 새 Mission을 생성하지 않는다. 현재 active mission을 대상으로 하는 중단 명령이다.
 
 ### 미션 취소 요청
 
@@ -308,6 +442,9 @@ MVP Redis 용도:
 - 병실/기기 매핑 캐싱
 - 휘발성 요청 상태 캐싱
 - 최근 로봇 상태 캐시
+- 태블릿 런타임 상태 캐시
+- Mission 진행 상태 캐시
+- 간호사 호출 런타임 상태 캐시
 
 Redis 제외 용도:
 
@@ -349,6 +486,8 @@ Redis 제외 용도:
 대응:
 
 - 모든 gRPC 제어 명령에는 고유한 `mission_id` 또는 `control_request_id`를 포함한다.
+- `DELIVER_OBJECT`, `RETURN_HOME`은 `SAVE_REQUEST_MISSION.resultRefId`를 missionId로 사용한다.
+- `EMERGENCY_STOP`은 현재 active missionId를 조회해 사용한다.
 - Control PC는 이미 처리 중이거나 완료된 요청을 중복 실행하지 않고 현재 상태만 반환해야 한다.
 - Spring Boot는 retry 전에 현재 mission 상태와 control request mapping을 확인한다.
 
@@ -364,6 +503,7 @@ Redis 제외 용도:
 - Spring Boot는 Agent 결과 처리 시 현재 DB mission/request 상태가 여전히 유효한지 재확인한다.
 - gRPC 호출 직전 mission이 `CANCELED` 또는 terminal state가 아닌지 double-check한다.
 - terminal state 이후에는 후속 action plan을 실행하지 않는다.
+- `SAVE_REQUEST_MISSION` 성공 후 후속 action 실행 전에도 action execution context의 missionId와 현재 DB 상태를 검증한다.
 
 ## Contract-first Integration
 
@@ -371,71 +511,46 @@ Redis 제외 용도:
 
 대신 Backend 내부 경계는 contract-first로 고정한다. 외부 연동이나 런타임 상태가 필요한 비즈니스 로직은 Redis, WebSocket, gRPC 구현체를 직접 호출하지 않고 interface를 통해 접근한다.
 
-현재 코드에 존재하는 runtime state contract:
-
-```java
-public interface TabletRuntimeStateStore {
-	Optional<TabletRuntimeState> findByTabletId(String tabletId);
-	void save(TabletRuntimeState state);
-	void update(String tabletId, UpdateTabletRuntimeStateCommand command);
-}
-```
-
-```java
-public interface MissionRuntimeStateStore {
-	Optional<MissionRuntimeState> findByMissionId(Long missionId);
-	void save(MissionRuntimeState state);
-	void update(Long missionId, UpdateMissionRuntimeStateCommand command);
-}
-```
-
-```java
-public interface NurseCallRuntimeStateStore {
-	Optional<NurseCallRuntimeState> findByNurseCallId(Long nurseCallId);
-	void save(NurseCallRuntimeState state);
-	void update(Long nurseCallId, UpdateNurseCallRuntimeStateCommand command);
-}
-```
 현재 코드에 존재하는 주요 runtime / realtime / external integration contract:
 
 ```java
 public interface TabletRuntimeStateStore {
-	Optional<TabletRuntimeState> findByTabletId(String tabletId);
-	void save(TabletRuntimeState state);
-	void update(String tabletId, UpdateTabletRuntimeStateCommand command);
+    Optional<TabletRuntimeState> findByTabletId(String tabletId);
+    void save(TabletRuntimeState state);
+    void update(String tabletId, UpdateTabletRuntimeStateCommand command);
 }
 ```
 
 ```java
 public interface MissionRuntimeStateStore {
-	Optional<MissionRuntimeState> findByMissionId(Long missionId);
-	void save(MissionRuntimeState state);
-	void update(Long missionId, UpdateMissionRuntimeStateCommand command);
+    Optional<MissionRuntimeState> findByMissionId(Long missionId);
+    void save(MissionRuntimeState state);
+    void update(Long missionId, UpdateMissionRuntimeStateCommand command);
 }
 ```
 
 ```java
 public interface NurseCallRuntimeStateStore {
-	Optional<NurseCallRuntimeState> findByNurseCallId(Long nurseCallId);
-	void save(NurseCallRuntimeState state);
-	void update(Long nurseCallId, UpdateNurseCallRuntimeStateCommand command);
+    Optional<NurseCallRuntimeState> findByNurseCallId(Long nurseCallId);
+    void save(NurseCallRuntimeState state);
+    void update(Long nurseCallId, UpdateNurseCallRuntimeStateCommand command);
 }
 ```
 
 ```java
 public interface RealtimePublisher {
-	void publishToTablet(String tabletId, TabletEvent event);
-	void publishToMission(Long missionId, MissionEvent event);
-	void publishNurseCallEvent(NurseCallEvent event);
-	void publishInquiryEvent(InquiryEvent event);
+    void publishToTablet(String tabletId, TabletEvent event);
+    void publishToMission(Long missionId, MissionEvent event);
+    void publishNurseCallEvent(NurseCallEvent event);
+    void publishInquiryEvent(InquiryEvent event);
 }
 ```
 
 ```java
 public interface ControlPcClient {
-	ControlHealthResult health(String robotId);
-	ControlSubmitResult submitTask(ControlTaskCommand command);
-	ControlSubmitResult emergencyStop(EmergencyStopCommand command);
+    ControlHealthResult health(String robotId);
+    ControlSubmitResult submitTask(ControlTaskCommand command);
+    ControlSubmitResult emergencyStop(EmergencyStopCommand command);
 }
 ```
 
@@ -494,7 +609,8 @@ MissionCancelFacade
 - 실제 STOMP 발행은 `common.websocket.publisher.WebSocketEventPublisher`가 담당한다.
 - tablet 채널 발행은 `TabletWebSocketPublisher`를 사용한다.
 - mission 채널 발행은 `MissionWebSocketPublisher`를 사용한다.
-- staff nurse-call 채널 발행은 `NurseCallWebSocketPublisher`를 사용한다.
+- staff nurse-call 채널 발행은 `NurseCallWebSocketPublisher` 또는 staff topic 발행 메서드를 사용한다.
+- staff inquiry 채널 발행은 inquiry event publisher 또는 staff topic 발행 메서드를 사용한다.
 - topic 문자열 생성은 `common.websocket.destination.WebSocketDestinations` 기준을 따른다.
 
 미션 취소 이벤트 발행 흐름:
@@ -503,7 +619,7 @@ MissionCancelFacade
 MissionCancelFacade
 -> RealtimePublisher
 -> WebSocketRealtimePublisher
--> MissionWebSocketPublisher / TabletWebSocketPublisher / NurseCallWebSocketPublisher
+-> MissionWebSocketPublisher / TabletWebSocketPublisher
 -> WebSocketEventPublisher
 ```
 
@@ -516,14 +632,12 @@ MissionCancelFacade
 ### Control PC calls
 
 - ActionPlan Router 또는 Executor는 gRPC stub을 직접 사용하지 않는다.
-- Control PC 연동은 앞으로 추가될 `ControlPcClient`를 통해 수행한다.
+- Control PC 연동은 `ControlPcClient`를 통해 수행한다.
 - `INVOKE_CONTROL_PC` action은 `robotTaskPayload`와 `systemControlPayload`를 모두 처리할 수 있어야 한다.
 - EmergencyStop은 별도 Agent action이 아니라 `INVOKE_CONTROL_PC` action과 `systemControlPayload`로 처리한다.
 - 모든 Control PC 명령에는 missionId가 필요하다.
-- `DELIVER_OBJECT`, `RETURN_HOME`은 새 Mission을 만들고 `SAVE_REQUEST_MISSION` 성공 결과의 missionId로 Control PC를
-  호출한다.
-- `EMERGENCY_STOP`은 새 Mission을 만들지 않고 Redis runtime 또는 DB에서 현재 active missionId를 조회해 Control PC를
-  호출한다.
+- `DELIVER_OBJECT`, `RETURN_HOME`은 새 Mission을 만들고 `SAVE_REQUEST_MISSION` 성공 결과의 missionId로 Control PC를 호출한다.
+- `EMERGENCY_STOP`은 새 Mission을 만들지 않고 Redis runtime 또는 DB에서 현재 active missionId를 조회해 Control PC를 호출한다.
 - `SubmitTask success=true`는 명령 접수 성공만 의미하며, 작업 완료 여부는 Control PC event stream으로 판단한다.
 - 다음 미션 허용 여부는 개별 MissionStatus가 아니라 Redis `robot_status:{robot_id}.robot_status == IDLE` 기준으로 판단한다.
 
@@ -532,6 +646,8 @@ MissionCancelFacade
 - RobotActionLog Entity/Repository는 domain DB 구조 기준을 따른다.
 - Control PC 최종 결과와 stream event 기반 저장은 별도 service를 통해 수행한다.
 - gRPC 수신 코드가 Repository를 산발적으로 직접 호출하지 않도록 한다.
+- `robot_action_logs`는 모든 Mission에 생성하지 않는다.
+- Control PC 호출 또는 로봇 제어 결과가 실제로 발생한 경우에만 생성한다.
 
 ## Do Not
 
@@ -546,3 +662,8 @@ MissionCancelFacade
 - 변동 가능한 개인별 담당 업무나 Jira owner 정보를 Codex, Gemini 규칙 문서에 고정하지 않는다.
 - `WebSocketRealtimePublisher`에서 `SimpMessagingTemplate`을 직접 사용하지 않는다.
 - `MISSION_CANCELED`와 `SAFETY_STOP`을 같은 이벤트로 처리하지 않는다.
+- Mission을 로봇 작업 전용 개념으로 설명하지 않는다.
+- `TRIGGER_NURSE_CALL`을 `SAVE_REQUEST_MISSION` 없이 단독 실행하지 않는다.
+- `SAVE_STAFF_MESSAGE`를 `SAVE_REQUEST_MISSION` 없이 단독 실행하지 않는다.
+- `ROBOT_ACTION / RETURN_HOME`을 `SAVE_REQUEST_MISSION` 없이 `INVOKE_CONTROL_PC` 단독으로 실행하지 않는다.
+- 후속 action executor가 Agent payload의 `missionId`를 필수로 기대하게 만들지 않는다.
