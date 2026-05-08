@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(flutter analyze *)",
+      "Bash(python -c \"from PIL import Image; print\\('PIL OK'\\)\")",
+      "Bash(flutter pub *)",
+      "Bash(dart run *)",
+      "Bash(where adb *)",
+      "PowerShell($sdkPath = \"$env:LOCALAPPDATA\\\\Android\\\\Sdk\\\\platform-tools\\\\adb.exe\"; if \\(Test-Path $sdkPath\\) { $sdkPath } else { Get-ChildItem \"$env:LOCALAPPDATA\\\\Android\" -Recurse -Filter \"adb.exe\" -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName })",
+      "PowerShell($adb = \"$env:LOCALAPPDATA\\\\Android\\\\Sdk\\\\platform-tools\\\\adb.exe\"; & $adb shell setprop log.tag.EGL_emulation S 2>&1; & $adb shell setprop log.tag.app_time_stats S 2>&1)",
+      "Bash(dir /S /B \"C:\\\\Users\\\\SSAFY\\\\Desktop\\\\S14P31A208\\\\fromtend\\\\patient_app\\\\lib\")",
+      "Bash(flutter build *)",
+      "Bash(flutter clean *)"
+    ]
+  }
+}
