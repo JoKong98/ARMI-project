@@ -4,6 +4,12 @@ import java.time.OffsetDateTime;
 
 import org.springframework.stereotype.Component;
 
+import com.armi.project.common.websocket.dto.payload.NurseCallCreatedEventPayload;
+import com.armi.project.common.websocket.dto.payload.NurseCallStatusChangedEventPayload;
+import com.armi.project.common.websocket.publisher.StaffNurseCallWebSocketPublisher;
+import com.armi.project.common.websocket.publisher.StaffInquiryWebSocketPublisher;
+import com.armi.project.common.websocket.dto.payload.InquiryCreatedEventPayload;
+import com.armi.project.common.websocket.dto.payload.InquiryStatusChangedEventPayload;
 import com.armi.project.common.websocket.dto.payload.MissionCanceledEventPayload;
 import com.armi.project.common.websocket.dto.payload.ConfirmationRequiredEventPayload;
 import com.armi.project.common.websocket.dto.payload.MissionCreatedEventPayload;
@@ -35,6 +41,8 @@ public class WebSocketRealtimePublisher implements RealtimePublisher {
 	private final MissionWebSocketPublisher missionWebSocketPublisher;
 	private final TabletWebSocketPublisher tabletWebSocketPublisher;
 	private final NurseCallWebSocketPublisher nurseCallWebSocketPublisher;
+	private final StaffNurseCallWebSocketPublisher staffNurseCallWebSocketPublisher;
+	private final StaffInquiryWebSocketPublisher staffInquiryWebSocketPublisher;
 	private final WebSocketEventPublisher webSocketEventPublisher;
 
 	@Override
@@ -206,7 +214,7 @@ public class WebSocketRealtimePublisher implements RealtimePublisher {
 			return;
 		}
 
-		NurseCallEventPayload payload = new NurseCallEventPayload(
+		NurseCallEventPayload tabletPayload = new NurseCallEventPayload(
 			event.nurseCallId(),
 			event.missionId(),
 			event.requestId(),
@@ -219,34 +227,87 @@ public class WebSocketRealtimePublisher implements RealtimePublisher {
 			event.cancelEnabled(),
 			event.message()
 		);
+
 		if (type == WebSocketEventType.NURSE_CALL_CREATED) {
-			tabletWebSocketPublisher.nurseCallCreated(event.tabletId(), payload);
+			// 1. 태블릿 채널
+			tabletWebSocketPublisher.nurseCallCreated(event.tabletId(), tabletPayload);
+			// 2. 의료진 호출 채널
+			staffNurseCallWebSocketPublisher.publishCreated(new NurseCallCreatedEventPayload(
+				event.nurseCallId(),
+				event.patientId(),
+				event.bedStationId(),
+				event.roomCode(),
+				event.priority()
+			));
 			return;
 		}
+
 		if (type == WebSocketEventType.NURSE_CALL_STATUS_CHANGED) {
 			// 1. 공통 태블릿 채널
-			tabletWebSocketPublisher.nurseCallStatusChanged(event.tabletId(), payload);
+			tabletWebSocketPublisher.nurseCallStatusChanged(event.tabletId(), tabletPayload);
 			// 2. 호출 상세 채널
-			nurseCallWebSocketPublisher.nurseCallStatusChanged(event.tabletId(), event.nurseCallId(), payload);
+			nurseCallWebSocketPublisher.nurseCallStatusChanged(event.tabletId(), event.nurseCallId(), tabletPayload);
 			// 3. 의료진 호출 채널
-			webSocketEventPublisher.publishToStaffNurseCalls(WebSocketEventType.NURSE_CALL_STATUS_CHANGED, payload);
+			staffNurseCallWebSocketPublisher.publishStatusChanged(new NurseCallStatusChangedEventPayload(
+				event.nurseCallId(),
+				event.nurseCallStatus(),
+				event.resolvedBy(),
+				event.resolvedAt()
+			));
 			return;
 		}
+
 		if (type == WebSocketEventType.NURSE_CALL_STATUS_UPDATED) {
-			nurseCallWebSocketPublisher.nurseCallStatusUpdated(event.tabletId(), event.nurseCallId(), payload);
+			nurseCallWebSocketPublisher.nurseCallStatusUpdated(event.tabletId(), event.nurseCallId(), tabletPayload);
 		}
 	}
 
 	@Override
 	public void publishInquiryEvent(InquiryEvent event) {
 		WebSocketEventType type = event == null ? null : resolveEventType(event.eventType());
-		if (type != WebSocketEventType.INQUIRY_SAVED || event.tabletId() == null) {
+		if (type == null || event.tabletId() == null) {
 			return;
 		}
-		tabletWebSocketPublisher.inquirySaved(
-			event.tabletId(),
-			new PatientInquiryEventPayload(event.patientInquiryId(), event.inquiryStatus(), event.message())
-		);
+
+		if (type == WebSocketEventType.INQUIRY_CREATED || type == WebSocketEventType.INQUIRY_SAVED) {
+			tabletWebSocketPublisher.inquirySaved(
+				event.tabletId(),
+				new PatientInquiryEventPayload(event.patientInquiryId(), event.inquiryStatus(), event.message())
+			);
+			
+			staffInquiryWebSocketPublisher.inquiryCreated(new InquiryCreatedEventPayload(
+				event.patientInquiryId(),
+				event.patientId(),
+				event.bedStationId(),
+				event.roomCode(),
+				event.content(),
+				event.category(),
+				event.inquiryStatus(),
+				event.createdAt()
+			));
+			return;
+		}
+
+		if (type == WebSocketEventType.INQUIRY_STATUS_CHANGED) {
+			tabletWebSocketPublisher.inquiryStatusChanged(
+				event.tabletId(),
+				new PatientInquiryEventPayload(event.patientInquiryId(), event.inquiryStatus(), event.message())
+			);
+			
+			staffInquiryWebSocketPublisher.inquiryStatusChanged(new InquiryStatusChangedEventPayload(
+				event.patientInquiryId(),
+				event.patientId(),
+				event.bedStationId(),
+				event.roomCode(),
+				event.content(),
+				event.category(),
+				event.inquiryStatus(),
+				event.resolvedBy(),
+				event.resolvedAt(),
+				event.updatedAt()
+			));
+			return;
+		}
 	}
 
 	private WebSocketEventType resolveEventType(String eventType) {

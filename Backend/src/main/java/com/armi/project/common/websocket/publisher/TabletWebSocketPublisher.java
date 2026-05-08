@@ -107,6 +107,10 @@ public class TabletWebSocketPublisher {
 		return publish(tabletId, WebSocketEventType.INQUIRY_SAVED, payload);
 	}
 
+	public boolean inquiryStatusChanged(String tabletId, PatientInquiryEventPayload payload) {
+		return publish(tabletId, WebSocketEventType.INQUIRY_STATUS_CHANGED, payload);
+	}
+
 	public boolean error(String tabletId, Object payload) {
 		return publish(tabletId, WebSocketEventType.ERROR, payload);
 	}
