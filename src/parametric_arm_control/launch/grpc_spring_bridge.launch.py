@@ -1,0 +1,23 @@
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
+
+def generate_launch_description():
+    return LaunchDescription([
+        DeclareLaunchArgument("spring_grpc_host", default_value="localhost:50051"),
+        DeclareLaunchArgument("robot_id", default_value="ROBOT-01"),
+        DeclareLaunchArgument("use_secure_channel", default_value="false"),
+        
+        Node(
+            package="parametric_arm_control",
+            executable="grpc_spring_bridge",
+            name="grpc_spring_bridge",
+            output="screen",
+            parameters=[{
+                "spring_grpc_host": LaunchConfiguration("spring_grpc_host"),
+                "robot_id": LaunchConfiguration("robot_id"),
+                "use_secure_channel": LaunchConfiguration("use_secure_channel"),
+            }]
+        )
+    ])

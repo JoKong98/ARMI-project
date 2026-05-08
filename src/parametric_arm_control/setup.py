@@ -32,6 +32,7 @@ setup(
             "grasp_dataset_labeler = parametric_arm_control.grasp_dataset_logger:main",
             "grpc_task_client = parametric_arm_control.grpc_task_client:main",
             "grpc_task_server = parametric_arm_control.grpc_task_server:main",
+            "grpc_spring_bridge = parametric_arm_control.grpc_spring_bridge_client:main",
             "hybrid_named_pose_client = parametric_arm_control.hybrid_named_pose_client:main",
             "hybrid_obstacle_demo = parametric_arm_control.hybrid_obstacle_demo:main",
             "keyboard_teleop = parametric_arm_control.keyboard_teleop:main",
