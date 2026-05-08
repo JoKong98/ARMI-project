@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -12,14 +13,15 @@ from app.clients.object_policy_client import (
     ObjectPolicyClient,
 )
 from app.clients.web_search_client import (
-    BraveWebSearchClient,
     CachingWebSearchClient,
-    GoogleCustomSearchClient,
+    DisabledWebSearchClient,
     MockWebSearchClient,
     TavilyWebSearchClient,
     WebSearchClient,
 )
 from app.services.conversation_memory import InMemoryConversationStore
+
+logger = logging.getLogger(__name__)
 
 NODE_LLM_POLICY = {
     "router": {
@@ -59,10 +61,18 @@ class Settings:
     llm_api_key: str | None = field(default_factory=lambda: os.getenv("LLM_API_KEY"))
     spring_base_url: str | None = field(default_factory=lambda: os.getenv("SPRING_BASE_URL"))
     spring_to_agent_token: str | None = field(
-        default_factory=lambda: _env_value("SPRING_TO_AGENT_TOKEN")
+        default_factory=lambda: _env_first(
+            "SPRING_TO_AGENT_TOKEN",
+            "AGENT_OUTBOUND_TOKEN",
+            "AGENT_INTERNAL_TOKEN",
+        )
     )
     agent_to_spring_token: str | None = field(
-        default_factory=lambda: _env_value("AGENT_TO_SPRING_TOKEN")
+        default_factory=lambda: _env_first(
+            "AGENT_TO_SPRING_TOKEN",
+            "AGENT_INBOUND_TOKEN",
+            "AGENT_INTERNAL_TOKEN",
+        )
     )
     internal_api_token_header: str = field(
         default_factory=lambda: _env_value("INTERNAL_API_TOKEN_HEADER") or "X-Internal-Token"
@@ -77,20 +87,7 @@ class Settings:
     web_search_provider: str = field(
         default_factory=lambda: os.getenv("WEB_SEARCH_PROVIDER", "auto")
     )
-    web_search_api_key: str | None = field(
-        default_factory=lambda: os.getenv("WEB_SEARCH_API_KEY")
-    )
     tavily_api_key: str | None = field(default_factory=lambda: os.getenv("TAVILY_API_KEY"))
-    brave_search_api_key: str | None = field(
-        default_factory=lambda: os.getenv("BRAVE_SEARCH_API_KEY")
-    )
-    google_search_api_key: str | None = field(
-        default_factory=lambda: os.getenv("GOOGLE_SEARCH_API_KEY")
-    )
-    google_search_engine_id: str | None = field(
-        default_factory=lambda: os.getenv("GOOGLE_SEARCH_ENGINE_ID")
-        or os.getenv("GOOGLE_CSE_ID")
-    )
     web_search_max_results: int = field(
         default_factory=lambda: _env_int("WEB_SEARCH_MAX_RESULTS", 5)
     )
@@ -112,15 +109,6 @@ class Settings:
     )
     web_search_exclude_domains: list[str] = field(
         default_factory=lambda: _env_csv("WEB_SEARCH_EXCLUDE_DOMAINS")
-    )
-    brave_search_country: str = field(
-        default_factory=lambda: os.getenv("BRAVE_SEARCH_COUNTRY", "KR")
-    )
-    web_search_language: str = field(
-        default_factory=lambda: os.getenv("WEB_SEARCH_LANGUAGE", "ko")
-    )
-    google_language_restrict: str | None = field(
-        default_factory=lambda: os.getenv("GOOGLE_SEARCH_LANGUAGE_RESTRICT")
     )
     web_search_cache_ttl_seconds: float = field(
         default_factory=lambda: _env_float("WEB_SEARCH_CACHE_TTL_SECONDS", 60.0)
@@ -159,6 +147,9 @@ class Settings:
         default_factory=lambda: _env_float("REFERENCE_MODEL_TIMEOUT_SECONDS", 5.0)
     )
     max_loop_count: int = field(default_factory=lambda: _env_int("MAX_LOOP_COUNT", 3))
+    agent_graph_checkpointer_enabled: bool = field(
+        default_factory=lambda: _env_bool("AGENT_GRAPH_CHECKPOINTER_ENABLED", False)
+    )
     ollama_base_url: str = field(
         default_factory=lambda: os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
     )
@@ -214,6 +205,13 @@ def build_dependencies(settings: Settings | None = None) -> AgentDependencies:
         model_override=settings.reference_model or settings.reasoning_model,
     )
     web_search_client = _build_web_search_client(settings)
+    logger.info(
+        "Agent dependencies initialized: use_mock_clients=%s, requested_web_search_provider=%s, selected_web_search_client=%s, tavily_key_present=%s",
+        settings.use_mock_clients,
+        settings.web_search_provider,
+        type(web_search_client).__name__,
+        bool(settings.tavily_api_key),
+    )
 
     if settings.use_mock_clients or not settings.spring_base_url:
         context_client: ContextClient = MockContextClient()
@@ -259,19 +257,19 @@ def _build_web_search_client(settings: Settings) -> WebSearchClient:
 
     selected = provider
     if selected == "auto":
-        if settings.tavily_api_key or settings.web_search_api_key:
+        if settings.tavily_api_key:
             selected = "tavily"
-        elif settings.brave_search_api_key:
-            selected = "brave"
-        elif settings.google_search_api_key and settings.google_search_engine_id:
-            selected = "google"
         else:
-            return MockWebSearchClient()
+            return DisabledWebSearchClient(
+                "WEB_SEARCH_NOT_CONFIGURED: TAVILY_API_KEY is missing while WEB_SEARCH_PROVIDER=auto."
+            )
 
     if selected == "tavily":
-        api_key = settings.tavily_api_key or settings.web_search_api_key
+        api_key = settings.tavily_api_key
         if not api_key:
-            return MockWebSearchClient()
+            return DisabledWebSearchClient(
+                "WEB_SEARCH_NOT_CONFIGURED: TAVILY_API_KEY is missing while WEB_SEARCH_PROVIDER=tavily."
+            )
         client: WebSearchClient = TavilyWebSearchClient(
             api_key=api_key,
             timeout_seconds=settings.web_search_timeout_seconds,
@@ -284,30 +282,10 @@ def _build_web_search_client(settings: Settings) -> WebSearchClient:
             news_include_domains=settings.web_search_news_include_domains,
             exclude_domains=settings.web_search_exclude_domains,
         )
-    elif selected == "brave":
-        api_key = settings.brave_search_api_key or settings.web_search_api_key
-        if not api_key:
-            return MockWebSearchClient()
-        client = BraveWebSearchClient(
-            api_key=api_key,
-            timeout_seconds=settings.web_search_timeout_seconds,
-            max_results=settings.web_search_max_results,
-            country=settings.brave_search_country,
-            search_lang=settings.web_search_language,
-        )
-    elif selected == "google":
-        api_key = settings.google_search_api_key or settings.web_search_api_key
-        if not api_key or not settings.google_search_engine_id:
-            return MockWebSearchClient()
-        client = GoogleCustomSearchClient(
-            api_key=api_key,
-            search_engine_id=settings.google_search_engine_id,
-            timeout_seconds=settings.web_search_timeout_seconds,
-            max_results=settings.web_search_max_results,
-            language_restrict=settings.google_language_restrict,
-        )
     else:
-        return MockWebSearchClient()
+        return DisabledWebSearchClient(
+            f"WEB_SEARCH_PROVIDER_UNSUPPORTED: {settings.web_search_provider}"
+        )
 
     if settings.web_search_cache_ttl_seconds <= 0:
         return client
@@ -325,6 +303,14 @@ def _env_value(name: str) -> str | None:
     raw_value = os.getenv(name)
     if raw_value is not None and raw_value.strip():
         return raw_value
+    return None
+
+
+def _env_first(*names: str) -> str | None:
+    for name in names:
+        value = _env_value(name)
+        if value is not None:
+            return value
     return None
 
 

@@ -19,8 +19,6 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.domain.PageImpl;
-import org.springframework.data.domain.PageRequest;
 
 import com.armi.project.common.exception.BusinessException;
 import com.armi.project.domain.nursecall.dto.response.NurseCallListItemContext;
@@ -42,12 +40,13 @@ class NurseCallServiceImplTest {
 	@Test
 	@DisplayName("필터 조건으로 간호사 호출 목록을 조회한다")
 	void getNurseCallList_success() {
-		PageRequest pageable = PageRequest.of(0, 10);
 		NurseCallListItemContext context = new NurseCallListItemContext(
 			9001L,
 			5008L,
 			101L,
 			"김수현",
+			null,
+			null,
 			12L,
 			"501",
 			"A",
@@ -60,13 +59,13 @@ class NurseCallServiceImplTest {
 		when(nurseCallRepository.findNurseCallList(
 			NurseCallStatus.PENDING,
 			NurseCallPriority.EMERGENCY,
-			pageable
-		)).thenReturn(new PageImpl<>(List.of(context)));
+			null
+		)).thenReturn(List.of(context));
 
 		List<NurseCallListItemContext> result = nurseCallService.getNurseCallList(
 			NurseCallStatus.PENDING,
 			NurseCallPriority.EMERGENCY,
-			pageable
+			null
 		);
 
 		assertThat(result).containsExactly(context);

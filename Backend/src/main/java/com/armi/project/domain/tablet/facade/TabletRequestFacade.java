@@ -183,7 +183,7 @@ public class TabletRequestFacade {
 				new AgentPlanActionExecutionContext(newRequest, request.inputType())
 			);
 			completeRequestAfterAgentPlan(newRequest, data);
-			publishMissionCreatedIfPresent(tabletId, session, newRequest, data, actionResults);
+			handleActionResults(tabletId, session, newRequest, data, actionResults);
 		} catch (AgentClientException e) {
 			requestService.failRequest(newRequest);
 			publishRealtimeSafely(() -> realtimePublisher.publishTabletError(
@@ -202,9 +202,6 @@ public class TabletRequestFacade {
 	}
 
 	private void completeRequestAfterAgentPlan(Request request, AgentPlanResponse.AgentPlanData data) {
-		if (data.actionPlan() != null && !data.actionPlan().isEmpty()) {
-			return;
-		}
 		if (data.agentState() == AgentState.FALLBACK) {
 			requestService.changeStatus(request, RequestStatus.FALLBACK);
 			return;
@@ -234,7 +231,9 @@ public class TabletRequestFacade {
 			session == null ? null : session.getSessionId(),
 			context.patientId(),
 			context.bedStationId(),
-			"태블릿 긴급정지 API 요청"
+			"태블릿 긴급정지 API 요청",
+			null,
+			null
 		));
 		if (!result.success()) {
 			throwEmergencyStopException(result);
@@ -268,7 +267,7 @@ public class TabletRequestFacade {
 		}
 	}
 
-	private void publishMissionCreatedIfPresent(
+	private void handleActionResults(
 		String tabletId,
 		Session session,
 		Request request,
@@ -278,24 +277,37 @@ public class TabletRequestFacade {
 		if (actionResults == null) {
 			return;
 		}
-		actionResults.stream()
-				.filter(result -> result.success() && ActionType.SAVE_REQUEST_MISSION == result.actionType())
-				.map(result -> parseLong(result.resultRefId()))
-				.flatMap(Optional::stream)
-				.findFirst()
-				.ifPresent(missionId -> {
-					updateMissionRuntimeState(tabletId, session, request, missionId, data.intent(), MissionStatus.READY);
-					updateTabletRuntimeState(tabletId, session, missionId, null, true, true, false);
-					publishRealtimeSafely(() -> realtimePublisher.publishTabletMissionCreated(
-						tabletId,
-						missionId,
-						request.getRequestId(),
-						session.getSessionId(),
-						data.taskType().name(),
-						data.intent().name(),
-						MissionStatus.READY
-					));
-				});
+
+		Long missionId = actionResults.stream()
+			.filter(result -> result.success() && ActionType.SAVE_REQUEST_MISSION == result.actionType())
+			.map(result -> parseLong(result.resultRefId()))
+			.flatMap(Optional::stream)
+			.findFirst()
+			.orElse(null);
+
+		Long nurseCallId = actionResults.stream()
+			.filter(result -> result.success() && ActionType.TRIGGER_NURSE_CALL == result.actionType())
+			.map(result -> parseLong(result.resultRefId()))
+			.flatMap(Optional::stream)
+			.findFirst()
+			.orElse(null);
+
+		if (missionId != null) {
+			updateMissionRuntimeState(tabletId, session, request, missionId, data.intent(), MissionStatus.READY);
+			publishRealtimeSafely(() -> realtimePublisher.publishTabletMissionCreated(
+				tabletId,
+				missionId,
+				request.getRequestId(),
+				session.getSessionId(),
+				data.taskType().name(),
+				data.intent().name(),
+				MissionStatus.READY
+			));
+		}
+
+		if (missionId != null || nurseCallId != null) {
+			updateTabletRuntimeState(tabletId, session, missionId, nurseCallId, true, missionId != null, nurseCallId != null);
+		}
 	}
 
 	private Optional<Long> parseLong(String value) {

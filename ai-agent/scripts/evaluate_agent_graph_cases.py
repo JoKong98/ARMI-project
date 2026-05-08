@@ -33,7 +33,7 @@ from app.config import build_dependencies  # noqa: E402
 from app.core.graph import compile_graph  # noqa: E402
 from app.core.state import initial_agent_state  # noqa: E402
 from app.schemas.api import AgentPlanRequest, response_from_state  # noqa: E402
-from scripts.agent_graph_assertions import (  # noqa: E402
+from scripts.agent_graph_case_assertions import (  # noqa: E402
     DEFAULT_CASES_PATH,
     evaluate_expected,
     find_case,
@@ -678,7 +678,7 @@ class FixtureContextClient:
 
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Run utterances through the full Agent graph and save analysis output.",
+        description="Evaluate utterance cases through the full Agent graph and save analysis output.",
     )
     parser.add_argument(
         "--utterance",

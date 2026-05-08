@@ -101,6 +101,7 @@ class ControlPcMissionWebSocketMapperTest {
 		return new ControlPcTaskEvent(
 			1L,
 			"ROBOT-01",
+			"PICK_AND_DELIVER",
 			taskStatus,
 			"grasp",
 			45,
@@ -108,7 +109,18 @@ class ControlPcMissionWebSocketMapperTest {
 			"CONTROL_TIMEOUT",
 			"timeout",
 			"SUCCESS",
-			2
+			2,
+			null,
+			null,
+			null,
+			null,
+			null,
+			null,
+			null,
+			null,
+			null,
+			null,
+			null
 		);
 	}
 }

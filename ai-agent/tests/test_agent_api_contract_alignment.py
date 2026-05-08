@@ -58,8 +58,10 @@ def test_policy_blocked_medication() -> None:
 def test_medication_question_is_not_delivery() -> None:
     data = _post("약 먹어도 돼?")
 
-    assert data["intent"] != "DELIVER_OBJECT"
-    assert data["actionPlan"] == []
+    assert data["taskType"] == "STAFF_MESSAGE"
+    assert data["intent"] == "SAVE_STAFF_MESSAGE"
+    assert "WEB_SEARCH" not in data["loopMeta"]["usedTools"]
+    assert data["payload"]["staffPayload"] is not None
 
 
 def test_medication_record_request_is_not_direct_delivery_block() -> None:

@@ -14,7 +14,7 @@ def route_after_router(state: dict[str, Any]) -> str:
     }:
         return "reflection"
     if state.get("pre_policy_guard_applied"):
-        return _route_after_planning_state(state)
+        return "fetch_object_policy"
 
     required_tools = set(state.get("required_tools", []))
     used_tools = set(state.get("used_tools", []))
@@ -27,7 +27,7 @@ def route_after_router(state: dict[str, Any]) -> str:
 
 
 def route_after_slot_fill(state: dict[str, Any]) -> str:
-    return _route_after_planning_state(state)
+    return _route_after_post_classification(state)
 
 
 def route_after_reference_resolution(state: dict[str, Any]) -> str:
@@ -40,7 +40,7 @@ def route_after_reference_resolution(state: dict[str, Any]) -> str:
         return "reflection"
     if not state.get("slot_fill_completed"):
         return "slot_fill"
-    return _route_after_planning_state(state)
+    return _route_after_post_classification(state)
 
 
 def route_after_action_selection(state: dict[str, Any]) -> str:
@@ -140,3 +140,16 @@ def _route_after_planning_state(state: dict[str, Any]) -> str:
     if intent == Intent.UNKNOWN.value or task_type == TaskType.FALLBACK.value:
         return "fallback"
     return "final_answer"
+
+
+def _route_after_post_classification(state: dict[str, Any]) -> str:
+    if state.get("agent_state") == AgentStateStatus.POLICY_BLOCKED.value:
+        return "finalization"
+    if state.get("agent_state") in {
+        AgentStateStatus.FALLBACK.value,
+        AgentStateStatus.ERROR.value,
+    }:
+        return "reflection"
+    if state.get("planning_required"):
+        return "planning"
+    return "action_selection"

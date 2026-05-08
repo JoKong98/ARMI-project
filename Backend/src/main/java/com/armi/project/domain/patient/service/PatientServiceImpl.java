@@ -1,11 +1,14 @@
 package com.armi.project.domain.patient.service;
 
+import java.util.List;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.armi.project.common.exception.BusinessException;
 import com.armi.project.domain.bedstation.exception.BedStationErrorCode;
 import com.armi.project.domain.patient.dto.response.PatientHomeContext;
+import com.armi.project.domain.patient.dto.response.PatientListItemContext;
 import com.armi.project.domain.patient.entity.Patient;
 import com.armi.project.domain.patient.entity.PatientStatus;
 import com.armi.project.domain.patient.exception.PatientErrorCode;
@@ -54,5 +57,11 @@ public class PatientServiceImpl implements PatientService {
 		}
 
 		patient.registerVoice();
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public List<PatientListItemContext> getPatientList(String name) {
+		return patientRepository.findPatientList(PatientStatus.ADMITTED, name);
 	}
 }

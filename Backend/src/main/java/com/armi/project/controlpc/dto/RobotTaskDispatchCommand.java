@@ -12,6 +12,8 @@ public record RobotTaskDispatchCommand(
 	Long bedStationId,
 	Intent intent,
 	String targetObject,
-	String deliveryZone
+	String deliveryZone,
+	Integer timeoutMs,
+	Integer maxRetry
 ) {
 }

@@ -219,12 +219,15 @@ gRPC 유지 이유:
 2. Spring Boot: 인증/권한 검증 및 활성 세션 조회
 3. Spring Boot: 세션 기반 대화 중복 검증 (hasActiveConversationRequest)
 4. Spring Boot: 요청 DB 저장(RECEIVED)
-5. Spring Boot -> AI Agent: AI 처리 요청
-6. AI Agent: 의도 분류 / 응답 생성 / 명령 데이터 생성
-7. AI Agent -> Spring Boot: 처리 결과 반환
-8. Spring Boot: Agent 응답 검증 및 actionPlan 실행
-9. Spring Boot: 액션 결과에 따라 요청 상태 전이 (COMPLETED, ACTION_PLANNED 등)
-10. Spring Boot: 필요 시 WebSocket 상태 push
+5. Spring Boot: USER ChatMessage 저장 및 실시간 알림 발행
+6. Spring Boot -> AI Agent: AI 처리 요청
+7. AI Agent: 의도 분류 / 응답 생성 / 명령 데이터 생성
+8. AI Agent -> Spring Boot: 처리 결과 반환
+9. Spring Boot: AI 응답 저장(respondToMessage) 및 실시간 알림 발행
+10. Spring Boot: Agent 응답 검증 및 actionPlan 실행
+11. Spring Boot: 액션 결과에 따라 요청 상태 전이 (COMPLETED, ACTION_PLANNED 등)
+12. Spring Boot: 액션 결과들을 취합하여 Tablet 런타임 상태 최종 갱신
+13. Spring Boot: 필요 시 WebSocket 상태 push (Mission 생성 등)
 ```
 
 ### 로봇 작업이 필요한 요청 (DELIVER_OBJECT 등)

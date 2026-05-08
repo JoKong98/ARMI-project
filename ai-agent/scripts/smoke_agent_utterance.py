@@ -14,7 +14,7 @@ if str(ROOT_DIR) not in sys.path:
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Run an end-to-end INFO_REQUEST smoke test through the Agent graph."
+        description="Run an end-to-end Agent utterance smoke test through the Agent graph."
     )
     parser.add_argument("--utterance", default="오늘 서울 날씨 알려줘")
     parser.add_argument("--llm-provider", help="Override LLM_PROVIDER, e.g. mock or ollama_qwen")
@@ -90,6 +90,10 @@ def main() -> None:
         "responseTimeoutFallbackUsed": data["loopMeta"].get("responseTimeoutFallbackUsed"),
         "responseFallbackReason": data["loopMeta"].get("responseFallbackReason"),
         "responseModelElapsedMs": data["loopMeta"].get("responseModelElapsedMs"),
+        "progressState": data["loopMeta"].get("progressState"),
+        "interimResponseText": data["loopMeta"].get("interimResponseText"),
+        "searchPlan": data["loopMeta"].get("searchPlan"),
+        "searchQueriesTried": data["loopMeta"].get("searchQueriesTried"),
         "latency": data["loopMeta"].get("latency"),
         "responseText": data["responseText"],
         "search": _search_summary(search_result),
@@ -114,7 +118,7 @@ def _fail_if_real_web_search_fell_back_to_mock(
         return
     raise SystemExit(
         "WEB_SEARCH_PROVIDER was set to a real provider, but MockWebSearchClient was selected. "
-        "Check USE_MOCK_CLIENTS=false and provider API key env, e.g. TAVILY_API_KEY."
+        "Check USE_MOCK_CLIENTS=false and TAVILY_API_KEY."
     )
 
 

@@ -80,7 +80,7 @@ LangGraph, Object Policy Tool, payload builder, actionPlan builder를 통과하�
 정책 차단 최종 결과를 검증하는 용도가 아니다.
 
 ```bash
-python scripts/compare_ollama_models.py
+python scripts/compare_ollama_router_models.py
 ```
 
 스크립트는 현재 `LLM_PROVIDER`와 `OLLAMA_MODEL` 조합의 모델에 아래 utterance를 보내고
@@ -117,7 +117,7 @@ export OLLAMA_BASE_URL=http://localhost:11434
 export OLLAMA_MODEL='qwen3:30b-a3b-instruct-2507-q4_K_M'
 export USE_MOCK_CLIENTS=true
 export OLLAMA_TIMEOUT_SECONDS=120
-python scripts/compare_agent_graph.py
+python scripts/evaluate_agent_graph_cases.py
 ```
 
 `USE_MOCK_CLIENTS=true`이면 Spring Runtime Tool 대신 mock context/object policy/search

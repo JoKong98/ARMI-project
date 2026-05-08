@@ -22,7 +22,10 @@ from app.builders.response_builder import (
     BANNED_COMPLETION_CLAIMS,
     build_info_answer_draft,
     build_response_text,
+    info_answer_needs_polish,
     safe_response_text,
+    sanitize_info_response_text,
+    search_results_need_polish,
     unwrap_response_text,
 )
 from app.clients.llm_client import LLMJsonParseError
@@ -38,8 +41,10 @@ from app.prompting.input_builders import (
     summarize_search_results,
 )
 from app.prompting.message_builder import build_json_messages
+from app.prompting.token_budget import truncate_text
 from app.prompts.action_selection import ACTION_SELECTION_PROMPT
 from app.prompts.final_answer import FINAL_ANSWER_PROMPT
+from app.prompts.info_search import INFO_SEARCH_VALIDATION_PROMPT
 from app.prompts.planning import PLANNING_PROMPT
 from app.prompts.reference_resolution import REFERENCE_RESOLUTION_PROMPT
 from app.prompts.reflection import REFLECTION_PROMPT
@@ -75,15 +80,24 @@ from app.validators.action_validator import validate_action_plan
 from app.validators.object_policy_validator import get_policy_data, validate_object_policy_response
 from app.validators.policy_guard import extract_direct_dangerous_object, is_direct_medical_request
 from app.validators.route_guard import (
+    extract_finance_symbol,
+    extract_staff_target_role,
     extract_target_object,
     has_context_reference,
+    infer_body_part,
+    infer_symptom_message_type,
+    infer_symptom_urgency,
     is_context_reference_delivery_text,
     is_current_date_request,
     is_current_time_request,
+    is_finance_quote_request,
     is_info_request_text,
     is_object_delivery_text,
     is_small_talk_text,
+    is_symptom_report_text,
     needs_recent_context,
+    requires_external_knowledge,
+    requires_staff_message_routing,
     route_override_for_text,
 )
 from app.validators.schema_validator import validate_payload_schema
@@ -118,6 +132,102 @@ RESPONSE_MODE_FALLBACK_TEMPLATE = "FALLBACK_TEMPLATE"
 RESPONSE_FALLBACK_EMPTY = "EMPTY_RESPONSE"
 RESPONSE_FALLBACK_BANNED_PHRASE = "BANNED_PHRASE_IN_RESPONSE"
 RESPONSE_FALLBACK_MODEL_ERROR = "RESPONSE_MODEL_ERROR_OR_TIMEOUT"
+INFO_REQUEST_SEARCH_STOPWORDS = {
+    "오늘",
+    "내일",
+    "모레",
+    "지금",
+    "현재",
+    "알려줘",
+    "알려",
+    "말해줘",
+    "말해",
+    "검색",
+    "찾아줘",
+    "찾아",
+    "보여줘",
+    "요즘",
+    "관련",
+    "대한",
+    "무엇",
+    "뭐",
+    "누구",
+    "언제",
+    "어디",
+    "어때",
+    "어떄",
+    "정보",
+    "질문",
+    "날씨",
+    "뉴스",
+    "주식",
+    "주가",
+    "현재가",
+    "시세",
+    "얼마",
+}
+INFO_REQUEST_ANSWERABILITY_HINTS = (
+    "맑음",
+    "흐림",
+    "구름",
+    "비",
+    "눈",
+    "소나기",
+    "기온",
+    "최저",
+    "최고",
+    "강수",
+    "확률",
+    "습도",
+    "미세먼지",
+    "체감",
+    "환율",
+    "주가",
+    "일정",
+    "시간",
+    "날짜",
+    "뉴스",
+)
+
+
+SEARCH_QUERY_MAX_CHARS = 120
+SEARCH_QUERY_PREFIX_PATTERNS = (
+    r"^(?:please\s+)?(?:tell|show|find|search|explain|summarize)(?:\s+me)?\s+",
+    r"^(?:could|can)\s+you\s+(?:please\s+)?",
+    r"^(?:please\s+)?",
+    r"^(?:혹시\s*)?",
+)
+SEARCH_QUERY_SUFFIX_PATTERNS = (
+    r"\b(?:please|for me|in simple terms|simply|briefly)\s*$",
+    r"(?:쉽게|간단히|자세히|자연스럽게)?\s*(?:설명해줘|알려줘|말해줘|찾아줘|검색해줘|정리해줘)\s*$",
+)
+SEARCH_QUERY_NEWS_HINTS = (
+    "news",
+    "latest",
+    "recent",
+    "breaking",
+    "headline",
+    "headlines",
+    "뉴스",
+    "최신",
+    "최근",
+    "속보",
+)
+SEARCH_QUERY_RECENCY_HINTS = (
+    "today",
+    "latest",
+    "recent",
+    "currently",
+    "current",
+    "오늘",
+    "최신",
+    "최근",
+    "지금",
+)
+SEARCH_PLAN_MAX_CANDIDATES = 4
+PROGRESS_STATE_SEARCHING = "SEARCHING"
+PROGRESS_STATE_PROCESSING = "PROCESSING"
+WEB_SEARCH_INTERIM_RESPONSE = "찾아보고 있어요. 잠시만 기다려주세요."
 
 
 def _camel_to_snake(value: str) -> str:
@@ -196,6 +306,18 @@ class GraphNodes:
                 state,
                 {
                     **update,
+                    "latency": {"problemDefinitionLlmMs": 0},
+                },
+                "problemDefinitionLlmMs",
+                node_start,
+            )
+        deterministic_update = self._deterministic_router_update(state)
+        if deterministic_update is not None:
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    **deterministic_update,
                     "latency": {"problemDefinitionLlmMs": 0},
                 },
                 "problemDefinitionLlmMs",
@@ -386,10 +508,13 @@ class GraphNodes:
                 "target_object_validation": "DANGEROUS",
             }
 
-        if has_context_reference(normalized_text):
-            return None
-
         decision = route_override_for_text(normalized_text, state.get("entities", {}))
+        if self._should_defer_for_context_reference(
+            normalized_text,
+            state.get("entities") if isinstance(state.get("entities"), dict) else {},
+            decision,
+        ):
+            return None
         if decision is None:
             return None
 
@@ -787,6 +912,13 @@ class GraphNodes:
     def planning(self, state: dict[str, Any]) -> dict[str, Any]:
         node_start = time.perf_counter()
         update = self._trace_update(state, "planning")
+        if not state.get("planning_required"):
+            return self._with_latency(
+                state,
+                {**update, "plan": state.get("plan", []), "latency": {"planningLlmMs": 0}},
+                "planningLlmMs",
+                node_start,
+            )
         if (
             state.get("fast_path_used")
             or state.get("light_path_used")
@@ -968,12 +1100,97 @@ class GraphNodes:
         task_type = _enum_text(router_output.task_type)
         normalized_entities = self._legacy_entities(intent, entities)
         required_tools = [_enum_text(item) for item in router_output.required_tools]
-        required_actions = [_enum_text(item) for item in router_output.required_actions]
         problem_definition = router_output.problem_definition
-        required_outcome = self._required_outcome_for_router(router_output)
+        required_outcome = self._required_outcome_for_slot(intent, task_type)
         urgency = router_output.urgency
         route_override_applied = False
         route_override_reason = None
+
+        if requires_staff_message_routing(state.get("utterance", "")) and intent in {
+            Intent.SMALL_TALK.value,
+            Intent.INFO_REQUEST.value,
+            Intent.UNKNOWN.value,
+        }:
+            route_override_applied = True
+            route_override_reason = "post_router_guard:staff_message_priority"
+            intent = Intent.SAVE_STAFF_MESSAGE.value
+            task_type = TaskType.STAFF_MESSAGE.value
+            normalized_entities = {
+                **normalized_entities,
+                "message": state.get("utterance", ""),
+                "target_role": extract_staff_target_role(state.get("utterance", "")),
+                "message_type": (
+                    normalized_entities.get("message_type")
+                    or (
+                        infer_symptom_message_type(state.get("utterance", ""))
+                        if is_symptom_report_text(state.get("utterance", ""))
+                        else "PATIENT_QUESTION"
+                    )
+                ),
+                "body_part": normalized_entities.get("body_part")
+                or infer_body_part(state.get("utterance", "")),
+                "urgency": normalized_entities.get("urgency")
+                or (
+                    infer_symptom_urgency(state.get("utterance", ""))
+                    if is_symptom_report_text(state.get("utterance", ""))
+                    else "NORMAL"
+                ),
+            }
+            required_tools = self._required_tools_for_router_result(
+                state,
+                {
+                    "intent": intent,
+                    "taskType": task_type,
+                },
+            )
+            problem_definition = "환자가 의료진에게 전달하거나 확인받고 싶은 내용을 요청했다."
+            required_outcome = self._required_outcome_for_slot(intent, task_type)
+            urgency = str(normalized_entities.get("urgency") or "NORMAL")
+        elif (
+            intent == Intent.SMALL_TALK.value
+            and task_type == TaskType.SMALL_TALK.value
+            and requires_external_knowledge(state.get("utterance", ""))
+        ):
+            route_override_applied = True
+            route_override_reason = "post_router_guard:external_knowledge_required"
+            intent = Intent.INFO_REQUEST.value
+            task_type = TaskType.INFO_REQUEST.value
+            normalized_entities = {
+                **normalized_entities,
+                "query": state.get("utterance", ""),
+                "info_kind": (
+                    "CURRENT_TIME"
+                    if is_current_time_request(state.get("utterance", ""))
+                    else (
+                        "CURRENT_DATE"
+                        if is_current_date_request(state.get("utterance", ""))
+                        else (
+                            "FINANCE_QUOTE"
+                            if is_finance_quote_request(state.get("utterance", ""))
+                            else normalized_entities.get("info_kind") or "GENERAL"
+                        )
+                    )
+                ),
+                "finance_symbol": (
+                    extract_finance_symbol(state.get("utterance", ""))
+                    if is_finance_quote_request(state.get("utterance", ""))
+                    else normalized_entities.get("finance_symbol")
+                ),
+                "finance_metric": (
+                    "CURRENT_PRICE"
+                    if is_finance_quote_request(state.get("utterance", ""))
+                    else normalized_entities.get("finance_metric")
+                ),
+            }
+            required_tools = self._required_tools_for_router_result(
+                state,
+                {
+                    "intent": intent,
+                    "taskType": task_type,
+                },
+            )
+            problem_definition = "환자가 외부 지식이나 사실 확인이 필요한 정보를 물었다."
+            required_outcome = self._required_outcome_for_slot(intent, task_type)
 
         pair_guard = guard_task_intent_pair(task_type, intent)
         pair_fallback_update: dict[str, Any] = {}
@@ -982,7 +1199,6 @@ class GraphNodes:
             intent = pair_guard.intent
             normalized_entities = {}
             required_tools = []
-            required_actions = []
             required_outcome = "추가 확인 요청"
             urgency = "NORMAL"
             pair_fallback_update = self._fallback_update(
@@ -994,12 +1210,14 @@ class GraphNodes:
         elif pair_guard.repaired:
             task_type = pair_guard.task_type
             intent = pair_guard.intent
-            required_actions = []
         if (
             RuntimeTool.GET_RECENT_CONTEXT.value not in required_tools
             and needs_context
         ):
             required_tools.append(RuntimeTool.GET_RECENT_CONTEXT.value)
+        required_tools = [
+            tool for tool in required_tools if tool == RuntimeTool.GET_RECENT_CONTEXT.value
+        ]
 
         update: dict[str, Any] = {
             "problem_type": task_type,
@@ -1010,8 +1228,8 @@ class GraphNodes:
             "urgency": urgency,
             "entities": normalized_entities,
             "required_tools": required_tools,
-            "required_actions": required_actions,
-            "requires_spring_action": bool(required_actions),
+            "required_actions": [],
+            "requires_spring_action": False,
             "requires_confirmation": router_output.requires_confirmation,
             "confirmation_question": router_output.confirmation_question,
             "replace_active_robot_mission": router_output.replace_active_robot_mission,
@@ -1021,6 +1239,85 @@ class GraphNodes:
             "context_required": RuntimeTool.GET_RECENT_CONTEXT.value in required_tools,
             "route_override_applied": route_override_applied,
             "route_override_reason": route_override_reason,
+            "task_intent_pair_repaired": pair_guard.repaired,
+            "task_intent_pair_error": pair_guard.reason if pair_guard.fallback_required else None,
+        }
+        if pair_fallback_update:
+            return {**update, **pair_fallback_update}
+        if self._router_policy_block_required({**state, **update}):
+            return {
+                **update,
+                **self._policy_block_update({**state, **update}, "POLICY_BLOCKED"),
+            }
+        return update
+
+    def _deterministic_router_update(self, state: dict[str, Any]) -> dict[str, Any] | None:
+        normalized_text = str(state.get("normalized_text") or state.get("utterance") or "")
+        decision = route_override_for_text(normalized_text, state.get("entities", {}))
+        if self._should_defer_for_context_reference(
+            normalized_text,
+            state.get("entities") if isinstance(state.get("entities"), dict) else {},
+            decision,
+        ):
+            return None
+        if decision is None:
+            return None
+        if decision.task_type != TaskType.INFO_REQUEST.value:
+            return None
+
+        task_type = decision.task_type
+        intent = decision.intent
+        entities = dict(decision.entities)
+        required_tools = self._required_tools_for_router_result(
+            state,
+            {
+                "intent": intent,
+                "taskType": task_type,
+            },
+        )
+        urgency = self._urgency_for_router_result({"intent": intent, "entities": entities})
+
+        pair_guard = guard_task_intent_pair(task_type, intent)
+        pair_fallback_update: dict[str, Any] = {}
+        if pair_guard.fallback_required:
+            task_type = pair_guard.task_type
+            intent = pair_guard.intent
+            entities = {}
+            required_tools = []
+            urgency = "NORMAL"
+            pair_fallback_update = self._fallback_update(
+                state,
+                "INVALID_TASK_INTENT_PAIR",
+                "taskType-intent 조합이 허용되지 않습니다.",
+                validation="ERROR",
+            )
+        elif pair_guard.repaired:
+            task_type = pair_guard.task_type
+            intent = pair_guard.intent
+        required_tools = [
+            tool for tool in required_tools if tool == RuntimeTool.GET_RECENT_CONTEXT.value
+        ]
+
+        update = {
+            "problem_type": task_type,
+            "problem_definition": decision.problem_definition,
+            "task_type": task_type,
+            "intent": intent,
+            "intent_confidence": self._route_confidence(intent, entities),
+            "urgency": urgency,
+            "entities": entities,
+            "required_tools": required_tools,
+            "required_actions": [],
+            "requires_spring_action": False,
+            "requires_confirmation": False,
+            "confirmation_question": None,
+            "replace_active_robot_mission": bool(state.get("replace_active_robot_mission", False)),
+            "required_outcome": self._required_outcome_for_slot(intent, task_type),
+            "constraints": ["Agent is planner; Spring executes actionPlan."],
+            "detected_intent": intent,
+            "context_required": RuntimeTool.GET_RECENT_CONTEXT.value in required_tools,
+            "route_override_applied": True,
+            "route_override_reason": decision.reason,
             "task_intent_pair_repaired": pair_guard.repaired,
             "task_intent_pair_error": pair_guard.reason if pair_guard.fallback_required else None,
         }
@@ -1122,12 +1419,20 @@ class GraphNodes:
                 or raw_slots.get("info_kind")
                 or ""
             )
-            requires_web_search = self._coerce_bool(
-                raw_slots.get("requiresWebSearch")
-                if "requiresWebSearch" in raw_slots
-                else raw_slots.get("requires_web_search"),
-                info_kind not in {"CURRENT_TIME", "CURRENT_DATE"},
-            )
+            if info_kind == "FINANCE_QUOTE" or is_finance_quote_request(
+                str(entities.get("query") or state.get("utterance") or "")
+            ):
+                entities["info_kind"] = "FINANCE_QUOTE"
+                entities["finance_symbol"] = entities.get("finance_symbol") or entities.get(
+                    "financeSymbol"
+                ) or extract_finance_symbol(str(entities.get("query") or state.get("utterance") or ""))
+                entities["finance_metric"] = "CURRENT_PRICE"
+                entities["query"] = self._finance_quote_search_query(entities)
+            entities = self._normalize_info_request_entities(entities)
+            deterministic_current_info = self._is_deterministic_current_info_request(
+                {**state, "entities": entities}
+            ) or info_kind in {"CURRENT_TIME", "CURRENT_DATE"}
+            requires_web_search = not deterministic_current_info
             tool = (
                 RuntimeTool.WEB_SEARCH.value
                 if requires_web_search
@@ -1135,7 +1440,7 @@ class GraphNodes:
             )
             required_tools = self._append_unique(required_tools, tool)
 
-        return {
+        update = {
             "entities": entities,
             "urgency": urgency,
             "required_tools": required_tools,
@@ -1148,6 +1453,8 @@ class GraphNodes:
             ),
             "context_required": RuntimeTool.GET_RECENT_CONTEXT.value in required_tools,
         }
+        update["planning_required"] = self._should_use_planning({**state, **update})
+        return update
 
     @staticmethod
     def _slot_urgency(intent: Any, raw_slots: dict[str, Any], default: str) -> str:
@@ -1186,6 +1493,87 @@ class GraphNodes:
         if task_type == TaskType.SMALL_TALK.value:
             return "Generate a conversational response."
         return "Produce a safe final response without Spring actionPlan."
+
+    def _should_use_planning(self, state: dict[str, Any]) -> bool:
+        if state.get("agent_state") in {
+            AgentStateStatus.POLICY_BLOCKED.value,
+            AgentStateStatus.FALLBACK.value,
+            AgentStateStatus.ERROR.value,
+        }:
+            return False
+        if state.get("fast_path_used") or state.get("light_path_used"):
+            return False
+        if state.get("pre_policy_guard_applied"):
+            return False
+
+        normalized_text = str(state.get("normalized_text") or state.get("utterance") or "")
+        entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+        if self._should_defer_for_context_reference(
+            normalized_text,
+            entities if isinstance(entities, dict) else {},
+        ):
+            return True
+        if state.get("reference_resolution_mode"):
+            return True
+
+        task_type = state.get("task_type")
+        intent = state.get("intent")
+        confidence = self._coerce_float(state.get("intent_confidence"), default=0.0)
+
+        if task_type == TaskType.FALLBACK.value or intent == Intent.UNKNOWN.value:
+            return True
+        if intent == Intent.DELIVER_OBJECT.value and not entities.get("target_object"):
+            return True
+        if task_type == TaskType.INFO_REQUEST.value:
+            query = str(entities.get("query") or state.get("utterance") or "").strip()
+            if len(query) < 2:
+                return True
+        if task_type in {
+            TaskType.ROBOT_ACTION.value,
+            TaskType.NURSE_CALL.value,
+            TaskType.STAFF_MESSAGE.value,
+            TaskType.SYSTEM_CONTROL.value,
+        }:
+            return confidence < 0.85 and not state.get("route_override_applied")
+        return confidence < 0.6 and not state.get("route_override_applied")
+
+    @staticmethod
+    def _candidate_next_actions(state: dict[str, Any]) -> list[str]:
+        task_type = state.get("task_type")
+        intent = state.get("intent")
+        entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+        planning_required = bool(state.get("planning_required"))
+        required_tools = set(state.get("required_tools", []))
+
+        if task_type == TaskType.INFO_REQUEST.value:
+            if (
+                RuntimeTool.SYSTEM_TIME.value in required_tools
+                and RuntimeTool.WEB_SEARCH.value not in required_tools
+            ):
+                return [NextAction.GENERATE_ANSWER.value]
+            if state.get("search_results"):
+                return [NextAction.GENERATE_ANSWER.value]
+            if planning_required:
+                return [NextAction.WEB_SEARCH.value, NextAction.FALLBACK.value]
+            return [NextAction.WEB_SEARCH.value]
+        if task_type == TaskType.SMALL_TALK.value:
+            return [NextAction.GENERATE_ANSWER.value]
+        if intent == Intent.DELIVER_OBJECT.value:
+            if not entities.get("target_object"):
+                return [NextAction.FALLBACK.value]
+            if planning_required:
+                return [NextAction.BUILD_PAYLOAD.value, NextAction.FALLBACK.value]
+            return [NextAction.BUILD_PAYLOAD.value]
+        if intent in {
+            Intent.SAVE_STAFF_MESSAGE.value,
+            Intent.CALL_NURSE.value,
+            Intent.EMERGENCY_STOP.value,
+            Intent.RETURN_HOME.value,
+        }:
+            if planning_required:
+                return [NextAction.BUILD_PAYLOAD.value, NextAction.FALLBACK.value]
+            return [NextAction.BUILD_PAYLOAD.value]
+        return [NextAction.FALLBACK.value]
 
     @staticmethod
     def _required_tools_for_router_result(
@@ -1258,6 +1646,23 @@ class GraphNodes:
         return has_context_reference(text) or any(
             keyword in text for keyword in ("그거", "아까", "방금", "그 물건")
         )
+
+    @staticmethod
+    def _should_defer_for_context_reference(
+        text: str,
+        entities: dict[str, Any] | None = None,
+        decision: Any | None = None,
+    ) -> bool:
+        if not GraphNodes._has_context_reference(text):
+            return False
+        route_decision = decision or route_override_for_text(text, entities or {})
+        if route_decision is None:
+            return True
+        return route_decision.intent not in {
+            Intent.SAVE_STAFF_MESSAGE.value,
+            Intent.CALL_NURSE.value,
+            Intent.EMERGENCY_STOP.value,
+        }
 
     def _light_path_problem_definition(
         self,
@@ -1433,12 +1838,29 @@ class GraphNodes:
             )
 
         deterministic_update = self._deterministic_action_selection(state)
-        allowed_next_action = deterministic_update["next_action"]
+        preferred_next_action = deterministic_update["next_action"]
+        candidate_next_actions = deterministic_update.get("candidate_next_actions", [])
+        llm_required = bool(deterministic_update.get("llm_action_selection_required"))
+        if not llm_required or len(candidate_next_actions) <= 1:
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    **deterministic_update,
+                    "next_action": preferred_next_action,
+                    "latency": {"actionSelectionLlmMs": 0},
+                },
+                "actionSelectionLlmMs",
+                node_start,
+            )
         llm_start = time.perf_counter()
         selection_messages = self._llm_messages(
             ACTION_SELECTION_PROMPT,
             state,
-            {"allowed_next_action": allowed_next_action},
+            {
+                "preferred_next_action": preferred_next_action,
+                "candidate_next_actions": candidate_next_actions,
+            },
         )
         selection, trace_entry, llm_error = self._call_llm_json_with_trace(
             state,
@@ -1453,10 +1875,11 @@ class GraphNodes:
         if llm_error is None and selection is not None:
             selected_next_action = self._coerce_next_action(
                 selection.get("next_action") or selection.get("nextAction"),
-                allowed_next_action,
+                candidate_next_actions,
+                preferred_next_action,
             )
         else:
-            selected_next_action = allowed_next_action
+            selected_next_action = preferred_next_action
 
         return self._with_latency(
             state,
@@ -1496,41 +1919,48 @@ class GraphNodes:
         confidence = state.get("intent_confidence", 0.0)
         task_type = state.get("task_type")
         intent = state.get("intent")
+        entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
         execution_tasks = {
             TaskType.ROBOT_ACTION.value,
             TaskType.NURSE_CALL.value,
             TaskType.STAFF_MESSAGE.value,
             TaskType.SYSTEM_CONTROL.value,
         }
+        planning_required = bool(state.get("planning_required"))
+        candidate_next_actions = self._candidate_next_actions(state)
 
         if not state.get("route_override_applied") and (
             confidence < 0.5 or (task_type in execution_tasks and confidence < 0.8)
         ):
+            if planning_required and len(candidate_next_actions) > 1:
+                return {
+                    "next_action": NextAction.FALLBACK.value,
+                    "candidate_next_actions": candidate_next_actions,
+                    "llm_action_selection_required": True,
+                    "error_code": state.get("error_code") or "LOW_CONFIDENCE",
+                    "error_message": state.get("error_message") or "의도 신뢰도가 낮습니다.",
+                }
             return {
                 "next_action": NextAction.FALLBACK.value,
+                "candidate_next_actions": [NextAction.FALLBACK.value],
+                "llm_action_selection_required": False,
                 "error_code": state.get("error_code") or "LOW_CONFIDENCE",
                 "error_message": state.get("error_message") or "의도 신뢰도가 낮습니다.",
             }
 
-        if task_type == TaskType.INFO_REQUEST.value:
-            next_action = (
-                NextAction.GENERATE_ANSWER.value
-                if state.get("search_results")
-                else NextAction.WEB_SEARCH.value
-            )
-        elif task_type == TaskType.SMALL_TALK.value:
-            next_action = NextAction.GENERATE_ANSWER.value
-        elif intent in {
-            Intent.DELIVER_OBJECT.value,
-            Intent.SAVE_STAFF_MESSAGE.value,
-            Intent.CALL_NURSE.value,
-            Intent.EMERGENCY_STOP.value,
-            Intent.RETURN_HOME.value,
-        }:
-            next_action = NextAction.BUILD_PAYLOAD.value
-        else:
+        next_action = candidate_next_actions[0] if candidate_next_actions else NextAction.FALLBACK.value
+        llm_action_selection_required = planning_required and len(candidate_next_actions) > 1
+
+        if intent == Intent.DELIVER_OBJECT.value and not entities.get("target_object"):
             next_action = NextAction.FALLBACK.value
-        return {"next_action": next_action}
+            candidate_next_actions = [NextAction.FALLBACK.value]
+            llm_action_selection_required = False
+
+        return {
+            "next_action": next_action,
+            "candidate_next_actions": candidate_next_actions,
+            "llm_action_selection_required": llm_action_selection_required,
+        }
 
     def fetch_object_policy(self, state: dict[str, Any]) -> dict[str, Any]:
         node_start = time.perf_counter()
@@ -1720,67 +2150,176 @@ class GraphNodes:
         if RuntimeTool.WEB_SEARCH.value in state.get("used_tools", []):
             return update
 
-        payload = {
+        if self._info_request_needs_context_clarification(state):
+            return {
+                **update,
+                **self._fallback_update(
+                    state,
+                    "INFO_REQUEST_CONTEXT_REQUIRED",
+                    "Recent context is required before searching.",
+                    validation="ERROR",
+                ),
+                "task_type": TaskType.INFO_REQUEST.value,
+                "intent": Intent.INFO_REQUEST.value,
+                "response_text": self._info_request_clarification_text(state, None),
+                "search_attempt_count": 0,
+                "search_queries_tried": [],
+                "search_validation": {
+                    "needsContext": True,
+                    "needsClarification": True,
+                    "reason": "recent context missing for follow-up information question",
+                },
+                "progress_state": PROGRESS_STATE_PROCESSING,
+                "interim_response_text": WEB_SEARCH_INTERIM_RESPONSE,
+            }
+
+        entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+        normalized_query = self._normalize_info_request_query(
+            str(entities.get("query") or state.get("utterance") or ""),
+            info_kind=str(entities.get("info_kind") or entities.get("infoKind") or ""),
+        )
+        base_payload = {
             "requestId": state["request_id"],
             "sessionId": state["session_id"],
             "patientId": state["patient_id"],
-            "query": state.get("entities", {}).get("query", state["utterance"]),
+            "query": normalized_query or state.get("utterance"),
             "metadata": state.get("metadata", {}),
         }
+        search_topic = self._coerce_optional_string(
+            entities.get("search_topic") or entities.get("searchTopic")
+        )
+        if search_topic:
+            base_payload["topic"] = search_topic
+        search_time_range = self._coerce_optional_string(
+            entities.get("search_time_range") or entities.get("searchTimeRange")
+        )
+        if search_time_range:
+            base_payload["timeRange"] = search_time_range
+        search_plan = self._build_search_plan(
+            state,
+            entities=entities,
+            base_payload=base_payload,
+        )
         update = {
             **update,
-            "search_payload": payload,
             **self._used_tool_update(state, RuntimeTool.WEB_SEARCH.value),
+            "progress_state": PROGRESS_STATE_SEARCHING,
+            "interim_response_text": WEB_SEARCH_INTERIM_RESPONSE,
+            "search_plan": search_plan,
+        }
+        search_attempt_count = 0
+        rewritten_search_query: str | None = None
+        search_queries_tried: list[str] = []
+        llm_trace = state.get("llm_trace", [])
+        llm_call_count = state.get("llm_call_count", 0)
+        last_validation: dict[str, Any] | None = None
+        last_payload = dict(base_payload)
+        last_result: dict[str, Any] = {
+            "success": False,
+            "provider": "tavily",
+            "query": "",
+            "answer": None,
+            "results": [],
+            "error": "NO_QUERY_ATTEMPTED",
         }
         try:
-            result = self._call_async_with_timeout(
-                self.dependencies.web_search_client.search,
-                self.dependencies.settings.web_search_timeout_seconds,
-                payload,
-            )
-            if not self._search_result_has_content(result):
-                return {
-                    **update,
-                    **self._fallback_update(
-                        state,
-                        "WEB_SEARCH_NO_RESULT",
-                        "검색 결과를 확인하지 못했습니다.",
-                        validation="ERROR",
-                    ),
-                    "task_type": TaskType.FALLBACK.value,
-                    "intent": Intent.UNKNOWN.value,
-                    "search_results": result,
-                    "response_text": build_response_text(
-                        {
-                            **state,
-                            "agent_state": AgentStateStatus.FALLBACK.value,
-                            "error_code": "WEB_SEARCH_NO_RESULT",
-                        }
-                    ),
-                    "tool_results": self._tool_result_update(
-                        state,
-                        RuntimeTool.WEB_SEARCH.value,
-                        result,
-                    ),
-                }
-            return {
-                **update,
-                "search_results": result,
-                "search_summary": summarize_search_results(result),
-                "tool_results": self._tool_result_update(
+            candidate_queries = list(search_plan.get("queries") or [])
+            while candidate_queries and search_attempt_count < SEARCH_PLAN_MAX_CANDIDATES:
+                current_query = str(candidate_queries.pop(0) or "").strip()
+                if not current_query or current_query in search_queries_tried:
+                    continue
+                search_attempt_count += 1
+                payload = {**base_payload, "query": current_query}
+                last_payload = payload
+                search_queries_tried.append(current_query)
+                result = self._call_async_with_timeout(
+                    self.dependencies.web_search_client.search,
+                    self.dependencies.settings.web_search_timeout_seconds,
+                    payload,
+                )
+                last_result = result
+                validation, trace_entry, llm_error = self._assess_info_search_result(
                     state,
-                    RuntimeTool.WEB_SEARCH.value,
-                    result,
-                ),
-            }
+                    query=current_query,
+                    search_results=result,
+                )
+                if trace_entry:
+                    llm_trace = [*llm_trace, trace_entry]
+                    llm_call_count += 1
+                if llm_error is not None:
+                    self._ignore_llm_error(llm_error)
+                last_validation = validation
+
+                if self._info_search_result_is_usable(validation):
+                    return {
+                        **update,
+                        "search_payload": payload,
+                        "search_results": result,
+                        "search_summary": summarize_search_results(result),
+                        "search_attempt_count": search_attempt_count,
+                        "rewritten_search_query": rewritten_search_query,
+                        "search_queries_tried": search_queries_tried,
+                        "search_validation": validation,
+                        "llm_trace": llm_trace,
+                        "llm_call_count": llm_call_count,
+                        "tool_results": self._tool_result_update(
+                            state,
+                            RuntimeTool.WEB_SEARCH.value,
+                            result,
+                        ),
+                    }
+
+                retry_query = self._next_retry_query(
+                    original_query=str(base_payload["query"] or "").strip(),
+                    current_query=current_query,
+                    validation=validation,
+                    attempt=search_attempt_count,
+                )
+                if retry_query is not None and retry_query not in search_queries_tried:
+                    rewritten_search_query = retry_query
+                    candidate_queries.append(retry_query)
+
+            return self._info_search_fallback_update(
+                state,
+                update=update,
+                search_results=last_result,
+                search_payload=last_payload,
+                search_attempt_count=search_attempt_count,
+                rewritten_search_query=rewritten_search_query,
+                search_queries_tried=search_queries_tried,
+                validation=last_validation or {},
+                llm_trace=llm_trace,
+                llm_call_count=llm_call_count,
+            )
         except Exception as exc:
-            result = {"success": False, "query": payload["query"], "error": str(exc)}
+            result = {
+                "success": False,
+                "query": last_payload.get("query", ""),
+                "error": str(exc),
+            }
+            fallback_task_type = (
+                TaskType.INFO_REQUEST.value
+                if state.get("intent") == Intent.INFO_REQUEST.value
+                else TaskType.FALLBACK.value
+            )
+            fallback_intent = (
+                Intent.INFO_REQUEST.value
+                if state.get("intent") == Intent.INFO_REQUEST.value
+                else Intent.UNKNOWN.value
+            )
             return {
                 **update,
                 **self._fallback_update(state, "WEB_SEARCH_FAILED", str(exc), validation="ERROR"),
-                "task_type": TaskType.FALLBACK.value,
-                "intent": Intent.UNKNOWN.value,
+                "task_type": fallback_task_type,
+                "intent": fallback_intent,
                 "search_results": result,
+                "search_payload": last_payload,
+                "search_attempt_count": search_attempt_count,
+                "rewritten_search_query": rewritten_search_query,
+                "search_queries_tried": search_queries_tried,
+                "search_validation": last_validation,
+                "llm_trace": llm_trace,
+                "llm_call_count": llm_call_count,
                 "tool_results": self._tool_result_update(
                     state,
                     RuntimeTool.WEB_SEARCH.value,
@@ -1794,6 +2333,669 @@ class GraphNodes:
                     }
                 ),
             }
+
+    def _assess_info_search_result(
+        self,
+        state: dict[str, Any],
+        *,
+        query: str,
+        search_results: dict[str, Any],
+    ) -> tuple[dict[str, Any], dict[str, Any] | None, Exception | None]:
+        deterministic = self._deterministic_info_search_assessment(
+            state,
+            query=query,
+            search_results=search_results,
+        )
+        if deterministic.get("decisive"):
+            return deterministic, None, None
+
+        payload = self._info_search_validation_payload(
+            state,
+            query=query,
+            search_results=search_results,
+            deterministic=deterministic,
+        )
+        raw_result, trace_entry, llm_error = self._call_llm_json_with_trace(
+            state,
+            node_name="info_search_validation",
+            schema_name="info_search_validation",
+            client=self._reasoning_client(),
+            messages=build_json_messages(INFO_SEARCH_VALIDATION_PROMPT, payload),
+        )
+        normalized = self._normalize_info_search_validation(
+            raw_result or {},
+            deterministic=deterministic,
+            query=query,
+            state=state,
+        )
+        return normalized, trace_entry, llm_error
+
+    def _info_search_validation_payload(
+        self,
+        state: dict[str, Any],
+        *,
+        query: str,
+        search_results: dict[str, Any],
+        deterministic: dict[str, Any],
+    ) -> dict[str, Any]:
+        results = search_results.get("results") if isinstance(search_results, dict) else []
+        compact_results: list[dict[str, Any]] = []
+        if isinstance(results, list):
+            for item in results[:3]:
+                if not isinstance(item, dict):
+                    continue
+                compact_results.append(
+                    {
+                        "title": truncate_text(item.get("title"), max_chars=120),
+                        "snippet": truncate_text(item.get("snippet"), max_chars=220),
+                        "url": truncate_text(item.get("url"), max_chars=160),
+                    }
+                )
+        return {
+            "utterance": state.get("utterance"),
+            "searchQuery": query,
+            "infoKind": (
+                state.get("entities", {}).get("info_kind")
+                if isinstance(state.get("entities"), dict)
+                else None
+            ),
+            "searchPlan": state.get("search_plan"),
+            "recentContextSummary": state.get("context_summary"),
+            "recentContextAvailable": bool(state.get("recent_context")),
+            "searchSummary": summarize_search_results(search_results),
+            "searchResults": compact_results,
+            "deterministicCheck": {
+                "anchorTerms": deterministic.get("anchor_terms", []),
+                "matchedAnchorTerms": deterministic.get("matched_anchor_terms", []),
+                "weatherLikeQuery": deterministic.get("weather_like_query", False),
+                "financeQuoteQuery": deterministic.get("finance_quote_query", False),
+                "preliminaryReason": deterministic.get("reason"),
+            },
+        }
+
+    def _deterministic_info_search_assessment(
+        self,
+        state: dict[str, Any],
+        *,
+        query: str,
+        search_results: dict[str, Any],
+    ) -> dict[str, Any]:
+        if self._info_request_needs_context_clarification(state):
+            clarification = self._info_request_clarification_text(state, None)
+            return {
+                "is_relevant": False,
+                "is_answerable": False,
+                "needs_clarification": True,
+                "needs_context": True,
+                "clarification_question": clarification,
+                "rewrite_query": None,
+                "reason": "recent context missing for follow-up information question",
+                "decisive": True,
+            }
+
+        content = self._search_result_corpus(search_results)
+        weather_like_query = self._looks_like_weather_query_text(query)
+        finance_quote_query = self._looks_like_finance_quote_query(state, query)
+        entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+        anchor_terms = self._info_request_anchor_terms(query)
+        exact_anchor_terms = self._info_request_anchor_terms(
+            " ".join(self._normalize_string_list(entities.get("exact_terms") or entities.get("exactTerms")))
+        )
+        alias_anchor_terms = self._info_request_anchor_terms(
+            " ".join(self._normalize_string_list(entities.get("alias_terms") or entities.get("aliasTerms")))
+        )
+        anchor_terms = self._dedupe_strings(anchor_terms + exact_anchor_terms + alias_anchor_terms)
+        matched_anchor_terms = [term for term in anchor_terms if term in content]
+
+        if not content:
+            return {
+                "is_relevant": False,
+                "is_answerable": False,
+                "needs_clarification": False,
+                "needs_context": False,
+                "clarification_question": None,
+                "rewrite_query": None,
+                "reason": "search results do not contain usable text",
+                "decisive": False,
+                "anchor_terms": anchor_terms,
+                "matched_anchor_terms": matched_anchor_terms,
+                "weather_like_query": weather_like_query,
+                "finance_quote_query": finance_quote_query,
+            }
+
+        if anchor_terms and not matched_anchor_terms:
+            return {
+                "is_relevant": False,
+                "is_answerable": False,
+                "needs_clarification": True,
+                "needs_context": False,
+                "clarification_question": self._info_request_clarification_text(state, None),
+                "rewrite_query": None,
+                "reason": "search results do not match the main target in the query",
+                "decisive": False,
+                "anchor_terms": anchor_terms,
+                "matched_anchor_terms": matched_anchor_terms,
+                "weather_like_query": weather_like_query,
+                "finance_quote_query": finance_quote_query,
+            }
+
+        if weather_like_query and not self._looks_like_weather_answerable_text(content):
+            return {
+                "is_relevant": True,
+                "is_answerable": False,
+                "needs_clarification": False,
+                "needs_context": False,
+                "clarification_question": None,
+                "rewrite_query": None,
+                "reason": "weather results do not contain answerable conditions",
+                "decisive": False,
+                "anchor_terms": anchor_terms,
+                "matched_anchor_terms": matched_anchor_terms,
+                "weather_like_query": weather_like_query,
+                "finance_quote_query": finance_quote_query,
+            }
+
+        if finance_quote_query and not self._looks_like_finance_quote_answerable_text(
+            content,
+            anchor_terms=anchor_terms,
+        ):
+            return {
+                "is_relevant": True,
+                "is_answerable": False,
+                "needs_clarification": False,
+                "needs_context": False,
+                "clarification_question": None,
+                "rewrite_query": None,
+                "reason": "finance quote results do not contain a reliable current price",
+                "decisive": False,
+                "anchor_terms": anchor_terms,
+                "matched_anchor_terms": matched_anchor_terms,
+                "weather_like_query": weather_like_query,
+                "finance_quote_query": finance_quote_query,
+            }
+
+        if len(content) < 24 and not re.search(r"\d", content):
+            return {
+                "is_relevant": True,
+                "is_answerable": False,
+                "needs_clarification": False,
+                "needs_context": False,
+                "clarification_question": None,
+                "rewrite_query": None,
+                "reason": "search results are too short to answer confidently",
+                "decisive": False,
+                "anchor_terms": anchor_terms,
+                "matched_anchor_terms": matched_anchor_terms,
+                "weather_like_query": weather_like_query,
+                "finance_quote_query": finance_quote_query,
+            }
+
+        return {
+            "is_relevant": True,
+            "is_answerable": True,
+            "needs_clarification": False,
+            "needs_context": False,
+            "clarification_question": None,
+            "rewrite_query": None,
+            "reason": "deterministic checks did not find an obvious mismatch",
+            "decisive": False,
+            "anchor_terms": anchor_terms,
+            "matched_anchor_terms": matched_anchor_terms,
+            "weather_like_query": weather_like_query,
+            "finance_quote_query": finance_quote_query,
+        }
+
+    def _normalize_info_search_validation(
+        self,
+        raw_result: dict[str, Any],
+        *,
+        deterministic: dict[str, Any],
+        query: str,
+        state: dict[str, Any],
+    ) -> dict[str, Any]:
+        if not raw_result:
+            return deterministic
+        is_relevant = deterministic.get("is_relevant", True) and self._coerce_bool(
+            raw_result.get("isRelevant") if "isRelevant" in raw_result else raw_result.get("is_relevant"),
+            deterministic.get("is_relevant", True),
+        )
+        is_answerable = deterministic.get("is_answerable", True) and self._coerce_bool(
+            raw_result.get("isAnswerable")
+            if "isAnswerable" in raw_result
+            else raw_result.get("is_answerable"),
+            deterministic.get("is_answerable", True),
+        )
+        needs_context = self._coerce_bool(
+            raw_result.get("needsContext") if "needsContext" in raw_result else raw_result.get("needs_context"),
+            deterministic.get("needs_context", False),
+        )
+        needs_clarification = self._coerce_bool(
+            raw_result.get("needsClarification")
+            if "needsClarification" in raw_result
+            else raw_result.get("needs_clarification"),
+            deterministic.get("needs_clarification", False),
+        )
+        clarification_question = self._coerce_optional_string(
+            raw_result.get("clarificationQuestion")
+            or raw_result.get("clarification_question")
+            or deterministic.get("clarification_question")
+        )
+        rewrite_query = self._coerce_optional_string(
+            raw_result.get("rewriteQuery") or raw_result.get("rewrite_query")
+        )
+        if rewrite_query:
+            rewrite_query = self._normalize_info_request_query(
+                rewrite_query,
+                info_kind=str(
+                    state.get("entities", {}).get("info_kind")
+                    if isinstance(state.get("entities"), dict)
+                    else ""
+                ),
+            )
+            if rewrite_query == query:
+                rewrite_query = None
+        reason = self._coerce_optional_string(raw_result.get("reason")) or deterministic.get("reason")
+        if needs_context and not clarification_question:
+            clarification_question = self._info_request_clarification_text(state, None)
+        return {
+            **deterministic,
+            "is_relevant": is_relevant,
+            "is_answerable": is_answerable,
+            "needs_context": needs_context,
+            "needs_clarification": needs_clarification or needs_context,
+            "clarification_question": clarification_question,
+            "rewrite_query": rewrite_query,
+            "reason": reason,
+            "decisive": False,
+        }
+
+    @staticmethod
+    def _info_search_result_is_usable(validation: dict[str, Any]) -> bool:
+        return bool(
+            validation.get("is_relevant")
+            and validation.get("is_answerable")
+            and not validation.get("needs_context")
+        )
+
+    @staticmethod
+    def _next_retry_query(
+        *,
+        original_query: str,
+        current_query: str,
+        validation: dict[str, Any],
+        attempt: int,
+    ) -> str | None:
+        if attempt >= SEARCH_PLAN_MAX_CANDIDATES:
+            return None
+        if validation.get("needs_context"):
+            return None
+        rewrite_query = validation.get("rewrite_query")
+        if not isinstance(rewrite_query, str):
+            return None
+        rewrite_query = rewrite_query.strip()
+        if not rewrite_query or rewrite_query == current_query or rewrite_query == original_query:
+            return None
+        return rewrite_query
+
+    def _info_search_fallback_update(
+        self,
+        state: dict[str, Any],
+        *,
+        update: dict[str, Any],
+        search_results: dict[str, Any],
+        search_payload: dict[str, Any],
+        search_attempt_count: int,
+        rewritten_search_query: str | None,
+        search_queries_tried: list[str],
+        validation: dict[str, Any],
+        llm_trace: list[dict[str, Any]],
+        llm_call_count: int,
+    ) -> dict[str, Any]:
+        error_code = (
+            "INFO_REQUEST_CLARIFICATION_REQUIRED"
+            if validation.get("needs_clarification") or validation.get("needs_context")
+            else "WEB_SEARCH_ANSWER_INSUFFICIENT"
+        )
+        return {
+            **update,
+            **self._fallback_update(
+                state,
+                error_code,
+                validation.get("reason") or "Search results were not sufficient to answer the request.",
+                validation="ERROR",
+            ),
+            "task_type": TaskType.INFO_REQUEST.value,
+            "intent": Intent.INFO_REQUEST.value,
+            "search_payload": search_payload,
+            "search_results": search_results,
+            "search_summary": summarize_search_results(search_results),
+            "search_attempt_count": search_attempt_count,
+            "rewritten_search_query": rewritten_search_query,
+            "search_queries_tried": search_queries_tried,
+            "search_validation": validation,
+            "llm_trace": llm_trace,
+            "llm_call_count": llm_call_count,
+            "tool_results": self._tool_result_update(
+                state,
+                RuntimeTool.WEB_SEARCH.value,
+                search_results,
+            ),
+            "response_text": self._info_request_clarification_text(state, validation),
+        }
+
+    def _info_request_clarification_text(
+        self,
+        state: dict[str, Any],
+        validation: dict[str, Any] | None,
+    ) -> str:
+        if validation:
+            clarification = validation.get("clarification_question")
+            if isinstance(clarification, str) and clarification.strip():
+                return clarification.strip()
+        query = self._coerce_optional_string(
+            state.get("entities", {}).get("query")
+            if isinstance(state.get("entities"), dict)
+            else None
+        ) or str(state.get("utterance") or "")
+        if needs_recent_context(query):
+            return "어떤 내용을 이어서 묻는 건지 조금 더 구체적으로 말씀해주시겠어요?"
+        return "원하시는 정보를 바로 답하기엔 내용이 조금 부족해요. 무엇을 알고 싶은지 조금만 더 구체적으로 말씀해주시겠어요?"
+
+    def _info_request_needs_context_clarification(self, state: dict[str, Any]) -> bool:
+        if state.get("intent") != Intent.INFO_REQUEST.value:
+            return False
+        entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+        query = self._coerce_optional_string(entities.get("query")) or str(state.get("utterance") or "")
+        if not needs_recent_context(query):
+            return False
+        recent_context = state.get("recent_context")
+        return not isinstance(recent_context, list) or not any(
+            isinstance(item, dict) and str(item.get("text") or "").strip()
+            for item in recent_context
+        )
+
+    def _info_request_query_text(self, state: dict[str, Any]) -> str:
+        entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+        return self._coerce_optional_string(entities.get("query")) or str(
+            state.get("utterance") or ""
+        )
+
+    def _normalize_info_request_entities(self, entities: dict[str, Any]) -> dict[str, Any]:
+        normalized = dict(entities)
+        info_kind = str(normalized.get("info_kind") or normalized.get("infoKind") or "")
+        query = self._normalize_info_request_query(
+            str(normalized.get("query") or ""),
+            info_kind=info_kind,
+        )
+        if query:
+            normalized["query"] = query
+
+        normalized["backup_queries"] = self._normalize_query_candidates(
+            normalized.get("backup_queries") or normalized.get("backupQueries"),
+            info_kind=info_kind,
+        )
+        normalized["exact_terms"] = self._normalize_string_list(
+            normalized.get("exact_terms") or normalized.get("exactTerms")
+        )
+        normalized["alias_terms"] = self._normalize_string_list(
+            normalized.get("alias_terms") or normalized.get("aliasTerms")
+        )
+        search_topic = self._normalize_search_topic(
+            normalized.get("search_topic") or normalized.get("searchTopic")
+        )
+        search_time_range = self._normalize_search_time_range(
+            normalized.get("search_time_range") or normalized.get("searchTimeRange")
+        )
+        if not search_topic and (
+            info_kind == "NEWS" or any(hint in query.lower() for hint in SEARCH_QUERY_NEWS_HINTS)
+        ):
+            search_topic = "news"
+        if search_topic == "news" and not search_time_range:
+            search_time_range = "day"
+        if search_topic:
+            normalized["search_topic"] = search_topic
+        if search_time_range:
+            normalized["search_time_range"] = search_time_range
+        return normalized
+
+    @staticmethod
+    def _normalize_info_request_query(query: str, *, info_kind: str = "") -> str:
+        text = re.sub(r"\s+", " ", str(query or "")).strip()
+        if not text:
+            return ""
+        text = text.strip(" \"'")
+        for pattern in SEARCH_QUERY_PREFIX_PATTERNS:
+            text = re.sub(pattern, "", text, flags=re.IGNORECASE).strip()
+        for pattern in SEARCH_QUERY_SUFFIX_PATTERNS:
+            text = re.sub(pattern, "", text, flags=re.IGNORECASE).strip()
+        text = re.sub(r"\s+", " ", text).strip(" ,.")
+        if info_kind in {"CURRENT_TIME", "CURRENT_DATE"}:
+            return text
+        text = re.sub(r"[!?]+$", "", text).strip()
+        if len(text) > SEARCH_QUERY_MAX_CHARS:
+            shortened = text[:SEARCH_QUERY_MAX_CHARS].rstrip()
+            last_space = shortened.rfind(" ")
+            if last_space >= int(SEARCH_QUERY_MAX_CHARS * 0.6):
+                shortened = shortened[:last_space]
+            text = shortened.strip()
+        return text
+
+    def _normalize_query_candidates(self, value: Any, *, info_kind: str) -> list[str]:
+        if not isinstance(value, list):
+            return []
+        candidates: list[str] = []
+        for item in value:
+            normalized = self._normalize_info_request_query(str(item or ""), info_kind=info_kind)
+            if normalized:
+                candidates.append(normalized)
+        return self._dedupe_strings(candidates)
+
+    @staticmethod
+    def _normalize_string_list(value: Any) -> list[str]:
+        if not isinstance(value, list):
+            return []
+        normalized: list[str] = []
+        for item in value:
+            text = re.sub(r"\s+", " ", str(item or "")).strip(" \"'")
+            if text:
+                normalized.append(text)
+        return GraphNodes._dedupe_strings(normalized)
+
+    @staticmethod
+    def _normalize_search_topic(value: Any) -> str | None:
+        topic = str(value or "").strip().lower()
+        if topic in {"general", "news"}:
+            return topic
+        return None
+
+    @staticmethod
+    def _normalize_search_time_range(value: Any) -> str | None:
+        time_range = str(value or "").strip().lower()
+        if time_range in {"day", "week", "month", "year"}:
+            return time_range
+        return None
+
+    def _build_search_plan(
+        self,
+        state: dict[str, Any],
+        *,
+        entities: dict[str, Any],
+        base_payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        info_kind = str(entities.get("info_kind") or entities.get("infoKind") or "")
+        primary_query = self._normalize_info_request_query(
+            str(base_payload.get("query") or state.get("utterance") or ""),
+            info_kind=info_kind,
+        )
+        backup_queries = self._normalize_query_candidates(
+            entities.get("backup_queries") or entities.get("backupQueries"),
+            info_kind=info_kind,
+        )
+        exact_terms = self._normalize_string_list(
+            entities.get("exact_terms") or entities.get("exactTerms")
+        )
+        alias_terms = self._normalize_string_list(
+            entities.get("alias_terms") or entities.get("aliasTerms")
+        )
+        queries = self._candidate_search_queries(
+            primary_query=primary_query,
+            backup_queries=backup_queries,
+            exact_terms=exact_terms,
+            alias_terms=alias_terms,
+        )
+        return {
+            "primaryQuery": primary_query,
+            "backupQueries": backup_queries,
+            "exactTerms": exact_terms,
+            "aliasTerms": alias_terms,
+            "queries": queries,
+            "topic": base_payload.get("topic"),
+            "timeRange": base_payload.get("timeRange"),
+        }
+
+    def _candidate_search_queries(
+        self,
+        *,
+        primary_query: str,
+        backup_queries: list[str],
+        exact_terms: list[str],
+        alias_terms: list[str],
+    ) -> list[str]:
+        queries: list[str] = []
+        if primary_query:
+            queries.append(primary_query)
+
+        facet_query = primary_query
+        for term in exact_terms + alias_terms:
+            facet_query = re.sub(re.escape(term), " ", facet_query, flags=re.IGNORECASE)
+        facet_query = re.sub(r"\s+", " ", facet_query).strip()
+        facet_tokens = [
+            token
+            for token in facet_query.split()
+            if token.lower() not in SEARCH_QUERY_RECENCY_HINTS
+        ]
+        facet_text = " ".join(facet_tokens).strip()
+
+        for backup_query in backup_queries:
+            queries.append(backup_query)
+
+        for term in exact_terms:
+            exact_query = self._merge_search_term_with_facet(term, facet_text, quoted=True)
+            if exact_query:
+                queries.append(exact_query)
+
+        for term in alias_terms:
+            alias_query = self._merge_search_term_with_facet(term, facet_text, quoted=False)
+            if alias_query:
+                queries.append(alias_query)
+
+        deduped = self._dedupe_strings(queries)
+        return deduped[:SEARCH_PLAN_MAX_CANDIDATES]
+
+    @staticmethod
+    def _merge_search_term_with_facet(term: str, facet_text: str, *, quoted: bool) -> str:
+        base_term = term.strip()
+        if not base_term:
+            return ""
+        rendered_term = f'"{base_term}"' if quoted else base_term
+        if not facet_text:
+            return rendered_term
+        return f"{rendered_term} {facet_text}".strip()
+
+    @staticmethod
+    def _dedupe_strings(values: list[str]) -> list[str]:
+        deduped: list[str] = []
+        seen: set[str] = set()
+        for value in values:
+            key = value.strip().lower()
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            deduped.append(value.strip())
+        return deduped
+
+    @staticmethod
+    def _finance_quote_search_query(entities: dict[str, Any]) -> str:
+        symbol = str(
+            entities.get("finance_symbol")
+            or entities.get("financeSymbol")
+            or entities.get("query")
+            or ""
+        ).strip()
+        if not symbol:
+            return "주가 현재가"
+        if "현재가" in symbol or "주가" in symbol:
+            return symbol
+        return f"{symbol} 주가 현재가"
+
+    @staticmethod
+    def _search_result_corpus(search_results: dict[str, Any]) -> str:
+        if not isinstance(search_results, dict):
+            return ""
+        pieces: list[str] = []
+        answer = search_results.get("answer")
+        if isinstance(answer, str) and answer.strip():
+            pieces.append(answer.strip().lower())
+        results = search_results.get("results")
+        if isinstance(results, list):
+            for item in results[:3]:
+                if not isinstance(item, dict):
+                    continue
+                for key in ("title", "snippet"):
+                    value = item.get(key)
+                    if isinstance(value, str) and value.strip():
+                        pieces.append(value.strip().lower())
+        return " ".join(pieces)
+
+    @staticmethod
+    def _info_request_anchor_terms(query: str) -> list[str]:
+        tokens = re.findall(r"[0-9A-Za-z가-힣]+", query.lower())
+        anchors: list[str] = []
+        for token in tokens:
+            if len(token) < 2:
+                continue
+            if token in INFO_REQUEST_SEARCH_STOPWORDS:
+                continue
+            anchors.append(token)
+        return anchors
+
+    @staticmethod
+    def _looks_like_weather_query_text(query: str) -> bool:
+        lowered = query.lower()
+        return "날씨" in query or "weather" in lowered
+
+    @staticmethod
+    def _looks_like_weather_answerable_text(text: str) -> bool:
+        if re.search(r"\d", text):
+            return True
+        return any(hint in text for hint in INFO_REQUEST_ANSWERABILITY_HINTS)
+
+    @staticmethod
+    def _looks_like_finance_quote_query(state: dict[str, Any], query: str) -> bool:
+        entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+        info_kind = str(entities.get("info_kind") or entities.get("infoKind") or "")
+        if info_kind == "FINANCE_QUOTE":
+            return True
+        return is_finance_quote_request(query)
+
+    @staticmethod
+    def _looks_like_finance_quote_answerable_text(
+        text: str,
+        *,
+        anchor_terms: list[str],
+    ) -> bool:
+        lowered = text.lower()
+        if anchor_terms and not any(term in lowered for term in anchor_terms):
+            return False
+        has_number = bool(
+            re.search(r"(?:₩|\$)?\s?\d[\d,]*(?:\.\d+)?\s*(?:원|달러|usd|krw)?", text)
+        )
+        if not has_number:
+            return False
+        return any(
+            keyword in lowered
+            for keyword in ("주가", "현재가", "stock", "share", "quote", "price", "원", "달러", "usd", "krw")
+        )
 
     def payload_build(self, state: dict[str, Any]) -> dict[str, Any]:
         node_start = time.perf_counter()
@@ -2412,11 +3614,21 @@ class GraphNodes:
             )
 
         if not self._search_result_has_content(state.get("search_results")):
+            fallback_task_type = (
+                TaskType.INFO_REQUEST.value
+                if state.get("intent") == Intent.INFO_REQUEST.value
+                else TaskType.FALLBACK.value
+            )
+            fallback_intent = (
+                Intent.INFO_REQUEST.value
+                if state.get("intent") == Intent.INFO_REQUEST.value
+                else Intent.UNKNOWN.value
+            )
             fallback_state = {
                 **state,
                 "agent_state": AgentStateStatus.FALLBACK.value,
-                "task_type": TaskType.FALLBACK.value,
-                "intent": Intent.UNKNOWN.value,
+                "task_type": fallback_task_type,
+                "intent": fallback_intent,
                 "error_code": state.get("error_code") or "WEB_SEARCH_NO_RESULT",
             }
             response_text = build_response_text(fallback_state)
@@ -2431,8 +3643,8 @@ class GraphNodes:
                         or "Search results were unavailable for the information answer.",
                         validation="ERROR",
                     ),
-                    "task_type": TaskType.FALLBACK.value,
-                    "intent": Intent.UNKNOWN.value,
+                    "task_type": fallback_task_type,
+                    "intent": fallback_intent,
                     "response_text": response_text,
                     "response_model_used": None,
                     "response_generation_mode": RESPONSE_MODE_FALLBACK_TEMPLATE,
@@ -2458,9 +3670,19 @@ class GraphNodes:
         llm_latency = 0
         llm_update: dict[str, int] = {}
 
-        if not self.dependencies.settings.info_answer_polish_enabled:
+        should_polish = (
+            RuntimeTool.WEB_SEARCH.value in state.get("used_tools", [])
+        ) or self.dependencies.settings.info_answer_polish_enabled or (
+            deterministic_draft is not None and info_answer_needs_polish(deterministic_draft)
+        ) or search_results_need_polish(state.get("search_results"))
+
+        if not should_polish:
             response_text = self._limit_sentences(
-                self._safe_response_text(response_text, fallback_response_text),
+                sanitize_info_response_text(
+                    response_text,
+                    fallback_response_text,
+                    query=self._info_request_query_text(state),
+                ),
                 max_sentences=2,
             )
             return self._with_latency(
@@ -2503,16 +3725,24 @@ class GraphNodes:
         )
         llm_update = self._llm_count_update(state)
         llm_trace_update = self._llm_trace_update(state, trace_entry)
-        llm_latency = int(trace_entry.get("elapsedMs", 0) or 0)
+        llm_latency = max(1, int(trace_entry.get("elapsedMs", 0) or 0))
         if llm_error is None and polished_text is not None:
-            response_text = self._safe_response_text(polished_text, response_text)
+            response_text = sanitize_info_response_text(
+                polished_text,
+                response_text,
+                query=self._info_request_query_text(state),
+            )
             response_mode = RESPONSE_MODE_RESPONSE_MODEL
         else:
             timeout_fallback_used = True
             fallback_reason = trace_entry.get("errorMessage")
 
         response_text = self._limit_sentences(
-            self._safe_response_text(response_text, fallback_response_text),
+            sanitize_info_response_text(
+                response_text,
+                fallback_response_text,
+                query=self._info_request_query_text(state),
+            ),
             max_sentences=2,
         )
         latency_update = {
@@ -2937,15 +4167,19 @@ class GraphNodes:
         return result or default
 
     @staticmethod
-    def _coerce_next_action(value: Any, allowed_next_action: str) -> str:
+    def _coerce_next_action(
+        value: Any,
+        allowed_next_actions: list[str],
+        default_next_action: str,
+    ) -> str:
         if not isinstance(value, str):
-            return allowed_next_action
+            return default_next_action
         try:
             candidate = NextAction(value).value
         except ValueError:
-            return allowed_next_action
-        if candidate != allowed_next_action:
-            return allowed_next_action
+            return default_next_action
+        if candidate not in allowed_next_actions:
+            return default_next_action
         return candidate
 
     @staticmethod
@@ -3140,6 +4374,13 @@ class GraphNodes:
     @staticmethod
     def _should_fetch_context(text: str) -> bool:
         if needs_recent_context(text):
+            decision = route_override_for_text(text, {})
+            if decision is not None and decision.intent in {
+                Intent.SAVE_STAFF_MESSAGE.value,
+                Intent.CALL_NURSE.value,
+                Intent.EMERGENCY_STOP.value,
+            }:
+                return False
             return True
         if is_small_talk_text(text):
             return True
@@ -3168,12 +4409,17 @@ class GraphNodes:
 
     @staticmethod
     def _route_guard_update(state: dict[str, Any], analysis: dict[str, Any]) -> dict[str, Any]:
-        if has_context_reference(state.get("normalized_text", state.get("utterance", ""))):
-            return analysis
+        normalized_text = state.get("normalized_text", state.get("utterance", ""))
         decision = route_override_for_text(
-            state.get("normalized_text", state.get("utterance", "")),
+            normalized_text,
             analysis.get("entities") if isinstance(analysis.get("entities"), dict) else {},
         )
+        if GraphNodes._should_defer_for_context_reference(
+            normalized_text,
+            analysis.get("entities") if isinstance(analysis.get("entities"), dict) else {},
+            decision,
+        ):
+            return analysis
         if decision is None:
             return analysis
 
