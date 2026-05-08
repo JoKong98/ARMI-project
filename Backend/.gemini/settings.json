@@ -5,7 +5,7 @@
       "args": [
         "start-mcp-server",
         "--project-from-cwd",
-        "--context=gemini-cli"
+        "--context=agent"
       ],
       "timeout": 120000,
       "trust": false

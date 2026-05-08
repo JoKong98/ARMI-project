@@ -179,24 +179,27 @@ src/main/java/com/armi/project
 | `destination/WebSocketDestinations` | `/topic/tablets/{tabletId}`, `/topic/tablets/{tabletId}/sessions/{sessionId}`, `/topic/missions/{missionId}`, staff topic destination 생성 규칙 |
 | `dto/WebSocketEvent` | `eventId`, `eventType`, `occurredAt`, `payload`를 담는 공통 WebSocket envelope DTO |
 | `dto/payload/*` | 태블릿, 미션 채널, 간호사 호출, 의료진 문의 이벤트 payload DTO |
-| `dto/payload/MissionProgressEventPayload` | `/topic/missions/{missionId}` 진행 이벤트 payload |
-| `dto/payload/MissionCompletedEventPayload` | `/topic/missions/{missionId}` 완료 이벤트 payload |
-| `dto/payload/MissionFailedEventPayload` | `/topic/missions/{missionId}` 실패 이벤트 payload |
+| `dto/payload/NurseCallEventPayload` | 간호사 호출 관련 공통 이벤트 payload. 태블릿/호출상세 채널용 |
+| `dto/payload/NurseCallCreatedEventPayload` | `/topic/staff/nurse-calls` 생성 이벤트 전용 payload. 병상/구역 정보 포함 |
+| `dto/payload/NurseCallStatusChangedEventPayload` | `/topic/staff/nurse-calls` 상태 변경 이벤트 전용 payload. 처리자 정보 포함 |
+| `dto/payload/PatientInquiryEventPayload` | 의료진 문의 관련 이벤트 payload |
 | `dto/payload/SafetyStopEventPayload` | `/topic/missions/{missionId}` 안전정지 이벤트 payload |
 | `dto/payload/MissionCanceledEventPayload` | `/topic/missions/{missionId}` 및 `/topic/tablets/{tabletId}` 미션 취소 이벤트 payload |
-| `enums/WebSocketEventType` | FE 분기용 WebSocket event type enum. `MISSION_PROGRESS`, `MISSION_COMPLETED`, `MISSION_FAILED`, `SAFETY_STOP`, `MISSION_CANCELED` 포함 |
+| `enums/WebSocketEventType` | FE 분기용 WebSocket event type enum. `MISSION_PROGRESS`, `MISSION_COMPLETED`, `MISSION_FAILED`, `SAFETY_STOP`, `MISSION_CANCELED`, `NURSE_CALL_CREATED`, `NURSE_CALL_STATUS_CHANGED` 포함 |
 | `publisher/WebSocketPayloadFlattener` | 내부 `WebSocketEvent` envelope의 `eventType + payload`를 외부 WebSocket flat payload로 변환하는 책임 클래스 |
 | `publisher/WebSocketEventPublisher` | `SimpMessagingTemplate` 기반 공통 WebSocket publisher. 내부에서는 `WebSocketEvent` envelope를 유지하고, 실제 `convertAndSend(...)` 직전에 flat payload로 변환해 발행한다. 발행 실패 시 boolean false 반환 |
-| `publisher/TabletWebSocketPublisher` | `/topic/tablets/{tabletId}` 및 세션 채널 전용 WebSocket event publisher. `REQUEST_RECEIVED`, `AI_RESPONSE`, `CHAT_MESSAGE_CREATED`, `CONFIRMATION_REQUIRED`, `MISSION_CREATED`, `MISSION_CANCELED`, `ERROR` 발행 지원 |
+| `publisher/TabletWebSocketPublisher` | `/topic/tablets/{tabletId}` 및 세션 채널 전용 WebSocket event publisher. `REQUEST_RECEIVED`, `AI_RESPONSE`, `CHAT_MESSAGE_CREATED`, `CONFIRMATION_REQUIRED`, `MISSION_CREATED`, `MISSION_CANCELED`, `ERROR`, `NURSE_CALL_CREATED` 발행 지원 |
 | `publisher/MissionWebSocketPublisher` | `/topic/missions/{missionId}` 채널 전용 WebSocket event publisher. `MISSION_PROGRESS`, `MISSION_COMPLETED`, `MISSION_FAILED`, `SAFETY_STOP`, `MISSION_CANCELED` 발행 지원 |
+| `publisher/NurseCallWebSocketPublisher` | `/topic/tablets/{tabletId}/nurse-calls/{nurseCallId}` 호출 상세 채널 전용 publisher |
+| `publisher/StaffNurseCallWebSocketPublisher` | `/topic/staff/nurse-calls` 의료진 공통 호출 채널 전용 publisher |
+| `publisher/StaffInquiryWebSocketPublisher` | `/topic/staff/inquiries` 의료진 공통 문의 채널 전용 publisher |
 | `publisher/SimpWebSocketEventPublisher` | 기존 이름 호출 호환용 subclass. Spring bean으로 등록하지 않음 |
 
 주의:
 
-- staff 전용 publisher 클래스는 아직 없다.
-- `StaffNurseCallWebSocketPublisher`, `StaffInquiryWebSocketPublisher`는 존재하지 않는다.
-- 대신 `WebSocketEventPublisher`가 `publishToStaffNurseCalls(...)`, `publishToStaffInquiries(...)`로 staff destination 발행을 지원한다.
-- 도메인 흐름 연결과 staff 전용 publisher 추가 여부는 후속 작업에서 결정한다.
+- `StaffNurseCallWebSocketPublisher`는 구현되어 있으며 `WebSocketEventPublisher`에 위임을 통해 발행한다.
+- `StaffInquiryWebSocketPublisher`도 구현되어 있으며 `WebSocketEventPublisher`에 위임을 통해 발행한다.
+- 도메인 흐름(Facade)에서 `RealtimePublisher`를 통해 이벤트를 발행하면 `WebSocketRealtimePublisher`가 적절한 전용 publisher로 분배한다.
 - 내부 WebSocket 구조는 `WebSocketEvent(eventId, eventType, occurredAt, payload)` envelope를 유지한다.
 - 외부 WebSocket 응답은 `type` 최상위 필드 기반 flat payload로 발행한다.
 - 외부 응답에는 `eventType`, `payload`, `data`, `eventId`, `occurredAt`을 포함하지 않는다.
@@ -211,17 +214,18 @@ src/main/java/com/armi/project
 | --- | --- |
 | `event/TabletEvent` | 도메인 계층용 태블릿 실시간 이벤트 record. 태블릿 채널 미션 취소 이벤트 전달에 사용 |
 | `event/MissionEvent` | 도메인 계층용 미션 실시간 이벤트 record. 미션 취소 이벤트 전달에 사용 |
-| `event/NurseCallEvent` | 도메인 계층용 간호사 호출 실시간 이벤트 record. 현재 필드 없음 |
-| `event/InquiryEvent` | 도메인 계층용 문의 실시간 이벤트 record. 현재 필드 없음 |
+| `event/NurseCallEvent` | 도메인 계층용 간호사 호출 실시간 이벤트 record. `nurseCallId`, `tabletId`, `bedStationId`, `roomCode`, `nurseCallStatus`, `priority`, `resolvedBy` 등 포함 |
+| `event/InquiryEvent` | 도메인 계층용 문의 실시간 이벤트 record. |
 | `publisher/RealtimePublisher` | 도메인/facade/service가 바라보는 실시간 발행 추상 인터페이스 |
 | `publisher/WebSocketRealtimePublisher` | `RealtimePublisher` 구현체. 도메인 이벤트를 내부 WebSocket event type/payload로 변환하고 `common.websocket.publisher.*`에 위임한다. 최종 외부 발행 flat 변환은 `WebSocketEventPublisher`가 담당한다. |
 
 현재 상태:
 
 - `WebSocketRealtimePublisher`가 `RealtimePublisher` 구현체로 등록되어 있다.
+- 간호사 호출 생성(`NURSE_CALL_CREATED`)과 상태 변경(`NURSE_CALL_STATUS_CHANGED`) 시 의료진 공통 채널 발행이 연결되어 있다.
 - 도메인/facade/service는 topic 문자열을 직접 만들지 않고 `RealtimePublisher` contract를 바라본다.
 - `WebSocketRealtimePublisher`는 `SimpMessagingTemplate`을 직접 사용하지 않는다.
-- 실제 WebSocket envelope 발행은 기존 `MissionWebSocketPublisher`, `TabletWebSocketPublisher`, `WebSocketEventPublisher`에 위임한다.
+- 실제 WebSocket envelope 발행은 기존 `MissionWebSocketPublisher`, `TabletWebSocketPublisher`, `StaffNurseCallWebSocketPublisher`, `WebSocketEventPublisher`에 위임한다.
 - 미션 취소 이벤트는 다음 흐름으로 발행된다.
 
 ```text
@@ -241,6 +245,7 @@ MissionCancelFacade
 현재 tablet request 흐름 추가 구현:
 
 - `TabletRequestFacade`는 `RealtimePublisher`를 통해 `REQUEST_RECEIVED`, USER/AI `CHAT_MESSAGE_CREATED`, `AI_RESPONSE`, `CONFIRMATION_REQUIRED`, `MISSION_CREATED`를 발행한다.
+- `NurseCallFacade`와 `StaffNurseCallFacade`는 `RealtimePublisher`를 통해 간호사 호출 이벤트를 태블릿 및 의료진 채널에 발행한다.
 - `CHAT_MESSAGE_CREATED` 외부 payload는 `speaker`, `text`를 사용한다.
 - `MISSION_CREATED` 외부 payload는 `taskType`을 포함한다.
 - 요청 생성과 mission 생성 시 runtime store 계층으로 `tablet_runtime:{tablet_id}`, `mission_state:{mission_id}`를 갱신한다.
@@ -906,10 +911,9 @@ StaffPatientInquiryController
 - Control PC stream event 수신 flow에서 MissionState Redis 갱신 연결
 - Control PC stream event 수신 flow에서 mission WebSocket publisher 호출 연결
 - StreamTaskEvents 기반 최종 결과/하드웨어 오류/진행 이벤트 RobotActionLog 저장
-- staff nurse-call/inquiry 전용 publisher 클래스 또는 staff topic 도메인 발행 연결
 - Staff 로그 API flow
 
-아래 이전 gap 메모 중 환자 요청 WebSocket 발행, `responseText` ChatMessage 저장, nurse call runtime/WebSocket 발행, patient inquiry tablet WebSocket 발행은 현재 구현 완료 상태다.
+아래 이전 gap 메모 중 환자 요청 WebSocket 발행, `responseText` ChatMessage 저장, nurse call runtime/WebSocket 발행, patient inquiry tablet WebSocket 발행, staff inquiry WebSocket 발행은 현재 구현 완료 상태다.
 
 아직 없는 구조:
 

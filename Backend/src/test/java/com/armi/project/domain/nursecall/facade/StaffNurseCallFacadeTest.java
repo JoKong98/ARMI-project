@@ -185,17 +185,19 @@ class StaffNurseCallFacadeTest {
 		ArgumentCaptor<NurseCallEvent> eventCaptor = ArgumentCaptor.forClass(NurseCallEvent.class);
 		verify(realtimePublisher).publishNurseCallEvent(eventCaptor.capture());
 		NurseCallEvent event = eventCaptor.getValue();
-		assertThat(event.eventType()).isEqualTo("NURSE_CALL_STATUS_CHANGED");
+		assertThat(event.eventType()).isEqualTo(WebSocketEventType.NURSE_CALL_STATUS_CHANGED.name());
 		assertThat(event.tabletId()).isEqualTo("TAB-05");
 		assertThat(event.nurseCallId()).isEqualTo(9001L);
 		assertThat(event.missionId()).isEqualTo(5008L);
 		assertThat(event.requestId()).isEqualTo(7003L);
 		assertThat(event.sessionId()).isEqualTo(3001L);
 		assertThat(event.patientId()).isEqualTo(101L);
+		assertThat(event.bedStationId()).isEqualTo(12L);
 		assertThat(event.nurseCallStatus()).isEqualTo(NurseCallStatus.RESOLVED);
 		assertThat(event.priority()).isEqualTo(NurseCallPriority.EMERGENCY);
 		assertThat(event.createdAt()).isNotNull();
 		assertThat(event.resolvedAt()).isNotNull();
+		assertThat(event.resolvedBy()).isEqualTo(1L);
 		assertThat(event.cancelEnabled()).isFalse();
 		assertThat(event.message()).isEqualTo("간호사 호출 상태가 변경되었습니다.");
 		ArgumentCaptor<UpdateNurseCallRuntimeStateCommand> nurseCallRuntimeCaptor =

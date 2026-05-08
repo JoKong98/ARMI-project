@@ -40,6 +40,8 @@ import com.armi.project.domain.request.entity.Request;
 import com.armi.project.domain.request.entity.RequestStatus;
 import com.armi.project.domain.session.entity.Session;
 import com.armi.project.domain.session.service.SessionService;
+import com.armi.project.domain.bedstation.service.BedStationService;
+import com.armi.project.domain.bedstation.dto.response.BedStationHomeContext;
 import com.armi.project.realtime.event.InquiryEvent;
 import com.armi.project.realtime.publisher.RealtimePublisher;
 
@@ -53,6 +55,9 @@ class StaffMessageActionExecutorTest {
 	private SessionService sessionService;
 
 	@Mock
+	private BedStationService bedStationService;
+
+	@Mock
 	private RealtimePublisher realtimePublisher;
 
 	@Test
@@ -61,6 +66,7 @@ class StaffMessageActionExecutorTest {
 		StaffMessageActionExecutor executor = new StaffMessageActionExecutor(
 			patientInquiryService,
 			sessionService,
+			bedStationService,
 			realtimePublisher
 		);
 		AgentPlanActionExecutionContext context = createContextWithMissionResult();
@@ -75,6 +81,7 @@ class StaffMessageActionExecutorTest {
 			InquiryCategory.DISCOMFORT_REPORT
 		)).thenReturn(patientInquiry);
 		when(sessionService.getSession(3001L)).thenReturn(session);
+		when(bedStationService.getHomeContextByTabletId("TAB-05")).thenReturn(new BedStationHomeContext(10L, "R101", "1", 101L, "ROBOT-01"));
 
 		AgentPlanActionExecutionResult result = executor.execute(
 			createData(createStaffPayload("DISCOMFORT_REPORT", "ARM_DISCOMFORT", "I have a question.")),
@@ -94,19 +101,20 @@ class StaffMessageActionExecutorTest {
 		);
 		ArgumentCaptor<InquiryEvent> eventCaptor = ArgumentCaptor.forClass(InquiryEvent.class);
 		verify(realtimePublisher).publishInquiryEvent(eventCaptor.capture());
-		assertThat(eventCaptor.getValue().eventType()).isEqualTo("INQUIRY_SAVED");
+		assertThat(eventCaptor.getValue().eventType()).isEqualTo("INQUIRY_CREATED");
 		assertThat(eventCaptor.getValue().tabletId()).isEqualTo("TAB-05");
 		assertThat(eventCaptor.getValue().patientInquiryId()).isEqualTo(3001L);
 		assertThat(eventCaptor.getValue().inquiryStatus()).isEqualTo(InquiryStatus.PENDING);
-		assertThat(eventCaptor.getValue().message()).isEqualTo("문의가 저장되었습니다.");
+		assertThat(eventCaptor.getValue().message()).isEqualTo("문의가 생성되었습니다.");
 	}
 
 	@Test
-	@DisplayName("SAVE_STAFF_MESSAGE action throws exception when category is invalid")
+	@DisplayName("SAVE_STAFF_MESSAGE action throws exception when payload is invalid")
 	void execute_invalidCategory_throwsException() {
 		StaffMessageActionExecutor executor = new StaffMessageActionExecutor(
 			patientInquiryService,
 			sessionService,
+			bedStationService,
 			realtimePublisher
 		);
 		AgentPlanActionExecutionContext context = createContextWithMissionResult();
@@ -117,13 +125,13 @@ class StaffMessageActionExecutorTest {
 			context
 		)).isInstanceOf(AgentClientException.class);
 	}
-
 	@Test
 	@DisplayName("SAVE_STAFF_MESSAGE action throws exception when payload is invalid")
 	void execute_invalidPayload_throwsException() {
 		StaffMessageActionExecutor executor = new StaffMessageActionExecutor(
 			patientInquiryService,
 			sessionService,
+			bedStationService,
 			realtimePublisher
 		);
 		AgentPlanActionExecutionContext context = createContextWithMissionResult();
