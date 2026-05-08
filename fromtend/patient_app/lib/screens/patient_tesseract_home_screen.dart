@@ -860,6 +860,15 @@ class _PatientTesseractHomeScreenState
     }
 
     await _forceResetHome();
+    await _startWakeWordListening();
+  }
+
+  Future<void> _handleConversationClose() async {
+    _isBusy = false;
+    _isConversationVoiceLoopActive = false;
+    _isWakeWordHandling = false;
+    _conversationVoiceRestartTimer?.cancel();
+    await _exitConversationMode();
   }
 
   Future<void> _collapseConversationSheet() async {
@@ -2686,12 +2695,7 @@ class _PatientTesseractHomeScreenState
                             messageCount: _conversationMessageCount,
                             canCancelMission: _canCancelActiveMission,
                             isCancelingMission: _isCancelingMission,
-                            onClose: () {
-                              // 백그라운드 처리 중이어도 즉시 대화 모드를 종료한다.
-                              _isBusy = false;
-                              _isConversationVoiceLoopActive = false;
-                              unawaited(_exitConversationMode());
-                            },
+                            onClose: () => unawaited(_handleConversationClose()),
                             onCancelMission: _canCancelActiveMission
                                 ? () {
                                     unawaited(_cancelActiveMission());
