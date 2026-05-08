@@ -377,6 +377,45 @@ def test_info_request_news_kind_sets_search_controls() -> None:
     assert state["search_payload"]["timeRange"] == "day"
 
 
+def test_info_request_uses_backup_query_cascade_before_fallback() -> None:
+    state = _invoke_state(
+        "최근 오픈AI 가격 정책 뉴스 알려줘",
+        reasoning_client=SearchPlanReasoningClient(),
+        web_search_client=SequentialSearchClient(
+            [
+                {
+                    "success": True,
+                    "provider": "test",
+                    "query": "오픈AI 가격 정책 최근 뉴스",
+                    "answer": " unrelated article ",
+                    "results": [{"title": "Other topic", "snippet": "irrelevant content"}],
+                    "error": None,
+                },
+                {
+                    "success": True,
+                    "provider": "test",
+                    "query": "OpenAI pricing changes",
+                    "answer": "OpenAI pricing changes were covered in recent reports.",
+                    "results": [
+                        {
+                            "title": "OpenAI pricing changes",
+                            "snippet": "OpenAI pricing changes were covered in recent reports.",
+                        }
+                    ],
+                    "error": None,
+                },
+            ]
+        ),
+    )
+
+    assert state["search_attempt_count"] == 2
+    assert state["search_queries_tried"][:2] == [
+        "오픈AI 가격 정책 최근 뉴스",
+        "OpenAI pricing changes",
+    ]
+    assert state["search_payload"]["query"] == "OpenAI pricing changes"
+
+
 def test_nurse_call_response_reflects_pain_urgency() -> None:
     state = _invoke_state(
         "위가 너무너무 아파 간호사 좀 불러줘",
@@ -640,6 +679,39 @@ class NewsInfoSlotReasoningClient(MockLLMClient):
                 "infoKind": "NEWS",
                 "searchTopic": None,
                 "searchTimeRange": None,
+                "requiresWebSearch": True,
+                "missingFields": [],
+            }
+        return await super().complete_json(messages, schema_name=schema_name)
+
+
+class SearchPlanReasoningClient(MockLLMClient):
+    async def complete_json(
+        self,
+        messages: list[dict[str, str]],
+        schema_name: str | None = None,
+    ) -> dict[str, Any]:
+        if schema_name == "router":
+            return {
+                "problemDefinition": "news info request",
+                "taskType": "INFO_REQUEST",
+                "intent": "INFO_REQUEST",
+                "intentConfidence": 0.93,
+                "needsContext": False,
+                "reason": "explicit external knowledge question",
+            }
+        if schema_name == "info_slots":
+            return {
+                "query": "오픈AI 가격 정책 최근 뉴스",
+                "infoKind": "NEWS",
+                "searchTopic": "news",
+                "searchTimeRange": "day",
+                "backupQueries": [
+                    "OpenAI pricing changes",
+                    "\"OpenAI\" pricing changes news",
+                ],
+                "exactTerms": ["OpenAI"],
+                "aliasTerms": ["오픈AI"],
                 "requiresWebSearch": True,
                 "missingFields": [],
             }

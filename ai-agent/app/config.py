@@ -147,6 +147,9 @@ class Settings:
         default_factory=lambda: _env_float("REFERENCE_MODEL_TIMEOUT_SECONDS", 5.0)
     )
     max_loop_count: int = field(default_factory=lambda: _env_int("MAX_LOOP_COUNT", 3))
+    agent_graph_checkpointer_enabled: bool = field(
+        default_factory=lambda: _env_bool("AGENT_GRAPH_CHECKPOINTER_ENABLED", False)
+    )
     ollama_base_url: str = field(
         default_factory=lambda: os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
     )

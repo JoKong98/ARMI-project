@@ -213,6 +213,21 @@ SEARCH_QUERY_NEWS_HINTS = (
     "최근",
     "속보",
 )
+SEARCH_QUERY_RECENCY_HINTS = (
+    "today",
+    "latest",
+    "recent",
+    "currently",
+    "current",
+    "오늘",
+    "최신",
+    "최근",
+    "지금",
+)
+SEARCH_PLAN_MAX_CANDIDATES = 4
+PROGRESS_STATE_SEARCHING = "SEARCHING"
+PROGRESS_STATE_PROCESSING = "PROCESSING"
+WEB_SEARCH_INTERIM_RESPONSE = "찾아보고 있어요. 잠시만 기다려주세요."
 
 
 def _camel_to_snake(value: str) -> str:
@@ -2122,11 +2137,14 @@ class GraphNodes:
                 "intent": Intent.INFO_REQUEST.value,
                 "response_text": self._info_request_clarification_text(state, None),
                 "search_attempt_count": 0,
+                "search_queries_tried": [],
                 "search_validation": {
                     "needsContext": True,
                     "needsClarification": True,
                     "reason": "recent context missing for follow-up information question",
                 },
+                "progress_state": PROGRESS_STATE_PROCESSING,
+                "interim_response_text": WEB_SEARCH_INTERIM_RESPONSE,
             }
 
         entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
@@ -2151,25 +2169,49 @@ class GraphNodes:
         )
         if search_time_range:
             base_payload["timeRange"] = search_time_range
+        search_plan = self._build_search_plan(
+            state,
+            entities=entities,
+            base_payload=base_payload,
+        )
         update = {
             **update,
             **self._used_tool_update(state, RuntimeTool.WEB_SEARCH.value),
+            "progress_state": PROGRESS_STATE_SEARCHING,
+            "interim_response_text": WEB_SEARCH_INTERIM_RESPONSE,
+            "search_plan": search_plan,
         }
-        current_query = str(base_payload["query"] or "").strip()
         search_attempt_count = 0
         rewritten_search_query: str | None = None
+        search_queries_tried: list[str] = []
         llm_trace = state.get("llm_trace", [])
         llm_call_count = state.get("llm_call_count", 0)
         last_validation: dict[str, Any] | None = None
+        last_payload = dict(base_payload)
+        last_result: dict[str, Any] = {
+            "success": False,
+            "provider": "tavily",
+            "query": "",
+            "answer": None,
+            "results": [],
+            "error": "NO_QUERY_ATTEMPTED",
+        }
         try:
-            for attempt in range(1, 3):
-                search_attempt_count = attempt
+            candidate_queries = list(search_plan.get("queries") or [])
+            while candidate_queries and search_attempt_count < SEARCH_PLAN_MAX_CANDIDATES:
+                current_query = str(candidate_queries.pop(0) or "").strip()
+                if not current_query or current_query in search_queries_tried:
+                    continue
+                search_attempt_count += 1
                 payload = {**base_payload, "query": current_query}
+                last_payload = payload
+                search_queries_tried.append(current_query)
                 result = self._call_async_with_timeout(
                     self.dependencies.web_search_client.search,
                     self.dependencies.settings.web_search_timeout_seconds,
                     payload,
                 )
+                last_result = result
                 validation, trace_entry, llm_error = self._assess_info_search_result(
                     state,
                     query=current_query,
@@ -2190,6 +2232,7 @@ class GraphNodes:
                         "search_summary": summarize_search_results(result),
                         "search_attempt_count": search_attempt_count,
                         "rewritten_search_query": rewritten_search_query,
+                        "search_queries_tried": search_queries_tried,
                         "search_validation": validation,
                         "llm_trace": llm_trace,
                         "llm_call_count": llm_call_count,
@@ -2204,26 +2247,30 @@ class GraphNodes:
                     original_query=str(base_payload["query"] or "").strip(),
                     current_query=current_query,
                     validation=validation,
-                    attempt=attempt,
+                    attempt=search_attempt_count,
                 )
-                if retry_query is not None:
-                    current_query = retry_query
+                if retry_query is not None and retry_query not in search_queries_tried:
                     rewritten_search_query = retry_query
-                    continue
+                    candidate_queries.append(retry_query)
 
-                return self._info_search_fallback_update(
-                    state,
-                    update=update,
-                    search_results=result,
-                    search_payload=payload,
-                    search_attempt_count=search_attempt_count,
-                    rewritten_search_query=rewritten_search_query,
-                    validation=validation,
-                    llm_trace=llm_trace,
-                    llm_call_count=llm_call_count,
-                )
+            return self._info_search_fallback_update(
+                state,
+                update=update,
+                search_results=last_result,
+                search_payload=last_payload,
+                search_attempt_count=search_attempt_count,
+                rewritten_search_query=rewritten_search_query,
+                search_queries_tried=search_queries_tried,
+                validation=last_validation or {},
+                llm_trace=llm_trace,
+                llm_call_count=llm_call_count,
+            )
         except Exception as exc:
-            result = {"success": False, "query": current_query, "error": str(exc)}
+            result = {
+                "success": False,
+                "query": last_payload.get("query", ""),
+                "error": str(exc),
+            }
             fallback_task_type = (
                 TaskType.INFO_REQUEST.value
                 if state.get("intent") == Intent.INFO_REQUEST.value
@@ -2240,9 +2287,10 @@ class GraphNodes:
                 "task_type": fallback_task_type,
                 "intent": fallback_intent,
                 "search_results": result,
-                "search_payload": {**base_payload, "query": current_query},
+                "search_payload": last_payload,
                 "search_attempt_count": search_attempt_count,
                 "rewritten_search_query": rewritten_search_query,
+                "search_queries_tried": search_queries_tried,
                 "search_validation": last_validation,
                 "llm_trace": llm_trace,
                 "llm_call_count": llm_call_count,
@@ -2325,6 +2373,7 @@ class GraphNodes:
                 if isinstance(state.get("entities"), dict)
                 else None
             ),
+            "searchPlan": state.get("search_plan"),
             "recentContextSummary": state.get("context_summary"),
             "recentContextAvailable": bool(state.get("recent_context")),
             "searchSummary": summarize_search_results(search_results),
@@ -2361,7 +2410,15 @@ class GraphNodes:
         content = self._search_result_corpus(search_results)
         weather_like_query = self._looks_like_weather_query_text(query)
         finance_quote_query = self._looks_like_finance_quote_query(state, query)
+        entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
         anchor_terms = self._info_request_anchor_terms(query)
+        exact_anchor_terms = self._info_request_anchor_terms(
+            " ".join(self._normalize_string_list(entities.get("exact_terms") or entities.get("exactTerms")))
+        )
+        alias_anchor_terms = self._info_request_anchor_terms(
+            " ".join(self._normalize_string_list(entities.get("alias_terms") or entities.get("aliasTerms")))
+        )
+        anchor_terms = self._dedupe_strings(anchor_terms + exact_anchor_terms + alias_anchor_terms)
         matched_anchor_terms = [term for term in anchor_terms if term in content]
 
         if not content:
@@ -2542,7 +2599,7 @@ class GraphNodes:
         validation: dict[str, Any],
         attempt: int,
     ) -> str | None:
-        if attempt >= 2:
+        if attempt >= SEARCH_PLAN_MAX_CANDIDATES:
             return None
         if validation.get("needs_context"):
             return None
@@ -2563,6 +2620,7 @@ class GraphNodes:
         search_payload: dict[str, Any],
         search_attempt_count: int,
         rewritten_search_query: str | None,
+        search_queries_tried: list[str],
         validation: dict[str, Any],
         llm_trace: list[dict[str, Any]],
         llm_call_count: int,
@@ -2587,6 +2645,7 @@ class GraphNodes:
             "search_summary": summarize_search_results(search_results),
             "search_attempt_count": search_attempt_count,
             "rewritten_search_query": rewritten_search_query,
+            "search_queries_tried": search_queries_tried,
             "search_validation": validation,
             "llm_trace": llm_trace,
             "llm_call_count": llm_call_count,
@@ -2645,6 +2704,16 @@ class GraphNodes:
         if query:
             normalized["query"] = query
 
+        normalized["backup_queries"] = self._normalize_query_candidates(
+            normalized.get("backup_queries") or normalized.get("backupQueries"),
+            info_kind=info_kind,
+        )
+        normalized["exact_terms"] = self._normalize_string_list(
+            normalized.get("exact_terms") or normalized.get("exactTerms")
+        )
+        normalized["alias_terms"] = self._normalize_string_list(
+            normalized.get("alias_terms") or normalized.get("aliasTerms")
+        )
         search_topic = self._normalize_search_topic(
             normalized.get("search_topic") or normalized.get("searchTopic")
         )
@@ -2685,6 +2754,27 @@ class GraphNodes:
             text = shortened.strip()
         return text
 
+    def _normalize_query_candidates(self, value: Any, *, info_kind: str) -> list[str]:
+        if not isinstance(value, list):
+            return []
+        candidates: list[str] = []
+        for item in value:
+            normalized = self._normalize_info_request_query(str(item or ""), info_kind=info_kind)
+            if normalized:
+                candidates.append(normalized)
+        return self._dedupe_strings(candidates)
+
+    @staticmethod
+    def _normalize_string_list(value: Any) -> list[str]:
+        if not isinstance(value, list):
+            return []
+        normalized: list[str] = []
+        for item in value:
+            text = re.sub(r"\s+", " ", str(item or "")).strip(" \"'")
+            if text:
+                normalized.append(text)
+        return GraphNodes._dedupe_strings(normalized)
+
     @staticmethod
     def _normalize_search_topic(value: Any) -> str | None:
         topic = str(value or "").strip().lower()
@@ -2698,6 +2788,105 @@ class GraphNodes:
         if time_range in {"day", "week", "month", "year"}:
             return time_range
         return None
+
+    def _build_search_plan(
+        self,
+        state: dict[str, Any],
+        *,
+        entities: dict[str, Any],
+        base_payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        info_kind = str(entities.get("info_kind") or entities.get("infoKind") or "")
+        primary_query = self._normalize_info_request_query(
+            str(base_payload.get("query") or state.get("utterance") or ""),
+            info_kind=info_kind,
+        )
+        backup_queries = self._normalize_query_candidates(
+            entities.get("backup_queries") or entities.get("backupQueries"),
+            info_kind=info_kind,
+        )
+        exact_terms = self._normalize_string_list(
+            entities.get("exact_terms") or entities.get("exactTerms")
+        )
+        alias_terms = self._normalize_string_list(
+            entities.get("alias_terms") or entities.get("aliasTerms")
+        )
+        queries = self._candidate_search_queries(
+            primary_query=primary_query,
+            backup_queries=backup_queries,
+            exact_terms=exact_terms,
+            alias_terms=alias_terms,
+        )
+        return {
+            "primaryQuery": primary_query,
+            "backupQueries": backup_queries,
+            "exactTerms": exact_terms,
+            "aliasTerms": alias_terms,
+            "queries": queries,
+            "topic": base_payload.get("topic"),
+            "timeRange": base_payload.get("timeRange"),
+        }
+
+    def _candidate_search_queries(
+        self,
+        *,
+        primary_query: str,
+        backup_queries: list[str],
+        exact_terms: list[str],
+        alias_terms: list[str],
+    ) -> list[str]:
+        queries: list[str] = []
+        if primary_query:
+            queries.append(primary_query)
+
+        facet_query = primary_query
+        for term in exact_terms + alias_terms:
+            facet_query = re.sub(re.escape(term), " ", facet_query, flags=re.IGNORECASE)
+        facet_query = re.sub(r"\s+", " ", facet_query).strip()
+        facet_tokens = [
+            token
+            for token in facet_query.split()
+            if token.lower() not in SEARCH_QUERY_RECENCY_HINTS
+        ]
+        facet_text = " ".join(facet_tokens).strip()
+
+        for backup_query in backup_queries:
+            queries.append(backup_query)
+
+        for term in exact_terms:
+            exact_query = self._merge_search_term_with_facet(term, facet_text, quoted=True)
+            if exact_query:
+                queries.append(exact_query)
+
+        for term in alias_terms:
+            alias_query = self._merge_search_term_with_facet(term, facet_text, quoted=False)
+            if alias_query:
+                queries.append(alias_query)
+
+        deduped = self._dedupe_strings(queries)
+        return deduped[:SEARCH_PLAN_MAX_CANDIDATES]
+
+    @staticmethod
+    def _merge_search_term_with_facet(term: str, facet_text: str, *, quoted: bool) -> str:
+        base_term = term.strip()
+        if not base_term:
+            return ""
+        rendered_term = f'"{base_term}"' if quoted else base_term
+        if not facet_text:
+            return rendered_term
+        return f"{rendered_term} {facet_text}".strip()
+
+    @staticmethod
+    def _dedupe_strings(values: list[str]) -> list[str]:
+        deduped: list[str] = []
+        seen: set[str] = set()
+        for value in values:
+            key = value.strip().lower()
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            deduped.append(value.strip())
+        return deduped
 
     @staticmethod
     def _finance_quote_search_query(entities: dict[str, Any]) -> str:

@@ -46,11 +46,13 @@ class AgentState(TypedDict, total=False):
     next_action: str
     tool_plan: list[str]
     tool_results: dict[str, Any]
+    search_plan: dict[str, Any] | None
     search_payload: dict[str, Any] | None
     search_results: dict[str, Any] | None
     search_summary: str | None
     search_attempt_count: int
     rewritten_search_query: str | None
+    search_queries_tried: list[str]
     search_validation: dict[str, Any] | None
     observations: list[str]
     reflections: list[dict[str, Any]]
@@ -110,6 +112,8 @@ class AgentState(TypedDict, total=False):
     planning_required: bool
     candidate_next_actions: list[str]
     llm_action_selection_required: bool
+    progress_state: str | None
+    interim_response_text: str | None
     _started_monotonic: float
 
 
@@ -156,11 +160,13 @@ def initial_agent_state(request: AgentPlanRequest) -> AgentState:
         next_action="",
         tool_plan=[],
         tool_results={},
+        search_plan=None,
         search_payload=None,
         search_results=None,
         search_summary=None,
         search_attempt_count=0,
         rewritten_search_query=None,
+        search_queries_tried=[],
         search_validation=None,
         observations=[],
         reflections=[],
@@ -220,6 +226,8 @@ def initial_agent_state(request: AgentPlanRequest) -> AgentState:
         planning_required=False,
         candidate_next_actions=[],
         llm_action_selection_required=False,
+        progress_state=None,
+        interim_response_text=None,
         _started_monotonic=time.perf_counter(),
     )
 

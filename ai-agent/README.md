@@ -452,3 +452,15 @@ python -m pytest tests/test_llm_client_ollama.py -p no:cacheprovider
 - Preserve exact entity names, stock symbols, and uncommon compound terms.
 - Move freshness and news constraints into `topic` and `time_range` when possible.
 - Avoid filler such as `please`, `tell me`, or `explain easily` unless it changes retrieval.
+
+## Search plan and cascade
+
+- `INFO_REQUEST` query creation now supports a search plan:
+  `query`, `backupQueries`, `exactTerms`, `aliasTerms`, `searchTopic`, `searchTimeRange`
+- Web search execution now uses a multi-query cascade instead of a single query retry.
+
+## Optional checkpointer
+
+- Set `AGENT_GRAPH_CHECKPOINTER_ENABLED=true` to enable the in-memory LangGraph checkpointer.
+- This does not change the current synchronous `/agent/plan` contract by itself, but it keeps
+  graph checkpointing available for future async or resume-oriented flows.

@@ -56,6 +56,9 @@ Return only one JSON object:
   "financeMetric": "CURRENT_PRICE | null",
   "searchTopic": "general | news | null",
   "searchTimeRange": "day | week | month | year | null",
+  "backupQueries": [],
+  "exactTerms": [],
+  "aliasTerms": [],
   "requiresWebSearch": true,
   "missingFields": []
 }
@@ -68,6 +71,10 @@ exactly and include the current price intent in query.
 Build query like a search engine query, not like a chat reply.
 Keep query short and single-intent. Prefer entity + attribute keywords over
 full sentences.
+Also return 1 to 3 backupQueries that would be useful if the first query fails.
+Use exactTerms for names that must remain unchanged in retrieval.
+Use aliasTerms for alternate language names, official English names, or
+common alternate spellings of the same entity.
 Remove filler such as "please", "tell me", "explain easily", or repeated
 politeness when it does not change retrieval.
 Do not pack multiple questions into one query. Keep only the core retrieval target.

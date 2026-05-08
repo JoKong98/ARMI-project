@@ -9,6 +9,7 @@ from starlette.datastructures import Headers
 
 from app.api.routes_agent import _internal_response_headers, _verify_internal_token
 from app.config import Settings
+from app.core.checkpointing import build_graph_checkpointer
 from app.main import app
 from app.schemas.api import AgentHealthResponse, AgentPlanResponse
 from tests.test_agent_plan_delivery import AGENT_PLAN_PATH, base_request
@@ -200,6 +201,14 @@ def test_settings_fall_back_to_shared_agent_internal_token(
 
     assert settings.spring_to_agent_token == "shared-agent-token"
     assert settings.agent_to_spring_token == "shared-agent-token"
+
+
+def test_graph_checkpointer_is_built_only_when_enabled() -> None:
+    disabled = Settings(agent_graph_checkpointer_enabled=False)
+    enabled = Settings(agent_graph_checkpointer_enabled=True)
+
+    assert build_graph_checkpointer(disabled) is None
+    assert build_graph_checkpointer(enabled) is not None
 
 
 def test_settings_do_not_fall_back_to_legacy_shared_token(

@@ -189,6 +189,12 @@ class MockLLMClient:
                 "infoKind": info_kind,
                 "financeSymbol": entities.get("finance_symbol") or entities.get("financeSymbol"),
                 "financeMetric": entities.get("finance_metric") or entities.get("financeMetric"),
+                "searchTopic": entities.get("search_topic") or entities.get("searchTopic"),
+                "searchTimeRange": entities.get("search_time_range")
+                or entities.get("searchTimeRange"),
+                "backupQueries": entities.get("backup_queries") or entities.get("backupQueries") or [],
+                "exactTerms": entities.get("exact_terms") or entities.get("exactTerms") or [],
+                "aliasTerms": entities.get("alias_terms") or entities.get("aliasTerms") or [],
                 "requiresWebSearch": info_kind not in {"CURRENT_TIME", "CURRENT_DATE"},
                 "missingFields": [],
             }
