@@ -552,7 +552,20 @@ class _PatientTesseractHomeScreenState
       }
     }
 
-    merged.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    merged.sort((a, b) {
+      final timeCompare = a.createdAt.compareTo(b.createdAt);
+      if (timeCompare == 0) {
+        // 동일 시각이면 USER → AI 순서
+        if (a.isUser != b.isUser) return a.isUser ? -1 : 1;
+        return a.id.compareTo(b.id);
+      }
+      final diffMs = a.createdAt.difference(b.createdAt).inMilliseconds.abs();
+      if (diffMs <= 1000) {
+        // 1초 이내 차이라면 USER → AI 순서로 강제 정렬
+        if (a.isUser != b.isUser) return a.isUser ? -1 : 1;
+      }
+      return timeCompare;
+    });
     _conversationMessages
       ..clear()
       ..addAll(merged);
@@ -946,6 +959,7 @@ class _PatientTesseractHomeScreenState
     required bool isUser,
     required String text,
     String? id,
+    DateTime? createdAt,
   }) {
     final trimmed = text.trim();
     if (trimmed.isEmpty) {
@@ -959,12 +973,13 @@ class _PatientTesseractHomeScreenState
       return;
     }
 
+    final now = createdAt ?? DateTime.now();
     _mergeConversationMessages([
       ArmiConversationMessage(
-        id: id ?? DateTime.now().microsecondsSinceEpoch.toString(),
+        id: id ?? now.microsecondsSinceEpoch.toString(),
         text: trimmed,
         isUser: isUser,
-        createdAt: DateTime.now(),
+        createdAt: now,
       ),
     ]);
 
@@ -989,11 +1004,13 @@ class _PatientTesseractHomeScreenState
 
       debugPrint('[SESSION MESSAGES] fallback userText="$userText" aiText="$aiText" requestId=$requestId');
 
+      final fallbackNow = DateTime.now();
       if (userText.isNotEmpty) {
         _appendConversationMessage(
           isUser: true,
           text: userText,
           id: requestId != null ? 'request_${requestId}_user' : null,
+          createdAt: fallbackNow,
         );
       }
       if (aiText != null && aiText.isNotEmpty && !_isSystemStatusText(aiText)) {
@@ -1001,6 +1018,7 @@ class _PatientTesseractHomeScreenState
           isUser: false,
           text: aiText,
           id: requestId != null ? 'request_${requestId}_ai' : null,
+          createdAt: fallbackNow.add(const Duration(milliseconds: 1)),
         );
       }
     } catch (error) {
