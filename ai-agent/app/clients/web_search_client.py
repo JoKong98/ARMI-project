@@ -7,8 +7,6 @@ from typing import Any, Protocol
 import httpx
 
 TAVILY_SEARCH_URL = "https://api.tavily.com/search"
-BRAVE_WEB_SEARCH_URL = "https://api.search.brave.com/res/v1/web/search"
-GOOGLE_CUSTOM_SEARCH_URL = "https://www.googleapis.com/customsearch/v1"
 
 
 class WebSearchClient(Protocol):
@@ -32,6 +30,22 @@ class MockWebSearchClient:
             "answer": answer,
             "results": [{"title": "Mock Search Result", "snippet": answer}],
             "error": None,
+        }
+
+
+class DisabledWebSearchClient:
+    def __init__(self, reason: str) -> None:
+        self._reason = reason
+
+    async def search(self, payload: dict[str, Any]) -> dict[str, Any]:
+        query = _query_from_payload(payload)
+        return {
+            "success": False,
+            "provider": "disabled",
+            "query": query,
+            "answer": None,
+            "results": [],
+            "error": self._reason,
         }
 
 
@@ -144,145 +158,6 @@ class TavilyWebSearchClient:
             },
         }
 
-
-class BraveWebSearchClient:
-    def __init__(
-        self,
-        *,
-        api_key: str,
-        timeout_seconds: float,
-        max_results: int = 5,
-        country: str = "KR",
-        search_lang: str = "ko",
-        transport: httpx.AsyncBaseTransport | None = None,
-    ) -> None:
-        self._api_key = api_key
-        self._timeout_seconds = timeout_seconds
-        self._max_results = max(1, min(max_results, 20))
-        self._country = country
-        self._search_lang = search_lang
-        self._transport = transport
-
-    async def search(self, payload: dict[str, Any]) -> dict[str, Any]:
-        query = _query_from_payload(payload)
-        if not query:
-            return _empty_query_result("brave")
-
-        params = {
-            "q": query,
-            "count": self._max_results,
-            "country": _clean_text(payload.get("country")) or self._country,
-            "search_lang": _clean_text(payload.get("searchLang")) or self._search_lang,
-        }
-        async with httpx.AsyncClient(
-            timeout=self._timeout_seconds,
-            transport=self._transport,
-        ) as client:
-            response = await client.get(
-                BRAVE_WEB_SEARCH_URL,
-                params=params,
-                headers={
-                    "Accept": "application/json",
-                    "Accept-Encoding": "gzip",
-                    "X-Subscription-Token": self._api_key,
-                },
-            )
-            response.raise_for_status()
-            data = response.json()
-
-        web_data = data.get("web") if isinstance(data.get("web"), dict) else {}
-        results = [
-            _clean_result(
-                {
-                    "title": item.get("title"),
-                    "url": item.get("url"),
-                    "snippet": item.get("description"),
-                    "age": item.get("age"),
-                    "source": "brave",
-                }
-            )
-            for item in _list(web_data.get("results"))
-        ]
-        results = [item for item in results if item["title"] or item["snippet"] or item["url"]]
-        return {
-            "success": bool(results),
-            "provider": "brave",
-            "query": query,
-            "answer": _answer_from_results(results),
-            "results": results,
-            "error": None,
-            "metadata": {"type": data.get("type")},
-        }
-
-
-class GoogleCustomSearchClient:
-    def __init__(
-        self,
-        *,
-        api_key: str,
-        search_engine_id: str,
-        timeout_seconds: float,
-        max_results: int = 5,
-        language_restrict: str | None = None,
-        transport: httpx.AsyncBaseTransport | None = None,
-    ) -> None:
-        self._api_key = api_key
-        self._search_engine_id = search_engine_id
-        self._timeout_seconds = timeout_seconds
-        self._max_results = max(1, min(max_results, 10))
-        self._language_restrict = language_restrict
-        self._transport = transport
-
-    async def search(self, payload: dict[str, Any]) -> dict[str, Any]:
-        query = _query_from_payload(payload)
-        if not query:
-            return _empty_query_result("google")
-
-        params: dict[str, Any] = {
-            "key": self._api_key,
-            "cx": self._search_engine_id,
-            "q": query,
-            "num": self._max_results,
-        }
-        if self._language_restrict:
-            params["lr"] = self._language_restrict
-
-        async with httpx.AsyncClient(
-            timeout=self._timeout_seconds,
-            transport=self._transport,
-        ) as client:
-            response = await client.get(GOOGLE_CUSTOM_SEARCH_URL, params=params)
-            response.raise_for_status()
-            data = response.json()
-
-        results = [
-            _clean_result(
-                {
-                    "title": item.get("title"),
-                    "url": item.get("link"),
-                    "snippet": item.get("snippet"),
-                    "displayLink": item.get("displayLink"),
-                    "source": "google",
-                }
-            )
-            for item in _list(data.get("items"))
-        ]
-        results = [item for item in results if item["title"] or item["snippet"] or item["url"]]
-        return {
-            "success": bool(results),
-            "provider": "google",
-            "query": query,
-            "answer": _answer_from_results(results),
-            "results": results,
-            "error": None,
-            "metadata": {
-                "searchTime": (data.get("searchInformation") or {}).get("searchTime")
-                if isinstance(data.get("searchInformation"), dict)
-                else None,
-            },
-        }
-
-
 class CachingWebSearchClient:
     def __init__(
         self,
@@ -319,6 +194,8 @@ class CachingWebSearchClient:
         metadata = payload.get("metadata") if isinstance(payload.get("metadata"), dict) else {}
         key_parts = [
             _query_from_payload(payload).lower(),
+            _clean_text(payload.get("topic")).lower(),
+            _clean_text(payload.get("timeRange")).lower(),
             str(metadata.get("locale") or ""),
             str(metadata.get("roomId") or ""),
             str(metadata.get("bedId") or ""),
