@@ -192,12 +192,13 @@ src/main/java/com/armi/project
 | `publisher/MissionWebSocketPublisher` | `/topic/missions/{missionId}` 채널 전용 WebSocket event publisher. `MISSION_PROGRESS`, `MISSION_COMPLETED`, `MISSION_FAILED`, `SAFETY_STOP`, `MISSION_CANCELED` 발행 지원 |
 | `publisher/NurseCallWebSocketPublisher` | `/topic/tablets/{tabletId}/nurse-calls/{nurseCallId}` 호출 상세 채널 전용 publisher |
 | `publisher/StaffNurseCallWebSocketPublisher` | `/topic/staff/nurse-calls` 의료진 공통 호출 채널 전용 publisher |
+| `publisher/StaffInquiryWebSocketPublisher` | `/topic/staff/inquiries` 의료진 공통 문의 채널 전용 publisher |
 | `publisher/SimpWebSocketEventPublisher` | 기존 이름 호출 호환용 subclass. Spring bean으로 등록하지 않음 |
 
 주의:
 
 - `StaffNurseCallWebSocketPublisher`는 구현되어 있으며 `WebSocketEventPublisher`에 위임을 통해 발행한다.
-- `StaffInquiryWebSocketPublisher`는 아직 존재하지 않는다.
+- `StaffInquiryWebSocketPublisher`도 구현되어 있으며 `WebSocketEventPublisher`에 위임을 통해 발행한다.
 - 도메인 흐름(Facade)에서 `RealtimePublisher`를 통해 이벤트를 발행하면 `WebSocketRealtimePublisher`가 적절한 전용 publisher로 분배한다.
 - 내부 WebSocket 구조는 `WebSocketEvent(eventId, eventType, occurredAt, payload)` envelope를 유지한다.
 - 외부 WebSocket 응답은 `type` 최상위 필드 기반 flat payload로 발행한다.
@@ -910,10 +911,9 @@ StaffPatientInquiryController
 - Control PC stream event 수신 flow에서 MissionState Redis 갱신 연결
 - Control PC stream event 수신 flow에서 mission WebSocket publisher 호출 연결
 - StreamTaskEvents 기반 최종 결과/하드웨어 오류/진행 이벤트 RobotActionLog 저장
-- staff nurse-call/inquiry 전용 publisher 클래스 또는 staff topic 도메인 발행 연결
 - Staff 로그 API flow
 
-아래 이전 gap 메모 중 환자 요청 WebSocket 발행, `responseText` ChatMessage 저장, nurse call runtime/WebSocket 발행, patient inquiry tablet WebSocket 발행은 현재 구현 완료 상태다.
+아래 이전 gap 메모 중 환자 요청 WebSocket 발행, `responseText` ChatMessage 저장, nurse call runtime/WebSocket 발행, patient inquiry tablet WebSocket 발행, staff inquiry WebSocket 발행은 현재 구현 완료 상태다.
 
 아직 없는 구조:
 

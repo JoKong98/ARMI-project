@@ -10,6 +10,8 @@ import com.armi.project.agent.dto.response.AgentPlanResponse.StaffPayload;
 import com.armi.project.agent.exception.AgentClientException;
 import com.armi.project.agent.exception.AgentClientFailureType;
 import com.armi.project.common.websocket.enums.WebSocketEventType;
+import com.armi.project.domain.bedstation.dto.response.BedStationHomeContext;
+import com.armi.project.domain.bedstation.service.BedStationService;
 import com.armi.project.domain.patientinquiry.entity.InquiryCategory;
 import com.armi.project.domain.patientinquiry.entity.PatientInquiry;
 import com.armi.project.domain.patientinquiry.service.PatientInquiryService;
@@ -26,6 +28,7 @@ public class StaffMessageActionExecutor implements AgentPlanActionExecutor {
 
 	private final PatientInquiryService patientInquiryService;
 	private final SessionService sessionService;
+	private final BedStationService bedStationService;
 	private final RealtimePublisher realtimePublisher;
 
 	@Override
@@ -54,13 +57,25 @@ public class StaffMessageActionExecutor implements AgentPlanActionExecutor {
 			toCategory(payload.messageType())
 		);
 		Session session = sessionService.getSession(payload.sessionId());
-		realtimePublisher.publishInquiryEvent(new InquiryEvent(
-			WebSocketEventType.INQUIRY_SAVED.name(),
+		BedStationHomeContext bedContext = bedStationService.getHomeContextByTabletId(session.getTabletId());
+		
+		InquiryEvent inquiryEvent = new InquiryEvent(
+			WebSocketEventType.INQUIRY_CREATED.name(),
 			session.getTabletId(),
 			patientInquiry.getPatientInquiryId(),
+			patientInquiry.getPatientId(),
+			bedContext.bedStationId(),
+			bedContext.roomCode(),
+			patientInquiry.getContent(),
+			patientInquiry.getCategory(),
 			patientInquiry.getInquiryStatus(),
-			"문의가 저장되었습니다."
-		));
+			patientInquiry.getResolvedBy(),
+			patientInquiry.getResolvedAt(),
+			patientInquiry.getCreatedAt(),
+			null, // updatedAt is not available initially or maybe same as createdAt
+			"문의가 생성되었습니다."
+		);
+		realtimePublisher.publishInquiryEvent(inquiryEvent);
 
 		return AgentPlanActionExecutionResult.success(
 			action.actionId(),

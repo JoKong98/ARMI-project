@@ -42,6 +42,7 @@ import com.armi.project.domain.mission.entity.TaskType;
 import com.armi.project.domain.nursecall.entity.NurseCall;
 import com.armi.project.domain.nursecall.entity.NurseCallPriority;
 import com.armi.project.domain.nursecall.service.NurseCallService;
+import com.armi.project.domain.bedstation.service.BedStationService;
 import com.armi.project.domain.patientinquiry.entity.InquiryCategory;
 import com.armi.project.domain.patientinquiry.entity.PatientInquiry;
 import com.armi.project.domain.patientinquiry.service.PatientInquiryService;
@@ -72,10 +73,13 @@ class AgentPlanActionLinkedExecutorTest {
 			InquiryCategory.PATIENT_QUESTION
 		)).thenReturn(createPatientInquiry());
 		when(sessionService.getSession(3001L)).thenReturn(createSession());
+		
+		BedStationService bedStationService = mock(BedStationService.class);
+		when(bedStationService.getHomeContextByTabletId("TAB-05")).thenReturn(new com.armi.project.domain.bedstation.dto.response.BedStationHomeContext(10L, "R101", "1", 101L, "ROBOT-01"));
 
 		AgentPlanActionRouter router = new AgentPlanActionRouter(List.of(
 			new RobotControlActionExecutor(robotControlDispatchService),
-			new StaffMessageActionExecutor(patientInquiryService, sessionService, realtimePublisher),
+			new StaffMessageActionExecutor(patientInquiryService, sessionService, bedStationService, realtimePublisher),
 			new NurseCallActionExecutor(nurseCallService)
 		));
 
