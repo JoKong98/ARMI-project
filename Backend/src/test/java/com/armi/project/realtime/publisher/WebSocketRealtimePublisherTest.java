@@ -50,6 +50,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.armi.project.common.websocket.dto.payload.NurseCallCreatedEventPayload;
 import com.armi.project.common.websocket.dto.payload.NurseCallStatusChangedEventPayload;
 import com.armi.project.common.websocket.publisher.StaffNurseCallWebSocketPublisher;
+import com.armi.project.common.websocket.publisher.StaffInquiryWebSocketPublisher;
+import com.armi.project.domain.patientinquiry.entity.InquiryCategory;
 
 @ExtendWith(MockitoExtension.class)
 class WebSocketRealtimePublisherTest {
@@ -71,6 +73,9 @@ class WebSocketRealtimePublisherTest {
 
 	@Mock
 	private StaffNurseCallWebSocketPublisher staffNurseCallWebSocketPublisher;
+
+	@Mock
+	private StaffInquiryWebSocketPublisher staffInquiryWebSocketPublisher;
 
 	@Mock
 	private WebSocketEventPublisher webSocketEventPublisher;
@@ -307,7 +312,16 @@ class WebSocketRealtimePublisherTest {
 			WebSocketEventType.INQUIRY_SAVED.name(),
 			TABLET_ID,
 			3001L,
+			101L,
+			10L,
+			"R101",
+			"문의 내용",
+			InquiryCategory.OTHER,
 			InquiryStatus.PENDING,
+			null,
+			null,
+			OffsetDateTime.now(),
+			null,
 			"문의가 저장되었습니다."
 		);
 
@@ -416,6 +430,7 @@ class WebSocketRealtimePublisherTest {
 			new TabletWebSocketPublisher(eventPublisher),
 			new NurseCallWebSocketPublisher(eventPublisher),
 			new StaffNurseCallWebSocketPublisher(eventPublisher),
+			new StaffInquiryWebSocketPublisher(eventPublisher),
 			eventPublisher
 		);
 		TabletEvent event = new TabletEvent(

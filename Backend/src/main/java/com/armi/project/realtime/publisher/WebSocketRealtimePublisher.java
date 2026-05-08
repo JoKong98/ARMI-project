@@ -7,6 +7,9 @@ import org.springframework.stereotype.Component;
 import com.armi.project.common.websocket.dto.payload.NurseCallCreatedEventPayload;
 import com.armi.project.common.websocket.dto.payload.NurseCallStatusChangedEventPayload;
 import com.armi.project.common.websocket.publisher.StaffNurseCallWebSocketPublisher;
+import com.armi.project.common.websocket.publisher.StaffInquiryWebSocketPublisher;
+import com.armi.project.common.websocket.dto.payload.InquiryCreatedEventPayload;
+import com.armi.project.common.websocket.dto.payload.InquiryStatusChangedEventPayload;
 import com.armi.project.common.websocket.dto.payload.MissionCanceledEventPayload;
 import com.armi.project.common.websocket.dto.payload.ConfirmationRequiredEventPayload;
 import com.armi.project.common.websocket.dto.payload.MissionCreatedEventPayload;
@@ -39,6 +42,7 @@ public class WebSocketRealtimePublisher implements RealtimePublisher {
 	private final TabletWebSocketPublisher tabletWebSocketPublisher;
 	private final NurseCallWebSocketPublisher nurseCallWebSocketPublisher;
 	private final StaffNurseCallWebSocketPublisher staffNurseCallWebSocketPublisher;
+	private final StaffInquiryWebSocketPublisher staffInquiryWebSocketPublisher;
 	private final WebSocketEventPublisher webSocketEventPublisher;
 
 	@Override
@@ -261,13 +265,49 @@ public class WebSocketRealtimePublisher implements RealtimePublisher {
 	@Override
 	public void publishInquiryEvent(InquiryEvent event) {
 		WebSocketEventType type = event == null ? null : resolveEventType(event.eventType());
-		if (type != WebSocketEventType.INQUIRY_SAVED || event.tabletId() == null) {
+		if (type == null || event.tabletId() == null) {
 			return;
 		}
-		tabletWebSocketPublisher.inquirySaved(
-			event.tabletId(),
-			new PatientInquiryEventPayload(event.patientInquiryId(), event.inquiryStatus(), event.message())
-		);
+
+		if (type == WebSocketEventType.INQUIRY_CREATED || type == WebSocketEventType.INQUIRY_SAVED) {
+			tabletWebSocketPublisher.inquirySaved(
+				event.tabletId(),
+				new PatientInquiryEventPayload(event.patientInquiryId(), event.inquiryStatus(), event.message())
+			);
+			
+			staffInquiryWebSocketPublisher.inquiryCreated(new InquiryCreatedEventPayload(
+				event.patientInquiryId(),
+				event.patientId(),
+				event.bedStationId(),
+				event.roomCode(),
+				event.content(),
+				event.category(),
+				event.inquiryStatus(),
+				event.createdAt()
+			));
+			return;
+		}
+
+		if (type == WebSocketEventType.INQUIRY_STATUS_CHANGED) {
+			tabletWebSocketPublisher.inquiryStatusChanged(
+				event.tabletId(),
+				new PatientInquiryEventPayload(event.patientInquiryId(), event.inquiryStatus(), event.message())
+			);
+			
+			staffInquiryWebSocketPublisher.inquiryStatusChanged(new InquiryStatusChangedEventPayload(
+				event.patientInquiryId(),
+				event.patientId(),
+				event.bedStationId(),
+				event.roomCode(),
+				event.content(),
+				event.category(),
+				event.inquiryStatus(),
+				event.resolvedBy(),
+				event.resolvedAt(),
+				event.updatedAt()
+			));
+			return;
+		}
 	}
 
 	private WebSocketEventType resolveEventType(String eventType) {
