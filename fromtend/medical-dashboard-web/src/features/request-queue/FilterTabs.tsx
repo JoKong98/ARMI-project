@@ -1,8 +1,14 @@
-import type { FilterType, RequestItem } from '../../types/request';
+import type { FilterType } from '../../types/request';
 
 interface Props {
   active: FilterType;
-  requests: RequestItem[];
+  counts: {
+    all: number;
+    emergency: number;
+    pending: number;
+    inProgress: number;
+    resolved: number;
+  };
   onChange: (f: FilterType) => void;
 }
 
@@ -19,20 +25,20 @@ const TABS: Tab[] = [
   { key: 'RESOLVED',    label: '완료' },
 ];
 
-function countFor(key: FilterType, requests: RequestItem[]): number {
-  if (key === 'all')         return requests.length;
-  if (key === 'EMERGENCY')   return requests.filter(r => r.priority === 'EMERGENCY').length;
-  if (key === 'PENDING')     return requests.filter(r => r.status === 'PENDING').length;
-  if (key === 'IN_PROGRESS') return requests.filter(r => r.status === 'IN_PROGRESS').length;
-  if (key === 'RESOLVED')    return requests.filter(r => r.status === 'RESOLVED').length;
+function countFor(key: FilterType, counts: Props['counts']): number {
+  if (key === 'all') return counts.all;
+  if (key === 'EMERGENCY') return counts.emergency;
+  if (key === 'PENDING') return counts.pending;
+  if (key === 'IN_PROGRESS') return counts.inProgress;
+  if (key === 'RESOLVED') return counts.resolved;
   return 0;
 }
 
-export default function FilterTabs({ active, requests, onChange }: Props) {
+export default function FilterTabs({ active, counts, onChange }: Props) {
   return (
     <div className="flex items-center gap-1 px-4 pt-4 pb-2 flex-wrap">
       {TABS.map(({ key, label }) => {
-        const count = countFor(key, requests);
+        const count = countFor(key, counts);
         const isActive = active === key;
         return (
           <button
