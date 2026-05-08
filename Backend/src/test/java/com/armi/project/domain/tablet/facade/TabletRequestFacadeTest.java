@@ -6,8 +6,9 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.util.ReflectionTestUtils.setField;
@@ -40,11 +41,11 @@ import com.armi.project.common.runtime.model.UpdateMissionRuntimeStateCommand;
 import com.armi.project.common.runtime.model.UpdateTabletRuntimeStateCommand;
 import com.armi.project.common.runtime.store.MissionRuntimeStateStore;
 import com.armi.project.common.runtime.store.TabletRuntimeStateStore;
-import com.armi.project.controlpc.service.RobotControlDispatchService;
-import com.armi.project.controlpc.dto.EmergencyStopDispatchCommand;
-import com.armi.project.controlpc.dto.RobotControlDispatchResult;
 import com.armi.project.common.security.jwt.JwtAuthenticationPrincipal;
 import com.armi.project.common.security.jwt.TokenType;
+import com.armi.project.controlpc.dto.EmergencyStopDispatchCommand;
+import com.armi.project.controlpc.dto.RobotControlDispatchResult;
+import com.armi.project.controlpc.service.RobotControlDispatchService;
 import com.armi.project.domain.bedstation.dto.response.BedStationHomeContext;
 import com.armi.project.domain.bedstation.service.BedStationService;
 import com.armi.project.domain.chatmessage.entity.ChatMessage;
@@ -136,13 +137,21 @@ class TabletRequestFacadeTest {
 		stubAiResponse(chatMessage, agentPlanResponse.data());
 		when(agentPlanActionService.execute(
 			eq(agentPlanResponse.data()),
-			org.mockito.ArgumentMatchers.any(AgentPlanActionExecutionContext.class)
-		)).thenReturn(List.of(AgentPlanActionExecutionResult.success(
-			"ACT-001",
-			ActionType.SAVE_REQUEST_MISSION,
-			"5001",
-			"saved"
-		)));
+			any(AgentPlanActionExecutionContext.class)
+		)).thenReturn(List.of(
+			AgentPlanActionExecutionResult.success(
+				"ACT-001",
+				ActionType.SAVE_REQUEST_MISSION,
+				"5001",
+				"saved"
+			),
+			AgentPlanActionExecutionResult.success(
+				"ACT-002",
+				ActionType.TRIGGER_NURSE_CALL,
+				"9001",
+				"nurse call triggered"
+			)
+		));
 
 		PatientRequestCreateResponse response = facade.createRequest(
 			"TAB-05",
@@ -171,8 +180,8 @@ class TabletRequestFacadeTest {
 		assertThat(payload.metadata().deviceId()).isEqualTo("ROBOT-01");
 		assertThat(payload.metadata().requestedAt()).isNotNull();
 		verify(agentPlanActionService).execute(
-			org.mockito.ArgumentMatchers.any(),
-			org.mockito.ArgumentMatchers.any(AgentPlanActionExecutionContext.class)
+			any(),
+			any(AgentPlanActionExecutionContext.class)
 		);
 		InOrder realtimeOrder = inOrder(realtimePublisher);
 		realtimeOrder.verify(realtimePublisher).publishTabletRequestReceived("TAB-05", 7001L, 3001L, "RECEIVED");
@@ -186,7 +195,7 @@ class TabletRequestFacadeTest {
 			eq("bring juice"),
 			isNull(),
 			isNull(),
-			org.mockito.ArgumentMatchers.any()
+			any()
 		);
 		realtimeOrder.verify(realtimePublisher).publishTabletAiResponse("TAB-05", 7001L, 3001L, "I will bring water.");
 		realtimeOrder.verify(realtimePublisher)
@@ -199,7 +208,7 @@ class TabletRequestFacadeTest {
 			eq("I will bring water."),
 			eq(Intent.DELIVER_OBJECT.name()),
 			isNull(),
-			org.mockito.ArgumentMatchers.any()
+			any()
 		);
 		realtimeOrder.verify(realtimePublisher).publishTabletMissionCreated(
 			"TAB-05",
@@ -210,20 +219,32 @@ class TabletRequestFacadeTest {
 			Intent.DELIVER_OBJECT.name(),
 			com.armi.project.domain.mission.entity.MissionStatus.READY
 		);
+
 		ArgumentCaptor<UpdateTabletRuntimeStateCommand> tabletRuntimeCaptor =
 			ArgumentCaptor.forClass(UpdateTabletRuntimeStateCommand.class);
-		verify(tabletRuntimeStateStore, org.mockito.Mockito.times(2)).update(tabletRuntimeCaptor.capture());
-		assertThat(tabletRuntimeCaptor.getAllValues())
-			.anySatisfy(command -> {
-				assertThat(command.tabletId()).isEqualTo("TAB-05");
-				assertThat(command.sessionId()).isEqualTo(3001L);
-				assertThat(command.hasActiveSession()).isTrue();
-			})
-			.anySatisfy(command -> {
-				assertThat(command.tabletId()).isEqualTo("TAB-05");
-				assertThat(command.missionId()).isEqualTo(5001L);
-				assertThat(command.hasActiveMission()).isTrue();
-			});
+		verify(tabletRuntimeStateStore, times(2)).update(tabletRuntimeCaptor.capture());
+
+		List<UpdateTabletRuntimeStateCommand> tabletRuntimeUpdates = tabletRuntimeCaptor.getAllValues();
+		assertThat(tabletRuntimeUpdates).hasSize(2);
+
+		UpdateTabletRuntimeStateCommand initialRuntimeUpdate = tabletRuntimeUpdates.get(0);
+		assertThat(initialRuntimeUpdate.tabletId()).isEqualTo("TAB-05");
+		assertThat(initialRuntimeUpdate.sessionId()).isEqualTo(3001L);
+		assertThat(initialRuntimeUpdate.hasActiveSession()).isTrue();
+		assertThat(initialRuntimeUpdate.missionId()).isNull();
+		assertThat(initialRuntimeUpdate.hasActiveMission()).isFalse();
+		assertThat(initialRuntimeUpdate.nurseCallId()).isNull();
+		assertThat(initialRuntimeUpdate.hasActiveNurseCall()).isFalse();
+
+		UpdateTabletRuntimeStateCommand finalRuntimeUpdate = tabletRuntimeUpdates.get(1);
+		assertThat(finalRuntimeUpdate.tabletId()).isEqualTo("TAB-05");
+		assertThat(finalRuntimeUpdate.sessionId()).isEqualTo(3001L);
+		assertThat(finalRuntimeUpdate.hasActiveSession()).isTrue();
+		assertThat(finalRuntimeUpdate.missionId()).isEqualTo(5001L);
+		assertThat(finalRuntimeUpdate.hasActiveMission()).isTrue();
+		assertThat(finalRuntimeUpdate.nurseCallId()).isEqualTo(9001L);
+		assertThat(finalRuntimeUpdate.hasActiveNurseCall()).isTrue();
+
 		ArgumentCaptor<UpdateMissionRuntimeStateCommand> missionRuntimeCaptor =
 			ArgumentCaptor.forClass(UpdateMissionRuntimeStateCommand.class);
 		verify(missionRuntimeStateStore).update(missionRuntimeCaptor.capture());
@@ -259,7 +280,7 @@ class TabletRequestFacadeTest {
 		stubAiResponse(chatMessage, agentPlanResponse.data());
 		when(agentPlanActionService.execute(
 			eq(agentPlanResponse.data()),
-			org.mockito.ArgumentMatchers.any(AgentPlanActionExecutionContext.class)
+			any(AgentPlanActionExecutionContext.class)
 		)).thenReturn(List.of());
 
 		facade.createRequest("TAB-05", request, createPrincipal("TAB-05"));
@@ -276,7 +297,7 @@ class TabletRequestFacadeTest {
 			eq("물 좀 가져다줘"),
 			isNull(),
 			isNull(),
-			org.mockito.ArgumentMatchers.any()
+			any()
 		);
 		realtimeOrder.verify(realtimePublisher).publishTabletAiResponse("TAB-05", 7001L, 3001L, "어떤 음료를 원하시나요?");
 		realtimeOrder.verify(realtimePublisher)
@@ -289,7 +310,7 @@ class TabletRequestFacadeTest {
 			eq("어떤 음료를 원하시나요?"),
 			eq(Intent.DELIVER_OBJECT.name()),
 			isNull(),
-			org.mockito.ArgumentMatchers.any()
+			any()
 		);
 		realtimeOrder.verify(realtimePublisher).publishTabletConfirmationRequired(
 			"TAB-05",
@@ -307,7 +328,7 @@ class TabletRequestFacadeTest {
 			eq(Intent.DELIVER_OBJECT.name()),
 			isNull(),
 			eq(true),
-			org.mockito.ArgumentMatchers.any()
+			any()
 		);
 		verify(realtimePublisher, never()).publishTabletMissionCreated(any(), any(), any(), any(), any(), any(), any());
 	}
@@ -332,7 +353,7 @@ class TabletRequestFacadeTest {
 		stubAiResponse(chatMessage, agentPlanResponse.data());
 		when(agentPlanActionService.execute(
 			eq(agentPlanResponse.data()),
-			org.mockito.ArgumentMatchers.any(AgentPlanActionExecutionContext.class)
+			any(AgentPlanActionExecutionContext.class)
 		)).thenReturn(List.of(
 			AgentPlanActionExecutionResult.failure(
 				"ACT-001",
@@ -387,7 +408,7 @@ class TabletRequestFacadeTest {
 		stubAiResponse(chatMessage, agentPlanResponse.data());
 		when(agentPlanActionService.execute(
 			eq(agentPlanResponse.data()),
-			org.mockito.ArgumentMatchers.any(AgentPlanActionExecutionContext.class)
+			any(AgentPlanActionExecutionContext.class)
 		)).thenReturn(List.of());
 
 		PatientRequestCreateResponse response = facade.createRequest(
@@ -424,7 +445,7 @@ class TabletRequestFacadeTest {
 		stubAiResponse(chatMessage, agentPlanResponse.data());
 		when(agentPlanActionService.execute(
 			eq(agentPlanResponse.data()),
-			org.mockito.ArgumentMatchers.any(AgentPlanActionExecutionContext.class)
+			any(AgentPlanActionExecutionContext.class)
 		)).thenReturn(List.of());
 
 		PatientRequestCreateResponse response = facade.createRequest(
@@ -492,7 +513,7 @@ class TabletRequestFacadeTest {
 		stubFailRequest(newRequest);
 		when(agentPlanActionService.execute(
 			eq(agentPlanResponse.data()),
-			org.mockito.ArgumentMatchers.any(AgentPlanActionExecutionContext.class)
+			any(AgentPlanActionExecutionContext.class)
 		)).thenThrow(exception);
 
 		assertThatThrownBy(() -> facade.createRequest("TAB-05", request, createPrincipal("TAB-05")))
@@ -502,7 +523,7 @@ class TabletRequestFacadeTest {
 		verify(requestService).failRequest(newRequest);
 		verify(agentPlanActionService).execute(
 			eq(agentPlanResponse.data()),
-			org.mockito.ArgumentMatchers.any(AgentPlanActionExecutionContext.class)
+			any(AgentPlanActionExecutionContext.class)
 		);
 	}
 
