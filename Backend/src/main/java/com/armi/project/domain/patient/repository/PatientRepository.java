@@ -26,7 +26,7 @@ public interface PatientRepository extends JpaRepository<Patient, Long> {
 		FROM Patient p
 		LEFT JOIN BedStation b ON b.patientId = p.patientId
 		WHERE p.patientStatus = :status
-			AND (:name IS NULL OR LOWER(p.name) LIKE LOWER(CONCAT('%', :name, '%')))
+			AND (:name IS NULL OR LOWER(p.name) LIKE LOWER(CONCAT('%', COALESCE(:name, ''), '%')))
 		ORDER BY b.roomCode ASC, b.bedNumber ASC, p.patientId ASC
 		""")
 	List<PatientListItemContext> findPatientList(
