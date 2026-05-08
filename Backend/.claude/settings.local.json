@@ -37,7 +37,8 @@
       "Bash(./gradlew clean *)",
       "Bash(npm install *)",
       "Bash(JAVA_HOME=\"/c/Program Files/Microsoft/jdk-21.0.5.11-hotspot\" ./gradlew test --tests \"com.armi.project.controlpc.*\" --no-daemon)",
-      "Bash(JAVA_HOME=\"C:\\\\\\\\Users\\\\\\\\SSAFY\\\\\\\\.jdks\\\\\\\\temurin-21.0.10\" ./gradlew compileJava -Dorg.gradle.java.home=\"C:\\\\\\\\Users\\\\\\\\SSAFY\\\\\\\\.jdks\\\\\\\\temurin-21.0.10\")"
+      "Bash(JAVA_HOME=\"C:\\\\\\\\Users\\\\\\\\SSAFY\\\\\\\\.jdks\\\\\\\\temurin-21.0.10\" ./gradlew compileJava -Dorg.gradle.java.home=\"C:\\\\\\\\Users\\\\\\\\SSAFY\\\\\\\\.jdks\\\\\\\\temurin-21.0.10\")",
+      "Bash(git status *)"
     ]
   }
 }

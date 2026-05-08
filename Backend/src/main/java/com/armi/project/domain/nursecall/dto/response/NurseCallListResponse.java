@@ -21,6 +21,8 @@ public record NurseCallListResponse(
 		Long missionId,
 		Long patientId,
 		String patientName,
+		Integer patientAge,
+		String patientSex,
 		Long bedStationId,
 		String roomCode,
 		String bedNumber,

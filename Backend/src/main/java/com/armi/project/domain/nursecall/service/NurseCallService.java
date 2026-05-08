@@ -2,8 +2,6 @@ package com.armi.project.domain.nursecall.service;
 
 import java.util.List;
 
-import org.springframework.data.domain.Pageable;
-
 import com.armi.project.domain.nursecall.dto.response.NurseCallListItemContext;
 import com.armi.project.domain.nursecall.entity.NurseCall;
 import com.armi.project.domain.nursecall.entity.NurseCallPriority;
@@ -44,13 +42,13 @@ public interface NurseCallService {
 	 *
 	 * @param status 호출 상태 필터
 	 * @param priority 호출 우선순위 필터
-	 * @param pageable 페이지 정보
+	 * @param patientId 환자 ID 필터
 	 * @return 간호사 호출 목록
 	 */
 	List<NurseCallListItemContext> getNurseCallList(
 		NurseCallStatus status,
 		NurseCallPriority priority,
-		Pageable pageable
+		Long patientId
 	);
 
 	/**
