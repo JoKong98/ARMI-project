@@ -538,8 +538,8 @@ domain / facade / service
 | `NURSE_CALL_CREATED` | `/topic/tablets/{tabletId}`, `/topic/staff/nurse-calls` | O | O | O | `NurseCallFacade -> RealtimePublisher -> WebSocketRealtimePublisher` 경유. 의료진 채널에는 병상 정보 포함. |
 | `NURSE_CALL_STATUS_CHANGED` | `/topic/tablets/{tabletId}`, `/topic/staff/nurse-calls` | O | O | O | `StaffNurseCallFacade -> RealtimePublisher -> WebSocketRealtimePublisher` 경유. 의료진 채널에는 처리자 정보 포함. |
 | `INQUIRY_SAVED` | `/topic/tablets/{tabletId}` | O | O | O | `StaffMessageActionExecutor -> RealtimePublisher -> WebSocketRealtimePublisher` 경유 |
-| `INQUIRY_CREATED` | `/topic/staff/inquiries` | O | O | 미연결 | 의료진에게 신규 문의 생성 알림 |
-| `INQUIRY_STATUS_CHANGED` | `/topic/staff/inquiries` | O | O | 미연결 | 의료진 문의 상태 변경 |
+| `INQUIRY_CREATED` | `/topic/staff/inquiries` | O | O | O | 의료진 신규 문의 알림 |
+| `INQUIRY_STATUS_CHANGED` | `/topic/staff/inquiries` | O | O | O | 의료진 문의 상태 변경 |
 | `ERROR` | `/topic/tablets/{tabletId}` | O | O | O | Agent 호출 실패 시 request fail 처리와 함께 발행 |
 
 `MISSION_CANCELED`과 `SAFETY_STOP`은 의미를 분리한다.
