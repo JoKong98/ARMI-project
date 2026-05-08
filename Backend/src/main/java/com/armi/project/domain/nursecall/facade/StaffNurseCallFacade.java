@@ -91,17 +91,20 @@ public class StaffNurseCallFacade {
 			updateNurseCallRuntimeState(nurseCall, session.getBedStationId());
 			updateTabletRuntimeState(session, mission.getMissionId(), nurseCall);
 			realtimePublisher.publishNurseCallEvent(new NurseCallEvent(
-				"NURSE_CALL_STATUS_CHANGED",
+				WebSocketEventType.NURSE_CALL_STATUS_CHANGED.name(),
 				session.getTabletId(),
 				nurseCall.getNurseCallId(),
 				nurseCall.getMissionId(),
 				mission.getRequestId(),
 				mission.getSessionId(),
 				nurseCall.getPatientId(),
+				session.getBedStationId(),
+				null,
 				nurseCall.getNurseCallStatus(),
 				nurseCall.getPriority(),
 				nurseCall.getCreatedAt(),
 				nurseCall.getResolvedAt(),
+				nurseCall.getResolvedBy(),
 				nurseCall.isCancelable(),
 				"간호사 호출 상태가 변경되었습니다."
 			));

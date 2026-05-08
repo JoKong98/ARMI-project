@@ -95,10 +95,13 @@ public class NurseCallFacade {
 			mission.getRequestId(),
 			session.getSessionId(),
 			context.patientId(),
+			context.bedStationId(),
+			context.roomCode(),
 			nurseCall.getNurseCallStatus(),
 			nurseCall.getPriority(),
 			nurseCall.getCreatedAt(),
 			nurseCall.getResolvedAt(),
+			null,
 			nurseCall.isCancelable(),
 			"간호사 호출이 생성되었습니다."
 		));

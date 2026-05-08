@@ -117,8 +117,15 @@ Domain Status
 | `MISSION_CANCELED` | `type`, `missionId`, `requestId`, `sessionId`, `tabletId`, `missionStatus`, `cancelReason`, `message` |
 | `NURSE_CALL_CREATED` | `type`, `nurseCallId`, `missionId`, `requestId`, `sessionId`, `patientId`, `nurseCallStatus`, `priority`, `createdAt`, `cancelEnabled`, `message` |
 | `NURSE_CALL_STATUS_CHANGED` | `type`, `nurseCallId`, `missionId`, `requestId`, `sessionId`, `patientId`, `nurseCallStatus`, `priority`, `createdAt`, `resolvedAt`, `cancelEnabled`, `message` |
-| `INQUIRY_SAVED` | `type`, `patientInquiryId`, `inquiryStatus`, `message` |
-| `ERROR` | `type`, `code`, `message` |
+
+### Medical Staff Channel Payloads
+
+의료진 공통 채널(`/topic/staff/nurse-calls`) 주요 flat payload 기준:
+
+| Event Type | 주요 필드 | 비고 |
+| --- | --- | --- |
+| `NURSE_CALL_CREATED` | `type`, `nurseCallId`, `patientId`, `bedStationId`, `roomCode`, `priority` | 의료진 전체에 새 호출 알림 |
+| `NURSE_CALL_STATUS_CHANGED` | `type`, `nurseCallId`, `nurseCallStatus`, `resolvedBy`, `resolvedAt` | 호출 처리 상태(진행/완료/취소) 전파 |
 
 ### Session Channel Payloads
 

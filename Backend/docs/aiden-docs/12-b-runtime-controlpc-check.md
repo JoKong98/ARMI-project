@@ -192,14 +192,19 @@ src/main/java/com/armi/project/realtime/publisher/RealtimePublisher.java
 implementation("org.springframework.boot:spring-boot-starter-websocket")
 ```
 
-아직 없음:
+이미 구현됨:
 
 ```text
 RealtimePublisher 구현체
 WebSocketRealtimePublisher adapter
 StaffNurseCallWebSocketPublisher
-StaffInquiryWebSocketPublisher
 도메인 흐름과 WebSocket publisher 연결
+```
+
+아직 없음:
+
+```text
+StaffInquiryWebSocketPublisher
 ```
 
 판단:
