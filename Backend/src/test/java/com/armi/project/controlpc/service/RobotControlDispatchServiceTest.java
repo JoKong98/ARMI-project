@@ -388,7 +388,7 @@ class RobotControlDispatchServiceTest {
 		stubRobotRuntime(RobotRuntimeStatus.IDLE);
 		when(missionService.getMission(5008L)).thenReturn(mission);
 		when(controlPcClientProvider.getIfAvailable()).thenReturn(controlPcClient);
-		when(controlPcClient.health()).thenReturn(new ControlHealthResult(false, "not ready"));
+		when(controlPcClient.health(org.mockito.ArgumentMatchers.anyString())).thenReturn(new ControlHealthResult(false, "not ready"));
 		when(missionService.failMission(eq(mission), any(String.class))).thenReturn(mission);
 
 		RobotControlDispatchResult result = service.dispatchRobotTask(deliverCommand(5008L));
@@ -407,7 +407,7 @@ class RobotControlDispatchServiceTest {
 		stubRobotRuntime(robotRuntimeStatus);
 		when(missionService.getMission(5010L)).thenReturn(mission);
 		when(controlPcClientProvider.getIfAvailable()).thenReturn(controlPcClient);
-		when(controlPcClient.health()).thenReturn(new ControlHealthResult(false, "not ready"));
+		when(controlPcClient.health(org.mockito.ArgumentMatchers.anyString())).thenReturn(new ControlHealthResult(false, "not ready"));
 		when(missionService.failMission(eq(mission), any(String.class))).thenReturn(mission);
 
 		RobotControlDispatchResult result = service.dispatchRobotTask(new RobotTaskDispatchCommand(
@@ -757,7 +757,7 @@ class RobotControlDispatchServiceTest {
 	}
 
 	private void stubControlPcReady() {
-		when(controlPcClient.health()).thenReturn(new ControlHealthResult(true, "ready"));
+		when(controlPcClient.health(org.mockito.ArgumentMatchers.anyString())).thenReturn(new ControlHealthResult(true, "ready"));
 	}
 
 	private void stubRobotRuntime(RobotRuntimeStatus robotRuntimeStatus) {

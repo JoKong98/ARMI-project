@@ -21,7 +21,7 @@ class FakeControlPcClientTest {
 	@Test
 	@DisplayName("Fake Control PC health는 ready true를 반환한다")
 	void health_ready() {
-		ControlHealthResult result = fakeControlPcClient.health();
+		ControlHealthResult result = fakeControlPcClient.health("ROBOT-01");
 
 		assertThat(result.ready()).isTrue();
 		assertThat(result.message()).contains("ready");
