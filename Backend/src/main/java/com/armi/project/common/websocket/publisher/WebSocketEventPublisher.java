@@ -88,6 +88,10 @@ public class WebSocketEventPublisher {
 		return publish(WebSocketDestinations.staffInquiries(), event);
 	}
 
+	public boolean publishToStaffInquiries(WebSocketEventType type, Object payload) {
+		return publishFlat(WebSocketDestinations.staffInquiries(), type, payload);
+	}
+
 	private WebSocketEventType extractEventType(WebSocketEvent<?> event) {
 		if (event == null) {
 			return null;
