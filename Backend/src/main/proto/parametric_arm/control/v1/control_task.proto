@@ -10,9 +10,14 @@ service ControlBridgeService {
 	rpc OpenControlChannel(stream ControlPcMessage) returns (stream SpringMessage);
 }
 
+message ConnectMessage {
+	string robot_id = 1;
+}
+
 message ControlPcMessage {
 	oneof payload {
-		ControlTaskEvent task_event = 1;
+		ConnectMessage connect = 1;
+		ControlTaskEvent task_event = 2;
 	}
 }
 

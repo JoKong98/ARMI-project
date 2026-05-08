@@ -325,7 +325,7 @@ public class RobotControlDispatchService {
 		RobotTaskDispatchCommand command
 	) {
 		try {
-			ControlHealthResult health = controlPcClient.health();
+			ControlHealthResult health = controlPcClient.health(command.robotId());
 			if (health.ready()) {
 				return Optional.empty();
 			}

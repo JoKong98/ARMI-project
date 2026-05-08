@@ -27,8 +27,8 @@ public class GrpcControlPcClient implements ControlPcClient {
 	private final GrpcControlBridgeService bridgeService;
 
 	@Override
-	public ControlHealthResult health() {
-		boolean connected = bridgeService.isConnected();
+	public ControlHealthResult health(String robotId) {
+		boolean connected = bridgeService.isConnected(robotId);
 		return new ControlHealthResult(connected,
 			connected ? "Control PC 연결됨" : "Control PC 미연결");
 	}
@@ -36,9 +36,9 @@ public class GrpcControlPcClient implements ControlPcClient {
 	@Override
 	public ControlSubmitResult submitTask(ControlTaskCommand command) {
 		SubmitTaskRequest request = toSubmitTaskRequest(command);
-		boolean sent = bridgeService.submitTask(request);
+		boolean sent = bridgeService.submitTask(command.robotId(), request);
 		if (!sent) {
-			log.warn("Control PC submitTask 전송 실패: Control PC 미연결");
+			log.warn("Control PC submitTask 전송 실패: robotId={}, Control PC 미연결", command.robotId());
 			return new ControlSubmitResult(false, null, null,
 				"Control PC가 연결되어 있지 않습니다.", DISCONNECTED_ERROR_CODE);
 		}
@@ -48,9 +48,9 @@ public class GrpcControlPcClient implements ControlPcClient {
 	@Override
 	public ControlSubmitResult emergencyStop(EmergencyStopCommand command) {
 		SubmitTaskRequest request = toEmergencyStopRequest(command);
-		boolean sent = bridgeService.submitTask(request);
+		boolean sent = bridgeService.submitTask(command.robotId(), request);
 		if (!sent) {
-			log.warn("Control PC emergencyStop 전송 실패: Control PC 미연결");
+			log.warn("Control PC emergencyStop 전송 실패: robotId={}, Control PC 미연결", command.robotId());
 			return new ControlSubmitResult(false, null, null,
 				"Control PC가 연결되어 있지 않습니다.", DISCONNECTED_ERROR_CODE);
 		}

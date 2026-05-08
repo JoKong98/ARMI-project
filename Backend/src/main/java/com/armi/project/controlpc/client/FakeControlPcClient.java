@@ -17,7 +17,7 @@ public class FakeControlPcClient implements ControlPcClient {
 	private static final Logger log = LoggerFactory.getLogger(FakeControlPcClient.class);
 
 	@Override
-	public ControlHealthResult health() {
+	public ControlHealthResult health(String robotId) {
 		return new ControlHealthResult(true, "Fake Control PC is ready.");
 	}
 

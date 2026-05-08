@@ -1,13 +1,19 @@
 package com.armi.project.controlpc.stream;
 
-import java.util.concurrent.atomic.AtomicReference;
+import java.time.OffsetDateTime;
+import java.util.concurrent.ConcurrentHashMap;
 
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
+import com.armi.project.common.runtime.model.RobotRuntimeStatus;
+import com.armi.project.common.runtime.model.UpdateRobotRuntimeStateCommand;
+import com.armi.project.common.runtime.store.RobotRuntimeStateStore;
 import com.armi.project.controlpc.dto.ControlPcTaskEvent;
 import com.armi.project.controlpc.dto.PointCommand;
+import com.armi.project.controlpc.grpc.ConnectMessage;
 import com.armi.project.controlpc.grpc.ControlBridgeServiceGrpc;
 import com.armi.project.controlpc.grpc.ControlPcMessage;
 import com.armi.project.controlpc.grpc.ControlTaskEvent;
@@ -27,17 +33,22 @@ import lombok.extern.slf4j.Slf4j;
 public class GrpcControlBridgeService extends ControlBridgeServiceGrpc.ControlBridgeServiceImplBase {
 
 	private final ControlPcTaskEventProcessor processor;
+	private final ObjectProvider<RobotRuntimeStateStore> robotRuntimeStateStoreProvider;
 
-	private final AtomicReference<StreamObserver<SpringMessage>> controlPcChannel = new AtomicReference<>();
+	private final ConcurrentHashMap<String, StreamObserver<SpringMessage>> channels = new ConcurrentHashMap<>();
 
 	@Override
 	public StreamObserver<ControlPcMessage> openControlChannel(StreamObserver<SpringMessage> responseObserver) {
-		controlPcChannel.set(responseObserver);
-		log.info("Control PC 연결됨");
-
 		return new StreamObserver<>() {
+			private String connectedRobotId = null;
+
 			@Override
 			public void onNext(ControlPcMessage message) {
+				if (message.hasConnect()) {
+					handleConnect(message.getConnect(), responseObserver);
+					connectedRobotId = message.getConnect().getRobotId();
+					return;
+				}
 				if (message.hasTaskEvent()) {
 					try {
 						processor.process(fromProto(message.getTaskEvent()));
@@ -49,21 +60,21 @@ public class GrpcControlBridgeService extends ControlBridgeServiceGrpc.ControlBr
 
 			@Override
 			public void onError(Throwable t) {
-				log.warn("Control PC 연결 오류: {}", t.getMessage());
-				controlPcChannel.compareAndSet(responseObserver, null);
+				log.warn("Control PC 연결 오류: robotId={}, {}", connectedRobotId, t.getMessage());
+				removeChannel(connectedRobotId, responseObserver);
 			}
 
 			@Override
 			public void onCompleted() {
-				log.info("Control PC 연결 종료");
-				controlPcChannel.compareAndSet(responseObserver, null);
+				log.info("Control PC 연결 종료: robotId={}", connectedRobotId);
+				removeChannel(connectedRobotId, responseObserver);
 				responseObserver.onCompleted();
 			}
 		};
 	}
 
-	public boolean submitTask(SubmitTaskRequest request) {
-		StreamObserver<SpringMessage> channel = controlPcChannel.get();
+	public boolean submitTask(String robotId, SubmitTaskRequest request) {
+		StreamObserver<SpringMessage> channel = channels.get(robotId);
 		if (channel == null) {
 			return false;
 		}
@@ -71,14 +82,51 @@ public class GrpcControlBridgeService extends ControlBridgeServiceGrpc.ControlBr
 			channel.onNext(SpringMessage.newBuilder().setSubmitTask(request).build());
 			return true;
 		} catch (RuntimeException e) {
-			log.warn("Control PC submitTask 전송 실패: {}", e.getMessage());
-			controlPcChannel.compareAndSet(channel, null);
+			log.warn("Control PC submitTask 전송 실패: robotId={}, {}", robotId, e.getMessage());
+			channels.remove(robotId, channel);
 			return false;
 		}
 	}
 
-	public boolean isConnected() {
-		return controlPcChannel.get() != null;
+	public boolean isConnected(String robotId) {
+		return channels.containsKey(robotId);
+	}
+
+	private void handleConnect(ConnectMessage connect, StreamObserver<SpringMessage> responseObserver) {
+		String robotId = connect.getRobotId();
+		if (!StringUtils.hasText(robotId)) {
+			log.warn("ConnectMessage에 robotId가 없습니다.");
+			return;
+		}
+		channels.put(robotId, responseObserver);
+		log.info("Control PC 연결됨: robotId={}", robotId);
+		initRobotRuntimeToIdle(robotId);
+	}
+
+	private void removeChannel(String robotId, StreamObserver<SpringMessage> responseObserver) {
+		if (!StringUtils.hasText(robotId)) {
+			return;
+		}
+		channels.remove(robotId, responseObserver);
+	}
+
+	private void initRobotRuntimeToIdle(String robotId) {
+		RobotRuntimeStateStore store = robotRuntimeStateStoreProvider.getIfAvailable();
+		if (store == null) {
+			return;
+		}
+		try {
+			store.update(new UpdateRobotRuntimeStateCommand(
+				robotId,
+				RobotRuntimeStatus.IDLE,
+				null,
+				null,
+				null,
+				OffsetDateTime.now()
+			));
+		} catch (RuntimeException e) {
+			log.warn("Robot runtime IDLE 초기화 실패: robotId={}", robotId, e);
+		}
 	}
 
 	private ControlPcTaskEvent fromProto(ControlTaskEvent proto) {
