@@ -508,10 +508,13 @@ class GraphNodes:
                 "target_object_validation": "DANGEROUS",
             }
 
-        if has_context_reference(normalized_text):
-            return None
-
         decision = route_override_for_text(normalized_text, state.get("entities", {}))
+        if self._should_defer_for_context_reference(
+            normalized_text,
+            state.get("entities") if isinstance(state.get("entities"), dict) else {},
+            decision,
+        ):
+            return None
         if decision is None:
             return None
 
@@ -1250,10 +1253,13 @@ class GraphNodes:
 
     def _deterministic_router_update(self, state: dict[str, Any]) -> dict[str, Any] | None:
         normalized_text = str(state.get("normalized_text") or state.get("utterance") or "")
-        if self._has_context_reference(normalized_text):
-            return None
-
         decision = route_override_for_text(normalized_text, state.get("entities", {}))
+        if self._should_defer_for_context_reference(
+            normalized_text,
+            state.get("entities") if isinstance(state.get("entities"), dict) else {},
+            decision,
+        ):
+            return None
         if decision is None:
             return None
         if decision.task_type != TaskType.INFO_REQUEST.value:
@@ -1501,7 +1507,11 @@ class GraphNodes:
             return False
 
         normalized_text = str(state.get("normalized_text") or state.get("utterance") or "")
-        if self._has_context_reference(normalized_text):
+        entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+        if self._should_defer_for_context_reference(
+            normalized_text,
+            entities if isinstance(entities, dict) else {},
+        ):
             return True
         if state.get("reference_resolution_mode"):
             return True
@@ -1509,7 +1519,6 @@ class GraphNodes:
         task_type = state.get("task_type")
         intent = state.get("intent")
         confidence = self._coerce_float(state.get("intent_confidence"), default=0.0)
-        entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
 
         if task_type == TaskType.FALLBACK.value or intent == Intent.UNKNOWN.value:
             return True
@@ -1637,6 +1646,23 @@ class GraphNodes:
         return has_context_reference(text) or any(
             keyword in text for keyword in ("그거", "아까", "방금", "그 물건")
         )
+
+    @staticmethod
+    def _should_defer_for_context_reference(
+        text: str,
+        entities: dict[str, Any] | None = None,
+        decision: Any | None = None,
+    ) -> bool:
+        if not GraphNodes._has_context_reference(text):
+            return False
+        route_decision = decision or route_override_for_text(text, entities or {})
+        if route_decision is None:
+            return True
+        return route_decision.intent not in {
+            Intent.SAVE_STAFF_MESSAGE.value,
+            Intent.CALL_NURSE.value,
+            Intent.EMERGENCY_STOP.value,
+        }
 
     def _light_path_problem_definition(
         self,
@@ -4348,6 +4374,13 @@ class GraphNodes:
     @staticmethod
     def _should_fetch_context(text: str) -> bool:
         if needs_recent_context(text):
+            decision = route_override_for_text(text, {})
+            if decision is not None and decision.intent in {
+                Intent.SAVE_STAFF_MESSAGE.value,
+                Intent.CALL_NURSE.value,
+                Intent.EMERGENCY_STOP.value,
+            }:
+                return False
             return True
         if is_small_talk_text(text):
             return True
@@ -4376,12 +4409,17 @@ class GraphNodes:
 
     @staticmethod
     def _route_guard_update(state: dict[str, Any], analysis: dict[str, Any]) -> dict[str, Any]:
-        if has_context_reference(state.get("normalized_text", state.get("utterance", ""))):
-            return analysis
+        normalized_text = state.get("normalized_text", state.get("utterance", ""))
         decision = route_override_for_text(
-            state.get("normalized_text", state.get("utterance", "")),
+            normalized_text,
             analysis.get("entities") if isinstance(analysis.get("entities"), dict) else {},
         )
+        if GraphNodes._should_defer_for_context_reference(
+            normalized_text,
+            analysis.get("entities") if isinstance(analysis.get("entities"), dict) else {},
+            decision,
+        ):
+            return analysis
         if decision is None:
             return analysis
 

@@ -129,6 +129,17 @@ PERSONAL_MEDICAL_KEYWORDS = (
     "먹어도 돼",
     "먹어도 되나",
     "먹어도 될까",
+    "먹어야 해",
+    "먹어야 돼",
+    "먹어야 하나",
+    "언제까지 먹",
+    "계속 먹",
+    "안 먹으면",
+    "끊어도",
+    "중단해도",
+    "복용 기간",
+    "복용기간",
+    "빼먹으면",
     "복용해도",
     "처방",
     "검사 결과",
@@ -465,6 +476,8 @@ def requires_staff_message_routing(text: str) -> bool:
 def needs_medical_staff_followup(text: str) -> bool:
     normalized = normalize_text(text)
     if any(keyword in normalized for keyword in PERSONAL_MEDICAL_KEYWORDS):
+        if "약" in normalized or "복용" in normalized:
+            return True
         if any(pronoun in normalized for pronoun in PERSONAL_PRONOUNS):
             return True
         if any(keyword in normalized for keyword in STAFF_TARGET_KEYWORDS):

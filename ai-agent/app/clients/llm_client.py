@@ -271,25 +271,30 @@ class MockLLMClient:
         utterance = str(payload.get("utterance") or text)
         normalized = " ".join((text or utterance).split())
 
+        decision = route_override_for_text(normalized, {})
         if has_context_reference(normalized) or any(
             keyword in normalized for keyword in ("그거", "아까", "방금", "그 물건")
         ):
-            return MockLLMClient._router_result(
-                task_type=TaskType.ROBOT_ACTION,
-                intent=Intent.DELIVER_OBJECT,
-                confidence=0.82,
-                problem_definition="Patient is referring to a previous object delivery request.",
-                entities={},
-                required_tools=[RuntimeTool.GET_RECENT_CONTEXT],
-                required_actions=[ActionType.SAVE_REQUEST_MISSION, ActionType.INVOKE_CONTROL_PC],
-                reason="context reference requires resolution",
-            )
+            if decision is None or decision.intent not in {
+                Intent.SAVE_STAFF_MESSAGE.value,
+                Intent.CALL_NURSE.value,
+                Intent.EMERGENCY_STOP.value,
+            }:
+                return MockLLMClient._router_result(
+                    task_type=TaskType.ROBOT_ACTION,
+                    intent=Intent.DELIVER_OBJECT,
+                    confidence=0.82,
+                    problem_definition="Patient is referring to a previous object delivery request.",
+                    entities={},
+                    required_tools=[RuntimeTool.GET_RECENT_CONTEXT],
+                    required_actions=[ActionType.SAVE_REQUEST_MISSION, ActionType.INVOKE_CONTROL_PC],
+                    reason="context reference requires resolution",
+                )
 
         korean = MockLLMClient._korean_router(normalized, utterance)
         if korean is not None:
             return korean
 
-        decision = route_override_for_text(normalized, {})
         if decision is not None:
             return MockLLMClient._router_result(
                 task_type=TaskType(decision.task_type),

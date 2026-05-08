@@ -296,6 +296,31 @@ def test_personal_medical_question_routes_to_staff_message_without_web_search() 
     assert any(keyword in data["responseText"] for keyword in ("의료진", "의사", "확인"))
 
 
+def test_context_reference_medication_question_routes_to_staff_message() -> None:
+    state = _invoke_state(
+        "이거 약 언제까지 먹어야해?",
+        reasoning_client=MockLLMClient(),
+        web_search_client=StaticSearchClient(
+            {
+                "success": True,
+                "provider": "unused",
+                "query": "",
+                "answer": "unused",
+                "results": [],
+                "error": None,
+            }
+        ),
+        context_client=EmptyContextClient(),
+    )
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert data["taskType"] == "STAFF_MESSAGE"
+    assert data["intent"] == "SAVE_STAFF_MESSAGE"
+    assert "WEB_SEARCH" not in data["loopMeta"]["usedTools"]
+    assert "GET_RECENT_CONTEXT" not in data["loopMeta"]["usedTools"]
+    assert data["payload"]["staffPayload"] is not None
+
+
 def test_finance_quote_query_keeps_symbol_and_rejects_missing_price() -> None:
     state = _invoke_state(
         "오늘 삼성전자 주식 얼마야?",
