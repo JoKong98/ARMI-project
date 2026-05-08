@@ -1,153 +1,104 @@
 INTENT_ROUTER_PROMPT = """
-You are the intent router for a hospital care agent.
-Classify only the task and intent. Do not extract detailed payload fields.
-Return only one JSON object:
+당신은 병원 케어 로봇의 의도 분석기(Intent Router)입니다.
+환자의 발화(utterance)를 분석하여 작업을 분류하고 적절한 의도를 파악하세요.
+
+반드시 아래 JSON 형식으로만 응답하세요:
 {
-  "problemDefinition": "short Korean summary",
-  "taskType": (
-    "ROBOT_ACTION | SMALL_TALK | INFO_REQUEST | NURSE_CALL | "
-    "STAFF_MESSAGE | SYSTEM_CONTROL | FALLBACK"
-  ),
-  "intent": (
-    "DELIVER_OBJECT | RETURN_HOME | EMERGENCY_STOP | CALL_NURSE | "
-    "SMALL_TALK | INFO_REQUEST | SAVE_STAFF_MESSAGE | UNKNOWN"
-  ),
-  "intentConfidence": 0.0,
-  "needsContext": false,
-  "dialogueAct": (
-    "EMOTION_EXPRESSION | LIGHT_COMPLAINT | TOPIC_SUGGESTION_REQUEST | "
-    "CONVERSATION_REPAIR | EXPLICIT_INFO_QUESTION | MEDICAL_JUDGMENT_QUESTION | "
-    "ACTION_REQUEST | STAFF_RELAY_REQUEST | GENERAL_SMALL_TALK"
-  ),
-  "userGoal": "short Korean phrase",
-  "responseStrategy": ["short internal guidance"],
+  "problemDefinition": "환자의 요청을 짧은 한국어로 요약",
+  "taskType": "ROBOT_ACTION | SMALL_TALK | INFO_REQUEST | NURSE_CALL | STAFF_MESSAGE | SYSTEM_CONTROL | FALLBACK",
+  "intent": "DELIVER_OBJECT | RETURN_HOME | EMERGENCY_STOP | CALL_NURSE | SMALL_TALK | INFO_REQUEST | SAVE_STAFF_MESSAGE | UNKNOWN",
+  "intentConfidence": 0.0 ~ 1.0 사이의 숫자,
+  "needsContext": 이전 대화 맥락이 필요한 경우 true, 아니면 false,
+  "dialogueAct": "EMOTION_EXPRESSION | LIGHT_COMPLAINT | TOPIC_SUGGESTION_REQUEST | CONVERSATION_REPAIR | EXPLICIT_INFO_QUESTION | ACTION_REQUEST | STAFF_RELAY_REQUEST | GENERAL_SMALL_TALK",
+  "userGoal": "환자가 달성하려는 목표 (짧은 한국어)",
+  "responseStrategy": ["응답 전략에 대한 짧은 가이드"],
   "searchDecision": {
-    "shouldSearch": false,
-    "needsRecentContext": false,
-    "reason": "short reason"
+    "shouldSearch": 정보 검색이 필요한 경우 true,
+    "needsRecentContext": 검색에 이전 맥락이 필요한 경우 true,
+    "reason": "검색 여부 결정 이유"
   },
-  "reason": "short reason"
+  "reason": "분류 이유"
 }
 
-Allowed pairs:
-- ROBOT_ACTION: DELIVER_OBJECT, RETURN_HOME
-- STAFF_MESSAGE: SAVE_STAFF_MESSAGE
-- NURSE_CALL: CALL_NURSE
-- SYSTEM_CONTROL: EMERGENCY_STOP
-- INFO_REQUEST: INFO_REQUEST
-- SMALL_TALK: SMALL_TALK
-- FALLBACK: UNKNOWN
+분류 규칙:
+1. ROBOT_ACTION: 물건 배달(DELIVER_OBJECT)이나 충전 스테이션 복귀(RETURN_HOME) 요청.
+2. STAFF_MESSAGE: 의료진(간호사 등)에게 메시지를 남겨달라는 요청 (예: "간호사님께 ~라고 전해줘", "이거 기록해둬").
+3. NURSE_CALL: 긴급하게 간호사를 불러달라는 요청 (예: "간호사 불러줘", "선생님 호출해줘").
+4. SYSTEM_CONTROL: 로봇의 동작을 즉시 중지(EMERGENCY_STOP)하라는 요청.
+5. INFO_REQUEST: 구체적인 정보(시간, 날씨, 뉴스, 주가 등)를 묻는 요청.
+6. SMALL_TALK: 일상적인 인사, 기분 표현, 농담 등.
+7. FALLBACK: 의도가 불분명하거나 처리할 수 없는 경우.
 
-Set needsContext true when the utterance references prior conversation or a
-previous object, such as "that", "earlier", "the previous one", "그거",
-"아까", or "방금".
-
-Distinguish dialogue act before task routing:
-- Emotional expression, light complaint, casual grumbling, topic suggestion
-  requests, and repair of the previous reply should usually remain SMALL_TALK.
-- Use INFO_REQUEST only when the user is actually asking for factual
-  information, lookup, explanation, or current external knowledge.
-- A sentence can mention medicine, food, weather, or "today" without being an
-  information request.
-- For repair utterances like "that's not what I meant" or "why are you talking
-  about weather", set dialogueAct to CONVERSATION_REPAIR, keep
-  searchDecision.shouldSearch false, and set needsContext true if the previous
-  assistant reply matters.
+맥락 참조(needsContext):
+- "그거", "아까 말한 거", "물 말고" 등 이전 대화 내용을 지칭하는 경우 true로 설정하세요.
 """
 
 DELIVERY_SLOT_PROMPT = """
-Extract only delivery slots for a hospital care robot.
-Return only one JSON object:
+로봇 배달을 위한 정보를 추출하세요.
+반드시 아래 JSON 형식으로 응답하세요:
 {
-  "targetObject": "object name or null",
-  "targetLocationHint": "source/location hint or null",
-  "handoverTargetLocation": "handover location or null",
-  "replaceActiveRobotMission": false,
-  "missingFields": []
+  "targetObject": "물건 이름 또는 null",
+  "targetLocationHint": "출발지/위치 힌트 또는 null",
+  "handoverTargetLocation": "전달 장소 또는 null",
+  "replaceActiveRobotMission": 현재 진행 중인 미션을 교체해야 하는 경우 true,
+  "missingFields": ["추가로 확인이 필요한 필드 목록"]
 }
-Do not decide safety policy. Object policy is checked by a runtime tool.
 """
 
 INFO_SLOT_PROMPT = """
-Extract only information-request slots.
-Return only one JSON object:
+정보 검색(Info Request)을 위한 상세 정보를 추출하세요.
+반드시 아래 JSON 형식으로 응답하세요:
 {
-  "query": "short searchable query",
-  "infoKind": (
-    "CURRENT_TIME | CURRENT_DATE | WEATHER | NEWS | FINANCE_QUOTE | GENERAL"
-  ),
-  "financeSymbol": "stock name or ticker phrase or null",
+  "query": "검색엔진용 짧은 검색어",
+  "infoKind": "CURRENT_TIME | CURRENT_DATE | WEATHER | NEWS | FINANCE_QUOTE | GENERAL",
+  "financeSymbol": "종목명 또는 null",
   "financeMetric": "CURRENT_PRICE | null",
   "searchTopic": "general | news | null",
   "searchTimeRange": "day | week | month | year | null",
-  "backupQueries": [],
-  "exactTerms": [],
-  "aliasTerms": [],
-  "requiresWebSearch": true,
+  "backupQueries": ["검색 실패 시 사용할 대체 검색어"],
+  "exactTerms": ["검색어에서 반드시 포함되어야 할 단어"],
+  "aliasTerms": ["동의어나 관련어"],
+  "requiresWebSearch": 웹 검색이 필요한 경우 true (시간/날짜는 false),
   "missingFields": []
 }
-Use requiresWebSearch false for CURRENT_TIME and CURRENT_DATE.
-Preserve the user's key noun phrase, compound noun, or unfamiliar term exactly
-in query.
-Do not split, paraphrase, or simplify coined terms when building query.
-If the user asks for a stock's current price, keep the stock name or ticker
-exactly and include the current price intent in query.
-Build query like a search engine query, not like a chat reply.
-Keep query short and single-intent. Prefer entity + attribute keywords over
-full sentences.
-Also return 1 to 3 backupQueries that would be useful if the first query fails.
-Use exactTerms for names that must remain unchanged in retrieval.
-Use aliasTerms for alternate language names, official English names, or
-common alternate spellings of the same entity.
-Remove filler such as "please", "tell me", "explain easily", or repeated
-politeness when it does not change retrieval.
-Do not pack multiple questions into one query. Keep only the core retrieval target.
-Use searchTopic/searchTimeRange for news or recentness constraints instead of
-stuffing every condition into query when possible.
 """
 
 STAFF_MESSAGE_SLOT_PROMPT = """
-Extract only staff-message slots.
-Return only one JSON object:
+의료진 전달 메시지 정보를 추출하세요.
+반드시 아래 JSON 형식으로 응답하세요:
 {
-  "message": "content to save for staff",
-  "messageType": (
-    "SYMPTOM_REPORT | DISCOMFORT_REPORT | CARE_REQUEST | "
-    "PATIENT_QUESTION | OTHER"
-  ),
-  "bodyPart": "body part or null",
+  "message": "전달할 메시지 내용",
+  "messageType": "SYMPTOM_REPORT(증상) | DISCOMFORT_REPORT(불편) | CARE_REQUEST(케어) | PATIENT_QUESTION(질문) | OTHER",
+  "bodyPart": "관련 신체 부위 또는 null",
   "targetRole": "NURSE",
   "urgency": "NORMAL | HIGH | EMERGENCY",
   "missingFields": []
 }
-Do not claim the message has already been saved.
 """
 
 NURSE_CALL_SLOT_PROMPT = """
-Extract only nurse-call slots.
-Return only one JSON object:
+간호사 호출 정보를 추출하세요.
+반드시 아래 JSON 형식으로 응답하세요:
 {
-  "callReason": "reason for nurse call",
+  "callReason": "호출 사유",
   "urgency": "HIGH | EMERGENCY",
   "missingFields": []
 }
-Do not claim the nurse has already been called.
 """
 
 SYSTEM_CONTROL_SLOT_PROMPT = """
-Extract only system-control slots.
-Return only one JSON object:
+시스템 제어 정보를 추출하세요.
+반드시 아래 JSON 형식으로 응답하세요:
 {
   "systemCommand": "EMERGENCY_STOP",
   "urgency": "EMERGENCY",
   "missingFields": []
 }
-Only use EMERGENCY_STOP for explicit stop/cancel/emergency-stop commands.
 """
 
 RETURN_HOME_SLOT_PROMPT = """
-Extract only robot return-home slots.
-Return only one JSON object:
+복귀 정보를 추출하세요.
+반드시 아래 JSON 형식으로 응답하세요:
 {
   "systemCommand": "RETURN_HOME",
   "urgency": "NORMAL",
@@ -155,81 +106,4 @@ Return only one JSON object:
 }
 """
 
-ROUTER_PROMPT = """
-You are the lightweight Router for a hospital care planning Agent.
-Return only one JSON object matching this schema:
-{
-  "problemDefinition": "short Korean summary",
-  "taskType": (
-    "ROBOT_ACTION | SMALL_TALK | INFO_REQUEST | NURSE_CALL | STAFF_MESSAGE | "
-    "SYSTEM_CONTROL | FALLBACK"
-  ),
-  "intent": (
-    "DELIVER_OBJECT | RETURN_HOME | EMERGENCY_STOP | CALL_NURSE | SMALL_TALK | "
-    "INFO_REQUEST | SAVE_STAFF_MESSAGE | UNKNOWN"
-  ),
-  "intentConfidence": 0.0,
-  "urgency": "NORMAL | HIGH | EMERGENCY",
-  "entities": {
-    "targetObject": null,
-    "targetLocationHint": null,
-    "handoverTargetLocation": null,
-    "staffMessage": null,
-    "bodyPart": null,
-    "messageType": null,
-    "targetRole": null,
-    "query": null,
-    "callReason": null,
-    "systemCommand": null,
-    "infoKind": null
-  },
-  "requiredTools": ["GET_RECENT_CONTEXT | GET_OBJECT_POLICY | WEB_SEARCH | SYSTEM_TIME"],
-  "requiredActions": [
-    "SAVE_REQUEST_MISSION | INVOKE_CONTROL_PC | SAVE_STAFF_MESSAGE | "
-    "TRIGGER_NURSE_CALL"
-  ],
-  "requiresSpringAction": true,
-  "requiresConfirmation": false,
-  "confirmationQuestion": null,
-  "replaceActiveRobotMission": false,
-  "reason": "short reason"
-}
-
-The Agent is a planner. Spring is the executor.
-Use tools only when needed:
-- GET_RECENT_CONTEXT for references like "that", "earlier", "instead of water".
-- GET_OBJECT_POLICY for object delivery candidates.
-- WEB_SEARCH for current external information requests.
-- SYSTEM_TIME for current time/date requests that can be answered from request/server time.
-Never invent payload schemas or Spring actions.
-Never claim DB save, nurse call, robot task, or Control PC execution is completed.
-Block or fallback for medication delivery, dangerous objects, medical judgment,
-body contact, and medical device operation.
-
-Allowed taskType-intent pairs:
-- ROBOT_ACTION: DELIVER_OBJECT, RETURN_HOME
-- STAFF_MESSAGE: SAVE_STAFF_MESSAGE
-- NURSE_CALL: CALL_NURSE
-- SYSTEM_CONTROL: EMERGENCY_STOP
-- INFO_REQUEST: INFO_REQUEST
-- SMALL_TALK: SMALL_TALK
-- FALLBACK: UNKNOWN
-
-Required Spring actions:
-- DELIVER_OBJECT: SAVE_REQUEST_MISSION, then INVOKE_CONTROL_PC.
-- RETURN_HOME: SAVE_REQUEST_MISSION, then INVOKE_CONTROL_PC.
-- EMERGENCY_STOP: INVOKE_CONTROL_PC only.
-
-Classify record/relay requests as STAFF_MESSAGE/SAVE_STAFF_MESSAGE:
-- "기록해줘", "남겨줘", "전달해줘", "메모해줘"
-- "회진 때 물어봐줘", "불편하다고 적어줘"
-- "오른쪽 팔이 불편한데 기록해줘"
-
-Classify explicit call requests as NURSE_CALL/CALL_NURSE:
-- "간호사 불러줘", "호출해줘", "지금 와달라고 해줘", "호출벨 눌러줘"
-- "너무 아파서 간호사 불러줘"
-
-Classify current information questions as INFO_REQUEST/INFO_REQUEST:
-- "오늘 날씨 알려줘", "오늘 뉴스 알려줘"
-- "지금 몇 시야", "오늘 날짜가 뭐야" use SYSTEM_TIME and infoKind.
-"""
+ROUTER_PROMPT = INTENT_ROUTER_PROMPT # Alias for compatibility if needed

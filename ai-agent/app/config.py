@@ -169,6 +169,32 @@ class Settings:
     ollama_keep_alive: str = field(
         default_factory=lambda: os.getenv("OLLAMA_KEEP_ALIVE", "30m")
     )
+    openai_api_key: str | None = field(default_factory=lambda: os.getenv("OPENAI_API_KEY"))
+    openai_model: str = field(default_factory=lambda: os.getenv("OPENAI_MODEL", "gpt-4o"))
+    openai_base_url: str = field(
+        default_factory=lambda: os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1")
+    )
+    openai_timeout_seconds: float = field(
+        default_factory=lambda: _env_float("OPENAI_TIMEOUT_SECONDS", 30.0)
+    )
+    openai_temperature: float = field(
+        default_factory=lambda: _env_float("OPENAI_TEMPERATURE", 0.0)
+    )
+    openai_max_tokens: int = field(
+        default_factory=lambda: _env_int("OPENAI_MAX_TOKENS", 1024)
+    )
+    openai_reasoning_model: str | None = field(
+        default_factory=lambda: os.getenv("OPENAI_REASONING_MODEL")
+    )
+    openai_response_model: str | None = field(
+        default_factory=lambda: os.getenv("OPENAI_RESPONSE_MODEL")
+    )
+    openai_info_model: str | None = field(
+        default_factory=lambda: os.getenv("OPENAI_INFO_MODEL")
+    )
+    openai_reference_model: str | None = field(
+        default_factory=lambda: os.getenv("OPENAI_REFERENCE_MODEL")
+    )
 
 
 @dataclass(frozen=True)
@@ -187,22 +213,34 @@ class AgentDependencies:
 
 def build_dependencies(settings: Settings | None = None) -> AgentDependencies:
     settings = settings or Settings()
+    provider = settings.llm_provider.lower()
+
+    if provider == "openai":
+        reasoning_model = settings.openai_reasoning_model or settings.openai_model
+        response_model = settings.openai_response_model or settings.openai_model
+        info_model = settings.openai_info_model or settings.openai_model
+        reference_model = settings.openai_reference_model or settings.openai_model
+    else:
+        reasoning_model = settings.reasoning_model or settings.ollama_model
+        response_model = settings.response_model or reasoning_model
+        info_model = settings.info_model or response_model or reasoning_model
+        reference_model = settings.reference_model or reasoning_model
 
     reasoning_client: LLMClient = get_llm_client(
         settings,
-        model_override=settings.reasoning_model,
+        model_override=reasoning_model,
     )
     response_client: LLMClient = get_llm_client(
         settings,
-        model_override=settings.response_model or settings.reasoning_model,
+        model_override=response_model,
     )
     info_answer_client: LLMClient = get_llm_client(
         settings,
-        model_override=settings.info_model or settings.response_model or settings.reasoning_model,
+        model_override=info_model,
     )
     reference_resolution_client: LLMClient = get_llm_client(
         settings,
-        model_override=settings.reference_model or settings.reasoning_model,
+        model_override=reference_model,
     )
     web_search_client = _build_web_search_client(settings)
     logger.info(

@@ -784,10 +784,147 @@ class GemmaOllamaLLMClient(BaseOllamaLLMClient):
     provider_name = "ollama_gemma"
 
 
+class OpenAILLMClient:
+    provider_name = "openai"
+
+    def __init__(
+        self,
+        *,
+        api_key: str | None,
+        model: str,
+        base_url: str,
+        timeout: float,
+        temperature: float,
+        max_tokens: int,
+        transport: httpx.AsyncBaseTransport | httpx.BaseTransport | None = None,
+    ) -> None:
+        self._api_key = api_key
+        self._model = model
+        self._base_url = base_url.rstrip("/")
+        self._timeout = timeout
+        self._temperature = temperature
+        self._max_tokens = max_tokens
+        self._transport = transport
+
+    @property
+    def model(self) -> str:
+        return self._model
+
+    @property
+    def provider(self) -> str:
+        return self.provider_name
+
+    async def analyze(self, state: dict[str, Any]) -> dict[str, Any]:
+        messages = [
+            {
+                "role": "system",
+                "content": PROBLEM_DEFINITION_PROMPT,
+            },
+            {
+                "role": "user",
+                "content": json.dumps(
+                    {
+                        "utterance": state["utterance"],
+                        "normalized_text": state["normalized_text"],
+                        "recent_context": state.get("recent_context", []),
+                    },
+                    ensure_ascii=False,
+                ),
+            },
+        ]
+        analysis = await self.complete_json(messages, schema_name="problem_definition")
+        return normalize_analysis_result(analysis)
+
+    async def complete_json(
+        self,
+        messages: list[dict[str, str]],
+        schema_name: str | None = None,
+    ) -> dict[str, Any]:
+        content = await self._chat(messages, json_mode=True)
+        return extract_json_from_text(content, schema_name=schema_name)
+
+    async def complete_text(self, messages: list[dict[str, str]]) -> str:
+        return await self._chat(messages, json_mode=False)
+
+    async def _chat(self, messages: list[dict[str, str]], *, json_mode: bool) -> str:
+        headers = {}
+        if self._api_key:
+            headers["Authorization"] = f"Bearer {self._api_key}"
+
+        request_body = {
+            "model": self._model,
+            "messages": self._with_system_instruction(messages, json_mode=json_mode),
+            "temperature": self._temperature,
+            "max_completion_tokens": self._max_tokens,
+        }
+        if json_mode:
+            request_body["response_format"] = {"type": "json_object"}
+
+        client_kwargs: dict[str, Any] = {"timeout": self._timeout}
+        if self._transport is not None:
+            client_kwargs["transport"] = self._transport
+
+        async with httpx.AsyncClient(**client_kwargs) as client:
+            response = await client.post(
+                f"{self._base_url}/chat/completions",
+                json=request_body,
+                headers=headers,
+            )
+            if response.is_error:
+                status_code = response.status_code
+                request_id = response.headers.get("x-request-id", "unknown")
+                response_text = response.text
+                raise httpx.HTTPStatusError(
+                    f"OpenAI API Error: status_code={status_code}, model={self._model}, "
+                    f"x-request-id={request_id}, response={response_text}",
+                    request=response.request,
+                    response=response,
+                )
+            payload = response.json()
+
+        choices = payload.get("choices")
+        if not choices or not isinstance(choices, list):
+            raise ValueError("OpenAI response did not include choices")
+
+        content = choices[0].get("message", {}).get("content")
+        if not isinstance(content, str):
+            raise ValueError("OpenAI response did not include message.content")
+        return content
+
+    @staticmethod
+    def _with_system_instruction(
+        messages: list[dict[str, str]],
+        *,
+        json_mode: bool,
+    ) -> list[dict[str, str]]:
+        from datetime import datetime
+        from app.core.state import KST_TIMEZONE, KST_TIMEZONE_NAME
+
+        now_kst = datetime.now(KST_TIMEZONE)
+        time_context = (
+            f"Current KST Time: {now_kst.strftime('%Y-%m-%d %H:%M:%S')}\n"
+            f"Timezone: {KST_TIMEZONE_NAME}\n"
+        )
+
+        system_content = f"{COMMON_SYSTEM_INSTRUCTION}\n\n{time_context}"
+        if json_mode:
+            system_content = f"{system_content}\n{JSON_ONLY_SYSTEM_INSTRUCTION}"
+        return [{"role": "system", "content": system_content}, *messages]
+
+
 def get_llm_client(settings: Any, *, model_override: str | None = None) -> BaseLLMClient:
     provider = settings.llm_provider.lower()
     if provider == "mock":
         return MockLLMClient()
+    if provider == "openai":
+        return OpenAILLMClient(
+            api_key=settings.openai_api_key,
+            model=model_override or settings.openai_model,
+            base_url=settings.openai_base_url,
+            timeout=settings.openai_timeout_seconds,
+            temperature=settings.openai_temperature,
+            max_tokens=settings.openai_max_tokens,
+        )
     if provider == "ollama_qwen":
         model = _ollama_model(settings, model_override=model_override)
         client_cls = _ollama_client_cls(provider)
