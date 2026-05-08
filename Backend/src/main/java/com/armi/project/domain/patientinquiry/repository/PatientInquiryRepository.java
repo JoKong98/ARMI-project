@@ -1,7 +1,7 @@
 package com.armi.project.domain.patientinquiry.repository;
 
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
+import java.util.List;
+
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -19,6 +19,8 @@ public interface PatientInquiryRepository extends JpaRepository<PatientInquiry, 
 			i.missionId,
 			i.patientId,
 			p.name,
+			p.age,
+			p.sex,
 			b.bedStationId,
 			b.roomCode,
 			b.bedNumber,
@@ -34,11 +36,12 @@ public interface PatientInquiryRepository extends JpaRepository<PatientInquiry, 
 		LEFT JOIN BedStation b ON b.patientId = i.patientId
 		WHERE (:status IS NULL OR i.inquiryStatus = :status)
 			AND (:category IS NULL OR i.category = :category)
+			AND (:patientId IS NULL OR i.patientId = :patientId)
 		ORDER BY i.createdAt DESC
 		""")
-	Page<PatientInquiryListItemContext> findPatientInquiryList(
+	List<PatientInquiryListItemContext> findPatientInquiryList(
 		@Param("status") InquiryStatus status,
 		@Param("category") InquiryCategory category,
-		Pageable pageable
+		@Param("patientId") Long patientId
 	);
 }

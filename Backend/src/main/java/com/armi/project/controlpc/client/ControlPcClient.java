@@ -7,7 +7,7 @@ import com.armi.project.controlpc.dto.EmergencyStopCommand;
 
 public interface ControlPcClient {
 
-	ControlHealthResult health();
+	ControlHealthResult health(String robotId);
 
 	ControlSubmitResult submitTask(ControlTaskCommand command);
 

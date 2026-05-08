@@ -198,13 +198,14 @@ TTL: 진행 중 없음, 완료 후 10~30분 유지 권장
 
 용도: Control PC 요청 ID와 내부 mission ID 연결
 
-자료구조: Hash
+자료구조: String(JSON)
 
-TTL: 미션 완료 후 1시간 유지 권장
+TTL: 생성 시점부터 2시간 유지
 
 필드:
 
 - `control_request_id`
+- `request_id`
 - `mission_id`
 - `session_id`
 - `tablet_id`
@@ -215,7 +216,9 @@ TTL: 미션 완료 후 1시간 유지 권장
 
 주의:
 
-- Control PC 이벤트를 받아 내부 `mission_state:{mission_id}`를 갱신하기 위한 매핑 캐시다.
+- Control PC 이벤트의 `mission_id`가 비어 있거나 0이면 `control_request_id`로 이 캐시를 조회해 내부 mission을 식별한다.
+- Spring이 생성한 `control_request_id` 기준의 best-effort 매핑 캐시다. Redis 저장소가 없거나 조회에 실패해도 Control PC 요청 자체를 막지 않는다.
+- 최종 이벤트 수신 후 별도 삭제는 하지 않고 TTL 만료에 맡긴다.
 
 ### `stt_partial:{session_id}`
 
