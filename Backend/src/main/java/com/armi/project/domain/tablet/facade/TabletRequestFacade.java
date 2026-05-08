@@ -1,8 +1,10 @@
 package com.armi.project.domain.tablet.facade;
 
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Optional;
 
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
 import com.armi.project.agent.client.AgentHealthClient;
@@ -18,6 +20,10 @@ import com.armi.project.agent.service.AgentPlanActionExecutionResult;
 import com.armi.project.agent.service.AgentPlanActionService;
 import com.armi.project.common.exception.BusinessException;
 import com.armi.project.common.exception.RequestErrorCode;
+import com.armi.project.common.runtime.model.UpdateMissionRuntimeStateCommand;
+import com.armi.project.common.runtime.model.UpdateTabletRuntimeStateCommand;
+import com.armi.project.common.runtime.store.MissionRuntimeStateStore;
+import com.armi.project.common.runtime.store.TabletRuntimeStateStore;
 import com.armi.project.common.security.jwt.JwtAuthenticationPrincipal;
 import com.armi.project.controlpc.dto.EmergencyStopDispatchCommand;
 import com.armi.project.controlpc.dto.RobotControlDispatchResult;
@@ -43,7 +49,7 @@ import com.armi.project.realtime.publisher.RealtimePublisher;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import java.util.List;
+
 @Component
 @RequiredArgsConstructor
 @Slf4j
@@ -61,6 +67,8 @@ public class TabletRequestFacade {
 	private final AgentPlanActionService agentPlanActionService;
 	private final RobotControlDispatchService robotControlDispatchService;
 	private final RealtimePublisher realtimePublisher;
+	private final ObjectProvider<TabletRuntimeStateStore> tabletRuntimeStateStoreProvider;
+	private final ObjectProvider<MissionRuntimeStateStore> missionRuntimeStateStoreProvider;
 
 	public PatientRequestCreateResponse createRequest(
 		String tabletId,
@@ -82,6 +90,7 @@ public class TabletRequestFacade {
 		}
 
 		Request newRequest = requestService.createRequest(session.getSessionId(), ctx.patientId());
+		updateTabletRuntimeState(tabletId, session, null, null, true, false, false);
 		publishRealtimeSafely(() -> realtimePublisher.publishTabletRequestReceived(
 			tabletId,
 			newRequest.getRequestId(),
@@ -89,21 +98,31 @@ public class TabletRequestFacade {
 			newRequest.getRequestStatus().name()
 		));
 
-		ChatMessage chatMessage = chatMessageService.createUserMessage(
-			newRequest.getRequestId(),
-			session.getSessionId(),
-			ctx.patientId(),
-			request.utterance()
-		);
-		publishRealtimeSafely(() -> realtimePublisher.publishTabletChatMessageCreated(
-			tabletId,
-			session.getSessionId(),
-			chatMessage.getChatMessageId(),
-			"USER",
-			chatMessage.getUserText()
-		));
-
+		ChatMessage chatMessage;
 		try {
+			chatMessage = chatMessageService.createUserMessage(
+				newRequest.getRequestId(),
+				session.getSessionId(),
+				ctx.patientId(),
+				request.utterance()
+			);
+			publishRealtimeSafely(() -> realtimePublisher.publishTabletChatMessageCreated(
+				tabletId,
+				session.getSessionId(),
+				chatMessage.getChatMessageId(),
+				"USER",
+				chatMessage.getUserText()
+			));
+			publishRealtimeSafely(() -> realtimePublisher.publishSessionChatMessage(
+				tabletId,
+				session.getSessionId(),
+				chatMessage.getChatMessageId(),
+				"USER",
+				chatMessage.getUserText(),
+				null,
+				null,
+				chatMessage.getCreatedAt()
+			));
 			validateAgentReady();
 			requestService.changeStatus(newRequest, RequestStatus.AI_PROCESSING);
 			AgentPlanResponse response = agentPlanClient.call(
@@ -129,6 +148,36 @@ public class TabletRequestFacade {
 				"AI",
 				respondedMessage.getAiResponseText()
 			));
+			publishRealtimeSafely(() -> realtimePublisher.publishSessionChatMessage(
+				tabletId,
+				session.getSessionId(),
+				respondedMessage.getChatMessageId(),
+				"AI",
+				respondedMessage.getAiResponseText(),
+				data.intent().name(),
+				null,
+				respondedMessage.getRespondedAt()
+			));
+			if (Boolean.TRUE.equals(data.requiresConfirmation())) {
+				publishRealtimeSafely(() -> realtimePublisher.publishTabletConfirmationRequired(
+					tabletId,
+					newRequest.getRequestId(),
+					session.getSessionId(),
+					respondedMessage.getChatMessageId(),
+					data.confirmationQuestion(),
+					data.intent().name()
+				));
+				publishRealtimeSafely(() -> realtimePublisher.publishSessionConfirmationRequired(
+					tabletId,
+					session.getSessionId(),
+					"AI",
+					data.confirmationQuestion(),
+					data.intent().name(),
+					null,
+					true,
+					respondedMessage.getRespondedAt()
+				));
+			}
 			List<AgentPlanActionExecutionResult> actionResults = agentPlanActionService.execute(
 				data,
 				new AgentPlanActionExecutionContext(newRequest, request.inputType())
@@ -143,6 +192,9 @@ public class TabletRequestFacade {
 				session.getSessionId(),
 				e.getMessage()
 			));
+			throw e;
+		} catch (Exception e) {
+			requestService.failRequest(newRequest);
 			throw e;
 		}
 
@@ -231,14 +283,19 @@ public class TabletRequestFacade {
 				.map(result -> parseLong(result.resultRefId()))
 				.flatMap(Optional::stream)
 				.findFirst()
-				.ifPresent(missionId -> publishRealtimeSafely(() -> realtimePublisher.publishTabletMissionCreated(
+				.ifPresent(missionId -> {
+					updateMissionRuntimeState(tabletId, session, request, missionId, data.intent(), MissionStatus.READY);
+					updateTabletRuntimeState(tabletId, session, missionId, null, true, true, false);
+					publishRealtimeSafely(() -> realtimePublisher.publishTabletMissionCreated(
 						tabletId,
 						missionId,
 						request.getRequestId(),
 						session.getSessionId(),
+						data.taskType().name(),
 						data.intent().name(),
 						MissionStatus.READY
-				)));
+					));
+				});
 	}
 
 	private Optional<Long> parseLong(String value) {
@@ -249,13 +306,86 @@ public class TabletRequestFacade {
 			return Optional.of(Long.parseLong(value));
 		} catch (NumberFormatException e) {
 			return Optional.empty();
-		}}
+		}
+	}
 
 	private void publishRealtimeSafely(Runnable publisher) {
 		try {
 			publisher.run();
 		} catch (RuntimeException e) {
 			log.warn("Realtime publish failed in tablet request flow.", e);
+		}
+	}
+
+	private void updateTabletRuntimeState(
+		String tabletId,
+		Session session,
+		Long missionId,
+		Long nurseCallId,
+		boolean hasActiveSession,
+		boolean hasActiveMission,
+		boolean hasActiveNurseCall
+	) {
+		TabletRuntimeStateStore store = tabletRuntimeStateStoreProvider.getIfAvailable();
+		if (store == null) {
+			return;
+		}
+		safeRuntimeUpdate("tablet request tablet runtime update", () -> store.update(new UpdateTabletRuntimeStateCommand(
+			tabletId,
+			session.getPatientId(),
+			session.getBedStationId(),
+			null,
+			session.getSessionId(),
+			missionId,
+			nurseCallId,
+			hasActiveSession,
+			hasActiveMission,
+			hasActiveNurseCall,
+			OffsetDateTime.now()
+		)));
+	}
+
+	private void updateMissionRuntimeState(
+		String tabletId,
+		Session session,
+		Request request,
+		Long missionId,
+		com.armi.project.domain.mission.entity.Intent intent,
+		MissionStatus missionStatus
+	) {
+		MissionRuntimeStateStore store = missionRuntimeStateStoreProvider.getIfAvailable();
+		if (store == null) {
+			return;
+		}
+		safeRuntimeUpdate("tablet request mission runtime update", () -> store.update(new UpdateMissionRuntimeStateCommand(
+			missionId,
+			request.getRequestId(),
+			session.getSessionId(),
+			session.getPatientId(),
+			tabletId,
+			session.getBedStationId(),
+			null,
+			intent,
+			missionStatus,
+			null,
+			null,
+			null,
+			null,
+			null,
+			null,
+			null,
+			null,
+			null,
+			null,
+			OffsetDateTime.now()
+		)));
+	}
+
+	private void safeRuntimeUpdate(String operation, Runnable update) {
+		try {
+			update.run();
+		} catch (RuntimeException e) {
+			log.warn("Redis runtime update 실패를 무시합니다. operation={}", operation, e);
 		}
 	}
 

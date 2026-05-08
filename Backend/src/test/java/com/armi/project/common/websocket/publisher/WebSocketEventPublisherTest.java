@@ -1,44 +1,59 @@
 package com.armi.project.common.websocket.publisher;
 
-import com.armi.project.common.websocket.dto.WebSocketEvent;
-import com.armi.project.common.websocket.enums.WebSocketEventType;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.messaging.simp.SimpMessagingTemplate;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 
+import java.time.OffsetDateTime;
+import java.util.Map;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
+
+import com.armi.project.common.websocket.dto.payload.MissionCanceledEventPayload;
+import com.armi.project.common.websocket.enums.WebSocketEventType;
+import com.armi.project.domain.mission.entity.MissionStatus;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
 @ExtendWith(MockitoExtension.class)
 class WebSocketEventPublisherTest {
-
-	@InjectMocks
-	private WebSocketEventPublisher publisher;
 
 	@Mock
 	private SimpMessagingTemplate messagingTemplate;
 
 	@Test
-	@DisplayName("event type과 payload를 WebSocketEvent envelope에 담아 발행한다")
-	void publish_wrapsPayloadWithWebSocketEvent() {
-		String payload = "payload";
+	@DisplayName("publish(destination, type, payload)는 FE용 flat payload를 발행한다")
+	void publish_sendsFlattenedPayload() {
+		WebSocketEventPublisher publisher = new WebSocketEventPublisher(
+			messagingTemplate,
+			new WebSocketPayloadFlattener(new ObjectMapper().findAndRegisterModules())
+		);
+		MissionCanceledEventPayload payload = new MissionCanceledEventPayload(
+			5001L,
+			7001L,
+			3001L,
+			"TAB-05",
+			MissionStatus.CANCELED,
+			"user cancel",
+			"작업이 취소되었습니다.",
+			OffsetDateTime.parse("2026-05-07T09:00:00+09:00")
+		);
 
-		boolean result = publisher.publish("/topic/tablets/TAB-01", WebSocketEventType.REQUEST_RECEIVED, payload);
+		boolean result = publisher.publish("/topic/tablets/TAB-01", WebSocketEventType.MISSION_CANCELED, payload);
 
 		assertThat(result).isTrue();
-		ArgumentCaptor<WebSocketEvent<?>> captor = ArgumentCaptor.forClass(WebSocketEvent.class);
+		ArgumentCaptor<Map<String, Object>> captor = ArgumentCaptor.forClass(Map.class);
 		verify(messagingTemplate).convertAndSend(eq("/topic/tablets/TAB-01"), captor.capture());
-
-		WebSocketEvent<?> event = captor.getValue();
-		assertThat(event.eventId()).isNotBlank();
-		assertThat(event.eventType()).isEqualTo(WebSocketEventType.REQUEST_RECEIVED);
-		assertThat(event.occurredAt()).isNotNull();
-		assertThat(event.payload()).isSameAs(payload);
+		assertThat(captor.getValue())
+			.containsEntry("type", "MISSION_CANCELED")
+			.containsEntry("missionId", 5001L)
+			.containsEntry("missionStatus", "CANCELED")
+			.containsEntry("message", "작업이 취소되었습니다.")
+			.doesNotContainKeys("eventType", "payload", "data", "eventId", "occurredAt");
 	}
 }

@@ -16,6 +16,16 @@ public final class WebSocketDestinations {
 		return TOPIC_PREFIX + "/tablets/" + tabletId;
 	}
 
+	public static String tabletSession(String tabletId, Long sessionId) {
+		if (!StringUtils.hasText(tabletId)) {
+			throw new IllegalArgumentException("tabletId must not be null or blank");
+		}
+		if (sessionId == null) {
+			throw new IllegalArgumentException("sessionId must not be null");
+		}
+		return TOPIC_PREFIX + "/tablets/" + tabletId + "/sessions/" + sessionId;
+	}
+
 	public static String mission(Long missionId) {
 		if (missionId == null) {
 			throw new IllegalArgumentException("missionId must not be null");
@@ -29,5 +39,15 @@ public final class WebSocketDestinations {
 
 	public static String staffInquiries() {
 		return TOPIC_PREFIX + "/staff/inquiries";
+	}
+
+	public static String tabletNurseCall(String tabletId, Long nurseCallId) {
+		if (!StringUtils.hasText(tabletId)) {
+			throw new IllegalArgumentException("tabletId must not be null or blank");
+		}
+		if (nurseCallId == null) {
+			throw new IllegalArgumentException("nurseCallId must not be null");
+		}
+		return TOPIC_PREFIX + "/tablets/" + tabletId + "/nurse-calls/" + nurseCallId;
 	}
 }

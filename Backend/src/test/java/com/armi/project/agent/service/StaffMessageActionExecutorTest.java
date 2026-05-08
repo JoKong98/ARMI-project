@@ -12,6 +12,7 @@ import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -32,10 +33,17 @@ import com.armi.project.domain.mission.entity.InputType;
 import com.armi.project.domain.mission.entity.Intent;
 import com.armi.project.domain.mission.entity.TaskType;
 import com.armi.project.domain.patientinquiry.entity.InquiryCategory;
+import com.armi.project.domain.patientinquiry.entity.InquiryStatus;
 import com.armi.project.domain.patientinquiry.entity.PatientInquiry;
 import com.armi.project.domain.patientinquiry.service.PatientInquiryService;
 import com.armi.project.domain.request.entity.Request;
 import com.armi.project.domain.request.entity.RequestStatus;
+import com.armi.project.domain.session.entity.Session;
+import com.armi.project.domain.session.service.SessionService;
+import com.armi.project.domain.bedstation.service.BedStationService;
+import com.armi.project.domain.bedstation.dto.response.BedStationHomeContext;
+import com.armi.project.realtime.event.InquiryEvent;
+import com.armi.project.realtime.publisher.RealtimePublisher;
 
 @ExtendWith(MockitoExtension.class)
 class StaffMessageActionExecutorTest {
@@ -43,12 +51,27 @@ class StaffMessageActionExecutorTest {
 	@Mock
 	private PatientInquiryService patientInquiryService;
 
+	@Mock
+	private SessionService sessionService;
+
+	@Mock
+	private BedStationService bedStationService;
+
+	@Mock
+	private RealtimePublisher realtimePublisher;
+
 	@Test
 	@DisplayName("SAVE_STAFF_MESSAGE action creates patient inquiry from Agent payload")
 	void execute_success() {
-		StaffMessageActionExecutor executor = new StaffMessageActionExecutor(patientInquiryService);
+		StaffMessageActionExecutor executor = new StaffMessageActionExecutor(
+			patientInquiryService,
+			sessionService,
+			bedStationService,
+			realtimePublisher
+		);
 		AgentPlanActionExecutionContext context = createContextWithMissionResult();
 		PatientInquiry patientInquiry = createPatientInquiry(3001L, 5008L);
+		Session session = createSession();
 
 		when(patientInquiryService.createPatientInquiry(
 			5008L,
@@ -57,6 +80,8 @@ class StaffMessageActionExecutorTest {
 			"I have a question.",
 			InquiryCategory.DISCOMFORT_REPORT
 		)).thenReturn(patientInquiry);
+		when(sessionService.getSession(3001L)).thenReturn(session);
+		when(bedStationService.getHomeContextByTabletId("TAB-05")).thenReturn(new BedStationHomeContext(10L, "R101", "1", 101L, "ROBOT-01"));
 
 		AgentPlanActionExecutionResult result = executor.execute(
 			createData(createStaffPayload("DISCOMFORT_REPORT", "ARM_DISCOMFORT", "I have a question.")),
@@ -74,12 +99,24 @@ class StaffMessageActionExecutorTest {
 			"I have a question.",
 			InquiryCategory.DISCOMFORT_REPORT
 		);
+		ArgumentCaptor<InquiryEvent> eventCaptor = ArgumentCaptor.forClass(InquiryEvent.class);
+		verify(realtimePublisher).publishInquiryEvent(eventCaptor.capture());
+		assertThat(eventCaptor.getValue().eventType()).isEqualTo("INQUIRY_CREATED");
+		assertThat(eventCaptor.getValue().tabletId()).isEqualTo("TAB-05");
+		assertThat(eventCaptor.getValue().patientInquiryId()).isEqualTo(3001L);
+		assertThat(eventCaptor.getValue().inquiryStatus()).isEqualTo(InquiryStatus.PENDING);
+		assertThat(eventCaptor.getValue().message()).isEqualTo("문의가 생성되었습니다.");
 	}
 
 	@Test
-	@DisplayName("SAVE_STAFF_MESSAGE action throws exception when category is invalid")
+	@DisplayName("SAVE_STAFF_MESSAGE action throws exception when payload is invalid")
 	void execute_invalidCategory_throwsException() {
-		StaffMessageActionExecutor executor = new StaffMessageActionExecutor(patientInquiryService);
+		StaffMessageActionExecutor executor = new StaffMessageActionExecutor(
+			patientInquiryService,
+			sessionService,
+			bedStationService,
+			realtimePublisher
+		);
 		AgentPlanActionExecutionContext context = createContextWithMissionResult();
 
 		assertThatThrownBy(() -> executor.execute(
@@ -88,11 +125,15 @@ class StaffMessageActionExecutorTest {
 			context
 		)).isInstanceOf(AgentClientException.class);
 	}
-
 	@Test
 	@DisplayName("SAVE_STAFF_MESSAGE action throws exception when payload is invalid")
 	void execute_invalidPayload_throwsException() {
-		StaffMessageActionExecutor executor = new StaffMessageActionExecutor(patientInquiryService);
+		StaffMessageActionExecutor executor = new StaffMessageActionExecutor(
+			patientInquiryService,
+			sessionService,
+			bedStationService,
+			realtimePublisher
+		);
 		AgentPlanActionExecutionContext context = createContextWithMissionResult();
 
 		assertThatThrownBy(() -> executor.execute(
@@ -190,5 +231,11 @@ class StaffMessageActionExecutorTest {
 		);
 		setField(patientInquiry, "patientInquiryId", patientInquiryId);
 		return patientInquiry;
+	}
+
+	private Session createSession() {
+		Session session = Session.create(101L, "TAB-05", 12L);
+		setField(session, "sessionId", 3001L);
+		return session;
 	}
 }

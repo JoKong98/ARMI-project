@@ -42,11 +42,15 @@ import com.armi.project.domain.mission.entity.TaskType;
 import com.armi.project.domain.nursecall.entity.NurseCall;
 import com.armi.project.domain.nursecall.entity.NurseCallPriority;
 import com.armi.project.domain.nursecall.service.NurseCallService;
+import com.armi.project.domain.bedstation.service.BedStationService;
 import com.armi.project.domain.patientinquiry.entity.InquiryCategory;
 import com.armi.project.domain.patientinquiry.entity.PatientInquiry;
 import com.armi.project.domain.patientinquiry.service.PatientInquiryService;
 import com.armi.project.domain.request.entity.Request;
 import com.armi.project.domain.request.entity.RequestStatus;
+import com.armi.project.domain.session.entity.Session;
+import com.armi.project.domain.session.service.SessionService;
+import com.armi.project.realtime.publisher.RealtimePublisher;
 
 class AgentPlanActionLinkedExecutorTest {
 
@@ -55,6 +59,8 @@ class AgentPlanActionLinkedExecutorTest {
 	void router_routesLinkedActionExecutors() {
 		NurseCallService nurseCallService = mock(NurseCallService.class);
 		PatientInquiryService patientInquiryService = mock(PatientInquiryService.class);
+		SessionService sessionService = mock(SessionService.class);
+		RealtimePublisher realtimePublisher = mock(RealtimePublisher.class);
 		RobotControlDispatchService robotControlDispatchService = createFailingRobotControlDispatchService();
 		when(nurseCallService.hasActiveEmergencyNurseCall(101L)).thenReturn(false);
 		when(nurseCallService.createNurseCall(5008L, 101L, NurseCallPriority.NORMAL))
@@ -66,10 +72,14 @@ class AgentPlanActionLinkedExecutorTest {
 			"I have a question.",
 			InquiryCategory.PATIENT_QUESTION
 		)).thenReturn(createPatientInquiry());
+		when(sessionService.getSession(3001L)).thenReturn(createSession());
+		
+		BedStationService bedStationService = mock(BedStationService.class);
+		when(bedStationService.getHomeContextByTabletId("TAB-05")).thenReturn(new com.armi.project.domain.bedstation.dto.response.BedStationHomeContext(10L, "R101", "1", 101L, "ROBOT-01"));
 
 		AgentPlanActionRouter router = new AgentPlanActionRouter(List.of(
 			new RobotControlActionExecutor(robotControlDispatchService),
-			new StaffMessageActionExecutor(patientInquiryService),
+			new StaffMessageActionExecutor(patientInquiryService, sessionService, bedStationService, realtimePublisher),
 			new NurseCallActionExecutor(nurseCallService)
 		));
 
@@ -373,5 +383,11 @@ class AgentPlanActionLinkedExecutorTest {
 		);
 		setField(patientInquiry, "patientInquiryId", 3001L);
 		return patientInquiry;
+	}
+
+	private Session createSession() {
+		Session session = Session.create(101L, "TAB-05", 12L);
+		setField(session, "sessionId", 3001L);
+		return session;
 	}
 }

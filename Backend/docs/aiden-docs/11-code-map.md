@@ -118,6 +118,20 @@ src/main/java/com/armi/project
 | `jwt/JwtAuthenticationPrincipal` | 인증 principal |
 | `jwt/JwtClaims`, `JwtConstants`, `TokenType` | JWT claim과 token type |
 | `websocket/JwtChannelInterceptor` | STOMP CONNECT 시 tablet token 검증 |
+| `websocket/TabletSubscriptionChannelInterceptor` | `/topic/tablets/{tabletId}` SUBSCRIBE 시 tabletId 일치 검증 |
+| `websocket/MissionSubscriptionChannelInterceptor` | `/topic/missions/{missionId}` SUBSCRIBE 시 해당 미션의 session tabletId와 요청자 tabletId 일치 검증 |
+| `websocket/WebSocketStompErrorHandler` | STOMP ERROR 프레임을 JSON(`WebSocketErrorResponse`)으로 변환 |
+| `websocket/WebSocketErrorCode` | STOMP ERROR 발생 시 사용할 에러 코드 enum |
+| `websocket/WebSocketErrorResponse` | STOMP ERROR 응답 JSON 규격 DTO |
+| `websocket/WebSocketSubscriptionException` | 커스텀 WebSocket 구독 예외 |
+
+현재 WebSocket security 추가 구현:
+
+- `common.security.websocket.JwtChannelInterceptor`: STOMP CONNECT tablet token 검증
+- `common.security.websocket.TabletSubscriptionChannelInterceptor`: `/topic/tablets/{tabletId}` 및 `/topic/tablets/{tabletId}/sessions/{sessionId}` SUBSCRIBE 권한 검증. 인증 tabletId와 destination tabletId를 비교
+- `common.security.websocket.MissionSubscriptionChannelInterceptor`: `/topic/missions/{missionId}` SUBSCRIBE 권한 검증. 미션과 연관된 세션의 tabletId 일치 여부 비교
+- `common.security.websocket.WebSocketStompErrorHandler`: 인증/인가 실패 등 STOMP 예외를 표준 JSON 에러 형식으로 변환하여 ERROR 프레임으로 전달
+- `common.websocket.config.WebSocketConfig`: inbound channel에 interceptor 등록 및 `StompSubProtocolErrorHandler` 등록
 
 ### `common.runtime`
 
@@ -147,31 +161,48 @@ src/main/java/com/armi/project
 - runtime 상태는 store interface를 통해 접근한다.
 - Redis 구현체는 `StringRedisTemplate` bean이 있을 때만 등록된다.
 
+현재 runtime 갱신 연결:
+
+- `TabletRequestFacade`는 요청 생성 시 `tablet_runtime:{tablet_id}`의 `session_id`, `has_active_session`을 갱신한다.
+- `TabletRequestFacade`는 `MISSION_CREATED` 시 `tablet_runtime:{tablet_id}`와 `mission_state:{mission_id}`를 갱신한다.
+- `MissionCancelFacade`는 `MISSION_CANCELED` 시 `mission_state:{mission_id}`와 `tablet_runtime:{tablet_id}`를 갱신하고, 가능한 경우 `robot_status:{robot_id}`도 갱신한다.
+- `NurseCallFacade`는 `NURSE_CALL_CREATED` 시 `nurse_call_state:{nurse_call_id}`와 `tablet_runtime:{tablet_id}`를 갱신한다.
+- `StaffNurseCallFacade`는 `NURSE_CALL_STATUS_CHANGED` 시 `nurse_call_state:{nurse_call_id}`와 `tablet_runtime:{tablet_id}`를 갱신한다.
+- nurse call terminal 상태(`RESOLVED`, `CANCELED`)에서는 `tablet_runtime:{tablet_id}.nurse_call_id=null`, `has_active_nurse_call=false`로 clear한다.
+- Redis 갱신 실패는 각 facade의 safe runtime update 경로에서 warn 로그 후 무시한다.
+
 ### `common.websocket`
 
 | 파일 | 역할 |
 | --- | --- |
 | `config/WebSocketConfig` | STOMP endpoint `/ws`, broker prefix `/topic`, application prefix `/app` 설정. inbound channel에 `JwtChannelInterceptor` 등록 |
-| `destination/WebSocketDestinations` | `/topic/tablets/{tabletId}`, `/topic/missions/{missionId}`, staff topic destination 생성 규칙 |
+| `destination/WebSocketDestinations` | `/topic/tablets/{tabletId}`, `/topic/tablets/{tabletId}/sessions/{sessionId}`, `/topic/missions/{missionId}`, staff topic destination 생성 규칙 |
 | `dto/WebSocketEvent` | `eventId`, `eventType`, `occurredAt`, `payload`를 담는 공통 WebSocket envelope DTO |
 | `dto/payload/*` | 태블릿, 미션 채널, 간호사 호출, 의료진 문의 이벤트 payload DTO |
-| `dto/payload/MissionProgressEventPayload` | `/topic/missions/{missionId}` 진행 이벤트 payload |
-| `dto/payload/MissionCompletedEventPayload` | `/topic/missions/{missionId}` 완료 이벤트 payload |
-| `dto/payload/MissionFailedEventPayload` | `/topic/missions/{missionId}` 실패 이벤트 payload |
+| `dto/payload/NurseCallEventPayload` | 간호사 호출 관련 공통 이벤트 payload. 태블릿/호출상세 채널용 |
+| `dto/payload/NurseCallCreatedEventPayload` | `/topic/staff/nurse-calls` 생성 이벤트 전용 payload. 병상/구역 정보 포함 |
+| `dto/payload/NurseCallStatusChangedEventPayload` | `/topic/staff/nurse-calls` 상태 변경 이벤트 전용 payload. 처리자 정보 포함 |
+| `dto/payload/PatientInquiryEventPayload` | 의료진 문의 관련 이벤트 payload |
 | `dto/payload/SafetyStopEventPayload` | `/topic/missions/{missionId}` 안전정지 이벤트 payload |
 | `dto/payload/MissionCanceledEventPayload` | `/topic/missions/{missionId}` 및 `/topic/tablets/{tabletId}` 미션 취소 이벤트 payload |
-| `enums/WebSocketEventType` | FE 분기용 WebSocket event type enum. `MISSION_PROGRESS`, `MISSION_COMPLETED`, `MISSION_FAILED`, `SAFETY_STOP`, `MISSION_CANCELED` 포함 |
-| `publisher/WebSocketEventPublisher` | `SimpMessagingTemplate` 기반 공통 WebSocket event envelope 발행 wrapper. 발행 실패 시 boolean false 반환 |
-| `publisher/TabletWebSocketPublisher` | `/topic/tablets/{tabletId}` 채널 전용 WebSocket event publisher. `REQUEST_RECEIVED`, `AI_RESPONSE`, `CHAT_MESSAGE_CREATED`, `MISSION_CREATED`, `MISSION_CANCELED`, `ERROR` 발행 지원 |
+| `enums/WebSocketEventType` | FE 분기용 WebSocket event type enum. `MISSION_PROGRESS`, `MISSION_COMPLETED`, `MISSION_FAILED`, `SAFETY_STOP`, `MISSION_CANCELED`, `NURSE_CALL_CREATED`, `NURSE_CALL_STATUS_CHANGED` 포함 |
+| `publisher/WebSocketPayloadFlattener` | 내부 `WebSocketEvent` envelope의 `eventType + payload`를 외부 WebSocket flat payload로 변환하는 책임 클래스 |
+| `publisher/WebSocketEventPublisher` | `SimpMessagingTemplate` 기반 공통 WebSocket publisher. 내부에서는 `WebSocketEvent` envelope를 유지하고, 실제 `convertAndSend(...)` 직전에 flat payload로 변환해 발행한다. 발행 실패 시 boolean false 반환 |
+| `publisher/TabletWebSocketPublisher` | `/topic/tablets/{tabletId}` 및 세션 채널 전용 WebSocket event publisher. `REQUEST_RECEIVED`, `AI_RESPONSE`, `CHAT_MESSAGE_CREATED`, `CONFIRMATION_REQUIRED`, `MISSION_CREATED`, `MISSION_CANCELED`, `ERROR`, `NURSE_CALL_CREATED` 발행 지원 |
 | `publisher/MissionWebSocketPublisher` | `/topic/missions/{missionId}` 채널 전용 WebSocket event publisher. `MISSION_PROGRESS`, `MISSION_COMPLETED`, `MISSION_FAILED`, `SAFETY_STOP`, `MISSION_CANCELED` 발행 지원 |
+| `publisher/NurseCallWebSocketPublisher` | `/topic/tablets/{tabletId}/nurse-calls/{nurseCallId}` 호출 상세 채널 전용 publisher |
+| `publisher/StaffNurseCallWebSocketPublisher` | `/topic/staff/nurse-calls` 의료진 공통 호출 채널 전용 publisher |
+| `publisher/StaffInquiryWebSocketPublisher` | `/topic/staff/inquiries` 의료진 공통 문의 채널 전용 publisher |
 | `publisher/SimpWebSocketEventPublisher` | 기존 이름 호출 호환용 subclass. Spring bean으로 등록하지 않음 |
 
 주의:
 
-- staff 전용 publisher 클래스는 아직 없다.
-- `StaffNurseCallWebSocketPublisher`, `StaffInquiryWebSocketPublisher`는 존재하지 않는다.
-- 대신 `WebSocketEventPublisher`가 `publishToStaffNurseCalls(...)`, `publishToStaffInquiries(...)`로 staff destination 발행을 지원한다.
-- 도메인 흐름 연결과 staff 전용 publisher 추가 여부는 후속 작업에서 결정한다.
+- `StaffNurseCallWebSocketPublisher`는 구현되어 있으며 `WebSocketEventPublisher`에 위임을 통해 발행한다.
+- `StaffInquiryWebSocketPublisher`도 구현되어 있으며 `WebSocketEventPublisher`에 위임을 통해 발행한다.
+- 도메인 흐름(Facade)에서 `RealtimePublisher`를 통해 이벤트를 발행하면 `WebSocketRealtimePublisher`가 적절한 전용 publisher로 분배한다.
+- 내부 WebSocket 구조는 `WebSocketEvent(eventId, eventType, occurredAt, payload)` envelope를 유지한다.
+- 외부 WebSocket 응답은 `type` 최상위 필드 기반 flat payload로 발행한다.
+- 외부 응답에는 `eventType`, `payload`, `data`, `eventId`, `occurredAt`을 포함하지 않는다.
 - `MISSION_CANCELED`는 미션 상태가 `CANCELED`로 전이되었음을 알리는 상태 이벤트다.
 - `SAFETY_STOP`은 Control PC/Robot 안전정지 상황 이벤트다. `MISSION_CANCELED`와 의미를 합치지 않는다.
 
@@ -183,17 +214,18 @@ src/main/java/com/armi/project
 | --- | --- |
 | `event/TabletEvent` | 도메인 계층용 태블릿 실시간 이벤트 record. 태블릿 채널 미션 취소 이벤트 전달에 사용 |
 | `event/MissionEvent` | 도메인 계층용 미션 실시간 이벤트 record. 미션 취소 이벤트 전달에 사용 |
-| `event/NurseCallEvent` | 도메인 계층용 간호사 호출 실시간 이벤트 record. 현재 필드 없음 |
-| `event/InquiryEvent` | 도메인 계층용 문의 실시간 이벤트 record. 현재 필드 없음 |
+| `event/NurseCallEvent` | 도메인 계층용 간호사 호출 실시간 이벤트 record. `nurseCallId`, `tabletId`, `bedStationId`, `roomCode`, `nurseCallStatus`, `priority`, `resolvedBy` 등 포함 |
+| `event/InquiryEvent` | 도메인 계층용 문의 실시간 이벤트 record. |
 | `publisher/RealtimePublisher` | 도메인/facade/service가 바라보는 실시간 발행 추상 인터페이스 |
-| `publisher/WebSocketRealtimePublisher` | `RealtimePublisher` 구현체. 도메인 이벤트를 WebSocket event type/payload로 변환하고 `common.websocket.publisher.*`에 위임 |
+| `publisher/WebSocketRealtimePublisher` | `RealtimePublisher` 구현체. 도메인 이벤트를 내부 WebSocket event type/payload로 변환하고 `common.websocket.publisher.*`에 위임한다. 최종 외부 발행 flat 변환은 `WebSocketEventPublisher`가 담당한다. |
 
 현재 상태:
 
 - `WebSocketRealtimePublisher`가 `RealtimePublisher` 구현체로 등록되어 있다.
+- 간호사 호출 생성(`NURSE_CALL_CREATED`)과 상태 변경(`NURSE_CALL_STATUS_CHANGED`) 시 의료진 공통 채널 발행이 연결되어 있다.
 - 도메인/facade/service는 topic 문자열을 직접 만들지 않고 `RealtimePublisher` contract를 바라본다.
 - `WebSocketRealtimePublisher`는 `SimpMessagingTemplate`을 직접 사용하지 않는다.
-- 실제 WebSocket envelope 발행은 기존 `MissionWebSocketPublisher`, `TabletWebSocketPublisher`, `WebSocketEventPublisher`에 위임한다.
+- 실제 WebSocket envelope 발행은 기존 `MissionWebSocketPublisher`, `TabletWebSocketPublisher`, `StaffNurseCallWebSocketPublisher`, `WebSocketEventPublisher`에 위임한다.
 - 미션 취소 이벤트는 다음 흐름으로 발행된다.
 
 ```text
@@ -209,6 +241,14 @@ MissionCancelFacade
 - `WebSocketRealtimePublisher`는 새 WebSocket 발행 시스템이 아니라 adapter다.
 - WebSocket topic 문자열은 `common.websocket.destination.WebSocketDestinations`와 전용 publisher를 통해 관리한다.
 - `MISSION_CANCELED`와 `SAFETY_STOP`은 별도 이벤트 의미를 유지한다.
+
+현재 tablet request 흐름 추가 구현:
+
+- `TabletRequestFacade`는 `RealtimePublisher`를 통해 `REQUEST_RECEIVED`, USER/AI `CHAT_MESSAGE_CREATED`, `AI_RESPONSE`, `CONFIRMATION_REQUIRED`, `MISSION_CREATED`를 발행한다.
+- `NurseCallFacade`와 `StaffNurseCallFacade`는 `RealtimePublisher`를 통해 간호사 호출 이벤트를 태블릿 및 의료진 채널에 발행한다.
+- `CHAT_MESSAGE_CREATED` 외부 payload는 `speaker`, `text`를 사용한다.
+- `MISSION_CREATED` 외부 payload는 `taskType`을 포함한다.
+- 요청 생성과 mission 생성 시 runtime store 계층으로 `tablet_runtime:{tablet_id}`, `mission_state:{mission_id}`를 갱신한다.
 
 ## Control PC Package Map
 
@@ -288,7 +328,8 @@ Agent DTO:
 
 주의:
 
-- 환자 요청 생성에서 WebSocket 발행과 Redis runtime 갱신은 아직 후속 작업이다.
+- 환자 요청 생성 흐름의 일부 WebSocket 발행은 이미 연결되어 있다.
+- `TabletRequestFacade` 이벤트 연결 확장과 Redis runtime 갱신은 현재 구현되어 있다.
 - `INVOKE_CONTROL_PC` action은 `ControlPcClient` contract로 연결되며, local/dev/test에서는 `FakeControlPcClient`를 사용한다.
 - `DELIVER_OBJECT`, `RETURN_HOME`은 `SAVE_REQUEST_MISSION` 결과 missionId를 사용하고,
   `EMERGENCY_STOP`은 active missionId를 조회해 Control PC를 호출하는 정책이다.
@@ -512,7 +553,15 @@ MissionCancelFacade
 
 주의:
 
-- nurse call runtime store 갱신과 WebSocket 발행은 아직 없다.
+- nurse call runtime store 갱신과 tablet WebSocket 발행은 구현되어 있다.
+- 호출 상태 변경 시 환자 공통 태블릿 채널, 호출 상세 채널, 의료진 호출 채널로 실시간 이벤트를 발행한다.
+
+현재 nurse call 추가 구현:
+
+- `NurseCallFacade`는 간호사 호출 생성 후 `NURSE_CALL_CREATED`를 tablet 공통 채널로 발행한다.
+- `StaffNurseCallFacade`는 호출 상태 변경 후 `NURSE_CALL_STATUS_CHANGED`를 tablet 공통 채널, 상세 채널, 의료진 공통 채널로 발행한다.
+- 생성 시 `nurse_call_state:{nurse_call_id}`와 `tablet_runtime:{tablet_id}`를 갱신한다.
+- terminal 상태(`RESOLVED`, `CANCELED`)에서는 `tablet_runtime:{tablet_id}.nurse_call_id=null`, `has_active_nurse_call=false`로 clear한다.
 
 ### `domain.patientinquiry`
 
@@ -783,6 +832,9 @@ MissionCancelController
 
 현재 미션 취소 flow는 `MISSION_CANCELED` WebSocket event 발행까지 연결되어 있다.
 
+- `MissionCancelFacade -> RealtimePublisher -> WebSocketRealtimePublisher -> Tablet/MissionWebSocketPublisher -> WebSocketEventPublisher` 흐름은 유지된다.
+- 최종 외부 WebSocket JSON은 `WebSocketPayloadFlattener`를 통해 flat payload로 변환되어 발행된다.
+
 주의:
 
 - 미션 취소는 DB Mission 상태가 `CANCELED`로 전이되었음을 알리는 상태 이벤트다.
@@ -851,6 +903,18 @@ StaffPatientInquiryController
 
 ## Known Gaps
 
+2026-05-07 현재 남은 gap:
+
+- gRPC/protobuf dependency
+- Real gRPC Control PC client implementation
+- Control PC stream event receiver
+- Control PC stream event 수신 flow에서 MissionState Redis 갱신 연결
+- Control PC stream event 수신 flow에서 mission WebSocket publisher 호출 연결
+- StreamTaskEvents 기반 최종 결과/하드웨어 오류/진행 이벤트 RobotActionLog 저장
+- Staff 로그 API flow
+
+아래 이전 gap 메모 중 환자 요청 WebSocket 발행, `responseText` ChatMessage 저장, nurse call runtime/WebSocket 발행, patient inquiry tablet WebSocket 발행, staff inquiry WebSocket 발행은 현재 구현 완료 상태다.
+
 아직 없는 구조:
 
 - gRPC/protobuf dependency
@@ -861,9 +925,6 @@ StaffPatientInquiryController
 - StreamTaskEvents 기반 최종 결과/하드웨어 오류/진행 이벤트 RobotActionLog 저장
 - `GET /api/v1/requests/{requestId}`
 - 환자 요청 생성 이후 Redis runtime 갱신과 WebSocket 발행
-- Agent `responseText`의 ChatMessage 저장
-- nurse call runtime store 갱신과 WebSocket 발행
-- patient inquiry WebSocket 발행
 - staff nurse-call/inquiry 전용 publisher 클래스. 현재는 공통 `WebSocketEventPublisher`의 staff topic 메서드만 존재
 - Staff 로그인/API flow
 

@@ -36,14 +36,17 @@ Backend 내부 enum을 그대로 노출하지 않고 외부 공개 계약으로 
 - FE 공개 enum은 `docs/aiden-docs/19-frontend-external-contract.md`를 기준으로 관리한다.
 - REST response DTO와 WebSocket payload DTO는 외부 계약 enum을 사용한다.
 - Internal -> External 변환은 `ExternalContractMapper` 계층에서 처리한다.
-- WebSocket `eventType`은 FE가 직접 분기하는 공개 계약이므로 처음부터 외부 계약 기준 이름으로 정의한다.
-- status 값과 `eventType`은 같은 개념으로 취급하지 않는다.
+- 내부 WebSocket 구조는 `WebSocketEvent(eventId, eventType, occurredAt, payload)` envelope를 유지한다.
+- 외부 WebSocket 응답은 발행 직전에 `type` 최상위 필드 기반 flat payload로 변환한다.
+- 외부 WebSocket 응답에는 `eventType`, `payload`, `data`, `eventId`, `occurredAt`을 포함하지 않는다.
+- WebSocket `type` 값은 내부 `WebSocketEventType.name()` 기준으로 관리한다.
+- status 값과 WebSocket `type`은 같은 개념으로 취급하지 않는다.
 
 예시:
 
 - 내부 mission 상태: `READY`
 - 외부 공개 status: `PENDING`
-- WebSocket `eventType`: `MISSION_CREATED`
+- WebSocket `type`: `MISSION_CREATED`
 
 ## MVP Scope Summary
 
@@ -265,17 +268,14 @@ WebSocket Event 예시:
 
 ```json
 {
-  "eventType": "MISSION_CANCELED",
-  "payload": {
-    "missionId": 1,
-    "requestId": 10,
-    "sessionId": 3,
-    "tabletId": "TAB-001",
-    "missionStatus": "CANCELED",
-    "cancelReason": "환자가 요청을 취소함",
-    "message": "미션이 취소되었습니다.",
-    "occurredAt": "2026-05-05T22:15:30+09:00"
-  }
+  "type": "MISSION_CANCELED",
+  "missionId": 1,
+  "requestId": 10,
+  "sessionId": 3,
+  "tabletId": "TAB-001",
+  "missionStatus": "CANCELED",
+  "cancelReason": "환자가 요청을 취소함",
+  "message": "미션이 취소되었습니다."
 }
 ```
 
@@ -442,7 +442,7 @@ Internal API 원칙:
 - 구현됨: 요청 상태 조회 `GET /api/v1/requests/{requestId}`
 - 구현됨: 미션 취소 `POST /api/v1/missions/{missionId}/cancel`
 - 구현됨: 로봇 긴급 정지 `POST /api/v1/tablets/{tabletId}/emergency-stop`
-- 구현됨: WebSocket STOMP broker config, 공통 envelope, tablet/mission publisher, staff topic 발행 메서드
+- 구현됨: WebSocket STOMP broker config, 내부 envelope 유지 + 외부 flat payload 발행, tablet/mission publisher, staff topic 발행 메서드
 - 구현됨: `MISSION_CANCELED` enum, payload, mission/tablet publisher 메서드, `WebSocketRealtimePublisher` adapter, `MissionCancelFacade` 도메인 flow 연결
 - 미구현: Control PC gRPC dependency/client/stream 수신
 - 부분 구현: 환자 요청 생성 API는 request와 user chat message 저장 후 Agent Plan 호출과 actionPlan 실행까지 연결되어 있다. 이번 범위 기준 `REQUEST_RECEIVED`, `AI_RESPONSE`, `CHAT_MESSAGE_CREATED`, `MISSION_CREATED`, `ERROR` tablet WebSocket event와 request fallback 조회 API가 연결되었다. mission progress 계열 realtime은 여전히 후속 작업이다.
@@ -455,13 +455,33 @@ Internal API 원칙:
 | --- | --- | --- | --- |
 | `GET /api/v1/requests/{requestId}` | WebSocket 실패/재접속 fallback용 P1 조회 API | 구현됨. tablet token 인증 필요, `mission`/`latestMessage` nullable 응답 지원 | request ownership 검증 후속 작업 |
 | `POST /api/v1/tablets/{tabletId}/emergency-stop` | active mission 긴급정지 | 구현됨. 새 Mission을 만들지 않고 active mission을 조회해 `ControlPcClient.emergencyStop(...)` 호출 | `SAFETY_STOP` WebSocket 발행 연결, 실 gRPC adapter 연결 |
-| `POST /api/v1/missions/{missionId}/cancel` | 사용자/운영자 취소 | 구현됨. `MissionCancelFacade`가 `RealtimePublisher`를 통해 `MISSION_CANCELED` 발행 | Redis runtime 갱신 범위는 실제 구현 확인 필요 |
-| WebSocket STOMP config | `/ws`, `/topic`, `/app` | 구현됨. `/ws` handshake는 permitAll, STOMP CONNECT는 `JwtChannelInterceptor`로 tablet token 검증 | SUBSCRIBE 권한 검증 후속 작업 |
-| 공통 WebSocket publisher | 공통 envelope + destination 발행 | `common.websocket.publisher.WebSocketEventPublisher` 구현됨 | 도메인 흐름별 호출 연결 확대 |
+| `POST /api/v1/missions/{missionId}/cancel` | 사용자/운영자 취소 | 구현됨. `MissionCancelFacade`가 runtime store 갱신 후 `RealtimePublisher`를 통해 `MISSION_CANCELED` 발행 | mission 상세 채널 권한 검증은 후속 |
+| WebSocket STOMP config | `/ws`, `/topic`, `/app` | 구현됨. `/ws` handshake는 permitAll, STOMP CONNECT는 `JwtChannelInterceptor`, tablet topic SUBSCRIBE는 `TabletSubscriptionChannelInterceptor`로 검증 | mission 상세 채널 SUBSCRIBE 권한 검증은 후속 |
+| 공통 WebSocket publisher | 내부 envelope 유지 + 외부 flat payload 발행 | `common.websocket.publisher.WebSocketEventPublisher`, `WebSocketPayloadFlattener` 구현됨 | 도메인 흐름별 호출 연결 확대 |
 | Tablet/Mission publisher | tablet/mission topic 전용 발행 | `TabletWebSocketPublisher`, `MissionWebSocketPublisher` 구현됨. `MISSION_CANCELED` 발행 지원 | request/mission/controlpc 이벤트 흐름에 추가 연결 |
 | Realtime publisher adapter | 도메인 이벤트 -> WebSocket publisher 연결 | `WebSocketRealtimePublisher implements RealtimePublisher` 구현됨 | nurse-call/inquiry 등 다른 도메인 이벤트 연결 확대 |
 | Staff publisher | nurse-call/inquiry staff topic 발행 | staff 전용 publisher 클래스는 없지만 `WebSocketEventPublisher`가 `publishToStaffNurseCalls(...)`, `publishToStaffInquiries(...)` 지원 | 전용 publisher 추가 여부 결정, 도메인 흐름 연결 |
 | Control PC gRPC | proto/stub/real gRPC client | 미구현. 현재는 `FakeControlPcClient` + 내부 DTO 기반 | proto/stub 생성, real adapter 구현, stream 수신 루프 |
+
+### 2026-05-07 WebSocket / Runtime Current Status
+
+현재 구현 완료:
+
+- `TabletRequestFacade`는 `REQUEST_RECEIVED`, `CHAT_MESSAGE_CREATED`, `AI_RESPONSE`, `CONFIRMATION_REQUIRED`, `MISSION_CREATED`를 tablet 공통 채널로 발행한다.
+- `NurseCallFacade` / `StaffNurseCallFacade`는 `NURSE_CALL_CREATED`, `NURSE_CALL_STATUS_CHANGED`를 tablet 공통 채널로 발행한다.
+- `StaffMessageActionExecutor`는 `INQUIRY_SAVED`를 tablet 공통 채널로 발행한다.
+- `/topic/tablets/{tabletId}` SUBSCRIBE는 인증 tabletId와 destination tabletId를 비교해 검증한다.
+- `/topic/missions/{missionId}` SUBSCRIBE는 미션을 조회하여 연관된 session의 tabletId가 인증된 tabletId와 일치하는지 검증한다. (session의 활성/종료 상태 무관)
+- STOMP ERROR 프레임 예외 발생 시 `type`, `code`, `message`를 포함한 표준 JSON(`WebSocketErrorResponse`)으로 변환되어 반환된다.
+- `tablet_runtime`, `mission_state`, `nurse_call_state`는 관련 도메인 흐름에서 `RuntimeStateStore` 계층으로 갱신한다.
+- Redis 갱신 실패는 DB 상태 변경과 핵심 흐름을 깨지 않도록 warn 로그 후 무시한다.
+- `CHAT_MESSAGE_CREATED` 외부 payload는 `speaker`, `text`를 사용한다.
+- `MISSION_CREATED` 외부 payload는 `taskType`을 포함한다.
+
+남은 후속 작업:
+
+- Control PC stream 연계
+- staff topic 실제 도메인 발행 연결
 
 ### Realtime Publisher Boundary
 
@@ -507,18 +527,19 @@ domain / facade / service
 | --- | --- | --- | --- | --- | --- |
 | `REQUEST_RECEIVED` | `/topic/tablets/{tabletId}` | O | O | O | `TabletRequestFacade -> RealtimePublisher -> WebSocketRealtimePublisher` 경유 |
 | `AI_RESPONSE` | `/topic/tablets/{tabletId}` | O | O | O | Agent 응답 생성 직후 tablet topic 발행 |
-| `CHAT_MESSAGE_CREATED` | `/topic/tablets/{tabletId}` | O | O | O | USER/AI chat message 저장 후 발행 |
+| `CHAT_MESSAGE_CREATED` | `/topic/tablets/{tabletId}`, `/topic/tablets/{tabletId}/sessions/{sessionId}` | O | O | O | USER/AI chat message 저장 후 발행 |
+| `CONFIRMATION_REQUIRED` | `/topic/tablets/{tabletId}`, `/topic/tablets/{tabletId}/sessions/{sessionId}` | O | O | O | Agent 재질문/확인 필요 시 발행 |
 | `MISSION_CREATED` | `/topic/tablets/{tabletId}` | O | O | O | request mission 저장 이후 발행 |
 | `MISSION_PROGRESS` | `/topic/tablets/{tabletId}`, `/topic/missions/{missionId}` | O | O | 미연결 | Control PC stream 수신 루프 후 연결 |
 | `MISSION_COMPLETED` | `/topic/tablets/{tabletId}`, `/topic/missions/{missionId}` | O | O | 미연결 | Control PC terminal event 후 연결 |
 | `MISSION_FAILED` | `/topic/tablets/{tabletId}`, `/topic/missions/{missionId}` | O | O | 미연결 | 실패/하드웨어 오류 mapping 필요 |
 | `MISSION_CANCELED` | `/topic/tablets/{tabletId}`, `/topic/missions/{missionId}` | O | O | O | `MissionCancelFacade -> RealtimePublisher -> WebSocketRealtimePublisher` 경유 |
 | `SAFETY_STOP` | `/topic/missions/{missionId}` | O | O | 미연결 | Emergency Stop 발생 이벤트. active mission 중단 원인이 될 수 있음 |
-| `NURSE_CALL_CREATED` | `/topic/tablets/{tabletId}`, `/topic/staff/nurse-calls` | O | O | 미연결 | staff topic은 공통 publisher 메서드로 지원 |
-| `NURSE_CALL_STATUS_CHANGED` | `/topic/tablets/{tabletId}`, `/topic/staff/nurse-calls` | O | O | 미연결 | staff topic은 공통 publisher 메서드로 지원 |
-| `INQUIRY_SAVED` | `/topic/tablets/{tabletId}` | O | O | 미연결 | 환자 태블릿에게 문의 저장 완료 알림 |
-| `INQUIRY_CREATED` | `/topic/staff/inquiries` | O | O | 미연결 | 의료진에게 신규 문의 생성 알림 |
-| `INQUIRY_STATUS_CHANGED` | `/topic/staff/inquiries` | O | O | 미연결 | 의료진 문의 상태 변경 |
+| `NURSE_CALL_CREATED` | `/topic/tablets/{tabletId}`, `/topic/staff/nurse-calls` | O | O | O | `NurseCallFacade -> RealtimePublisher -> WebSocketRealtimePublisher` 경유. 의료진 채널에는 병상 정보 포함. |
+| `NURSE_CALL_STATUS_CHANGED` | `/topic/tablets/{tabletId}`, `/topic/staff/nurse-calls` | O | O | O | `StaffNurseCallFacade -> RealtimePublisher -> WebSocketRealtimePublisher` 경유. 의료진 채널에는 처리자 정보 포함. |
+| `INQUIRY_SAVED` | `/topic/tablets/{tabletId}` | O | O | O | `StaffMessageActionExecutor -> RealtimePublisher -> WebSocketRealtimePublisher` 경유 |
+| `INQUIRY_CREATED` | `/topic/staff/inquiries` | O | O | O | 의료진 신규 문의 알림 |
+| `INQUIRY_STATUS_CHANGED` | `/topic/staff/inquiries` | O | O | O | 의료진 문의 상태 변경 |
 | `ERROR` | `/topic/tablets/{tabletId}` | O | O | O | Agent 호출 실패 시 request fail 처리와 함께 발행 |
 
 `MISSION_CANCELED`과 `SAFETY_STOP`은 의미를 분리한다.
@@ -539,38 +560,37 @@ Emergency Stop 현재 기준:
 ### External WebSocket Contract Rule
 
 Frontend가 직접 subscribe 하고 처리하는 WebSocket 계약은
-`docs/aiden-docs/19-frontend-external-contract.md`의 공개 enum / eventType 기준을 따른다.
+`docs/aiden-docs/19-frontend-external-contract.md`의 공개 enum / WebSocket `type` 기준을 따른다.
 
 규칙:
 
 - topic 구조는 이 문서 기준을 따른다.
+- 외부 WebSocket 응답은 `type` 최상위 필드 기반 flat payload를 사용한다.
 - payload 내부 status 값은 FE 공개 enum으로 내려준다.
 - 내부 DB status, Redis runtime status, Control PC taskStatus는 `ExternalContractMapper`를 거쳐 공개 값으로 변환한다.
 - FE가 같은 의미로 처리해야 하는 값은 REST fallback API와 WebSocket에서 동일한 공개 enum을 사용한다.
 
-### External Envelope Example
+### External Flat Payload Example
 
 ```json
 {
-  "eventId": "8c2e0c50-2fb9-4f1c-9db2-89e0e6a1d001",
-  "eventType": "MISSION_PROGRESS",
-  "occurredAt": "2026-05-07T10:15:30+09:00",
-  "payload": {
-    "tabletId": "TAB-001",
-    "requestId": 7,
-    "sessionId": 1,
-    "missionId": 101,
-    "missionStatus": "IN_PROGRESS",
-    "taskStatus": "SEARCHING_OBJECT",
-    "message": "필요한 물건을 찾고 있어요."
-  }
+  "type": "MISSION_PROGRESS",
+  "tabletId": "TAB-001",
+  "requestId": 7,
+  "sessionId": 1,
+  "missionId": 101,
+  "missionStatus": "IN_PROGRESS",
+  "taskStatus": "SEARCHING_OBJECT",
+  "message": "필요한 물건을 찾고 있어요."
 }
 ```
 
 규칙:
 
-- `eventType`은 FE 공개 계약 기준 이름을 사용한다.
-- `payload` 안의 status 값도 FE 공개 enum을 사용한다.
+- 외부 WebSocket 응답은 `type` 최상위 필드 기반 flat payload를 사용한다.
+- `type` 값은 FE 공개 계약 기준 이름을 사용한다.
+- status 값도 FE 공개 enum을 사용한다.
+- 외부 응답에는 `eventType`, `payload`, `data`, `eventId`, `occurredAt`을 포함하지 않는다.
 - 내부 구현용 상세 값이 필요하면 별도 field를 추가하지, 공개 status 의미를 깨지 않는다.
 
 | 채널 | 수신 대상 | 목적 | Priority |
@@ -588,15 +608,15 @@ External payload 기준:
 | --- | --- |
 | `REQUEST_RECEIVED` | `tabletId`, `requestId`, `sessionId`, `requestStatus=PENDING`, `message` |
 | `REQUEST_PROCESSING` | `tabletId`, `requestId`, `sessionId`, `requestStatus=PROCESSING`, `message` |
-| `AI_RESPONSE` | `tabletId`, `requestId`, `sessionId`, `responseText` |
+| `AI_RESPONSE` | `tabletId`, `requestId`, `sessionId`, `message` |
 | `CHAT_MESSAGE_CREATED` | `tabletId`, `sessionId`, `chatMessageId`, `speaker`, `text` |
-| `MISSION_CREATED` | `tabletId`, `requestId`, `sessionId`, `missionId`, `missionStatus=PENDING` |
+| `MISSION_CREATED` | `tabletId`, `requestId`, `sessionId`, `missionId`, `taskType`, `intent`, `missionStatus=PENDING` |
 | `MISSION_PROGRESS` | `tabletId`, `requestId`, `sessionId`, `missionId`, `missionStatus=IN_PROGRESS`, `taskStatus`, `message` |
 | `MISSION_COMPLETED` | `tabletId`, `requestId`, `sessionId`, `missionId`, `missionStatus=COMPLETED`, `message` |
 | `MISSION_FAILED` | `tabletId`, `requestId`, `sessionId`, `missionId`, `missionStatus=FAILED`, `taskStatus`, `failCode`, `failMessage`, `retryable` |
 | `MISSION_CANCELED` | `tabletId`, `requestId`, `sessionId`, `missionId`, `missionStatus=CANCELED`, `message` |
-| `NURSE_CALL_CREATED` | `tabletId`, `nurseCallId`, `requestId`, `sessionId`, `missionId`, `nurseCallStatus=PENDING`, `priority` |
-| `NURSE_CALL_STATUS_CHANGED` | `tabletId`, `nurseCallId`, `nurseCallStatus`, `message` |
+| `NURSE_CALL_CREATED` | `tabletId`, `nurseCallId`, `requestId`, `sessionId`, `missionId`, `patientId`, `nurseCallStatus=PENDING`, `priority`, `createdAt`, `cancelEnabled`, `message` |
+| `NURSE_CALL_STATUS_CHANGED` | `tabletId`, `nurseCallId`, `requestId`, `sessionId`, `missionId`, `patientId`, `nurseCallStatus`, `priority`, `createdAt`, `resolvedAt`, `cancelEnabled`, `message` |
 | `ROBOT_STATUS_CHANGED` | `tabletId`, `robotId`, `robotStatus`, `robotAvailable` |
 | `ROBOT_EMERGENCY_STOPPED` | `tabletId`, `robotId`, `robotStatus=EMERGENCY_STOPPED`, `message` |
 | `ERROR` | `tabletId`, `code`, `message` |
@@ -606,17 +626,17 @@ Channel: `/topic/tablets/{tabletId}`
 | Event Type | 발생 시점 | 주요 payload |
 | --- | --- | --- |
 | `REQUEST_RECEIVED` | 환자 요청 접수 완료 | `requestId`, `sessionId`, `requestStatus` |
-| `AI_RESPONSE` | Agent 응답 생성 완료 | `requestId`, `sessionId`, `responseText` |
+| `AI_RESPONSE` | Agent 응답 생성 완료 | `requestId`, `sessionId`, `message` |
 | `CHAT_MESSAGE_CREATED` | 채팅 메시지 저장/갱신 | `sessionId`, `chatMessageId`, `speaker`, `text` |
-| `MISSION_CREATED` | 미션 생성 완료 | `missionId`, `requestId`, `intent`, `missionStatus` |
+| `MISSION_CREATED` | 미션 생성 완료 | `missionId`, `requestId`, `sessionId`, `taskType`, `intent`, `missionStatus` |
 | `MISSION_PROGRESS` | 미션 진행 상태 변경 | `missionId`, `currentStep`, `progressPercent`, `statusMessage` |
 | `MISSION_COMPLETED` | 미션 완료 | `missionId`, `missionStatus`, `statusMessage` |
 | `MISSION_FAILED` | 미션 실패 | `missionId`, `errorCode`, `failReason`, `statusMessage` |
-| `MISSION_CANCELED` | 미션 취소 | `missionId`, `requestId`, `sessionId`, `tabletId`, `missionStatus`, `cancelReason`, `message`, `occurredAt` |
+| `MISSION_CANCELED` | 미션 취소 | `missionId`, `requestId`, `sessionId`, `tabletId`, `missionStatus`, `cancelReason`, `message` |
 | `SAFETY_STOP` | 긴급 정지 발생 | `robotId`, `missionId`, `statusMessage` |
-| `NURSE_CALL_CREATED` | 간호사 호출 생성 | `nurseCallId`, `patientId`, `nurseCallStatus` |
-| `NURSE_CALL_STATUS_CHANGED` | 호출 상태 변경 | `nurseCallId`, `nurseCallStatus`, `statusMessage` |
-| `INQUIRY_SAVED` | 의료진 문의 저장 완료 | `patientInquiryId`, `inquiryStatus`, `statusMessage` |
+| `NURSE_CALL_CREATED` | 간호사 호출 생성 | `nurseCallId`, `missionId`, `requestId`, `sessionId`, `patientId`, `nurseCallStatus`, `priority`, `createdAt`, `cancelEnabled`, `message` |
+| `NURSE_CALL_STATUS_CHANGED` | 호출 상태 변경 | `nurseCallId`, `missionId`, `requestId`, `sessionId`, `patientId`, `nurseCallStatus`, `priority`, `createdAt`, `resolvedAt`, `cancelEnabled`, `message` |
+| `INQUIRY_SAVED` | 의료진 문의 저장 완료 | `patientInquiryId`, `inquiryStatus`, `message` |
 | `ERROR` | 요청 처리 중 오류 발생 | `code`, `message` |
 
 ### Mission Events
@@ -638,7 +658,7 @@ Channel: `/topic/missions/{missionId}`
 | `MISSION_PROGRESS` | Control PC 상태 이벤트 수신 | `missionId`, `taskStatus`, `currentStep`, `progressPercent`, `statusMessage` |
 | `MISSION_COMPLETED` | Control PC 작업 완료 | `missionId`, `taskStatus`, `result`, `statusMessage` |
 | `MISSION_FAILED` | Control PC 작업 실패 | `missionId`, `taskStatus`, `errorCode`, `failReason` |
-| `MISSION_CANCELED` | 미션 취소 | `missionId`, `requestId`, `sessionId`, `tabletId`, `missionStatus`, `cancelReason`, `message`, `occurredAt` |
+| `MISSION_CANCELED` | 미션 취소 | `missionId`, `requestId`, `sessionId`, `tabletId`, `missionStatus`, `cancelReason`, `message` |
 | `SAFETY_STOP` | 긴급 정지 발생 | `missionId`, `robotId`, `statusMessage` |
 
 ### Staff Nurse Call Events
@@ -745,4 +765,6 @@ gRPC 세부 책임과 resilience 기준은 `docs/aiden-docs/07-backend-architect
 - Agent Tool API 호출 방향을 `/agent/plan`과 혼동하지 않는다.
 - WebSocket topic 문자열을 Facade/Service에 직접 작성하지 않는다.
 - `WebSocketRealtimePublisher`에서 `SimpMessagingTemplate`을 직접 사용하지 않는다.
+- `MISSION_CANCELED`와 `SAFETY_STOP`을 같은 이벤트로 처리하지 않는다.
+�� `SimpMessagingTemplate`을 직접 사용하지 않는다.
 - `MISSION_CANCELED`와 `SAFETY_STOP`을 같은 이벤트로 처리하지 않는다.
