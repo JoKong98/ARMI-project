@@ -1,4 +1,4 @@
-import { useState } from 'react';
+﻿import { useState } from 'react';
 import type { ReactNode } from 'react';
 import type { RequestItem } from '../../types/request';
 import PriorityBadge from '../../components/PriorityBadge';
@@ -11,6 +11,7 @@ interface Props {
   onEmergencyStopRobot: (robotId?: string) => void;
   onCancelMission: (requestId: RequestItem['id']) => void | Promise<void>;
   isCancelingMission: boolean;
+  isUpdatingStatus: boolean;
 }
 
 function formatTime(iso: string) {
@@ -76,6 +77,7 @@ export default function RequestDetail({
   onEmergencyStopRobot,
   onCancelMission,
   isCancelingMission,
+  isUpdatingStatus,
 }: Props) {
   const [noteInput, setNoteInput] = useState('');
 
@@ -270,9 +272,10 @@ export default function RequestDetail({
           <div className="flex gap-3">
             <button
               onClick={() => onRespond(item.id)}
-              className="flex-1 py-3.5 rounded-xl bg-emerald-600 text-white font-semibold text-base hover:bg-emerald-700 active:bg-emerald-800 transition-colors"
+              disabled={isUpdatingStatus}
+              className="flex-1 py-3.5 rounded-xl bg-emerald-600 text-white font-semibold text-base hover:bg-emerald-700 active:bg-emerald-800 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
             >
-              응답하기
+              {isUpdatingStatus ? '처리 중...' : '처리 시작'}
             </button>
             {canCancelMission && (
               <button
@@ -306,9 +309,10 @@ export default function RequestDetail({
             )}
             <button
               onClick={handleComplete}
-              className="flex-1 py-3.5 rounded-xl bg-slate-800 text-white font-semibold text-base hover:bg-slate-900 active:bg-black transition-colors"
+              disabled={isUpdatingStatus}
+              className="flex-1 py-3.5 rounded-xl bg-slate-800 text-white font-semibold text-base hover:bg-slate-900 active:bg-black transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
             >
-              조치 완료
+              {isUpdatingStatus ? '처리 중...' : '완료 처리'}
             </button>
           </div>
         )}
