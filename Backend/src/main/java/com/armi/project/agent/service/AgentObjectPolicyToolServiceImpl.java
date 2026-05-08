@@ -40,8 +40,8 @@ public class AgentObjectPolicyToolServiceImpl implements AgentObjectPolicyToolSe
 		log.info("Object policy check. requestId={}, tabletId={}, candidateObject={}",
 			request.requestId(), request.tabletId(), normalized);
 		AgentObjectPolicyData data = findProhibitedItemPolicy(request.requestId(), normalized);
-		log.info("Object policy result. requestId={}, candidateObject={}, policy={}, deliverable={}",
-			request.requestId(), normalized, data.policy(), data.deliverable());
+		log.info("Object policy result. requestId={}, candidateObject={}, policy={}, handoverAllowed={}",
+			request.requestId(), normalized, data.policy(), data.handoverAllowed());
 		return AgentObjectPolicyToolResponse.success(data);
 	}
 
