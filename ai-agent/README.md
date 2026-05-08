@@ -443,3 +443,24 @@ python -m pytest tests/test_llm_client_ollama.py -p no:cacheprovider
 - in-memory session store를 운영에서도 그대로 쓸지, Redis/DB 기반으로 바꿀지 결정
 - Tavily 장애/timeout 시 사용자 응답 문구와 retry 정책 확정
 - Secret Manager 또는 VM env 주입 방식 확정
+
+
+## Query creator guidance
+
+- Build the search query as a short retrieval query, not as a conversational sentence.
+- Keep each query focused on a single intent.
+- Preserve exact entity names, stock symbols, and uncommon compound terms.
+- Move freshness and news constraints into `topic` and `time_range` when possible.
+- Avoid filler such as `please`, `tell me`, or `explain easily` unless it changes retrieval.
+
+## Search plan and cascade
+
+- `INFO_REQUEST` query creation now supports a search plan:
+  `query`, `backupQueries`, `exactTerms`, `aliasTerms`, `searchTopic`, `searchTimeRange`
+- Web search execution now uses a multi-query cascade instead of a single query retry.
+
+## Optional checkpointer
+
+- Set `AGENT_GRAPH_CHECKPOINTER_ENABLED=true` to enable the in-memory LangGraph checkpointer.
+- This does not change the current synchronous `/agent/plan` contract by itself, but it keeps
+  graph checkpointing available for future async or resume-oriented flows.

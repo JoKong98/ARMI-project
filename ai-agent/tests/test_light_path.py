@@ -26,7 +26,8 @@ def test_info_request_uses_router_with_web_search_and_reflection() -> None:
     assert data["intent"] == "INFO_REQUEST"
     assert data["actionPlan"] == []
     assert RuntimeTool.WEB_SEARCH.value in data["loopMeta"]["usedTools"]
-    assert "router" in data["loopMeta"]["loopTrace"]
+    assert "action_selection" in data["loopMeta"]["loopTrace"]
+    assert "planning" not in data["loopMeta"]["loopTrace"]
     assert "reflection" in data["loopMeta"]["loopTrace"]
 
 
@@ -49,6 +50,8 @@ def test_context_reference_delivery_uses_context_and_reference_resolution() -> N
     assert RuntimeTool.GET_RECENT_CONTEXT.value in data["loopMeta"]["usedTools"]
     assert RuntimeTool.GET_OBJECT_POLICY.value in data["loopMeta"]["usedTools"]
     assert "reference_resolution" in data["loopMeta"]["loopTrace"]
+    assert "planning" in data["loopMeta"]["loopTrace"]
+    assert "action_selection" in data["loopMeta"]["loopTrace"]
     assert data["taskType"] == "ROBOT_ACTION"
     assert data["intent"] == "DELIVER_OBJECT"
     assert {item["actionType"] for item in data["actionPlan"]} == {

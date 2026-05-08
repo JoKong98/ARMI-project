@@ -1,0 +1,810 @@
+from __future__ import annotations
+
+from typing import Any
+
+from app.clients.context_client import MockContextClient
+from app.clients.llm_client import MockLLMClient
+from app.clients.object_policy_client import MockObjectPolicyClient
+from app.config import AgentDependencies, Settings
+from app.core.graph import compile_graph
+from app.core.state import initial_agent_state
+from app.schemas.api import AgentPlanRequest, response_from_state
+from tests.test_agent_plan_delivery import base_request
+
+
+def test_unrelated_search_result_is_not_returned_as_success() -> None:
+    state = _invoke_state(
+        "부산 날씨 알려줘",
+        reasoning_client=MockLLMClient(),
+        web_search_client=StaticSearchClient(
+            {
+                "success": True,
+                "provider": "test",
+                "query": "부산 날씨 알려줘",
+                "answer": "서울은 대체로 맑고 최고 23도예요.",
+                "results": [
+                    {
+                        "title": "서울 날씨",
+                        "snippet": "서울은 대체로 맑고 최고 23도예요.",
+                    }
+                ],
+                "error": None,
+            }
+        ),
+    )
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert data["agentState"] == "FALLBACK"
+    assert data["intent"] == "INFO_REQUEST"
+    assert "서울은 대체로 맑고" not in data["responseText"]
+
+
+def test_insufficient_search_result_is_not_treated_as_success() -> None:
+    state = _invoke_state(
+        "오늘 날씨 알려줘",
+        reasoning_client=MockLLMClient(),
+        web_search_client=StaticSearchClient(
+            {
+                "success": True,
+                "provider": "test",
+                "query": "오늘 날씨 알려줘",
+                "answer": "날씨 홈",
+                "results": [{"title": "날씨", "snippet": "오늘 날씨 페이지입니다."}],
+                "error": None,
+            }
+        ),
+    )
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert data["agentState"] == "FALLBACK"
+    assert data["intent"] == "INFO_REQUEST"
+    assert data["taskType"] == "INFO_REQUEST"
+
+
+def test_follow_up_info_question_without_context_asks_for_clarification() -> None:
+    state = _invoke_state(
+        "그거 날씨 어때?",
+        reasoning_client=FollowUpInfoReasoningClient(),
+        web_search_client=StaticSearchClient(
+            {
+                "success": True,
+                "provider": "test",
+                "query": "그거 날씨 어때?",
+                "answer": "이 답은 사용되면 안 됩니다.",
+                "results": [{"title": "unused", "snippet": "unused"}],
+                "error": None,
+            }
+        ),
+        context_client=EmptyContextClient(),
+    )
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert data["agentState"] == "FALLBACK"
+    assert data["intent"] == "INFO_REQUEST"
+    assert "GET_RECENT_CONTEXT" in data["loopMeta"]["usedTools"]
+    assert "WEB_SEARCH" not in data["loopMeta"]["usedTools"]
+    assert "조금 더 구체적으로" in data["responseText"]
+
+
+def test_info_request_rewrites_query_once_before_success() -> None:
+    reasoning_client = RewriteValidationReasoningClient()
+    state = _invoke_state(
+        "서울 날씨 알려줘",
+        reasoning_client=reasoning_client,
+        web_search_client=SequentialSearchClient(
+            [
+                {
+                    "success": True,
+                    "provider": "test",
+                    "query": "서울 날씨 알려줘",
+                    "answer": "부산은 흐리고 비가 와요.",
+                    "results": [{"title": "부산 날씨", "snippet": "부산은 흐리고 비가 와요."}],
+                    "error": None,
+                },
+                {
+                    "success": True,
+                    "provider": "test",
+                    "query": "서울 오늘 날씨",
+                    "answer": "서울은 대체로 맑고 최고 24도예요.",
+                    "results": [{"title": "서울 날씨", "snippet": "서울은 대체로 맑고 최고 24도예요."}],
+                    "error": None,
+                },
+            ]
+        ),
+    )
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert data["agentState"] == "SUCCESS"
+    assert data["intent"] == "INFO_REQUEST"
+    assert "서울은 대체로 맑고" in data["responseText"]
+    assert state["search_attempt_count"] == 2
+    assert state["rewritten_search_query"] == "서울 오늘 날씨"
+
+
+def test_external_knowledge_question_does_not_route_to_small_talk() -> None:
+    state = _invoke_state(
+        "알잘딱깔센이 뭐야",
+        reasoning_client=MockLLMClient(),
+        web_search_client=StaticSearchClient(
+            {
+                "success": True,
+                "provider": "test",
+                "query": "알잘딱깔센이 뭐야",
+                "answer": "알아서 잘 딱 깔끔하고 센스 있게의 줄임말이에요.",
+                "results": [
+                    {
+                        "title": "신조어 설명",
+                        "snippet": "알아서 잘 딱 깔끔하고 센스 있게의 줄임말이에요.",
+                    }
+                ],
+                "error": None,
+            }
+        ),
+    )
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert data["taskType"] == "INFO_REQUEST"
+    assert data["intent"] == "INFO_REQUEST"
+    assert "WEB_SEARCH" in data["loopMeta"]["usedTools"]
+
+
+def test_web_search_success_does_not_emit_raw_snippet_as_response() -> None:
+    state = _invoke_state(
+        "오늘 날씨 알려줘",
+        reasoning_client=MockLLMClient(),
+        web_search_client=StaticSearchClient(
+            {
+                "success": True,
+                "provider": "test",
+                "query": "오늘 날씨 알려줘",
+                "answer": "[! [[날씨] 오늘 흐리고 중부 약한 비.",
+                "results": [],
+                "error": None,
+            }
+        ),
+        info_answer_client=PolishingInfoClient("오늘은 흐리고 중부에는 약한 비가 와요."),
+    )
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert data["agentState"] == "SUCCESS"
+    assert data["responseText"] == "오늘은 흐리고 중부에는 약한 비가 와요."
+    assert data["responseText"] != "[! [[날씨] 오늘 흐리고 중부 약한 비."
+    assert data["loopMeta"]["latency"]["infoFinalAnswerLlmMs"] >= 1
+
+
+def test_weather_query_still_uses_web_search_when_slot_fill_disables_it() -> None:
+    state = _invoke_state(
+        "오늘 서울 날씨는 어때",
+        reasoning_client=WeatherFalseSlotReasoningClient(),
+        web_search_client=StaticSearchClient(
+            {
+                "success": True,
+                "provider": "test",
+                "query": "오늘 서울 날씨는 어때",
+                "answer": "서울은 오늘 대체로 흐리고 낮 기온은 18도 안팎입니다.",
+                "results": [
+                    {
+                        "title": "서울 날씨",
+                        "snippet": "서울은 오늘 대체로 흐리고 낮 기온은 18도 안팎입니다.",
+                    }
+                ],
+                "error": None,
+            }
+        ),
+    )
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert data["taskType"] == "INFO_REQUEST"
+    assert data["intent"] == "INFO_REQUEST"
+    assert data["agentState"] == "SUCCESS"
+    assert "WEB_SEARCH" in data["loopMeta"]["usedTools"]
+    assert "internal_tool_execution" in data["loopMeta"]["loopTrace"]
+    assert data["loopMeta"]["latency"]["infoFinalAnswerLlmMs"] >= 1
+
+
+def test_compound_term_query_is_preserved_for_search() -> None:
+    search_client = StaticSearchClient(
+        {
+            "success": True,
+            "provider": "test",
+            "query": "알잘딱깔센이 뭐야",
+            "answer": "알아서 잘 딱 깔끔하고 센스 있게의 줄임말이에요.",
+            "results": [
+                {
+                    "title": "신조어 설명",
+                    "snippet": "알아서 잘 딱 깔끔하고 센스 있게의 줄임말이에요.",
+                }
+            ],
+            "error": None,
+        }
+    )
+    state = _invoke_state(
+        "알잘딱깔센이 뭐야",
+        reasoning_client=MockLLMClient(),
+        web_search_client=search_client,
+    )
+
+    assert state["search_payload"]["query"] == "알잘딱깔센이 뭐야"
+
+
+def test_service_complaint_small_talk_response_is_not_playful() -> None:
+    state = _invoke_state(
+        "답변 퀄리티 왜 이래",
+        reasoning_client=MockLLMClient(),
+        response_client=FailingTextClient(),
+        web_search_client=StaticSearchClient(
+            {
+                "success": False,
+                "provider": "unused",
+                "query": "",
+                "answer": None,
+                "results": [],
+                "error": "unused",
+            }
+        ),
+    )
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert data["intent"] == "SMALL_TALK"
+    assert "이야기" not in data["responseText"]
+    assert "다시 확인" in data["responseText"]
+
+
+def test_staff_message_request_beats_info_request_and_skips_web_search() -> None:
+    state = _invoke_state(
+        "나 멜론 먹어도 되나? 의사선생님께 물어보고 싶은데",
+        reasoning_client=MockLLMClient(),
+        web_search_client=StaticSearchClient(
+            {
+                "success": True,
+                "provider": "unused",
+                "query": "",
+                "answer": "unused",
+                "results": [],
+                "error": None,
+            }
+        ),
+    )
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert data["taskType"] == "STAFF_MESSAGE"
+    assert data["intent"] == "SAVE_STAFF_MESSAGE"
+    assert "WEB_SEARCH" not in data["loopMeta"]["usedTools"]
+    assert data["payload"]["staffPayload"] is not None
+    assert data["payload"]["staffPayload"]["targetRole"] == "DOCTOR"
+
+
+def test_personal_medical_question_routes_to_staff_message_without_web_search() -> None:
+    state = _invoke_state(
+        "나 언제 퇴원할 수 있어?",
+        reasoning_client=MockLLMClient(),
+        web_search_client=StaticSearchClient(
+            {
+                "success": True,
+                "provider": "unused",
+                "query": "",
+                "answer": "unused",
+                "results": [],
+                "error": None,
+            }
+        ),
+    )
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert data["intent"] == "SAVE_STAFF_MESSAGE"
+    assert "WEB_SEARCH" not in data["loopMeta"]["usedTools"]
+    assert any(keyword in data["responseText"] for keyword in ("의료진", "의사", "확인"))
+
+
+def test_context_reference_medication_question_routes_to_staff_message() -> None:
+    state = _invoke_state(
+        "이거 약 언제까지 먹어야해?",
+        reasoning_client=MockLLMClient(),
+        web_search_client=StaticSearchClient(
+            {
+                "success": True,
+                "provider": "unused",
+                "query": "",
+                "answer": "unused",
+                "results": [],
+                "error": None,
+            }
+        ),
+        context_client=EmptyContextClient(),
+    )
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert data["taskType"] == "STAFF_MESSAGE"
+    assert data["intent"] == "SAVE_STAFF_MESSAGE"
+    assert "WEB_SEARCH" not in data["loopMeta"]["usedTools"]
+    assert "GET_RECENT_CONTEXT" not in data["loopMeta"]["usedTools"]
+    assert data["payload"]["staffPayload"] is not None
+
+
+def test_finance_quote_query_keeps_symbol_and_rejects_missing_price() -> None:
+    state = _invoke_state(
+        "오늘 삼성전자 주식 얼마야?",
+        reasoning_client=MockLLMClient(),
+        web_search_client=StaticSearchClient(
+            {
+                "success": True,
+                "provider": "test",
+                "query": "오늘 삼성전자 주식 얼마야?",
+                "answer": "삼성전자 관련 최신 뉴스입니다.",
+                "results": [{"title": "삼성전자 뉴스", "snippet": "삼성전자 관련 최신 뉴스입니다."}],
+                "error": None,
+            }
+        ),
+    )
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert data["intent"] == "INFO_REQUEST"
+    assert state["entities"]["info_kind"] == "FINANCE_QUOTE"
+    assert "삼성전자" in state["search_payload"]["query"]
+    assert any(keyword in state["search_payload"]["query"] for keyword in ("주가", "현재가"))
+    assert data["agentState"] == "FALLBACK"
+
+
+def test_info_request_normalizes_chatty_query_before_search() -> None:
+    search_client = CapturingSearchClient(
+        {
+            "success": True,
+            "provider": "test",
+            "query": "",
+            "answer": (
+                "OpenAI pricing changes include updated API pricing and "
+                "enterprise packaging."
+            ),
+            "results": [
+                {
+                    "title": "OpenAI pricing changes",
+                    "snippet": (
+                        "OpenAI pricing changes include updated API pricing and "
+                        "enterprise packaging."
+                    ),
+                }
+            ],
+            "error": None,
+        }
+    )
+    state = _invoke_state(
+        "Please tell me OpenAI pricing changes in simple terms",
+        reasoning_client=ChattyInfoSlotReasoningClient(),
+        web_search_client=search_client,
+    )
+
+    assert state["search_payload"]["query"] == "OpenAI pricing changes"
+
+
+def test_info_request_news_kind_sets_search_controls() -> None:
+    search_client = CapturingSearchClient(
+        {
+            "success": True,
+            "provider": "test",
+            "query": "",
+            "answer": "OpenAI pricing changes were covered in recent news reports.",
+            "results": [
+                {
+                    "title": "OpenAI pricing changes",
+                    "snippet": "OpenAI pricing changes were covered in recent news reports.",
+                }
+            ],
+            "error": None,
+        }
+    )
+    state = _invoke_state(
+        "OpenAI pricing changes",
+        reasoning_client=NewsInfoSlotReasoningClient(),
+        web_search_client=search_client,
+    )
+
+    assert state["search_payload"]["topic"] == "news"
+    assert state["search_payload"]["timeRange"] == "day"
+
+
+def test_info_request_uses_backup_query_cascade_before_fallback() -> None:
+    state = _invoke_state(
+        "최근 오픈AI 가격 정책 뉴스 알려줘",
+        reasoning_client=SearchPlanReasoningClient(),
+        web_search_client=SequentialSearchClient(
+            [
+                {
+                    "success": True,
+                    "provider": "test",
+                    "query": "오픈AI 가격 정책 최근 뉴스",
+                    "answer": " unrelated article ",
+                    "results": [{"title": "Other topic", "snippet": "irrelevant content"}],
+                    "error": None,
+                },
+                {
+                    "success": True,
+                    "provider": "test",
+                    "query": "OpenAI pricing changes",
+                    "answer": "OpenAI pricing changes were covered in recent reports.",
+                    "results": [
+                        {
+                            "title": "OpenAI pricing changes",
+                            "snippet": "OpenAI pricing changes were covered in recent reports.",
+                        }
+                    ],
+                    "error": None,
+                },
+            ]
+        ),
+    )
+
+    assert state["search_attempt_count"] == 2
+    assert state["search_queries_tried"][:2] == [
+        "오픈AI 가격 정책 최근 뉴스",
+        "OpenAI pricing changes",
+    ]
+    assert state["search_payload"]["query"] == "OpenAI pricing changes"
+
+
+def test_nurse_call_response_reflects_pain_urgency() -> None:
+    state = _invoke_state(
+        "위가 너무너무 아파 간호사 좀 불러줘",
+        reasoning_client=MockLLMClient(),
+        web_search_client=StaticSearchClient(
+            {
+                "success": False,
+                "provider": "unused",
+                "query": "",
+                "answer": None,
+                "results": [],
+                "error": "unused",
+            }
+        ),
+    )
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert data["intent"] == "CALL_NURSE"
+    assert any(keyword in data["responseText"] for keyword in ("아프", "통증", "불편"))
+    assert "간호사" in data["responseText"]
+
+
+def test_delivery_responses_reflect_target_object() -> None:
+    phone = response_from_state(
+        _invoke_state(
+            "휴대폰 가져다줘",
+            reasoning_client=MockLLMClient(),
+            web_search_client=StaticSearchClient(
+                {"success": False, "provider": "unused", "query": "", "answer": None, "results": [], "error": "unused"}
+            ),
+        )
+    ).model_dump(by_alias=True)["data"]["responseText"]
+    water = response_from_state(
+        _invoke_state(
+            "물 가져다줘",
+            reasoning_client=MockLLMClient(),
+            web_search_client=StaticSearchClient(
+                {"success": False, "provider": "unused", "query": "", "answer": None, "results": [], "error": "unused"}
+            ),
+        )
+    ).model_dump(by_alias=True)["data"]["responseText"]
+
+    assert "휴대폰" in phone
+    assert any(keyword in water for keyword in ("물", "생수"))
+    assert phone != water
+
+
+def test_symptom_report_routes_to_staff_message_without_web_search() -> None:
+    state = _invoke_state(
+        "지금 허리가 좀 아파 불편하고 뻐근하게 아픈 것 같아",
+        reasoning_client=MockLLMClient(),
+        web_search_client=StaticSearchClient(
+            {"success": False, "provider": "unused", "query": "", "answer": None, "results": [], "error": "unused"}
+        ),
+    )
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert data["taskType"] == "STAFF_MESSAGE"
+    assert data["intent"] == "SAVE_STAFF_MESSAGE"
+    assert "WEB_SEARCH" not in data["loopMeta"]["usedTools"]
+    assert data["payload"]["staffPayload"] is not None
+    assert data["payload"]["staffPayload"]["bodyPart"] == "허리"
+    assert data["payload"]["staffPayload"]["messageType"] in {"DISCOMFORT_REPORT", "SYMPTOM_REPORT"}
+
+
+def test_severe_abdominal_pain_routes_with_high_urgency() -> None:
+    state = _invoke_state(
+        "배가 너무 아파",
+        reasoning_client=MockLLMClient(),
+        web_search_client=StaticSearchClient(
+            {"success": False, "provider": "unused", "query": "", "answer": None, "results": [], "error": "unused"}
+        ),
+    )
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert data["intent"] in {"CALL_NURSE", "SAVE_STAFF_MESSAGE"}
+    if data["intent"] == "CALL_NURSE":
+        assert data["payload"]["nurseCallPayload"]["urgency"] in {"HIGH", "EMERGENCY"}
+    else:
+        assert data["payload"]["staffPayload"]["urgency"] in {"HIGH", "EMERGENCY"}
+
+
+def test_dizzy_and_upset_stomach_routes_to_staff_message() -> None:
+    state = _invoke_state(
+        "어지럽고 속이 안 좋아",
+        reasoning_client=MockLLMClient(),
+        web_search_client=StaticSearchClient(
+            {"success": False, "provider": "unused", "query": "", "answer": None, "results": [], "error": "unused"}
+        ),
+    )
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert data["taskType"] == "STAFF_MESSAGE"
+    assert data["intent"] == "SAVE_STAFF_MESSAGE"
+    assert "WEB_SEARCH" not in data["loopMeta"]["usedTools"]
+
+
+def test_medical_question_request_to_doctor_routes_to_staff_message() -> None:
+    state = _invoke_state(
+        "의사선생님께 허리 아픈 거 물어봐줘",
+        reasoning_client=MockLLMClient(),
+        web_search_client=StaticSearchClient(
+            {"success": False, "provider": "unused", "query": "", "answer": None, "results": [], "error": "unused"}
+        ),
+    )
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert data["taskType"] == "STAFF_MESSAGE"
+    assert data["intent"] == "SAVE_STAFF_MESSAGE"
+    assert data["payload"]["staffPayload"]["targetRole"] == "DOCTOR"
+
+
+def test_symptom_cause_question_can_remain_info_request() -> None:
+    state = _invoke_state(
+        "허리 통증 원인이 뭐야?",
+        reasoning_client=MockLLMClient(),
+        web_search_client=StaticSearchClient(
+            {
+                "success": True,
+                "provider": "test",
+                "query": "허리 통증 원인이 뭐야?",
+                "answer": "허리 통증은 자세 문제나 근육 긴장 등 여러 원인이 있을 수 있습니다.",
+                "results": [{"title": "허리 통증 원인", "snippet": "허리 통증은 자세 문제나 근육 긴장 등 여러 원인이 있을 수 있습니다."}],
+                "error": None,
+            }
+        ),
+    )
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert data["intent"] == "INFO_REQUEST"
+
+
+def _invoke_state(
+    utterance: str,
+    *,
+    reasoning_client: Any,
+    web_search_client: Any,
+    context_client: Any | None = None,
+    response_client: Any | None = None,
+    info_answer_client: Any | None = None,
+) -> dict[str, Any]:
+    graph = compile_graph(
+        AgentDependencies(
+            settings=Settings(llm_provider="mock"),
+            llm_client=reasoning_client,
+            reasoning_client=reasoning_client,
+            response_client=response_client or reasoning_client,
+            info_answer_client=info_answer_client or reasoning_client,
+            reference_resolution_client=reasoning_client,
+            context_client=context_client or MockContextClient(),
+            object_policy_client=MockObjectPolicyClient(),
+            web_search_client=web_search_client,
+        )
+    )
+    request = AgentPlanRequest.model_validate(base_request(utterance))
+    return graph.invoke(initial_agent_state(request))
+
+
+class StaticSearchClient:
+    def __init__(self, result: dict[str, Any]) -> None:
+        self._result = result
+
+    async def search(self, payload: dict[str, Any]) -> dict[str, Any]:
+        result = dict(self._result)
+        result["query"] = payload.get("query")
+        return result
+
+
+class CapturingSearchClient:
+    def __init__(self, result: dict[str, Any]) -> None:
+        self._result = result
+        self.payloads: list[dict[str, Any]] = []
+
+    async def search(self, payload: dict[str, Any]) -> dict[str, Any]:
+        self.payloads.append(dict(payload))
+        result = dict(self._result)
+        result["query"] = payload.get("query")
+        return result
+
+
+class SequentialSearchClient:
+    def __init__(self, results: list[dict[str, Any]]) -> None:
+        self._results = list(results)
+        self.calls: list[str] = []
+
+    async def search(self, payload: dict[str, Any]) -> dict[str, Any]:
+        self.calls.append(str(payload.get("query")))
+        index = min(len(self.calls) - 1, len(self._results) - 1)
+        result = dict(self._results[index])
+        result["query"] = payload.get("query")
+        return result
+
+
+class EmptyContextClient:
+    async def get_recent_context(self, payload: dict[str, Any]) -> dict[str, Any]:
+        del payload
+        return {"success": True, "recentContext": [], "error": None}
+
+
+class FollowUpInfoReasoningClient(MockLLMClient):
+    async def complete_json(
+        self,
+        messages: list[dict[str, str]],
+        schema_name: str | None = None,
+    ) -> dict[str, Any]:
+        if schema_name == "router":
+            return {
+                "problemDefinition": "사용자가 앞선 맥락을 전제로 정보를 물었다.",
+                "taskType": "INFO_REQUEST",
+                "intent": "INFO_REQUEST",
+                "intentConfidence": 0.82,
+                "needsContext": True,
+                "reason": "follow-up info question",
+            }
+        return await super().complete_json(messages, schema_name=schema_name)
+
+
+class ChattyInfoSlotReasoningClient(MockLLMClient):
+    async def complete_json(
+        self,
+        messages: list[dict[str, str]],
+        schema_name: str | None = None,
+    ) -> dict[str, Any]:
+        if schema_name == "router":
+            return {
+                "problemDefinition": "pricing info request",
+                "taskType": "INFO_REQUEST",
+                "intent": "INFO_REQUEST",
+                "intentConfidence": 0.91,
+                "needsContext": False,
+                "reason": "explicit external knowledge question",
+            }
+        if schema_name == "info_slots":
+            return {
+                "query": "Please tell me OpenAI pricing changes in simple terms",
+                "infoKind": "GENERAL",
+                "requiresWebSearch": True,
+                "missingFields": [],
+            }
+        return await super().complete_json(messages, schema_name=schema_name)
+
+
+class NewsInfoSlotReasoningClient(MockLLMClient):
+    async def complete_json(
+        self,
+        messages: list[dict[str, str]],
+        schema_name: str | None = None,
+    ) -> dict[str, Any]:
+        if schema_name == "router":
+            return {
+                "problemDefinition": "news info request",
+                "taskType": "INFO_REQUEST",
+                "intent": "INFO_REQUEST",
+                "intentConfidence": 0.91,
+                "needsContext": False,
+                "reason": "explicit external knowledge question",
+            }
+        if schema_name == "info_slots":
+            return {
+                "query": "OpenAI pricing changes",
+                "infoKind": "NEWS",
+                "searchTopic": None,
+                "searchTimeRange": None,
+                "requiresWebSearch": True,
+                "missingFields": [],
+            }
+        return await super().complete_json(messages, schema_name=schema_name)
+
+
+class SearchPlanReasoningClient(MockLLMClient):
+    async def complete_json(
+        self,
+        messages: list[dict[str, str]],
+        schema_name: str | None = None,
+    ) -> dict[str, Any]:
+        if schema_name == "router":
+            return {
+                "problemDefinition": "news info request",
+                "taskType": "INFO_REQUEST",
+                "intent": "INFO_REQUEST",
+                "intentConfidence": 0.93,
+                "needsContext": False,
+                "reason": "explicit external knowledge question",
+            }
+        if schema_name == "info_slots":
+            return {
+                "query": "오픈AI 가격 정책 최근 뉴스",
+                "infoKind": "NEWS",
+                "searchTopic": "news",
+                "searchTimeRange": "day",
+                "backupQueries": [
+                    "OpenAI pricing changes",
+                    "\"OpenAI\" pricing changes news",
+                ],
+                "exactTerms": ["OpenAI"],
+                "aliasTerms": ["오픈AI"],
+                "requiresWebSearch": True,
+                "missingFields": [],
+            }
+        return await super().complete_json(messages, schema_name=schema_name)
+
+
+class WeatherFalseSlotReasoningClient(MockLLMClient):
+    async def complete_json(
+        self,
+        messages: list[dict[str, str]],
+        schema_name: str | None = None,
+    ) -> dict[str, Any]:
+        if schema_name == "info_slots":
+            return {
+                "query": "오늘 서울 날씨는 어때",
+                "infoKind": "WEATHER",
+                "requiresWebSearch": False,
+                "missingFields": [],
+            }
+        return await super().complete_json(messages, schema_name=schema_name)
+
+
+class RewriteValidationReasoningClient(MockLLMClient):
+    def __init__(self) -> None:
+        super().__init__()
+        self.validation_calls = 0
+
+    async def complete_json(
+        self,
+        messages: list[dict[str, str]],
+        schema_name: str | None = None,
+    ) -> dict[str, Any]:
+        if schema_name == "info_search_validation":
+            self.validation_calls += 1
+            if self.validation_calls == 1:
+                return {
+                    "isRelevant": False,
+                    "isAnswerable": False,
+                    "needsClarification": False,
+                    "needsContext": False,
+                    "clarificationQuestion": None,
+                    "rewriteQuery": "서울 오늘 날씨",
+                    "reason": "검색 결과가 다른 지역을 가리킵니다.",
+                }
+            return {
+                "isRelevant": True,
+                "isAnswerable": True,
+                "needsClarification": False,
+                "needsContext": False,
+                "clarificationQuestion": None,
+                "rewriteQuery": None,
+                "reason": "질문한 지역의 날씨를 답할 수 있습니다.",
+            }
+        return await super().complete_json(messages, schema_name=schema_name)
+
+
+class PolishingInfoClient(MockLLMClient):
+    def __init__(self, text_response: str) -> None:
+        super().__init__()
+        self.model = "info-polisher"
+        self.text_response = text_response
+
+    async def complete_text(self, messages: list[dict[str, str]]) -> str:
+        del messages
+        return self.text_response
+
+
+class FailingTextClient(MockLLMClient):
+    async def complete_text(self, messages: list[dict[str, str]]) -> str:
+        del messages
+        raise RuntimeError("response generation failed")
