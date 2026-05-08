@@ -89,15 +89,13 @@ public class StaffPatientInquiryController {
 	public ResponseEntity<ApiResponse<PatientInquiryListResponse>> getPatientInquiryList(
 		@RequestParam(required = false) String status,
 		@RequestParam(required = false) String category,
-		@RequestParam(required = false) Integer page,
-		@RequestParam(required = false) Integer size,
+		@RequestParam(required = false) Long patientId,
 		@AuthenticationPrincipal JwtAuthenticationPrincipal principal
 	) {
 		PatientInquiryListResponse response = staffPatientInquiryFacade.getPatientInquiryList(
 			status,
 			category,
-			page,
-			size,
+			patientId,
 			principal
 		);
 		return ResponseEntity.ok(ApiResponse.success(response));

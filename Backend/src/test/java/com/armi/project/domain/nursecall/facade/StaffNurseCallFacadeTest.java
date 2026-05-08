@@ -19,7 +19,6 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.data.domain.PageRequest;
 
 import com.armi.project.common.exception.BusinessException;
 import com.armi.project.common.runtime.model.UpdateNurseCallRuntimeStateCommand;
@@ -82,12 +81,11 @@ class StaffNurseCallFacadeTest {
 	void getNurseCallList_success() {
 		StaffNurseCallFacade facade = createFacade();
 		NurseCallListItemContext context = createContext();
-		PageRequest pageable = PageRequest.of(0, 10);
 
 		when(nurseCallService.getNurseCallList(
 			NurseCallStatus.PENDING,
 			NurseCallPriority.EMERGENCY,
-			pageable
+			null
 		)).thenReturn(List.of(context));
 		when(nurseCallService.countNurseCalls(null, NurseCallPriority.EMERGENCY)).thenReturn(15L);
 		when(nurseCallService.countNurseCalls(NurseCallStatus.PENDING, NurseCallPriority.EMERGENCY)).thenReturn(3L);
@@ -97,8 +95,7 @@ class StaffNurseCallFacadeTest {
 		NurseCallListResponse response = facade.getNurseCallList(
 			"PENDING",
 			"EMERGENCY",
-			0,
-			10,
+			null,
 			createStaffPrincipal()
 		);
 
@@ -125,7 +122,7 @@ class StaffNurseCallFacadeTest {
 			null
 		);
 
-		assertThatThrownBy(() -> facade.getNurseCallList(null, null, null, null, principal))
+		assertThatThrownBy(() -> facade.getNurseCallList(null, null, null, principal))
 			.isInstanceOf(BusinessException.class)
 			.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
 				.isEqualTo(StaffErrorCode.STAFF_ACCESS_DENIED));
@@ -136,7 +133,7 @@ class StaffNurseCallFacadeTest {
 	void getNurseCallList_invalidStatus() {
 		StaffNurseCallFacade facade = createFacade();
 
-		assertThatThrownBy(() -> facade.getNurseCallList("DONE", null, null, null, createStaffPrincipal()))
+		assertThatThrownBy(() -> facade.getNurseCallList("DONE", null, null, createStaffPrincipal()))
 			.isInstanceOf(BusinessException.class)
 			.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
 				.isEqualTo(NurseCallErrorCode.INVALID_STATUS));
@@ -147,7 +144,7 @@ class StaffNurseCallFacadeTest {
 	void getNurseCallList_invalidPriority() {
 		StaffNurseCallFacade facade = createFacade();
 
-		assertThatThrownBy(() -> facade.getNurseCallList(null, "URGENT", null, null, createStaffPrincipal()))
+		assertThatThrownBy(() -> facade.getNurseCallList(null, "URGENT", null, createStaffPrincipal()))
 			.isInstanceOf(BusinessException.class)
 			.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
 				.isEqualTo(NurseCallErrorCode.INVALID_PRIORITY));
@@ -283,6 +280,8 @@ class StaffNurseCallFacadeTest {
 			5008L,
 			101L,
 			"김수현",
+			null,
+			null,
 			12L,
 			"501",
 			"A",

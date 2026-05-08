@@ -17,7 +17,7 @@ public class ControlPcMissionWebSocketMapper {
 
 	private static final String COMPLETED = "COMPLETED";
 	private static final String SAFETY_STOP = "SAFETY_STOP";
-	private static final Set<String> FAILED_STATUSES = Set.of("FAILED", "CANCELED", "HW_ERROR");
+	private static final Set<String> FAILED_STATUSES = Set.of("FAILED", "HW_ERROR");
 
 	public MappedMissionWebSocketEvent toMissionWebSocketEvent(ControlPcTaskEvent event) {
 		if (isSafetyStop(event)) {

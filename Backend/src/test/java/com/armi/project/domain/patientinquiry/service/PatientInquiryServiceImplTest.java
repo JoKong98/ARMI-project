@@ -15,8 +15,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.domain.PageImpl;
-import org.springframework.data.domain.PageRequest;
 
 import com.armi.project.common.exception.BusinessException;
 import com.armi.project.domain.patientinquiry.dto.response.PatientInquiryListItemContext;
@@ -60,12 +58,13 @@ class PatientInquiryServiceImplTest {
 	@Test
 	@DisplayName("필터 조건으로 환자 문의 목록을 조회한다")
 	void getPatientInquiryList_success() {
-		PageRequest pageable = PageRequest.of(0, 10);
 		PatientInquiryListItemContext context = new PatientInquiryListItemContext(
 			3001L,
 			5102L,
 			101L,
 			"김수현",
+			null,
+			null,
 			12L,
 			"501",
 			"A",
@@ -80,13 +79,13 @@ class PatientInquiryServiceImplTest {
 		when(patientInquiryRepository.findPatientInquiryList(
 			InquiryStatus.PENDING,
 			InquiryCategory.SYMPTOM_REPORT,
-			pageable
-		)).thenReturn(new PageImpl<>(List.of(context)));
+			null
+		)).thenReturn(List.of(context));
 
 		List<PatientInquiryListItemContext> result = patientInquiryService.getPatientInquiryList(
 			InquiryStatus.PENDING,
 			InquiryCategory.SYMPTOM_REPORT,
-			pageable
+			null
 		);
 
 		assertThat(result).containsExactly(context);
