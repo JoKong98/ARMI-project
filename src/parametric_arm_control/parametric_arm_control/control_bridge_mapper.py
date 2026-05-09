@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 import time
-from geometry_msgs.msg import Point as RosPoint
 from parametric_arm_interfaces.srv import ControlTask
 from parametric_arm_interfaces.msg import ControlTaskEvent as RosControlTaskEvent
 
@@ -8,6 +7,29 @@ from . import grpc_control_bridge_proto as bridge_proto
 from .control_task_context_store import TaskContext
 
 class ControlBridgeMapper:
+    @staticmethod
+    def _has_selection_payload(label, score, grasp_type="", grasp_quality=0.0) -> bool:
+        return (
+            bool(label)
+            or float(score or 0.0) > 0.0
+            or bool(grasp_type)
+            or float(grasp_quality or 0.0) > 0.0
+        )
+
+    @staticmethod
+    def _copy_selected_position_if_payload_exists(
+        spring_event,
+        label,
+        score,
+        position,
+        grasp_type="",
+        grasp_quality=0.0,
+    ) -> None:
+        if ControlBridgeMapper._has_selection_payload(label, score, grasp_type, grasp_quality):
+            spring_event.selected_position.x = position.x
+            spring_event.selected_position.y = position.y
+            spring_event.selected_position.z = position.z
+
     @staticmethod
     def spring_to_ros_request(spring_req) -> ControlTask.Request:
         ros_req = ControlTask.Request()
@@ -32,11 +54,14 @@ class ControlBridgeMapper:
     @staticmethod
     def ros_event_to_spring(ros_event: RosControlTaskEvent, context: TaskContext):
         spring_event = bridge_proto.ControlTaskEvent()
-        spring_event.timestamp_unix_ms = int(ros_event.header.stamp.sec * 1000 + ros_event.header.stamp.nanosec / 1e6)
+        
+        timestamp_ms = int(ros_event.header.stamp.sec * 1000 + ros_event.header.stamp.nanosec / 1e6)
+        spring_event.timestamp_unix_ms = timestamp_ms if timestamp_ms > 0 else int(time.time() * 1000)
+        
         spring_event.control_request_id = context.control_request_id
         spring_event.mission_id = context.mission_id
         spring_event.robot_id = context.robot_id
-        spring_event.task_type = ros_event.task_type
+        spring_event.task_type = ros_event.task_type or context.task_type
         spring_event.task_status = ros_event.task_status
         spring_event.current_step = ros_event.current_step
         spring_event.progress_percent = float(ros_event.progress_percent)
@@ -45,9 +70,14 @@ class ControlBridgeMapper:
         spring_event.selected_label = ros_event.selected_label
         spring_event.selected_score = float(ros_event.selected_score)
         
-        spring_event.selected_position.x = ros_event.selected_position.x
-        spring_event.selected_position.y = ros_event.selected_position.y
-        spring_event.selected_position.z = ros_event.selected_position.z
+        ControlBridgeMapper._copy_selected_position_if_payload_exists(
+            spring_event,
+            ros_event.selected_label,
+            ros_event.selected_score,
+            ros_event.selected_position,
+            ros_event.selected_grasp_type,
+            ros_event.selected_grasp_quality,
+        )
         
         spring_event.selected_grasp_type = ros_event.selected_grasp_type
         spring_event.selected_grasp_quality = float(ros_event.selected_grasp_quality)
@@ -74,9 +104,14 @@ class ControlBridgeMapper:
         spring_event.selected_label = ros_res.selected_label
         spring_event.selected_score = float(ros_res.selected_score)
         
-        spring_event.selected_position.x = ros_res.selected_position.x
-        spring_event.selected_position.y = ros_res.selected_position.y
-        spring_event.selected_position.z = ros_res.selected_position.z
+        ControlBridgeMapper._copy_selected_position_if_payload_exists(
+            spring_event,
+            ros_res.selected_label,
+            ros_res.selected_score,
+            ros_res.selected_position,
+            ros_res.selected_grasp_type,
+            ros_res.selected_grasp_quality,
+        )
         
         spring_event.selected_grasp_type = ros_res.selected_grasp_type
         spring_event.selected_grasp_quality = float(ros_res.selected_grasp_quality)

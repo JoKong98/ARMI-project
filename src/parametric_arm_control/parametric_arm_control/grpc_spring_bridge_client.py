@@ -18,7 +18,7 @@ class GrpcSpringBridgeClient:
         # but the adapter itself is a Node.
         self.ros_node = rclpy.create_node("grpc_spring_bridge_node")
         
-        self.spring_host = self.ros_node.declare_parameter("spring_grpc_host", "localhost:50051").value
+        self.spring_host = self.ros_node.declare_parameter("spring_grpc_host", "localhost:9090").value
         self.robot_id = self.ros_node.declare_parameter("robot_id", "ROBOT-01").value
         self.reconnect_max_delay_sec = float(self.ros_node.declare_parameter("reconnect_max_delay_sec", 30.0).value)
         self.use_secure_channel = bool(self.ros_node.declare_parameter("use_secure_channel", False).value)
