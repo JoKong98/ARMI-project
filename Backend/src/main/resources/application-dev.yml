@@ -16,6 +16,8 @@ spring:
       password: ${REDIS_PASSWORD:change-me}
 
 app:
+  grpc:
+    server-port: 9090
   jwt:
     secret: ${JWT_SECRET:change-me}
     tablet-expiration-seconds: ${JWT_TABLET_EXPIRATION_SECONDS:86400}

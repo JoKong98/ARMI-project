@@ -15,7 +15,7 @@ import io.grpc.ServerBuilder;
 import lombok.extern.slf4j.Slf4j;
 
 @Configuration
-@Profile("prod")
+@Profile({"dev", "prod"})
 @Slf4j
 public class GrpcServerConfig {
 
