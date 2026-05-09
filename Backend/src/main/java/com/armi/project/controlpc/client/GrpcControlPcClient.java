@@ -16,7 +16,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 @Component
-@Profile("prod")
+@Profile({"dev", "prod"})
 @RequiredArgsConstructor
 @Slf4j
 public class GrpcControlPcClient implements ControlPcClient {
