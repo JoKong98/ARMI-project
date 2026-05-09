@@ -19,3 +19,8 @@ __pycache__/
 *.bag
 *.db3
 *.mcap
+
+# HW 코드 리팩토링 전 백엔드 실행 파일 미추적용
+*/bin/*
+*/build/*
+*/.gradle/
