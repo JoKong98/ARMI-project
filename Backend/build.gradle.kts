@@ -92,10 +92,3 @@ tasks.withType<Test> {
 	useJUnitPlatform()
 }
 
-tasks.withType<com.google.protobuf.gradle.GenerateProtoTask>().configureEach {
-	doFirst {
-		fileTree(gradle.gradleUserHomeDir) {
-			include("caches/**/protoc-gen-grpc-java*")
-		}.forEach { it.setExecutable(true) }
-	}
-}

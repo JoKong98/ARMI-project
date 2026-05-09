@@ -7,6 +7,7 @@ interface Props {
 
 const CONFIG: Record<Priority, { label: string; className: string }> = {
   EMERGENCY: { label: '긴급 호출', className: 'bg-red-100 text-red-700 border border-red-200' },
+  HIGH:      { label: '높음',     className: 'bg-orange-100 text-orange-700 border border-orange-200' },
   NORMAL:    { label: '일반',     className: 'bg-slate-100 text-slate-600 border border-slate-200' },
 };
 
