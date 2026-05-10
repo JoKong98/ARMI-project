@@ -214,5 +214,5 @@ Authorization: Bearer {tabletAccessToken}
 - Control PC stream 기반 `MISSION_PROGRESS`는 후속 작업.
 - ActionPlan 내 `SAVE_REQUEST_MISSION`이 여러 번 발생할 경우 missionId(resultRefId) 매핑 혼선 가능성 점검 필요.
 - ERROR payload 전용 DTO 필요 여부는 FE 계약 확정 후 판단.
-��요.
+��요.
 - ERROR payload 전용 DTO 필요 여부는 FE 계약 확정 후 판단.
