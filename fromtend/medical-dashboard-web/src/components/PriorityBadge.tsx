@@ -3,6 +3,7 @@ import type { Priority } from '../types/request';
 interface Props {
   priority: Priority;
   size?: 'sm' | 'md';
+  resolved?: boolean;
 }
 
 const CONFIG: Record<Priority, { label: string; className: string }> = {
@@ -11,11 +12,18 @@ const CONFIG: Record<Priority, { label: string; className: string }> = {
   NORMAL:    { label: '일반',     className: 'bg-slate-100 text-slate-600 border border-slate-200' },
 };
 
-export default function PriorityBadge({ priority, size = 'sm' }: Props) {
+export default function PriorityBadge({
+  priority,
+  size = 'sm',
+  resolved = false,
+}: Props) {
   const { label, className } = CONFIG[priority];
   const sizeClass = size === 'md' ? 'px-3 py-1.5 text-base font-semibold' : 'px-2.5 py-1 text-sm font-semibold';
+  const toneClass = resolved
+    ? 'bg-emerald-100 text-emerald-700 border border-emerald-200'
+    : className;
   return (
-    <span className={`inline-flex items-center rounded-full ${sizeClass} ${className}`}>
+    <span className={`inline-flex items-center rounded-full ${sizeClass} ${toneClass}`}>
       {label}
     </span>
   );

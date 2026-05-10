@@ -22,10 +22,21 @@ function elapsed(iso: string): string {
   return `${Math.floor(h / 24)}일 전`;
 }
 
-const BORDER_COLOR: Record<string, string> = {
-  EMERGENCY: 'border-l-red-500',
-  NORMAL: 'border-l-slate-300',
-};
+function isResolved(item: RequestItem) {
+  return item.status === 'RESOLVED';
+}
+
+function borderColor(item: RequestItem): string {
+  if (isResolved(item)) {
+    return 'border-l-emerald-500';
+  }
+
+  if (item.priority === 'EMERGENCY') {
+    return 'border-l-red-500';
+  }
+
+  return 'border-l-slate-300';
+}
 
 export default function RequestCard({
   item,
@@ -33,13 +44,14 @@ export default function RequestCard({
   onSelect,
   onRespond,
 }: Props) {
-  const borderColor = BORDER_COLOR[item.priority] ?? 'border-l-slate-300';
+  const resolved = isResolved(item);
 
   return (
     <div
       onClick={onSelect}
-      className={`relative mx-4 mb-2 overflow-hidden rounded-r-xl rounded-bl-xl border-l-4 bg-white shadow-sm transition-all cursor-pointer ${borderColor}
-        ${isSelected ? 'ring-2 ring-emerald-500 ring-offset-1' : 'hover:shadow-md'}`}
+      className={`relative mx-4 mb-2 overflow-hidden rounded-r-xl rounded-bl-xl border-l-4 bg-white shadow-sm transition-all cursor-pointer ${borderColor(item)}
+        ${isSelected ? 'ring-2 ring-emerald-500 ring-offset-1' : 'hover:shadow-md'}
+        ${resolved ? 'bg-emerald-50/40' : ''}`}
     >
       <div className="flex items-start justify-between gap-2 px-4 pt-3 pb-1">
         <div className="flex flex-wrap items-center gap-2">
@@ -63,12 +75,12 @@ export default function RequestCard({
           )}
         </div>
         <div className="flex flex-shrink-0 items-center gap-1.5">
-          <PriorityBadge priority={item.priority} />
+          <PriorityBadge priority={item.priority} resolved={resolved} />
           <StatusBadge status={item.status} />
         </div>
       </div>
 
-      {item.priority === 'EMERGENCY' ? (
+      {item.priority === 'EMERGENCY' && !resolved ? (
         <div className="px-4 py-1">
           <p className="text-lg font-semibold text-red-500">긴급 호출 버튼 신호</p>
           <p className="text-base text-slate-400">즉시 확인이 필요한 요청입니다.</p>

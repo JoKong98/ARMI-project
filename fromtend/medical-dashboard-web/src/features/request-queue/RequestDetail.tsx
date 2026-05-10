@@ -71,7 +71,7 @@ function canCancelRequest(item: RequestItem): boolean {
 function InfoRow({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex gap-3 border-b border-slate-100 py-3 last:border-b-0">
-      <span className="w-24 flex-shrink-0 pt-0.5 text-base text-slate-400">
+      <span className="w-24 flex-shrink-0 pl-2 pt-0.5 text-base text-slate-400">
         {label}
       </span>
       <span className="flex-1 text-base text-slate-700">{children}</span>
@@ -90,6 +90,7 @@ export default function RequestDetail({
   isUpdatingStatus,
 }: Props) {
   const [noteInput, setNoteInput] = useState('');
+  const resolved = item?.status === 'RESOLVED';
 
   if (!item) {
     return (
@@ -152,7 +153,7 @@ export default function RequestDetail({
             )}
           </div>
           <div className="flex gap-2">
-            <PriorityBadge priority={item.priority} size="md" />
+            <PriorityBadge priority={item.priority} size="md" resolved={resolved} />
             <StatusBadge status={item.status} size="md" />
           </div>
         </div>
@@ -177,7 +178,7 @@ export default function RequestDetail({
       </div>
 
       <div className="scrollbar-thin flex-1 space-y-5 overflow-y-auto px-6 py-4">
-        {item.priority === 'EMERGENCY' ? (
+        {item.priority === 'EMERGENCY' && !resolved ? (
           <div>
             <p className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-400">
               호출 유형

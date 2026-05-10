@@ -45,21 +45,25 @@ function filterRequests(requests: RequestItem[], filter: FilterType): RequestIte
 }
 
 const PRIORITY_ORDER: Record<string, number> = {
-  EMERGENCY: 0,
-  HIGH: 1,
-  NORMAL: 2,
+  HIGH: 0,
+  NORMAL: 1,
+  EMERGENCY: 2,
 };
 
+function isPinnedEmergency(item: RequestItem): boolean {
+  return item.priority === 'EMERGENCY' && item.status !== 'RESOLVED';
+}
+
 function sortRequests(items: RequestItem[], sortMode: SortMode): RequestItem[] {
-  const emergencyItems = items
-    .filter((item) => item.priority === 'EMERGENCY')
+  const pinnedEmergencyItems = items
+    .filter(isPinnedEmergency)
     .sort(
       (a, b) =>
         new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
     );
 
-  const normalItems = items
-    .filter((item) => item.priority !== 'EMERGENCY')
+  const otherItems = items
+    .filter((item) => !isPinnedEmergency(item))
     .sort((a, b) => {
       if (sortMode === 'oldest') {
         return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
@@ -77,7 +81,7 @@ function sortRequests(items: RequestItem[], sortMode: SortMode): RequestItem[] {
       return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
     });
 
-  return [...emergencyItems, ...normalItems];
+  return [...pinnedEmergencyItems, ...otherItems];
 }
 
 function patientOptionLabel(patient: PatientItem): string {
