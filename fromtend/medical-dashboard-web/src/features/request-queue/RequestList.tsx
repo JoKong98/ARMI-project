@@ -3,6 +3,8 @@ import type { PatientItem } from '../../types/patient';
 import FilterTabs from './FilterTabs';
 import RequestCard from './RequestCard';
 
+type SortMode = 'latest' | 'oldest' | 'priority';
+
 interface Props {
   requests: RequestItem[];
   counts: {
@@ -14,11 +16,13 @@ interface Props {
   };
   activeFilter: FilterType;
   selectedId: string | null;
+  sortMode: SortMode;
   patients: PatientItem[];
   patientSearch: string;
   selectedPatientId: number | null;
   isPatientsLoading: boolean;
   onFilterChange: (f: FilterType) => void;
+  onSortModeChange: (mode: SortMode) => void;
   onPatientSearchChange: (value: string) => void;
   onPatientChange: (patientId: number | null) => void;
   onSelect: (id: string) => void;
@@ -27,25 +31,53 @@ interface Props {
 
 function filterRequests(requests: RequestItem[], filter: FilterType): RequestItem[] {
   switch (filter) {
-    case 'EMERGENCY':   return requests.filter(r => r.priority === 'EMERGENCY');
-    case 'PENDING':     return requests.filter(r => r.status === 'PENDING');
-    case 'IN_PROGRESS': return requests.filter(r => r.status === 'IN_PROGRESS');
-    case 'RESOLVED':    return requests.filter(r => r.status === 'RESOLVED');
-    default:            return requests;
+    case 'EMERGENCY':
+      return requests.filter((request) => request.priority === 'EMERGENCY');
+    case 'PENDING':
+      return requests.filter((request) => request.status === 'PENDING');
+    case 'IN_PROGRESS':
+      return requests.filter((request) => request.status === 'IN_PROGRESS');
+    case 'RESOLVED':
+      return requests.filter((request) => request.status === 'RESOLVED');
+    default:
+      return requests;
   }
 }
 
-const PRIORITY_ORDER: Record<string, number> = { EMERGENCY: 0, HIGH: 1, NORMAL: 2 };
-const STATUS_ORDER: Record<string, number>   = { PENDING: 0, IN_PROGRESS: 1, RESOLVED: 2, CANCELED: 3 };
+const PRIORITY_ORDER: Record<string, number> = {
+  EMERGENCY: 0,
+  HIGH: 1,
+  NORMAL: 2,
+};
 
-function sortRequests(items: RequestItem[]): RequestItem[] {
-  return [...items].sort((a, b) => {
-    const pDiff = PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority];
-    if (pDiff !== 0) return pDiff;
-    const sDiff = (STATUS_ORDER[a.status] ?? 9) - (STATUS_ORDER[b.status] ?? 9);
-    if (sDiff !== 0) return sDiff;
-    return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-  });
+function sortRequests(items: RequestItem[], sortMode: SortMode): RequestItem[] {
+  const emergencyItems = items
+    .filter((item) => item.priority === 'EMERGENCY')
+    .sort(
+      (a, b) =>
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+    );
+
+  const normalItems = items
+    .filter((item) => item.priority !== 'EMERGENCY')
+    .sort((a, b) => {
+      if (sortMode === 'oldest') {
+        return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+      }
+
+      if (sortMode === 'priority') {
+        const rankA = PRIORITY_ORDER[a.priority] ?? 99;
+        const rankB = PRIORITY_ORDER[b.priority] ?? 99;
+
+        if (rankA !== rankB) {
+          return rankA - rankB;
+        }
+      }
+
+      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    });
+
+  return [...emergencyItems, ...normalItems];
 }
 
 function patientOptionLabel(patient: PatientItem): string {
@@ -62,27 +94,29 @@ export default function RequestList({
   counts,
   activeFilter,
   selectedId,
+  sortMode,
   patients,
   patientSearch,
   selectedPatientId,
   isPatientsLoading,
   onFilterChange,
+  onSortModeChange,
   onPatientSearchChange,
   onPatientChange,
   onSelect,
   onRespond,
 }: Props) {
-  const filtered = sortRequests(filterRequests(requests, activeFilter));
+  const filtered = sortRequests(filterRequests(requests, activeFilter), sortMode);
 
   return (
     <div className="flex flex-col h-full">
       <div className="px-4 pt-4 pb-2 space-y-3 border-b border-slate-100">
-        <div className="grid grid-cols-[minmax(0,1fr)_260px] gap-3">
+        <div className="grid grid-cols-[minmax(0,1fr)_220px_180px] gap-3">
           <input
             value={patientSearch}
             onChange={(event) => onPatientSearchChange(event.target.value)}
             placeholder="환자 이름 검색"
-            className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-400"
+            className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-base text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-400"
           />
           <select
             value={selectedPatientId ?? ''}
@@ -91,7 +125,7 @@ export default function RequestList({
                 event.target.value ? Number(event.target.value) : null,
               )
             }
-            className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-400"
+            className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-base text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-400"
           >
             <option value="">전체 환자</option>
             {patients.map((patient) => (
@@ -100,22 +134,41 @@ export default function RequestList({
               </option>
             ))}
           </select>
+          <select
+            value={sortMode}
+            onChange={(event) => onSortModeChange(event.target.value as SortMode)}
+            className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-base text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-400"
+          >
+            <option value="latest">최신순</option>
+            <option value="oldest">오래된순</option>
+            <option value="priority">위험도순</option>
+          </select>
         </div>
-        <div className="text-xs text-slate-400">
-          {isPatientsLoading
-            ? '환자 목록을 불러오는 중입니다.'
-            : `${patients.length}명의 입원 환자`}
+        <div className="flex items-center justify-between text-sm text-slate-500">
+          <span>
+            {isPatientsLoading
+              ? '환자 목록을 불러오는 중입니다.'
+              : `${patients.length}명의 입원 환자`}
+          </span>
+          <span>
+            정렬:{' '}
+            {sortMode === 'latest'
+              ? '최신순'
+              : sortMode === 'oldest'
+                ? '오래된순'
+                : '위험도순'}
+          </span>
         </div>
       </div>
       <FilterTabs active={activeFilter} counts={counts} onChange={onFilterChange} />
       <div className="flex-1 overflow-y-auto scrollbar-thin pt-1">
         {filtered.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-40 text-slate-400">
-            <span className="text-3xl mb-2">✓</span>
-            <p className="text-base">해당하는 요청이 없습니다</p>
+            <span className="text-3xl mb-2">📭</span>
+            <p className="text-lg">해당하는 요청이 없습니다</p>
           </div>
         ) : (
-          filtered.map(item => (
+          filtered.map((item) => (
             <RequestCard
               key={item.id}
               item={item}

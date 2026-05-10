@@ -36,6 +36,7 @@ import {
 const MOCK_STAFF = '담당 간호사';
 
 type ApiLoadState = 'idle' | 'loading' | 'success' | 'fallback';
+type SortMode = 'latest' | 'oldest' | 'priority';
 
 function buildEmptySummary(): NurseCallSummary {
   return {
@@ -148,6 +149,7 @@ export default function App() {
   const [debouncedPatientSearch, setDebouncedPatientSearch] = useState('');
   const [selectedPatientId, setSelectedPatientId] = useState<number | null>(null);
   const [patientsLoadState, setPatientsLoadState] = useState<ApiLoadState>('idle');
+  const [sortMode, setSortMode] = useState<SortMode>('latest');
 
   const [memos, setMemos] = useState<RoundMemo[]>(MOCK_ROUND_MEMOS);
   const [selectedMemoId, setSelectedMemoId] = useState<string | null>(null);
@@ -366,6 +368,7 @@ export default function App() {
     setDebouncedPatientSearch('');
     setSelectedPatientId(null);
     setPatientsLoadState('idle');
+    setSortMode('latest');
     setMemos(MOCK_ROUND_MEMOS);
     setSelectedRequestId(null);
     setSelectedMemoId(null);
@@ -639,11 +642,14 @@ export default function App() {
             }}
             activeFilter={activeFilter}
             selectedId={selectedRequestId}
+            sortMode={sortMode}
             patients={patients}
+            memos={memos}
             patientSearch={patientSearch}
             selectedPatientId={selectedPatientId}
             isPatientsLoading={patientsLoadState === 'loading'}
             onFilterChange={setActiveFilter}
+            onSortModeChange={setSortMode}
             onPatientSearchChange={setPatientSearch}
             onPatientChange={setSelectedPatientId}
             onSelect={setSelectedRequestId}
