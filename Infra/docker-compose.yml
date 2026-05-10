@@ -23,6 +23,8 @@ services:
       dockerfile: Dockerfile
     container_name: armi-backend
     restart: unless-stopped
+    ports:
+      - "9090:9090"
     environment:
       SPRING_PROFILES_ACTIVE: dev
       DB_HOST: postgres

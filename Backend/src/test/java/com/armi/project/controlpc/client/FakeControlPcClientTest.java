@@ -82,12 +82,22 @@ class FakeControlPcClientTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"local", "dev", "test"})
-	@DisplayName("local/dev/test profile에서는 FakeControlPcClient Bean이 등록된다")
+	@ValueSource(strings = {"local", "test"})
+	@DisplayName("local/test profile에서는 FakeControlPcClient Bean이 등록된다")
 	void fakeControlPcClientBean_profile(String profile) {
 		new ApplicationContextRunner()
 			.withUserConfiguration(FakeControlPcClient.class)
 			.withPropertyValues("spring.profiles.active=" + profile)
 			.run(context -> assertThat(context).hasSingleBean(ControlPcClient.class));
 	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"dev", "prod"})
+	@DisplayName("dev/prod profile에서는 FakeControlPcClient Bean이 등록되지 않는다")
+	void fakeControlPcClientBean_notRegisteredInDevProd(String profile) {
+		new ApplicationContextRunner()
+			.withUserConfiguration(FakeControlPcClient.class)
+			.withPropertyValues("spring.profiles.active=" + profile)
+			.run(context -> assertThat(context).doesNotHaveBean(ControlPcClient.class));
+}
 }

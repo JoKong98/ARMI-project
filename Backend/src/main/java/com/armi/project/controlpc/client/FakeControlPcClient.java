@@ -11,7 +11,7 @@ import com.armi.project.controlpc.dto.ControlTaskCommand;
 import com.armi.project.controlpc.dto.EmergencyStopCommand;
 
 @Component
-@Profile({"local", "dev", "test"})
+@Profile({"local", "test"})
 public class FakeControlPcClient implements ControlPcClient {
 
 	private static final Logger log = LoggerFactory.getLogger(FakeControlPcClient.class);
