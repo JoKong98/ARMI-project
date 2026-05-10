@@ -6,6 +6,14 @@ const API_BASE_URL =
   import.meta.env.VITE_ARMI_API_BASE_URL ?? DEFAULT_API_BASE_URL;
 
 const ACCESS_TOKEN_STORAGE_KEY = 'armi_staff_access_token';
+const ACCESS_TOKEN_STORAGE_KEYS = [
+  ACCESS_TOKEN_STORAGE_KEY,
+  'staffAccessToken',
+  'accessToken',
+  'token',
+  'armiStaffToken',
+  'staff_token',
+] as const;
 const REFRESH_TOKEN_STORAGE_KEY = 'armi_staff_refresh_token';
 const STAFF_USER_STORAGE_KEY = 'armi_staff_user';
 
@@ -17,8 +25,42 @@ type StoredStaffUser = {
   department?: string | null;
 };
 
+function normalizeStoredToken(token: string | null): string | null {
+  if (!token) {
+    return null;
+  }
+
+  const trimmed = token.trim().replace(/^['"]|['"]$/g, '');
+
+  if (!trimmed) {
+    return null;
+  }
+
+  return trimmed.startsWith('Bearer ')
+    ? trimmed.slice('Bearer '.length).trim()
+    : trimmed;
+}
+
+function readTokenFromStorage(storage: Storage | undefined): string | null {
+  if (!storage) {
+    return null;
+  }
+
+  for (const key of ACCESS_TOKEN_STORAGE_KEYS) {
+    const token = normalizeStoredToken(storage.getItem(key));
+    if (token) {
+      return token;
+    }
+  }
+
+  return null;
+}
+
 export function getStoredAccessToken(): string | null {
-  return localStorage.getItem(ACCESS_TOKEN_STORAGE_KEY);
+  return (
+    readTokenFromStorage(localStorage) ??
+    readTokenFromStorage(sessionStorage)
+  );
 }
 
 export function setStoredAccessToken(token: string): void {
@@ -26,7 +68,10 @@ export function setStoredAccessToken(token: string): void {
 }
 
 export function clearStoredAccessToken(): void {
-  localStorage.removeItem(ACCESS_TOKEN_STORAGE_KEY);
+  for (const key of ACCESS_TOKEN_STORAGE_KEYS) {
+    localStorage.removeItem(key);
+    sessionStorage.removeItem(key);
+  }
 }
 
 export function getStoredRefreshToken(): string | null {
@@ -151,6 +196,10 @@ export async function apiRequest<T>(
 
   if (resolvedToken) {
     headers.Authorization = `Bearer ${resolvedToken}`;
+  }
+
+  if (path.startsWith('/api/v1/staff')) {
+    console.log(`[STAFF API] ${path} auth=${Boolean(resolvedToken)}`);
   }
 
   const response = await fetch(buildUrl(path), {

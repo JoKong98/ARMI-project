@@ -226,37 +226,46 @@ export default function App() {
       try {
         const priority = getPriorityFilter(activeFilter);
         const status = getStatusFilter(activeFilter);
-
-        const [listResponse, summaryResponse, emergencyResponse] = await Promise.all([
-          getStaffNurseCalls({
-            status,
-            priority,
-            patientId: selectedPatientId ?? undefined,
-            signal: controller.signal,
-          }),
-          getStaffNurseCalls({
-            priority,
-            signal: controller.signal,
-          }),
-          getStaffNurseCalls({
-            priority: 'EMERGENCY',
-            signal: controller.signal,
-          }),
-        ]);
+        const response = await getStaffNurseCalls({
+          status,
+          priority,
+          patientId: selectedPatientId ?? undefined,
+          signal: controller.signal,
+        });
 
         if (ignore) {
           return;
         }
 
-        console.info('[STAFF API] nurse-calls loaded', listResponse.items.length);
-        setRequests(listResponse.items.map(mapStaffNurseCallToRequest));
+        console.info('[STAFF API] nurse-calls loaded', response.items.length);
+        setRequests(response.items.map(mapStaffNurseCallToRequest));
         setNurseCallSummary({
-          all: summaryResponse.summary.all,
-          pending: summaryResponse.summary.pending,
-          inProgress: summaryResponse.summary.inProgress,
-          resolved: summaryResponse.summary.resolved,
+          all: response.summary.all,
+          pending: response.summary.pending,
+          inProgress: response.summary.inProgress,
+          resolved: response.summary.resolved,
         });
-        setEmergencyCount(emergencyResponse.items.length);
+        setEmergencyCount((previous) => {
+          if (
+            priority === 'EMERGENCY' &&
+            status === undefined &&
+            selectedPatientId == null
+          ) {
+            return response.items.length;
+          }
+
+          if (
+            priority === undefined &&
+            status === undefined &&
+            selectedPatientId == null
+          ) {
+            return response.items.filter(
+              (item) => item.priority?.toUpperCase() === 'EMERGENCY',
+            ).length;
+          }
+
+          return previous;
+        });
         setNurseCallsLoadState('success');
       } catch (error) {
         if (ignore) {
@@ -658,4 +667,3 @@ export default function App() {
     </div>
   );
 }
-
