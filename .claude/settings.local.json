@@ -10,7 +10,8 @@
       "PowerShell($adb = \"$env:LOCALAPPDATA\\\\Android\\\\Sdk\\\\platform-tools\\\\adb.exe\"; & $adb shell setprop log.tag.EGL_emulation S 2>&1; & $adb shell setprop log.tag.app_time_stats S 2>&1)",
       "Bash(dir /S /B \"C:\\\\Users\\\\SSAFY\\\\Desktop\\\\S14P31A208\\\\fromtend\\\\patient_app\\\\lib\")",
       "Bash(flutter build *)",
-      "Bash(flutter clean *)"
+      "Bash(flutter clean *)",
+      "Bash(find src/main/java/com/armi/project/domain/*/controller -name \"*.java\")"
     ]
   }
 }

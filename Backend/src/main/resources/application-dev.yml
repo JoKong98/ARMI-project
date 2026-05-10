@@ -18,6 +18,10 @@ spring:
 app:
   grpc:
     server-port: 9090
+  cors:
+    allowed-origins:
+      - http://localhost:5173
+      - http://localhost:5174
   jwt:
     secret: ${JWT_SECRET:change-me}
     tablet-expiration-seconds: ${JWT_TABLET_EXPIRATION_SECONDS:86400}
