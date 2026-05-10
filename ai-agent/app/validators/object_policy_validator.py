@@ -84,8 +84,51 @@ def get_matched_object(policy_response: dict[str, Any]) -> dict[str, Any] | None
 def get_policy_data(policy_response: dict[str, Any]) -> dict[str, Any]:
     data = policy_response.get("data")
     if isinstance(data, dict):
+        return _with_spring_policy_matched_object(data)
+    return _with_spring_policy_matched_object(policy_response)
+
+
+def _with_spring_policy_matched_object(data: dict[str, Any]) -> dict[str, Any]:
+    if "matchedObject" in data or "matched_object" in data or "policy" not in data:
         return data
-    return policy_response
+
+    matched_object = _matched_object_from_spring_policy_data(data)
+    if matched_object is None:
+        return data
+    return {**data, "matchedObject": matched_object}
+
+
+def _matched_object_from_spring_policy_data(data: dict[str, Any]) -> dict[str, Any] | None:
+    raw_policy = data.get("policy")
+    if not isinstance(raw_policy, str) or not raw_policy:
+        return None
+
+    policy = _normalize_spring_policy(raw_policy, data.get("handoverAllowed"))
+    candidate_object = data.get("candidateObject") or data.get("candidate_object")
+    matched_name = data.get("matchedItemName") or data.get("matched_item_name") or candidate_object
+    if not isinstance(matched_name, str) or not matched_name.strip():
+        return None
+
+    matched_id = data.get("matchedProhibitedItemId") or data.get("matched_prohibited_item_id")
+    return {
+        "objectId": str(matched_id) if matched_id is not None else None,
+        "displayName": matched_name,
+        "matchedAlias": candidate_object or matched_name,
+        "category": data.get("category") or "UNKNOWN",
+        "policy": policy,
+        "handoverAllowed": (
+            bool(data.get("handoverAllowed")) if "handoverAllowed" in data else False
+        ),
+        "blockReason": data.get("blockReason") or data.get("block_reason"),
+    }
+
+
+def _normalize_spring_policy(raw_policy: str, handover_allowed: Any) -> str:
+    if raw_policy == "NOT_BLOCKED" and handover_allowed is not False:
+        return "ALLOWED"
+    if raw_policy in {"BLOCKED", "DANGEROUS", "RESTRICTED"}:
+        return "BLOCKED"
+    return raw_policy
 
 
 def is_allowed(policy_response: dict[str, Any]) -> bool:

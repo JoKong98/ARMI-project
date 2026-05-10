@@ -3,6 +3,7 @@ set -euo pipefail
 
 APP_DIR="$HOME/armi-dev/app"
 COMPOSE_DIR="$APP_DIR/Infra"
+FRONTEND_DIR="$APP_DIR/fromtend/medical-dashboard-web"
 TARGET_BRANCH="${1:-dev}"
 ENV_FILE=".env.dev"
 BACKEND_SERVICE="backend"
@@ -27,6 +28,8 @@ if [ -n "$(git status --porcelain)" ]; then
 fi
 
 echo "[3/7] Sync branch: $TARGET_BRANCH"
+PREV_SHA="$(git rev-parse HEAD 2>/dev/null || echo "")"
+
 GIT_TERMINAL_PROMPT=0 git fetch origin "$TARGET_BRANCH"
 
 if git show-ref --verify --quiet "refs/heads/$TARGET_BRANCH"; then
@@ -36,20 +39,58 @@ else
 fi
 
 git reset --hard "origin/$TARGET_BRANCH"
+git clean -fd
 
 DEPLOY_SHA="$(git rev-parse HEAD)"
 DEPLOY_SHORT_SHA="$(git rev-parse --short HEAD)"
 echo "DEPLOY_SHA=$DEPLOY_SHA"
 echo "DEPLOY_SHORT_SHA=$DEPLOY_SHORT_SHA"
 
+BACKEND_CHANGED=false
+FRONTEND_CHANGED=false
+
+if [ -z "$PREV_SHA" ] || [ "$PREV_SHA" = "$DEPLOY_SHA" ]; then
+  echo "First deploy or no new commits — building all components"
+  BACKEND_CHANGED=true
+  FRONTEND_CHANGED=true
+else
+  CHANGED=$(git diff --name-only "$PREV_SHA" "$DEPLOY_SHA")
+  echo "Changed files:"
+  echo "$CHANGED"
+  echo "$CHANGED" | grep -q "^Backend/" && BACKEND_CHANGED=true || true
+  echo "$CHANGED" | grep -q "^fromtend/" && FRONTEND_CHANGED=true || true
+  echo "$CHANGED" | grep -q "^Infra/" && BACKEND_CHANGED=true || true
+fi
+
+echo "BACKEND_CHANGED=$BACKEND_CHANGED"
+echo "FRONTEND_CHANGED=$FRONTEND_CHANGED"
+
 echo "[4/7] Move to compose directory"
 cd "$COMPOSE_DIR"
 
-echo "[5/7] Build Docker images"
-docker compose --env-file "$ENV_FILE" build
+if [ "$FRONTEND_CHANGED" = "true" ]; then
+  echo "[4.5/7] Build frontend"
+  cd "$FRONTEND_DIR"
+  npm ci --prefer-offline
+  npm run build
+  cd "$COMPOSE_DIR"
+else
+  echo "[4.5/7] Skip frontend build (no changes)"
+fi
 
-echo "[6/7] Restart containers"
-docker compose --env-file "$ENV_FILE" up -d --remove-orphans
+if [ "$BACKEND_CHANGED" = "true" ]; then
+  echo "[5/7] Build backend Docker image"
+  docker compose --env-file "$ENV_FILE" build "$BACKEND_SERVICE"
+
+  echo "[6/7] Restart containers"
+  docker compose --env-file "$ENV_FILE" up -d --remove-orphans
+else
+  echo "[5/7] Skip backend build (no changes)"
+  echo "[6/7] Skip container restart (no changes)"
+fi
+
+echo "[6.5/7] Reload nginx"
+docker compose --env-file "$ENV_FILE" exec nginx nginx -s reload
 
 echo "[7/7] Check backend health"
 

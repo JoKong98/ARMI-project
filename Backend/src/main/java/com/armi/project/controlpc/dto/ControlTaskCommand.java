@@ -1,13 +1,22 @@
 package com.armi.project.controlpc.dto;
 
 public record ControlTaskCommand(
-	String missionId,
+	String controlRequestId,
+	Long missionId,
+	Long requestId,
+	Long sessionId,
+	String tabletId,
+	Long patientId,
+	Long bedStationId,
+	String robotId,
 	ControlTaskType controlTaskType,
 	String targetItem,
 	String deliveryZone,
 	PointCommand deliveryPosition,
 	Boolean deliveryZIsSurface,
 	Integer maxRetries,
-	Boolean execute
+	Integer timeoutSec,
+	Boolean planOnly,
+	String planMode
 ) {
 }

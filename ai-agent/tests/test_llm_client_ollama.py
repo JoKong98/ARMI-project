@@ -76,7 +76,7 @@ def test_extract_json_from_fenced_response() -> None:
 
 
 def test_extract_json_from_response_with_explanation() -> None:
-    result = extract_json_from_text('분석 결과입니다.\n{"intent":"CALL_NURSE"}\n확인했습니다.')
+    result = extract_json_from_text('prefix\n{"intent":"CALL_NURSE"}\nsuffix')
 
     assert result == {"intent": "CALL_NURSE"}
 
@@ -85,7 +85,7 @@ def test_json_parse_failure_raises_structured_error(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr("app.clients.llm_client._try_repair_json", lambda candidate: None)
 
     with pytest.raises(LLMJsonParseError):
-        extract_json_from_text("json object가 아닙니다.")
+        extract_json_from_text("json object not found")
 
 
 def test_complete_json_sends_ollama_chat_options_and_parses_response() -> None:
@@ -109,7 +109,7 @@ def test_complete_json_sends_ollama_chat_options_and_parses_response() -> None:
         transport=httpx.MockTransport(handler),
     )
 
-    result = asyncio.run(client.complete_json([{"role": "user", "content": "휴대폰 줘"}]))
+    result = asyncio.run(client.complete_json([{"role": "user", "content": "bring water"}]))
 
     assert result == {"intent": "DELIVER_OBJECT"}
     assert captured["url"] == "http://ollama.local/api/chat"

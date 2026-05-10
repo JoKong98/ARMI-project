@@ -4,7 +4,7 @@ public record TabletChatMessageEventPayload(
 	String tabletId,
 	Long sessionId,
 	Long chatMessageId,
-	String senderType,
-	String content
+	String speaker,
+	String text
 ) {
 }

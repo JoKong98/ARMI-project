@@ -34,9 +34,11 @@ import com.armi.project.realtime.event.TabletEvent;
 import com.armi.project.realtime.publisher.RealtimePublisher;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 @Component
 @RequiredArgsConstructor
+@Slf4j
 public class MissionCancelFacade {
 
 	private static final String DEFAULT_CANCEL_REASON = "사용자 요청으로 취소되었습니다.";
@@ -114,7 +116,7 @@ public class MissionCancelFacade {
 		if (store == null) {
 			return;
 		}
-		store.update(new UpdateMissionRuntimeStateCommand(
+		safeRuntimeUpdate("mission cancel mission runtime update", () -> store.update(new UpdateMissionRuntimeStateCommand(
 			mission.getMissionId(),
 			mission.getRequestId(),
 			mission.getSessionId(),
@@ -135,7 +137,7 @@ public class MissionCancelFacade {
 			null,
 			cancelReason,
 			updatedAt
-		));
+		)));
 	}
 
 	private void updateTabletRuntimeState(Session session, OffsetDateTime updatedAt) {
@@ -143,7 +145,7 @@ public class MissionCancelFacade {
 		if (store == null) {
 			return;
 		}
-		store.update(new UpdateTabletRuntimeStateCommand(
+		safeRuntimeUpdate("mission cancel tablet runtime update", () -> store.update(new UpdateTabletRuntimeStateCommand(
 			session.getTabletId(),
 			session.getPatientId(),
 			session.getBedStationId(),
@@ -155,7 +157,7 @@ public class MissionCancelFacade {
 			false,
 			false,
 			updatedAt
-		));
+		)));
 	}
 
 	private void updateRobotRuntimeState(Mission mission, OffsetDateTime updatedAt) {
@@ -168,14 +170,14 @@ public class MissionCancelFacade {
 		if (runtimeState == null || runtimeState.robotId() == null || runtimeState.robotId().isBlank()) {
 			return;
 		}
-		robotStore.update(new UpdateRobotRuntimeStateCommand(
+		safeRuntimeUpdate("mission cancel robot runtime update", () -> robotStore.update(new UpdateRobotRuntimeStateCommand(
 			runtimeState.robotId(),
 			RobotRuntimeStatus.STOPPED,
 			mission.getMissionId(),
 			RobotTaskStatus.CANCELED,
 			null,
 			updatedAt
-		));
+		)));
 	}
 
 	private void publishCanceledEvent(Mission mission, String tabletId, String cancelReason, OffsetDateTime occurredAt) {
@@ -207,5 +209,13 @@ public class MissionCancelFacade {
 		);
 		publisher.publishToMission(mission.getMissionId(), missionEvent);
 		publisher.publishToTablet(tabletId, tabletEvent);
+	}
+
+	private void safeRuntimeUpdate(String operation, Runnable update) {
+		try {
+			update.run();
+		} catch (RuntimeException e) {
+			log.warn("Redis runtime update 실패를 무시합니다. operation={}", operation, e);
+		}
 	}
 }

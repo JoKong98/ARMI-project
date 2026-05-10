@@ -5,6 +5,7 @@ import re
 from typing import Any
 
 from app.schemas.enums import AgentStateStatus, Intent
+from app.validators.route_guard import is_service_complaint_text
 
 BANNED_COMPLETION_CLAIMS = (
     "저장 완료",
@@ -22,19 +23,57 @@ BANNED_COMPLETION_CLAIMS = (
 )
 
 COMPLETION_CLAIM_REPLACEMENTS = {
-    "저장 완료": "말씀하신 내용을 전달할 수 있도록 정리했어요.",
-    "기록 완료": "말씀하신 내용을 전달할 수 있도록 정리했어요.",
-    "호출 완료": "간호사 호출을 요청할게요. 잠시만 기다려주세요.",
-    "간호사를 호출했습니다": "간호사 호출을 요청할게요. 잠시만 기다려주세요.",
-    "간호사가 오고 있습니다": "간호사 호출을 요청할게요. 잠시만 기다려주세요.",
+    "저장 완료": "의료진이 확인할 수 있도록 말씀하신 내용을 정리해둘게요.",
+    "기록 완료": "의료진이 확인할 수 있도록 말씀하신 내용을 정리해둘게요.",
+    "호출 완료": "간호사 호출 요청을 전달할게요. 잠시만 기다려주세요.",
+    "간호사를 호출했습니다": "간호사 호출 요청을 전달할게요. 잠시만 기다려주세요.",
+    "간호사가 오고 있습니다": "간호사 호출 요청을 전달할게요. 잠시만 기다려주세요.",
     "로봇이 실행했습니다": "물품을 가져올 수 있도록 요청을 준비할게요.",
     "로봇 실행 완료": "물품을 가져올 수 있도록 요청을 준비할게요.",
     "가져왔어요": "물품을 가져올 수 있도록 요청을 준비할게요.",
     "가져다드렸어요": "물품을 가져올 수 있도록 요청을 준비할게요.",
     "가져다드렸습니다": "물품을 가져올 수 있도록 요청을 준비할게요.",
-    "전달 완료": "말씀하신 내용을 전달할 수 있도록 정리했어요.",
+    "전달 완료": "의료진이 확인할 수 있도록 말씀하신 내용을 정리해둘게요.",
     "처리가 완료되었습니다": "요청을 처리할 수 있도록 준비할게요.",
 }
+
+SEARCH_UI_ARTIFACT_KEYWORDS = (
+    "별표를 누르면",
+    "관심지역",
+    "등록 또는 삭제",
+    "현재위치",
+    "바로가기",
+    "검색창",
+    "자세히 보기",
+    "접기",
+    "펼치기",
+)
+WEATHER_QUERY_KEYWORDS = (
+    "날씨",
+    "기온",
+    "최저",
+    "최고",
+    "비",
+    "눈",
+    "강수",
+    "습도",
+    "미세먼지",
+)
+WEATHER_ANSWER_KEYWORDS = (
+    "맑",
+    "흐림",
+    "구름",
+    "비",
+    "눈",
+    "소나기",
+    "기온",
+    "최저",
+    "최고",
+    "강수",
+    "습도",
+    "미세먼지",
+    "체감",
+)
 
 
 def build_response_text(state: dict[str, Any]) -> str:
@@ -52,56 +91,127 @@ def build_response_text(state: dict[str, Any]) -> str:
     if state.get("error_code") == "REFERENCE_RESOLUTION_FAILED":
         return "어떤 물건을 말씀하시는 걸까요? 필요한 물건 이름을 다시 말씀해주세요."
     if state.get("error_code") in {"WEB_SEARCH_FAILED", "WEB_SEARCH_NO_RESULT"}:
-        return "검색 결과를 확인하지 못했어요. 다시 한 번 질문해주시거나 의료진에게 말씀해주세요."
+        return _info_request_error_response(state)
 
     intent = state.get("intent")
     if intent == Intent.DELIVER_OBJECT.value:
+        return _delivery_response_text(state)
+    if intent == Intent.SAVE_STAFF_MESSAGE.value:
+        return _staff_message_response_text(state)
+    if intent == Intent.CALL_NURSE.value:
+        return _nurse_call_response_text(state)
+    if intent == Intent.DELIVER_OBJECT.value:
         target_object = state.get("entities", {}).get("target_object", "요청하신 물품")
-        return f"{target_object}을 가져올 수 있도록 요청을 준비할게요."
+        return f"{target_object} 요청 확인했어요. 가져올 수 있도록 준비할게요."
 
     if intent == Intent.RETURN_HOME.value:
-        return "로봇팔을 제자리로 이동하도록 요청할게요."
+        return "로봇을 제자리로 돌릴 수 있도록 요청을 전달할게요."
 
     if intent == Intent.EMERGENCY_STOP.value:
-        return "멈춤 요청을 전달할게요."
+        return "멈춤 요청을 바로 전달할게요."
 
     if intent == Intent.SAVE_STAFF_MESSAGE.value:
-        return "말씀하신 내용을 전달할 수 있도록 정리했어요."
+        return "말씀하신 내용을 의료진이 확인할 수 있도록 정리해둘게요."
 
     if intent == Intent.CALL_NURSE.value:
-        return "간호사 호출을 요청할게요. 잠시만 기다려주세요."
+        return "간호사 호출 요청을 전달할게요. 잠시만 기다려주세요."
 
     if intent == Intent.INFO_REQUEST.value:
         answer = _search_answer(state.get("search_results"))
         return answer or "검색 결과를 확인하지 못했어요. 다시 한 번 질문해주세요."
 
     if intent == Intent.SMALL_TALK.value:
+        if is_service_complaint_text(str(state.get("utterance") or "")):
+            return "답변이 충분하지 않았네요. 다시 확인해서 말씀드릴게요."
         return "네, 말씀해주세요."
 
     return "요청을 정확히 이해하지 못했어요. 다시 한 번 말씀해주시겠어요?"
 
 
+def _delivery_response_text(state: dict[str, Any]) -> str:
+    entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+    target_object = str(entities.get("target_object") or "물건").strip()
+    if target_object == "휴대폰":
+        return "휴대폰 요청 확인했어요. 가져올 수 있도록 준비할게요."
+    if target_object == "물":
+        return "물 요청으로 확인했어요. 전달 준비가 이어질 수 있게 정리할게요."
+    variants = (
+        f"{target_object} 요청으로 확인했어요. 전달 준비가 이어질 수 있게 정리할게요.",
+        f"{target_object} 쪽으로 요청을 넘겨서 다음 진행이 이어질 수 있게 할게요.",
+        f"{target_object} 말씀하신 내용 기준으로 전달 절차를 진행할 수 있게 준비할게요.",
+    )
+    return variants[len(target_object) % len(variants)]
+
+
+def _staff_message_response_text(state: dict[str, Any]) -> str:
+    entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+    target_role = str(entities.get("target_role") or entities.get("targetRole") or "NURSE").upper()
+    role_text = "의사 선생님" if target_role == "DOCTOR" else "간호사 선생님"
+    utterance = str(state.get("utterance") or "")
+    message_type = str(entities.get("message_type") or entities.get("messageType") or "")
+    body_part = str(entities.get("body_part") or entities.get("bodyPart") or "").strip()
+    if message_type in {"DISCOMFORT_REPORT", "SYMPTOM_REPORT"}:
+        if body_part:
+            return f"{body_part}가 불편하다고 기록해둘게요. 의료진이 확인할 수 있도록 전달하겠습니다."
+        return "불편하신 증상을 기록해둘게요. 의료진이 확인할 수 있도록 전달하겠습니다."
+    if any(keyword in utterance for keyword in ("퇴원", "수술", "먹어도", "복용", "검사 결과")):
+        return f"{role_text}께 확인이 필요한 내용으로 보고 있어요. 전달할 수 있게 정리해둘게요."
+    variants = (
+        f"{role_text}께 전달할 내용으로 정리해둘게요.",
+        f"{role_text}이 확인할 수 있게 요청 내용을 남길게요.",
+        f"{role_text}께 전할 메모로 정리해서 다음 확인이 이어질 수 있게 할게요.",
+    )
+    return variants[len(utterance) % len(variants)]
+
+
+def _nurse_call_response_text(state: dict[str, Any]) -> str:
+    entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+    reason = str(entities.get("call_reason") or state.get("utterance") or "")
+    urgency = str(state.get("urgency") or entities.get("urgency") or "HIGH").upper()
+    if any(keyword in reason for keyword in ("너무", "심하게", "아파", "통증")):
+        return "많이 불편하신 걸로 보여요. 간호사가 빠르게 확인할 수 있게 바로 요청 내용 정리할게요."
+    if urgency == "EMERGENCY":
+        return "급한 요청으로 보고 있어요. 간호사가 바로 확인할 수 있게 서둘러 넘길게요."
+    variants = (
+        "간호사가 확인할 수 있게 호출 요청을 바로 정리할게요.",
+        "불편하신 내용이 전달될 수 있게 간호사 호출 요청으로 이어갈게요.",
+        "간호사가 확인하러 올 수 있게 요청 내용을 곧바로 넘길게요.",
+    )
+    return variants[len(reason) % len(variants)]
+
+
 def build_info_answer_draft(search_results: Any) -> str | None:
-    return _search_answer(search_results)
+    answer = _search_answer(search_results)
+    if not answer:
+        return None
+    return _format_info_answer_for_speech(answer, query=_search_query(search_results))
 
 
 def _search_answer(search_results: Any) -> str | None:
     if not isinstance(search_results, dict) or not search_results.get("success"):
         return None
-    answer = search_results.get("answer")
-    if isinstance(answer, str) and answer.strip():
-        return answer.strip()
+    query = _search_query(search_results)
+    candidates: list[tuple[str, str]] = []
+
+    answer = _normalize_search_text(search_results.get("answer"), query=query)
+    if answer:
+        candidates.append(("answer", answer))
+
     results = search_results.get("results")
-    if not isinstance(results, list):
+    if isinstance(results, list):
+        snippet_answer = _best_snippet_answer(results, query=query)
+        if snippet_answer:
+            candidates.append(("snippet", snippet_answer))
+
+    if not candidates:
         return None
-    snippets = [
-        str(item.get("snippet", "")).strip()
-        for item in results
-        if isinstance(item, dict) and str(item.get("snippet", "")).strip()
-    ]
-    if not snippets:
-        return None
-    return " ".join(snippets[:2])
+
+    best_source, best_text = max(
+        candidates,
+        key=lambda item: _search_answer_score(item[1], query=query, source=item[0]),
+    )
+    del best_source
+    return _limit_info_answer(best_text)
 
 
 def safe_response_text(response_text: Any, fallback_response_text: str) -> str:
@@ -113,6 +223,35 @@ def safe_response_text(response_text: Any, fallback_response_text: str) -> str:
     if any(claim in cleaned for claim in BANNED_COMPLETION_CLAIMS):
         return _replace_completion_claims(cleaned, fallback_response_text)
     return cleaned
+
+
+def sanitize_info_response_text(
+    response_text: Any,
+    fallback_response_text: str,
+    *,
+    query: str = "",
+) -> str:
+    cleaned = safe_response_text(response_text, fallback_response_text).strip()
+    if not cleaned:
+        return _info_response_unavailable_text()
+
+    sanitized = _sanitize_info_surface_text(cleaned)
+    if not sanitized:
+        return _info_response_unavailable_text()
+
+    formatted = (
+        _format_info_answer_for_speech(sanitized, query=query)
+        if info_answer_needs_polish(sanitized)
+        else sanitized
+    )
+    formatted = _sanitize_info_surface_text(formatted)
+    if not formatted:
+        return _info_response_unavailable_text()
+
+    limited = _ensure_info_sentence_ending(_limit_info_answer(formatted))
+    if _still_looks_like_raw_snippet(limited):
+        return _info_response_unavailable_text()
+    return limited
 
 
 def unwrap_response_text(response_text: str) -> str:
@@ -166,3 +305,287 @@ def _replace_completion_claims(text: str, fallback_response_text: str) -> str:
     for claim, replacement in COMPLETION_CLAIM_REPLACEMENTS.items():
         cleaned = cleaned.replace(claim, replacement)
     return cleaned.strip()
+
+
+def _sanitize_info_surface_text(text: str) -> str:
+    normalized = unwrap_response_text(text)
+    normalized = normalized.replace("\r", " ").replace("\n", " ")
+    normalized = re.sub(r"\[\[\s*([^\]]+?)\s*\]\]", r"\1", normalized)
+    normalized = re.sub(r"\[!\s*", "", normalized)
+    normalized = re.sub(r"^\s*#+\s*", "", normalized)
+    normalized = re.sub(r"[|·•]+", " ", normalized)
+    normalized = normalized.replace("[", " ").replace("]", " ")
+    normalized = re.sub(r"\s+", " ", normalized).strip(" -:;,/")
+    if not normalized:
+        return ""
+    if not _still_looks_like_raw_snippet(normalized) and re.search(r"[.!?](?:\s|$)", normalized):
+        return normalized.strip()
+
+    fragments = _split_search_fragments(normalized)
+    cleaned_fragments = []
+    for fragment in fragments:
+        cleaned = _clean_info_response_fragment(fragment)
+        if cleaned:
+            cleaned_fragments.append(cleaned)
+    if not cleaned_fragments:
+        return ""
+    normalized = " ".join(cleaned_fragments)
+    normalized = re.sub(r"\s+", " ", normalized).strip(" -:;,/")
+    return normalized
+
+
+def _clean_info_response_fragment(fragment: str) -> str | None:
+    text = re.sub(r"^\s*#+\s*", "", fragment.strip())
+    text = re.sub(r"\s+", " ", text).strip(" -:;,./")
+    if not text:
+        return None
+    if any(keyword in text for keyword in SEARCH_UI_ARTIFACT_KEYWORDS):
+        return None
+    if _looks_like_ui_fragment(text):
+        return None
+    return text
+
+
+def _still_looks_like_raw_snippet(text: str) -> bool:
+    normalized = text.strip()
+    if not normalized:
+        return True
+    if any(token in normalized for token in ("[", "]", "[!", "[[")):
+        return True
+    if normalized.startswith("##"):
+        return True
+    if any(keyword in normalized for keyword in SEARCH_UI_ARTIFACT_KEYWORDS):
+        return True
+    if re.search(r"(?:^|\s)(?:클릭|탭|버튼|메뉴|등록|삭제)(?:\s|$)", normalized):
+        return True
+    return False
+
+
+def _info_response_unavailable_text() -> str:
+    return "확인된 내용이 충분하지 않아 정확히 답하기 어려워요. 다시 말씀해주시면 한 번 더 확인해볼게요."
+
+
+def _ensure_info_sentence_ending(text: str) -> str:
+    normalized = text.strip()
+    if not normalized:
+        return normalized
+    if normalized.endswith((".", "!", "?")):
+        return normalized
+    return normalized + "."
+
+
+def _info_request_error_response(state: dict[str, Any]) -> str:
+    query = _search_query(state.get("search_results")) or _state_query(state)
+    if _looks_like_weather_query(query):
+        return "날씨 정보를 바로 확인하지 못했어요. 잠시 후 다시 물어봐주세요."
+    if any(keyword in query for keyword in ("주식", "주가", "현재가", "시세")):
+        return "지금은 해당 종목의 현재가를 정확히 확인하지 못했어요. 종목명을 다시 말씀해주시거나 잠시 후 다시 물어봐주세요."
+    return "지금은 필요한 정보를 바로 확인하지 못했어요. 다시 한 번 질문해주시겠어요?"
+
+
+def _best_snippet_answer(results: list[dict[str, Any]], *, query: str) -> str | None:
+    snippet_candidates = [
+        _normalize_search_text(item.get("snippet"), query=query)
+        for item in results
+        if isinstance(item, dict)
+    ]
+    ranked = sorted(
+        [text for text in snippet_candidates if text],
+        key=lambda text: _search_answer_score(text, query=query, source="snippet"),
+        reverse=True,
+    )
+    if not ranked:
+        return None
+    selected: list[str] = []
+    for text in ranked:
+        if any(text in existing or existing in text for existing in selected):
+            continue
+        selected.append(text)
+        if len(selected) == 2:
+            break
+    return " ".join(selected)
+
+
+def _normalize_search_text(value: Any, *, query: str) -> str | None:
+    if not isinstance(value, str):
+        return None
+    text = unwrap_response_text(value)
+    text = re.sub(r"^#+\s*", "", text.strip())
+    text = re.sub(r"\s+", " ", text)
+    fragments = _split_search_fragments(text)
+    cleaned_fragments = [
+        _clean_search_fragment(fragment, query=query)
+        for fragment in fragments
+        if fragment.strip()
+    ]
+    filtered = [fragment for fragment in cleaned_fragments if fragment]
+    if not filtered:
+        return None
+    normalized = " ".join(filtered).strip()
+    normalized = re.sub(r"\s+", " ", normalized)
+    if _is_generic_search_placeholder(normalized):
+        return None
+    return normalized
+
+
+def _split_search_fragments(text: str) -> list[str]:
+    fragments = re.split(r"(?<=[.!?])\s+|\s*[|·•]\s*|\n+", text)
+    return [fragment.strip() for fragment in fragments if fragment.strip()]
+
+
+def _clean_search_fragment(fragment: str, *, query: str) -> str | None:
+    text = re.sub(r"^#+\s*", "", fragment.strip())
+    text = re.sub(r"\s+", " ", text)
+    if not text:
+        return None
+    if any(keyword in text for keyword in SEARCH_UI_ARTIFACT_KEYWORDS):
+        return None
+    if _looks_like_weather_query(query) and text in {"날씨", "날씨.", "weather", "weather."}:
+        return None
+    if _looks_like_ui_fragment(text):
+        return None
+    return text
+
+
+def _looks_like_ui_fragment(text: str) -> bool:
+    lowered = text.lower()
+    if lowered.startswith("## ") and len(text) < 24:
+        return True
+    if text.endswith("입니다") and "클릭" in text:
+        return True
+    if re.fullmatch(r"[#\-\s]*(날씨|weather)[.!]?", lowered):
+        return True
+    return False
+
+
+def _is_generic_search_placeholder(text: str) -> bool:
+    lowered = text.strip().lower()
+    return lowered in {"날씨", "날씨.", "weather", "weather.", "검색 결과"}
+
+
+def _search_answer_score(text: str, *, query: str, source: str) -> int:
+    score = min(len(text), 240)
+    if source == "answer":
+        score += 5
+    if re.search(r"\d", text):
+        score += 8
+    if any(punct in text for punct in ".!?"):
+        score += 4
+    if _looks_like_weather_query(query):
+        if any(keyword in text for keyword in WEATHER_ANSWER_KEYWORDS):
+            score += 20
+        if re.search(r"\d+\s*(?:도|°|%)", text):
+            score += 10
+    return score
+
+
+def _limit_info_answer(text: str) -> str:
+    sentences = re.split(r"(?<=[.!?])\s+", text.strip())
+    trimmed = " ".join(sentence.strip() for sentence in sentences[:2] if sentence.strip())
+    return trimmed or text.strip()
+
+
+def info_answer_needs_polish(text: str | None) -> bool:
+    if not isinstance(text, str):
+        return True
+    normalized = text.strip()
+    if not normalized:
+        return True
+    if any(token in normalized for token in ("[", "]", "[!", "[[")):
+        return True
+    if any(keyword in normalized for keyword in SEARCH_UI_ARTIFACT_KEYWORDS):
+        return True
+    if re.search(r"(^|[.!?]\s*)(오늘|내일|모레)\s+\S+$", normalized):
+        return True
+    if not re.search(r"(요|니다|예요|이에요|습니다|와요|내려요|불어요)[.!?]?$", normalized):
+        return True
+    return False
+
+
+def search_results_need_polish(search_results: Any) -> bool:
+    if not isinstance(search_results, dict):
+        return False
+    answer = search_results.get("answer")
+    if isinstance(answer, str):
+        normalized = answer.strip()
+        if any(token in normalized for token in ("[", "]", "[!", "[[")):
+            return True
+        if any(keyword in normalized for keyword in SEARCH_UI_ARTIFACT_KEYWORDS):
+            return True
+        if normalized.startswith("##"):
+            return True
+    return False
+
+
+def _search_query(search_results: Any) -> str:
+    if not isinstance(search_results, dict):
+        return ""
+    query = search_results.get("query")
+    return query.strip() if isinstance(query, str) else ""
+
+
+def _state_query(state: dict[str, Any]) -> str:
+    entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+    query = entities.get("query")
+    if isinstance(query, str) and query.strip():
+        return query.strip()
+    utterance = state.get("utterance")
+    return utterance.strip() if isinstance(utterance, str) else ""
+
+
+def _looks_like_weather_query(query: str) -> bool:
+    lowered = query.lower()
+    return any(keyword in query for keyword in WEATHER_QUERY_KEYWORDS) or "weather" in lowered
+
+
+def _format_info_answer_for_speech(text: str, *, query: str) -> str:
+    normalized = text.strip()
+    if _looks_like_weather_query(query):
+        return _format_weather_answer(normalized)
+    return _format_general_info_answer(normalized)
+
+
+def _format_weather_answer(text: str) -> str:
+    normalized = text.strip()
+    normalized = re.sub(r"^\[+!*\s*", "", normalized)
+    normalized = re.sub(r"^\[+[^]]+\]+\s*", "", normalized)
+    normalized = re.sub(r"^날씨\s*[:\-]?\s*", "", normalized, flags=re.IGNORECASE)
+    normalized = re.sub(r"\s+", " ", normalized).strip(" .")
+    if normalized.startswith("오늘 ") and not re.match(r"오늘\s+\S+은\b", normalized):
+        normalized = "오늘은 " + normalized[len("오늘 ") :]
+    region_pattern = (
+        r"(전국|중부|남부|수도권|서울|경기|강원|충청|호남|영남|제주)(?:에는|에)?\s*"
+        r"(약한\s*)?(비|눈)"
+    )
+    normalized = re.sub(
+        region_pattern,
+        lambda match: (
+            f"{match.group(1)}에는 "
+            f"{(match.group(2) or '').strip() + ' ' if match.group(2) else ''}"
+            f"{match.group(3)}가 와요"
+        ).replace("  ", " "),
+        normalized,
+    )
+    normalized = re.sub(r"(약한\s*비|비)(?!가|가\s|가와|가 와|가와요|가 와요)", r"\1가 와요", normalized)
+    normalized = re.sub(r"(약한\s*눈|눈)(?!이|이\s|이와|이 와|이와요|이 와요)", r"\1이 와요", normalized)
+    normalized = re.sub(r"\s+", " ", normalized).strip(" .")
+    if not normalized:
+        return "날씨 정보를 다시 확인해서 알려드릴게요."
+    if re.search(r"(요|니다|예요|이에요|습니다|와요|내려요|불어요)$", normalized):
+        return normalized + "."
+    if any(keyword in normalized for keyword in WEATHER_ANSWER_KEYWORDS):
+        return normalized + "예요."
+    return "오늘 날씨 정보를 확인해보니 " + normalized + "예요."
+
+
+def _format_general_info_answer(text: str) -> str:
+    normalized = re.sub(r"\s+", " ", text).strip(" .")
+    if not normalized:
+        return "지금은 필요한 정보를 바로 확인하지 못했어요."
+    if re.search(r"(요|니다|예요|이에요|습니다|와요|내려요|불어요)$", normalized):
+        return normalized + "."
+    if re.search(r"(이다|합니다|됩니다|있습니다|없습니다)$", normalized):
+        return normalized + "."
+    if len(normalized) <= 36:
+        return normalized + "예요."
+    return normalized + "라고 해요."

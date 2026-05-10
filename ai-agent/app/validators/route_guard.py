@@ -44,7 +44,48 @@ STAFF_MESSAGE_KEYWORDS = (
     "알려 줘야 해",
 )
 INFO_KEYWORDS = ("날씨", "뉴스", "오늘 날짜", "날짜", "시간", "정보")
-INFO_REQUEST_KEYWORDS = ("알려", "말해", "검색", "뭐야", "뭔지", "몇 시", "몇시", "며칠")
+INFO_REQUEST_KEYWORDS = (
+    "알려",
+    "말해",
+    "검색",
+    "뭐야",
+    "뭔지",
+    "몇 시",
+    "몇시",
+    "며칠",
+    "어때",
+    "궁금",
+    "보여줘",
+    "찾아줘",
+)
+EXTERNAL_KNOWLEDGE_KEYWORDS = (
+    "오늘",
+    "지금",
+    "요즘",
+    "최근",
+    "최신",
+    "유행",
+    "트렌드",
+    "가격",
+    "얼마",
+    "주식",
+    "코인",
+    "환율",
+    "날씨",
+    "뉴스",
+    "뜻",
+    "의미",
+    "설명",
+    "추천",
+    "비교",
+    "뭐야",
+    "뭔지",
+    "어때",
+    "알아",
+    "먹어도 돼",
+    "먹어도 되나",
+    "괜찮아",
+)
 CURRENT_TIME_KEYWORDS = ("지금 몇 시", "지금 몇시", "몇 시야", "몇시야", "현재 시간")
 CURRENT_DATE_KEYWORDS = ("오늘 날짜", "오늘 며칠", "며칠이야", "무슨 날짜")
 SMALL_TALK_KEYWORDS = (
@@ -55,6 +96,93 @@ SMALL_TALK_KEYWORDS = (
     "대화하자",
     "말동무",
     "테스트 요청",
+)
+COMPLAINT_KEYWORDS = (
+    "이상하",
+    "구려",
+    "별로",
+    "엉망",
+    "틀렸",
+    "오류",
+    "버그",
+    "왜 이래",
+    "제대로",
+    "말이 안",
+    "답변 퀄리티",
+    "답변 품질",
+)
+STAFF_TARGET_KEYWORDS = ("의사", "의사선생님", "담당의", "주치의", "간호사", "의료진", "회진")
+STAFF_RELAY_KEYWORDS = (
+    "물어봐줘",
+    "물어보고 싶",
+    "전달해줘",
+    "전해줘",
+    "기록해줘",
+    "메모해줘",
+    "남겨줘",
+    "회진 때 물어",
+)
+PERSONAL_MEDICAL_KEYWORDS = (
+    "퇴원",
+    "수술 후",
+    "수술하고",
+    "먹어도 돼",
+    "먹어도 되나",
+    "먹어도 될까",
+    "먹어야 해",
+    "먹어야 돼",
+    "먹어야 하나",
+    "언제까지 먹",
+    "계속 먹",
+    "안 먹으면",
+    "끊어도",
+    "중단해도",
+    "복용 기간",
+    "복용기간",
+    "빼먹으면",
+    "복용해도",
+    "처방",
+    "검사 결과",
+    "담당의",
+)
+PERSONAL_PRONOUNS = ("나 ", "나는", "나도", "내 ", "내가", "저 ", "저는", "제가", "제 ")
+FINANCE_QUOTE_KEYWORDS = ("주식", "주가", "현재가", "종가", "시세", "stock", "ticker")
+SYMPTOM_REPORT_KEYWORDS = (
+    "아파",
+    "아픈",
+    "통증",
+    "불편",
+    "뻐근",
+    "쑤셔",
+    "쑤시는",
+    "어지러",
+    "메스꺼",
+    "답답",
+    "열이",
+    "숨쉬기 힘들어",
+    "속이 안 좋아",
+    "속이 안좋아",
+)
+URGENT_SYMPTOM_KEYWORDS = (
+    "못 참",
+    "못참",
+    "숨쉬기 힘들어",
+    "숨이 차",
+    "가슴이 아파",
+    "너무 아파",
+    "심하게 아파",
+    "극심한 통증",
+)
+INFO_QUESTION_KEYWORDS = (
+    "뭐야",
+    "왜",
+    "원인",
+    "무슨 뜻",
+    "어때",
+    "알아",
+    "얼마",
+    "몇",
+    "설명",
 )
 CONTEXT_REFERENCE_KEYWORDS = (
     "그거",
@@ -124,11 +252,40 @@ def route_override_for_text(
             reason="keyword:nurse_call",
         )
 
+    if requires_staff_message_routing(normalized):
+        return RouteDecision(
+            task_type=TaskType.STAFF_MESSAGE.value,
+            intent=Intent.SAVE_STAFF_MESSAGE.value,
+            entities={
+                **base_entities,
+                "message": text,
+                "target_role": extract_staff_target_role(normalized),
+                "message_type": (
+                    infer_symptom_message_type(normalized)
+                    if is_symptom_report_text(normalized)
+                    else "PATIENT_QUESTION"
+                ),
+                "body_part": infer_body_part(normalized),
+                "urgency": (
+                    infer_symptom_urgency(normalized)
+                    if is_symptom_report_text(normalized)
+                    else "NORMAL"
+                ),
+            },
+            problem_definition="환자가 의료진에게 전달하거나 확인받고 싶은 내용을 남기려 한다.",
+            required_outcome="Spring용 staff message payload를 생성한다.",
+            reason="keyword:staff_message_priority",
+        )
+
     if is_staff_message_text(normalized):
         return RouteDecision(
             task_type=TaskType.STAFF_MESSAGE.value,
             intent=Intent.SAVE_STAFF_MESSAGE.value,
-            entities={**base_entities, "message": text},
+            entities={
+                **base_entities,
+                "message": text,
+                "target_role": extract_staff_target_role(normalized),
+            },
             problem_definition="환자가 의료진에게 전달할 내용을 기록해달라고 요청했다.",
             required_outcome="Spring이 staff message를 저장할 수 있는 payload 생성",
             reason="keyword:staff_message",
@@ -155,10 +312,19 @@ def route_override_for_text(
         elif is_current_date_request(normalized):
             info_kind = "CURRENT_DATE"
             required_outcome = "요청 시각 또는 서버 현재 시각을 바탕으로 오늘 날짜 응답 생성"
+        if is_finance_quote_request(normalized):
+            info_kind = "FINANCE_QUOTE"
+            required_outcome = "검색 결과에서 종목과 현재가를 함께 확인하고, 확인되지 않으면 가격을 추정하지 않는다."
         return RouteDecision(
             task_type=TaskType.INFO_REQUEST.value,
             intent=Intent.INFO_REQUEST.value,
-            entities={**base_entities, "query": text, "info_kind": info_kind},
+            entities={
+                **base_entities,
+                "query": text,
+                "info_kind": info_kind,
+                "finance_symbol": extract_finance_symbol(normalized) if info_kind == "FINANCE_QUOTE" else None,
+                "finance_metric": "CURRENT_PRICE" if info_kind == "FINANCE_QUOTE" else None,
+            },
             problem_definition="환자가 정보성 답변을 요청했다.",
             required_outcome=required_outcome,
             reason="keyword:info_request",
@@ -233,13 +399,15 @@ def is_emergency_stop_text(text: str) -> bool:
 
 def is_nurse_call_text(text: str) -> bool:
     normalized = normalize_text(text)
-    return any(keyword in normalized for keyword in NURSE_CALL_KEYWORDS)
+    return any(keyword in normalized for keyword in NURSE_CALL_KEYWORDS) or is_urgent_symptom_text(
+        normalized
+    )
 
 
 def is_staff_message_text(text: str) -> bool:
     normalized = normalize_text(text)
-    if is_info_request_text(normalized):
-        return False
+    if requires_staff_message_routing(normalized):
+        return True
     if not any(keyword in normalized for keyword in STAFF_MESSAGE_KEYWORDS):
         return False
     return bool(extract_staff_message_content(normalized))
@@ -249,9 +417,13 @@ def is_info_request_text(text: str) -> bool:
     normalized = normalize_text(text)
     if is_current_time_request(normalized) or is_current_date_request(normalized):
         return True
-    return any(keyword in normalized for keyword in INFO_KEYWORDS) and any(
-        keyword in normalized for keyword in INFO_REQUEST_KEYWORDS
-    )
+    if requires_external_knowledge(normalized):
+        return True
+    if not any(keyword in normalized for keyword in INFO_KEYWORDS):
+        return False
+    if any(keyword in normalized for keyword in INFO_REQUEST_KEYWORDS):
+        return True
+    return _looks_like_short_info_query(normalized)
 
 
 def is_current_time_request(text: str) -> bool:
@@ -266,7 +438,152 @@ def is_current_date_request(text: str) -> bool:
 
 def is_small_talk_text(text: str) -> bool:
     normalized = normalize_text(text)
-    return any(keyword in normalized for keyword in SMALL_TALK_KEYWORDS)
+    if requires_external_knowledge(normalized):
+        return False
+    return any(keyword in normalized for keyword in SMALL_TALK_KEYWORDS) or is_service_complaint_text(
+        normalized
+    )
+
+
+def requires_external_knowledge(text: str) -> bool:
+    normalized = normalize_text(text)
+    if is_current_time_request(normalized) or is_current_date_request(normalized):
+        return True
+    if is_finance_quote_request(normalized):
+        return True
+    if any(keyword in normalized for keyword in EXTERNAL_KNOWLEDGE_KEYWORDS):
+        return True
+    if _looks_like_targeted_knowledge_question(normalized):
+        return True
+    return False
+
+
+def requires_staff_message_routing(text: str) -> bool:
+    normalized = normalize_text(text)
+    if is_urgent_symptom_text(normalized):
+        return False
+    if is_symptom_report_text(normalized):
+        return True
+    if any(keyword in normalized for keyword in STAFF_RELAY_KEYWORDS):
+        return True
+    if any(keyword in normalized for keyword in STAFF_TARGET_KEYWORDS) and any(
+        keyword in normalized for keyword in ("물어", "전달", "전해", "기록", "메모", "남겨")
+    ):
+        return True
+    return needs_medical_staff_followup(normalized)
+
+
+def needs_medical_staff_followup(text: str) -> bool:
+    normalized = normalize_text(text)
+    if any(keyword in normalized for keyword in PERSONAL_MEDICAL_KEYWORDS):
+        if "약" in normalized or "복용" in normalized:
+            return True
+        if any(pronoun in normalized for pronoun in PERSONAL_PRONOUNS):
+            return True
+        if any(keyword in normalized for keyword in STAFF_TARGET_KEYWORDS):
+            return True
+    return False
+
+
+def extract_staff_target_role(text: str) -> str:
+    normalized = normalize_text(text)
+    if any(keyword in normalized for keyword in ("의사", "의사선생님", "담당의", "주치의", "회진")):
+        return "DOCTOR"
+    return "NURSE"
+
+
+def is_finance_quote_request(text: str) -> bool:
+    normalized = normalize_text(text)
+    if not any(keyword in normalized for keyword in FINANCE_QUOTE_KEYWORDS):
+        return False
+    return any(
+        token in normalized
+        for token in ("얼마", "몇", "현재가", "주가", "시세", "가격", "quote", "price")
+    )
+
+
+def extract_finance_symbol(text: str) -> str | None:
+    normalized = normalize_text(text)
+    candidate = normalized
+    for token in (
+        "오늘",
+        "지금",
+        "요즘",
+        "최근",
+        "현재",
+        "주식",
+        "주가",
+        "현재가",
+        "시세",
+        "가격",
+        "얼마야",
+        "얼마",
+        "몇",
+        "알려줘",
+        "알아",
+        "어때",
+    ):
+        candidate = candidate.replace(token, " ")
+    candidate = normalize_text(candidate)
+    return candidate or None
+
+
+def is_symptom_report_text(text: str) -> bool:
+    normalized = normalize_text(text)
+    if _is_explicit_information_question(normalized):
+        return False
+    strong_keywords = tuple(keyword for keyword in SYMPTOM_REPORT_KEYWORDS if keyword != "불편")
+    if any(keyword in normalized for keyword in strong_keywords):
+        return True
+    if "불편" not in normalized:
+        return False
+    return bool(
+        infer_body_part(normalized)
+        or any(keyword in normalized for keyword in ("몸", "속", "아파", "쑤셔", "뻐근", "메스꺼", "어지러", "답답"))
+    )
+
+
+def is_urgent_symptom_text(text: str) -> bool:
+    normalized = normalize_text(text)
+    return any(keyword in normalized for keyword in URGENT_SYMPTOM_KEYWORDS)
+
+
+def infer_symptom_message_type(text: str) -> str:
+    normalized = normalize_text(text)
+    if any(keyword in normalized for keyword in ("어지러", "메스꺼", "숨", "열", "속이 안 좋아", "속이 안좋아")):
+        return "SYMPTOM_REPORT"
+    if any(keyword in normalized for keyword in ("불편", "뻐근", "쑤셔", "쑤시는")):
+        return "DISCOMFORT_REPORT"
+    return "SYMPTOM_REPORT"
+
+
+def infer_symptom_urgency(text: str) -> str:
+    normalized = normalize_text(text)
+    if any(keyword in normalized for keyword in ("숨쉬기 힘들어", "숨이 차", "가슴이 아파")):
+        return "EMERGENCY"
+    if is_urgent_symptom_text(normalized):
+        return "HIGH"
+    return "NORMAL"
+
+
+def infer_body_part(text: str) -> str | None:
+    normalized = normalize_text(text)
+    for body_part in ("허리", "배", "속", "가슴", "머리", "목", "어깨", "등", "무릎", "다리"):
+        if body_part in normalized:
+            return body_part
+    return None
+
+
+def _is_explicit_information_question(text: str) -> bool:
+    normalized = normalize_text(text)
+    if "?" in text:
+        return True
+    return any(keyword in normalized for keyword in INFO_QUESTION_KEYWORDS)
+
+
+def is_service_complaint_text(text: str) -> bool:
+    normalized = normalize_text(text)
+    return any(keyword in normalized for keyword in COMPLAINT_KEYWORDS)
 
 
 def extract_staff_message_content(text: str) -> str:
@@ -280,3 +597,16 @@ def normalize_text(text: str) -> str:
     # .lower()를 추가하여 대소문자를 통일하고, 양 끝의 불필요한 문자를 제거합니다.
     normalized = text.lower().strip(" .,!?\t\r\n")
     return " ".join(normalized.split())
+
+
+def _looks_like_short_info_query(text: str) -> bool:
+    if not text or len(text.split()) > 3:
+        return False
+    return any(text == keyword or text.endswith(f" {keyword}") for keyword in INFO_KEYWORDS)
+
+
+def _looks_like_targeted_knowledge_question(text: str) -> bool:
+    if not any(token in text for token in ("뭐야", "뭔지", "어때", "알아", "뜻", "설명", "추천")):
+        return False
+    tokens = [token for token in text.split() if token not in {"뭐야", "뭔지", "어때", "알아", "뜻", "설명", "추천", "좀", "이거", "그거", "저거"}]
+    return bool(tokens)

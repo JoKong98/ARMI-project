@@ -31,6 +31,8 @@ def test_fast_path_deliver_object_action_plan_contract() -> None:
     request_payload = data["payload"]["requestRecordPayload"]
     assert robot_payload["taskType"] == "ROBOT_ACTION"
     assert robot_payload["intent"] == "DELIVER_OBJECT"
+    assert robot_payload["handoverTargetLocation"] == "PATIENT_REACHABLE_AREA"
+    assert "missionId" not in robot_payload
     assert request_payload["originalUtterance"] == "휴대폰 좀 줘"
     assert request_payload["missionType"] == "DELIVER_OBJECT"
 
@@ -56,8 +58,10 @@ def test_policy_blocked_medication() -> None:
 def test_medication_question_is_not_delivery() -> None:
     data = _post("약 먹어도 돼?")
 
-    assert data["intent"] != "DELIVER_OBJECT"
-    assert data["actionPlan"] == []
+    assert data["taskType"] == "STAFF_MESSAGE"
+    assert data["intent"] == "SAVE_STAFF_MESSAGE"
+    assert "WEB_SEARCH" not in data["loopMeta"]["usedTools"]
+    assert data["payload"]["staffPayload"] is not None
 
 
 def test_medication_record_request_is_not_direct_delivery_block() -> None:
@@ -101,7 +105,11 @@ def test_staff_payload_contract() -> None:
     assert staff_payload["content"]
     assert staff_payload["originalUtterance"]
     assert staff_payload["targetRole"]
-    assert data["actionPlan"][0]["actionType"] == "SAVE_STAFF_MESSAGE"
+    assert [item["actionType"] for item in data["actionPlan"]] == [
+        "SAVE_REQUEST_MISSION",
+        "SAVE_STAFF_MESSAGE",
+    ]
+    assert data["payload"]["requestRecordPayload"]["missionType"] == "SAVE_STAFF_MESSAGE"
 
 
 def test_nurse_call_payload_contract() -> None:
@@ -112,7 +120,11 @@ def test_nurse_call_payload_contract() -> None:
     assert nurse_call_payload["intent"] == "CALL_NURSE"
     assert nurse_call_payload["urgency"]
     assert nurse_call_payload["originalUtterance"]
-    assert data["actionPlan"][0]["actionType"] == "TRIGGER_NURSE_CALL"
+    assert [item["actionType"] for item in data["actionPlan"]] == [
+        "SAVE_REQUEST_MISSION",
+        "TRIGGER_NURSE_CALL",
+    ]
+    assert data["payload"]["requestRecordPayload"]["missionType"] == "CALL_NURSE"
 
 
 def test_emergency_stop_contract() -> None:
@@ -127,6 +139,8 @@ def test_emergency_stop_contract() -> None:
     assert stop_action["timeoutMs"] == 1000
     assert stop_action["retryPolicy"]["retryable"] is False
     assert system_control_payload["controlType"] == "EMERGENCY_STOP"
+    assert system_control_payload["urgency"] == "EMERGENCY"
+    assert "missionId" not in system_control_payload
 
 
 def test_stop_keyword_inside_small_talk_is_not_emergency_stop() -> None:

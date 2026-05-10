@@ -46,26 +46,23 @@ def _base_payload(state: dict[str, Any]) -> dict[str, Any]:
 def _with_delivery_payloads(state: dict[str, Any]) -> dict[str, Any | None]:
     payloads = empty_payload()
     target_object = state.get("entities", {}).get("target_object")
+    handover_target_location = _handover_target_location(state)
     payloads["robot_task_payload"] = {
         **_base_payload(state),
         "task_type": TaskType.ROBOT_ACTION.value,
         "intent": Intent.DELIVER_OBJECT.value,
         "target_object": target_object,
         "target_location_hint": None,
-        "handover_target_location": "PATIENT_REACHABLE_AREA",
+        "handover_target_location": handover_target_location,
         "urgency": _urgency(state),
         "metadata": state.get("metadata", {}),
     }
-    payloads["request_record_payload"] = {
-        **_base_payload(state),
-        "task_type": state.get("task_type", TaskType.ROBOT_ACTION.value),
-        "intent": Intent.DELIVER_OBJECT.value,
-        "mission_type": Intent.DELIVER_OBJECT.value,
-        "original_utterance": state["utterance"],
-        "normalized_target_object": target_object,
-        "urgency": _urgency(state),
-        "metadata": state.get("metadata", {}),
-    }
+    payloads["request_record_payload"] = _request_record_payload(
+        state,
+        intent=Intent.DELIVER_OBJECT.value,
+        mission_type=Intent.DELIVER_OBJECT.value,
+        normalized_target_object=target_object,
+    )
     return payloads
 
 
@@ -81,6 +78,12 @@ def _with_return_home_payload(state: dict[str, Any]) -> dict[str, Any | None]:
         "urgency": _urgency(state),
         "metadata": state.get("metadata", {}),
     }
+    payloads["request_record_payload"] = _request_record_payload(
+        state,
+        intent=Intent.RETURN_HOME.value,
+        mission_type=Intent.RETURN_HOME.value,
+        normalized_target_object=None,
+    )
     return payloads
 
 
@@ -101,8 +104,18 @@ def _with_system_control_payload(state: dict[str, Any]) -> dict[str, Any | None]
 
 def _with_staff_payload(state: dict[str, Any]) -> dict[str, Any | None]:
     payloads = empty_payload()
-    message = state.get("entities", {}).get("message", state["utterance"])
-    message_type = _classify_staff_message(message)
+    entities = state.get("entities", {}) if isinstance(state.get("entities"), dict) else {}
+    message = entities.get("message", state["utterance"])
+    message_type = entities.get("message_type") or _classify_staff_message(message)
+    target_role = entities.get("target_role") or entities.get("targetRole") or "NURSE"
+    body_part = entities.get("body_part") or entities.get("bodyPart") or _extract_body_part(message)
+    urgency = entities.get("urgency") or _staff_urgency(message, message_type)
+    payloads["request_record_payload"] = _request_record_payload(
+        state,
+        intent=Intent.SAVE_STAFF_MESSAGE.value,
+        mission_type=Intent.SAVE_STAFF_MESSAGE.value,
+        normalized_target_object=None,
+    )
     payloads["staff_payload"] = {
         **_base_payload(state),
         "task_type": TaskType.STAFF_MESSAGE.value,
@@ -111,10 +124,10 @@ def _with_staff_payload(state: dict[str, Any]) -> dict[str, Any | None]:
         "category": _staff_category(message, message_type),
         "raw_text": state["utterance"],
         "content": _staff_content(message),
-        "body_part": _extract_body_part(message),
-        "urgency": _staff_urgency(message, message_type),
+        "body_part": body_part,
+        "urgency": urgency,
         "original_utterance": state["utterance"],
-        "target_role": "NURSE",
+        "target_role": target_role,
         "metadata": state.get("metadata", {}),
     }
     return payloads
@@ -122,17 +135,42 @@ def _with_staff_payload(state: dict[str, Any]) -> dict[str, Any | None]:
 
 def _with_nurse_call_payload(state: dict[str, Any]) -> dict[str, Any | None]:
     payloads = empty_payload()
+    payloads["request_record_payload"] = _request_record_payload(
+        state,
+        intent=Intent.CALL_NURSE.value,
+        mission_type=Intent.CALL_NURSE.value,
+        normalized_target_object=None,
+    )
     payloads["nurse_call_payload"] = {
         **_base_payload(state),
         "task_type": TaskType.NURSE_CALL.value,
         "intent": Intent.CALL_NURSE.value,
         "call_type": "NURSE_CALL",
         "reason": "환자가 간호사 호출을 요청함",
-        "urgency": "HIGH",
+        "urgency": _urgency(state),
         "original_utterance": state["utterance"],
         "metadata": state.get("metadata", {}),
     }
     return payloads
+
+
+def _request_record_payload(
+    state: dict[str, Any],
+    *,
+    intent: str,
+    mission_type: str,
+    normalized_target_object: str | None,
+) -> dict[str, Any]:
+    return {
+        **_base_payload(state),
+        "task_type": state.get("task_type", TaskType.ROBOT_ACTION.value),
+        "intent": intent,
+        "mission_type": mission_type,
+        "original_utterance": state["utterance"],
+        "normalized_target_object": normalized_target_object,
+        "urgency": _urgency(state),
+        "metadata": state.get("metadata", {}),
+    }
 
 
 def _urgency(state: dict[str, Any]) -> str:
@@ -141,6 +179,13 @@ def _urgency(state: dict[str, Any]) -> str:
         return state_urgency
     urgency = state.get("entities", {}).get("urgency")
     return urgency if isinstance(urgency, str) and urgency else "NORMAL"
+
+
+def _handover_target_location(state: dict[str, Any]) -> str:
+    location = state.get("entities", {}).get("handover_target_location")
+    if isinstance(location, str) and location.strip():
+        return location.strip()
+    return "PATIENT_REACHABLE_AREA"
 
 
 def _classify_staff_message(text: str) -> str:

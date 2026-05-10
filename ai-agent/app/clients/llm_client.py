@@ -137,6 +137,15 @@ class MockLLMClient:
     ) -> dict[str, Any]:
         if schema_name == "router":
             return self._mock_router(messages)
+        if schema_name in {
+            "delivery_slots",
+            "info_slots",
+            "staff_message_slots",
+            "nurse_call_slots",
+            "system_control_slots",
+            "return_home_slots",
+        }:
+            return self._mock_slots(messages, schema_name)
         if schema_name == "reference_resolution":
             return self._mock_reference_resolution(messages)
         if schema_name == "reflection":
@@ -154,6 +163,69 @@ class MockLLMClient:
             "required_outcome": "추가 확인 요청",
             "constraints": ["Agent는 직접 실행하지 않는다."],
         }
+
+    @staticmethod
+    def _mock_slots(messages: list[dict[str, str]], schema_name: str) -> dict[str, Any]:
+        payload = MockLLMClient._message_payload(messages)
+        text = str(payload.get("normalizedText") or payload.get("normalized_text") or "")
+        utterance = str(payload.get("utterance") or text)
+        existing = payload.get("existingEntities") or payload.get("existing_entities") or {}
+        entities = dict(existing) if isinstance(existing, dict) else {}
+
+        if schema_name == "delivery_slots":
+            target = entities.get("target_object") or entities.get("targetObject")
+            target = target or MockLLMClient._extract_korean_target(text)
+            return {
+                "targetObject": target,
+                "targetLocationHint": None,
+                "handoverTargetLocation": None,
+                "replaceActiveRobotMission": False,
+                "missingFields": [] if target else ["targetObject"],
+            }
+        if schema_name == "info_slots":
+            info_kind = entities.get("info_kind") or entities.get("infoKind") or "GENERAL"
+            return {
+                "query": entities.get("query") or utterance,
+                "infoKind": info_kind,
+                "financeSymbol": entities.get("finance_symbol") or entities.get("financeSymbol"),
+                "financeMetric": entities.get("finance_metric") or entities.get("financeMetric"),
+                "searchTopic": entities.get("search_topic") or entities.get("searchTopic"),
+                "searchTimeRange": entities.get("search_time_range")
+                or entities.get("searchTimeRange"),
+                "backupQueries": entities.get("backup_queries") or entities.get("backupQueries") or [],
+                "exactTerms": entities.get("exact_terms") or entities.get("exactTerms") or [],
+                "aliasTerms": entities.get("alias_terms") or entities.get("aliasTerms") or [],
+                "requiresWebSearch": info_kind not in {"CURRENT_TIME", "CURRENT_DATE"},
+                "missingFields": [],
+            }
+        if schema_name == "staff_message_slots":
+            return {
+                "message": entities.get("message") or entities.get("staffMessage") or utterance,
+                "messageType": entities.get("message_type") or "OTHER",
+                "bodyPart": entities.get("body_part"),
+                "targetRole": entities.get("target_role") or entities.get("targetRole") or "NURSE",
+                "urgency": entities.get("urgency") or "NORMAL",
+                "missingFields": [],
+            }
+        if schema_name == "nurse_call_slots":
+            return {
+                "callReason": entities.get("call_reason") or utterance,
+                "urgency": entities.get("urgency") or "HIGH",
+                "missingFields": [],
+            }
+        if schema_name == "system_control_slots":
+            return {
+                "systemCommand": entities.get("system_command") or "EMERGENCY_STOP",
+                "urgency": "EMERGENCY",
+                "missingFields": [],
+            }
+        if schema_name == "return_home_slots":
+            return {
+                "systemCommand": entities.get("system_command") or "RETURN_HOME",
+                "urgency": entities.get("urgency") or "NORMAL",
+                "missingFields": [],
+            }
+        return {}
 
     async def complete_text(self, messages: list[dict[str, str]]) -> str:
         system_prompt = messages[0].get("content", "") if messages else ""
@@ -199,25 +271,30 @@ class MockLLMClient:
         utterance = str(payload.get("utterance") or text)
         normalized = " ".join((text or utterance).split())
 
+        decision = route_override_for_text(normalized, {})
         if has_context_reference(normalized) or any(
             keyword in normalized for keyword in ("그거", "아까", "방금", "그 물건")
         ):
-            return MockLLMClient._router_result(
-                task_type=TaskType.ROBOT_ACTION,
-                intent=Intent.DELIVER_OBJECT,
-                confidence=0.82,
-                problem_definition="Patient is referring to a previous object delivery request.",
-                entities={},
-                required_tools=[RuntimeTool.GET_RECENT_CONTEXT],
-                required_actions=[ActionType.SAVE_REQUEST_MISSION, ActionType.INVOKE_CONTROL_PC],
-                reason="context reference requires resolution",
-            )
+            if decision is None or decision.intent not in {
+                Intent.SAVE_STAFF_MESSAGE.value,
+                Intent.CALL_NURSE.value,
+                Intent.EMERGENCY_STOP.value,
+            }:
+                return MockLLMClient._router_result(
+                    task_type=TaskType.ROBOT_ACTION,
+                    intent=Intent.DELIVER_OBJECT,
+                    confidence=0.82,
+                    problem_definition="Patient is referring to a previous object delivery request.",
+                    entities={},
+                    required_tools=[RuntimeTool.GET_RECENT_CONTEXT],
+                    required_actions=[ActionType.SAVE_REQUEST_MISSION, ActionType.INVOKE_CONTROL_PC],
+                    reason="context reference requires resolution",
+                )
 
         korean = MockLLMClient._korean_router(normalized, utterance)
         if korean is not None:
             return korean
 
-        decision = route_override_for_text(normalized, {})
         if decision is not None:
             return MockLLMClient._router_result(
                 task_type=TaskType(decision.task_type),
@@ -376,7 +453,9 @@ class MockLLMClient:
     def _required_actions(intent: str) -> list[ActionType]:
         if intent == Intent.DELIVER_OBJECT.value:
             return [ActionType.SAVE_REQUEST_MISSION, ActionType.INVOKE_CONTROL_PC]
-        if intent in {Intent.RETURN_HOME.value, Intent.EMERGENCY_STOP.value}:
+        if intent == Intent.RETURN_HOME.value:
+            return [ActionType.SAVE_REQUEST_MISSION, ActionType.INVOKE_CONTROL_PC]
+        if intent == Intent.EMERGENCY_STOP.value:
             return [ActionType.INVOKE_CONTROL_PC]
         if intent == Intent.SAVE_STAFF_MESSAGE.value:
             return [ActionType.SAVE_STAFF_MESSAGE]
@@ -418,7 +497,7 @@ class MockLLMClient:
                 problem_definition="환자가 로봇 복귀를 요청했다.",
                 entities={"system_command": "RETURN_HOME"},
                 required_tools=[],
-                required_actions=[ActionType.INVOKE_CONTROL_PC],
+                required_actions=[ActionType.SAVE_REQUEST_MISSION, ActionType.INVOKE_CONTROL_PC],
                 reason="return-home command",
             )
         if "간호사" in text or "호출벨" in text:

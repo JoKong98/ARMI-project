@@ -9,10 +9,12 @@ from langgraph.graph import END, START, StateGraph
 from app.config import AgentDependencies, build_dependencies
 from app.core.nodes import GraphNodes
 from app.core.router import (
+    route_after_action_selection,
     route_after_object_policy,
     route_after_reference_resolution,
     route_after_reflection,
     route_after_router,
+    route_after_slot_fill,
 )
 from app.core.state import AgentState
 
@@ -27,6 +29,7 @@ def compile_graph(
 
     graph.add_node("state_init", _with_node_progress("state_init", nodes.state_init))
     graph.add_node("router", _with_node_progress("router", nodes.router))
+    graph.add_node("slot_fill", _with_node_progress("slot_fill", nodes.slot_fill))
     graph.add_node(
         "get_recent_context",
         _with_node_progress("get_recent_context", nodes.get_recent_context),
@@ -65,18 +68,55 @@ def compile_graph(
         route_after_router,
         {
             "get_recent_context": "get_recent_context",
+            "slot_fill": "slot_fill",
             "fetch_object_policy": "fetch_object_policy",
             "internal_tool_execution": "internal_tool_execution",
             "payload_build": "payload_build",
             "final_answer": "final_answer",
             "fallback": "fallback",
+            "planning": "planning",
+            "action_selection": "action_selection",
             "reflection": "reflection",
+            "finalization": "finalization",
         },
     )
     graph.add_edge("get_recent_context", "reference_resolution")
     graph.add_conditional_edges(
         "reference_resolution",
         route_after_reference_resolution,
+        {
+            "internal_tool_execution": "internal_tool_execution",
+            "fetch_object_policy": "fetch_object_policy",
+            "payload_build": "payload_build",
+            "slot_fill": "slot_fill",
+            "final_answer": "final_answer",
+            "planning": "planning",
+            "action_selection": "action_selection",
+            "reflection": "reflection",
+            "finalization": "finalization",
+            "fallback": "fallback",
+        },
+    )
+    graph.add_conditional_edges(
+        "slot_fill",
+        route_after_slot_fill,
+        {
+            "get_recent_context": "get_recent_context",
+            "fetch_object_policy": "fetch_object_policy",
+            "internal_tool_execution": "internal_tool_execution",
+            "payload_build": "payload_build",
+            "final_answer": "final_answer",
+            "planning": "planning",
+            "action_selection": "action_selection",
+            "fallback": "fallback",
+            "reflection": "reflection",
+            "finalization": "finalization",
+        },
+    )
+    graph.add_edge("planning", "action_selection")
+    graph.add_conditional_edges(
+        "action_selection",
+        route_after_action_selection,
         {
             "internal_tool_execution": "internal_tool_execution",
             "fetch_object_policy": "fetch_object_policy",

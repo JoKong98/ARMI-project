@@ -143,7 +143,11 @@ def test_execution_request_uses_response_client_after_payload_build() -> None:
         text_response="요청을 준비할게요.",
     )
 
-    data = _invoke("휴대폰 좀 줘", response_client=response_client)
+    data = _invoke(
+        "휴대폰 좀 줘",
+        response_client=response_client,
+        settings=Settings(llm_provider="mock", action_response_polish_enabled=True),
+    )
 
     assert data["taskType"] == "ROBOT_ACTION"
     assert data["intent"] == "DELIVER_OBJECT"
@@ -163,6 +167,47 @@ def test_execution_request_uses_response_client_after_payload_build() -> None:
     assert prompt_payload["safetyConstraints"]
 
 
+def test_execution_request_uses_deterministic_response_by_default() -> None:
+    response_client = RecordingLLMClient(
+        model="qwen3:8b",
+        text_response="요청을 준비할게요.",
+    )
+
+    data = _invoke("휴대폰 좀 줘", response_client=response_client)
+
+    assert data["taskType"] == "ROBOT_ACTION"
+    assert data["intent"] == "DELIVER_OBJECT"
+    assert data["responseText"] == "휴대폰 요청 확인했어요. 가져올 수 있도록 준비할게요."
+    assert data["loopMeta"]["responseGenerationMode"] == "DETERMINISTIC"
+    assert data["loopMeta"]["responseModelUsed"] is None
+    assert data["loopMeta"]["responseModelElapsedMs"] == 0
+    assert response_client.complete_text_calls == []
+    assert "final_answer" in data["loopMeta"]["loopTrace"]
+
+
+def test_router_short_circuits_clear_keyword_info_request() -> None:
+    reasoning_client = RecordingLLMClient(model="qwen3:30b")
+
+    data = _invoke("오늘 날씨", reasoning_client=reasoning_client)
+
+    assert data["taskType"] == "INFO_REQUEST"
+    assert data["intent"] == "INFO_REQUEST"
+    assert "router" not in reasoning_client.complete_json_calls
+    assert "planning" not in reasoning_client.complete_json_calls
+    assert "action_selection" not in reasoning_client.complete_json_calls
+
+
+def test_ambiguous_context_reference_uses_planning_and_action_selection_llms() -> None:
+    reasoning_client = RecordingLLMClient(model="qwen3:30b")
+
+    data = _invoke("그거 가져다줘", reasoning_client=reasoning_client)
+
+    assert data["taskType"] == "ROBOT_ACTION"
+    assert data["intent"] == "DELIVER_OBJECT"
+    assert "planning" in reasoning_client.complete_json_calls
+    assert "action_selection" in reasoning_client.complete_json_calls
+
+
 def test_execution_request_records_final_answer_debug_state() -> None:
     generated_text = "휴대폰 요청 확인했어요. 가져올 수 있도록 준비할게요."
     response_client = RecordingLLMClient(
@@ -170,7 +215,11 @@ def test_execution_request_records_final_answer_debug_state() -> None:
         text_response=generated_text,
     )
 
-    state = _invoke_state("휴대폰 좀 줘", response_client=response_client)
+    state = _invoke_state(
+        "휴대폰 좀 줘",
+        response_client=response_client,
+        settings=Settings(llm_provider="mock", action_response_polish_enabled=True),
+    )
 
     assert state["final_answer_input"]["intent"] == "DELIVER_OBJECT"
     assert state["final_answer_input"]["fallbackResponseText"]
@@ -187,7 +236,11 @@ def test_execution_request_marks_unsafe_raw_output_as_template_fallback() -> Non
         text_response="호출 완료",
     )
 
-    data = _invoke("간호사 불러줘", response_client=response_client)
+    data = _invoke(
+        "간호사 불러줘",
+        response_client=response_client,
+        settings=Settings(llm_provider="mock", action_response_polish_enabled=True),
+    )
 
     assert data["loopMeta"]["responseGenerationMode"] == "FALLBACK_TEMPLATE"
     assert data["loopMeta"]["responseTimeoutFallbackUsed"] is False

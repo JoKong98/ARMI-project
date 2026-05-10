@@ -1,5 +1,8 @@
 package com.armi.project.agent.service;
 
+import java.time.OffsetDateTime;
+
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
 import com.armi.project.agent.dto.response.AgentPlanResponse.ActionType;
@@ -10,17 +13,32 @@ import com.armi.project.agent.dto.response.AgentPlanResponse.PayloadRef;
 import com.armi.project.agent.dto.response.AgentPlanResponse.Urgency;
 import com.armi.project.agent.exception.AgentClientException;
 import com.armi.project.agent.exception.AgentClientFailureType;
+import com.armi.project.common.runtime.model.UpdateNurseCallRuntimeStateCommand;
+import com.armi.project.common.runtime.store.NurseCallRuntimeStateStore;
+import com.armi.project.common.websocket.enums.WebSocketEventType;
+import com.armi.project.domain.bedstation.dto.response.BedStationHomeContext;
+import com.armi.project.domain.bedstation.service.BedStationService;
 import com.armi.project.domain.nursecall.entity.NurseCall;
 import com.armi.project.domain.nursecall.entity.NurseCallPriority;
 import com.armi.project.domain.nursecall.service.NurseCallService;
+import com.armi.project.domain.session.entity.Session;
+import com.armi.project.domain.session.service.SessionService;
+import com.armi.project.realtime.event.NurseCallEvent;
+import com.armi.project.realtime.publisher.RealtimePublisher;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 @Component
 @RequiredArgsConstructor
+@Slf4j
 public class NurseCallActionExecutor implements AgentPlanActionExecutor {
 
 	private final NurseCallService nurseCallService;
+	private final SessionService sessionService;
+	private final BedStationService bedStationService;
+	private final RealtimePublisher realtimePublisher;
+	private final ObjectProvider<NurseCallRuntimeStateStore> nurseCallRuntimeStateStoreProvider;
 
 	@Override
 	public ActionType actionType() {
@@ -55,12 +73,63 @@ public class NurseCallActionExecutor implements AgentPlanActionExecutor {
 			toPriority(payload.urgency())
 		);
 
+		Session session = sessionService.getSession(payload.sessionId());
+		BedStationHomeContext bedContext = bedStationService.getHomeContextByTabletId(session.getTabletId());
+
+		updateNurseCallRuntimeState(nurseCall, bedContext.bedStationId());
+
+		realtimePublisher.publishNurseCallEvent(new NurseCallEvent(
+			WebSocketEventType.NURSE_CALL_CREATED.name(),
+			session.getTabletId(),
+			nurseCall.getNurseCallId(),
+			missionId,
+			payload.requestId(),
+			session.getSessionId(),
+			payload.patientId(),
+			bedContext.bedStationId(),
+			bedContext.roomCode(),
+			nurseCall.getNurseCallStatus(),
+			nurseCall.getPriority(),
+			nurseCall.getCreatedAt(),
+			nurseCall.getResolvedAt(),
+			null,
+			nurseCall.isCancelable(),
+			"간호사 호출이 생성되었습니다."
+		));
+
 		return AgentPlanActionExecutionResult.success(
 			action.actionId(),
 			action.actionType(),
 			String.valueOf(nurseCall.getNurseCallId()),
 			"TRIGGER_NURSE_CALL action executed."
 		);
+	}
+
+	private void updateNurseCallRuntimeState(NurseCall nurseCall, Long bedStationId) {
+		NurseCallRuntimeStateStore store = nurseCallRuntimeStateStoreProvider.getIfAvailable();
+		if (store == null) {
+			return;
+		}
+		safeRuntimeUpdate("nurse call action runtime update", () -> store.update(new UpdateNurseCallRuntimeStateCommand(
+			nurseCall.getNurseCallId(),
+			nurseCall.getMissionId(),
+			nurseCall.getPatientId(),
+			bedStationId,
+			nurseCall.getPriority(),
+			nurseCall.getNurseCallStatus(),
+			nurseCall.getResolvedBy(),
+			nurseCall.getCreatedAt(),
+			nurseCall.getResolvedAt(),
+			OffsetDateTime.now()
+		)));
+	}
+
+	private void safeRuntimeUpdate(String operation, Runnable update) {
+		try {
+			update.run();
+		} catch (RuntimeException e) {
+			log.warn("Redis runtime update 실패를 무시합니다. operation={}", operation, e);
+		}
 	}
 
 	private NurseCallPayload validatePayload(

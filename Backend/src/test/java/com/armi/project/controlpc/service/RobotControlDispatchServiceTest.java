@@ -32,10 +32,12 @@ import com.armi.project.controlpc.client.ControlPcClient;
 import com.armi.project.controlpc.dto.ControlHealthResult;
 import com.armi.project.controlpc.dto.ControlSubmitResult;
 import com.armi.project.controlpc.dto.ControlTaskCommand;
+import com.armi.project.controlpc.dto.ControlTaskType;
 import com.armi.project.controlpc.dto.EmergencyStopCommand;
 import com.armi.project.controlpc.dto.EmergencyStopDispatchCommand;
 import com.armi.project.controlpc.dto.RobotControlDispatchResult;
 import com.armi.project.controlpc.dto.RobotTaskDispatchCommand;
+import com.armi.project.controlpc.store.ControlRequestMapStore;
 import com.armi.project.domain.mission.entity.InputType;
 import com.armi.project.domain.mission.entity.Intent;
 import com.armi.project.domain.mission.entity.Mission;
@@ -63,6 +65,9 @@ class RobotControlDispatchServiceTest {
 
 	@Mock
 	private ObjectProvider<RobotActionLogRepository> robotActionLogRepositoryProvider;
+
+	@Mock
+	private ObjectProvider<ControlRequestMapStore> controlRequestMapStoreProvider;
 
 	@Mock
 	private ControlPcClient controlPcClient;
@@ -109,12 +114,18 @@ class RobotControlDispatchServiceTest {
 			12L,
 			Intent.DELIVER_OBJECT,
 			"water",
-			"PATIENT_REACHABLE_AREA"
+			"PATIENT_REACHABLE_AREA",
+			3500,
+			2
 		));
 
+		ArgumentCaptor<ControlTaskCommand> commandCaptor = ArgumentCaptor.forClass(ControlTaskCommand.class);
 		assertThat(result.success()).isTrue();
 		assertThat(mission.getMissionStatus()).isEqualTo(MissionStatus.IN_PROGRESS);
-		verify(controlPcClient).submitTask(any(ControlTaskCommand.class));
+		verify(controlPcClient).submitTask(commandCaptor.capture());
+		assertThat(commandCaptor.getValue().controlTaskType()).isEqualTo(ControlTaskType.PICK_AND_DELIVER);
+		assertThat(commandCaptor.getValue().timeoutSec()).isEqualTo(4);
+		assertThat(commandCaptor.getValue().maxRetries()).isEqualTo(2);
 		verify(robotActionLogRepository).save(any(RobotActionLog.class));
 	}
 
@@ -144,7 +155,9 @@ class RobotControlDispatchServiceTest {
 			3001L,
 			101L,
 			12L,
-			"stop"
+			"stop",
+			null,
+			null
 		));
 
 		ArgumentCaptor<EmergencyStopCommand> commandCaptor = ArgumentCaptor.forClass(EmergencyStopCommand.class);
@@ -153,7 +166,7 @@ class RobotControlDispatchServiceTest {
 		assertThat(mission.getMissionStatus()).isEqualTo(MissionStatus.CANCELED);
 		assertThat(mission.getFailReason()).isEqualTo(RobotControlDispatchService.EMERGENCY_STOP_FAIL_REASON);
 		verify(controlPcClient).emergencyStop(commandCaptor.capture());
-		assertThat(commandCaptor.getValue().missionId()).isEqualTo("5008");
+		assertThat(commandCaptor.getValue().missionId()).isEqualTo(5008L);
 		verify(robotActionLogRepository).save(any(RobotActionLog.class));
 		ArgumentCaptor<UpdateRobotRuntimeStateCommand> runtimeCaptor =
 			ArgumentCaptor.forClass(UpdateRobotRuntimeStateCommand.class);
@@ -166,7 +179,10 @@ class RobotControlDispatchServiceTest {
 	}
 
 	@ParameterizedTest
-	@EnumSource(value = RobotRuntimeStatus.class, names = {"EXECUTING", "RETURNING_HOME", "STOPPED", "ERROR", "OFFLINE", "UNKNOWN"})
+	@EnumSource(
+		value = RobotRuntimeStatus.class,
+		names = {"EXECUTING", "RETURNING_HOME", "STOPPED", "ERROR", "OFFLINE", "UNKNOWN"}
+	)
 	@DisplayName("DELIVER_OBJECT dispatch is blocked when robot runtime is not ready")
 	void dispatchRobotTask_nonIdleRobot_blocksGeneralRobotTask(RobotRuntimeStatus robotRuntimeStatus) {
 		RobotControlDispatchService service = createService();
@@ -190,7 +206,9 @@ class RobotControlDispatchServiceTest {
 			12L,
 			Intent.DELIVER_OBJECT,
 			"water",
-			"PATIENT_REACHABLE_AREA"
+			"PATIENT_REACHABLE_AREA",
+			null,
+			null
 		));
 
 		assertThat(result.success()).isFalse();
@@ -273,12 +291,17 @@ class RobotControlDispatchServiceTest {
 			12L,
 			Intent.RETURN_HOME,
 			null,
+			null,
+			null,
 			null
 		));
 
 		ArgumentCaptor<UpdateRobotRuntimeStateCommand> commandCaptor =
 			ArgumentCaptor.forClass(UpdateRobotRuntimeStateCommand.class);
+		ArgumentCaptor<ControlTaskCommand> taskCommandCaptor = ArgumentCaptor.forClass(ControlTaskCommand.class);
 		assertThat(result.success()).isTrue();
+		verify(controlPcClient).submitTask(taskCommandCaptor.capture());
+		assertThat(taskCommandCaptor.getValue().controlTaskType()).isEqualTo(ControlTaskType.RETURN_HOME);
 		verify(robotRuntimeStateStore).update(commandCaptor.capture());
 		assertThat(commandCaptor.getValue().robotStatus()).isEqualTo(RobotRuntimeStatus.RETURNING_HOME);
 	}
@@ -307,6 +330,8 @@ class RobotControlDispatchServiceTest {
 			"TAB-05",
 			12L,
 			Intent.RETURN_HOME,
+			null,
+			null,
 			null,
 			null
 		));
@@ -363,7 +388,7 @@ class RobotControlDispatchServiceTest {
 		stubRobotRuntime(RobotRuntimeStatus.IDLE);
 		when(missionService.getMission(5008L)).thenReturn(mission);
 		when(controlPcClientProvider.getIfAvailable()).thenReturn(controlPcClient);
-		when(controlPcClient.health()).thenReturn(new ControlHealthResult(false, "not ready"));
+		when(controlPcClient.health(org.mockito.ArgumentMatchers.anyString())).thenReturn(new ControlHealthResult(false, "not ready"));
 		when(missionService.failMission(eq(mission), any(String.class))).thenReturn(mission);
 
 		RobotControlDispatchResult result = service.dispatchRobotTask(deliverCommand(5008L));
@@ -382,7 +407,7 @@ class RobotControlDispatchServiceTest {
 		stubRobotRuntime(robotRuntimeStatus);
 		when(missionService.getMission(5010L)).thenReturn(mission);
 		when(controlPcClientProvider.getIfAvailable()).thenReturn(controlPcClient);
-		when(controlPcClient.health()).thenReturn(new ControlHealthResult(false, "not ready"));
+		when(controlPcClient.health(org.mockito.ArgumentMatchers.anyString())).thenReturn(new ControlHealthResult(false, "not ready"));
 		when(missionService.failMission(eq(mission), any(String.class))).thenReturn(mission);
 
 		RobotControlDispatchResult result = service.dispatchRobotTask(new RobotTaskDispatchCommand(
@@ -394,6 +419,8 @@ class RobotControlDispatchServiceTest {
 			"TAB-05",
 			12L,
 			Intent.RETURN_HOME,
+			null,
+			null,
 			null,
 			null
 		));
@@ -686,6 +713,7 @@ class RobotControlDispatchServiceTest {
 			tabletRuntimeStateStoreProvider,
 			robotRuntimeStateStoreProvider,
 			robotActionLogRepositoryProvider,
+			controlRequestMapStoreProvider,
 			missionService
 		);
 	}
@@ -701,7 +729,9 @@ class RobotControlDispatchServiceTest {
 			12L,
 			Intent.DELIVER_OBJECT,
 			"water",
-			"PATIENT_REACHABLE_AREA"
+			"PATIENT_REACHABLE_AREA",
+			null,
+			null
 		);
 	}
 
@@ -713,7 +743,9 @@ class RobotControlDispatchServiceTest {
 			3001L,
 			101L,
 			12L,
-			"stop"
+			"stop",
+			null,
+			null
 		);
 	}
 
@@ -725,7 +757,7 @@ class RobotControlDispatchServiceTest {
 	}
 
 	private void stubControlPcReady() {
-		when(controlPcClient.health()).thenReturn(new ControlHealthResult(true, "ready"));
+		when(controlPcClient.health(org.mockito.ArgumentMatchers.anyString())).thenReturn(new ControlHealthResult(true, "ready"));
 	}
 
 	private void stubRobotRuntime(RobotRuntimeStatus robotRuntimeStatus) {
@@ -743,32 +775,20 @@ class RobotControlDispatchServiceTest {
 	private ControlSubmitResult success(String taskStatus, String errorCode) {
 		return new ControlSubmitResult(
 			true,
-			"SUCCESS",
+			"ctrl-fake-id",
 			taskStatus,
-			errorCode,
 			"accepted",
-			null,
-			null,
-			null,
-			null,
-			0,
-			0L
+			errorCode
 		);
 	}
 
 	private ControlSubmitResult failure(String errorCode, String message) {
 		return new ControlSubmitResult(
 			false,
-			null,
+			"ctrl-fake-id",
 			"FAILED",
-			errorCode,
 			message,
-			null,
-			null,
-			null,
-			null,
-			0,
-			0L
+			errorCode
 		);
 	}
 }

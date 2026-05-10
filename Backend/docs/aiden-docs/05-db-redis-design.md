@@ -198,13 +198,14 @@ TTL: 진행 중 없음, 완료 후 10~30분 유지 권장
 
 용도: Control PC 요청 ID와 내부 mission ID 연결
 
-자료구조: Hash
+자료구조: String(JSON)
 
-TTL: 미션 완료 후 1시간 유지 권장
+TTL: 생성 시점부터 2시간 유지
 
 필드:
 
 - `control_request_id`
+- `request_id`
 - `mission_id`
 - `session_id`
 - `tablet_id`
@@ -215,7 +216,9 @@ TTL: 미션 완료 후 1시간 유지 권장
 
 주의:
 
-- Control PC 이벤트를 받아 내부 `mission_state:{mission_id}`를 갱신하기 위한 매핑 캐시다.
+- Control PC 이벤트의 `mission_id`가 비어 있거나 0이면 `control_request_id`로 이 캐시를 조회해 내부 mission을 식별한다.
+- Spring이 생성한 `control_request_id` 기준의 best-effort 매핑 캐시다. Redis 저장소가 없거나 조회에 실패해도 Control PC 요청 자체를 막지 않는다.
+- 최종 이벤트 수신 후 별도 삭제는 하지 않고 TTL 만료에 맡긴다.
 
 ### `stt_partial:{session_id}`
 
@@ -501,6 +504,17 @@ Redis에 저장할 데이터:
 2. 필요 시 `patient_inquiry_state:{patient_inquiry_id}`를 생성한다.
 3. 의료진 화면 목록/상세 조회는 기본적으로 DB를 기준으로 한다.
 4. Redis cache는 목록 성능 개선이 필요할 때만 사용한다.
+
+## Current Runtime Update Policy
+
+- `tablet_runtime:{tablet_id}`는 현재 활성 상태만 표현한다.
+- 요청 생성 시 `tablet_runtime:{tablet_id}.session_id`, `has_active_session=true`를 갱신한다.
+- 미션 생성 시 `tablet_runtime:{tablet_id}.mission_id`, `has_active_mission=true`를 갱신하고 `mission_state:{mission_id}`를 생성/갱신한다.
+- 미션 취소 시 `mission_state:{mission_id}.mission_status=CANCELED`, `tablet_runtime:{tablet_id}.mission_id=null`, `has_active_mission=false`를 갱신한다.
+- 간호사 호출 생성 시 `tablet_runtime:{tablet_id}.nurse_call_id`, `has_active_nurse_call=true`를 갱신하고 `nurse_call_state:{nurse_call_id}`를 생성/갱신한다.
+- 간호사 호출 상태가 terminal 상태(`RESOLVED`, `CANCELED`)가 되면 `tablet_runtime:{tablet_id}.nurse_call_id=null`, `has_active_nurse_call=false`로 갱신한다.
+- 마지막 `nurse_call_id` 보존은 `tablet_runtime`에서 하지 않고 DB `nurse_calls`와 `nurse_call_state:{nurse_call_id}`에서 관리한다.
+- Redis 갱신 실패는 DB 상태 변경과 핵심 API 흐름을 실패시키지 않고 warn 로그 후 무시한다.
 
 ## Migration Rules
 

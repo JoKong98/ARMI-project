@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from app.schemas.base import CamelModel
 from app.schemas.enums import Intent, SystemControlCommand, TaskType
@@ -21,6 +21,17 @@ class RobotTaskPayload(CamelModel):
     session_id: Identifier
     request_id: Identifier
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def validate_intent_payload_contract(self) -> RobotTaskPayload:
+        if self.intent == Intent.DELIVER_OBJECT.value:
+            if not self.target_object or not str(self.target_object).strip():
+                raise ValueError("robotTaskPayload.targetObject is required for DELIVER_OBJECT")
+            if not self.handover_target_location or not self.handover_target_location.strip():
+                raise ValueError(
+                    "robotTaskPayload.handoverTargetLocation is required for DELIVER_OBJECT"
+                )
+        return self
 
 
 class RequestRecordPayload(CamelModel):
@@ -71,7 +82,7 @@ class SystemControlPayload(CamelModel):
     intent: Literal["EMERGENCY_STOP"]
     control_type: SystemControlCommand
     reason: str
-    urgency: str
+    urgency: Literal["EMERGENCY"]
     original_utterance: str
     patient_id: Identifier
     session_id: Identifier

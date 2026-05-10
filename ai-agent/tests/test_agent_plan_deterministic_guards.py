@@ -57,7 +57,11 @@ def test_record_requests_route_to_staff_message(utterance: str) -> None:
     assert data["agentState"] == "SUCCESS"
     assert data["taskType"] == "STAFF_MESSAGE"
     assert data["intent"] == "SAVE_STAFF_MESSAGE"
-    assert [item["actionType"] for item in data["actionPlan"]] == ["SAVE_STAFF_MESSAGE"]
+    assert [item["actionType"] for item in data["actionPlan"]] == [
+        "SAVE_REQUEST_MISSION",
+        "SAVE_STAFF_MESSAGE",
+    ]
+    assert data["payload"]["requestRecordPayload"] is not None
     assert data["payload"]["staffPayload"] is not None
     assert data["payload"]["nurseCallPayload"] is None
 
@@ -74,7 +78,11 @@ def test_explicit_nurse_call_routes_to_nurse_call(utterance: str) -> None:
     assert data["agentState"] == "SUCCESS"
     assert data["taskType"] == "NURSE_CALL"
     assert data["intent"] == "CALL_NURSE"
-    assert [item["actionType"] for item in data["actionPlan"]] == ["TRIGGER_NURSE_CALL"]
+    assert [item["actionType"] for item in data["actionPlan"]] == [
+        "SAVE_REQUEST_MISSION",
+        "TRIGGER_NURSE_CALL",
+    ]
+    assert data["payload"]["requestRecordPayload"] is not None
     assert data["payload"]["nurseCallPayload"] is not None
 
 
@@ -92,6 +100,8 @@ def test_allowed_object_delivery_routes_to_robot_action(utterance: str) -> None:
         "INVOKE_CONTROL_PC",
     }
     assert data["payload"]["robotTaskPayload"]["targetObject"] == "휴대폰"
+    assert data["payload"]["robotTaskPayload"]["handoverTargetLocation"] == "PATIENT_REACHABLE_AREA"
+    assert "missionId" not in data["payload"]["robotTaskPayload"]
     assert data["payload"]["requestRecordPayload"]["normalizedTargetObject"] == "휴대폰"
 
 
@@ -148,21 +158,15 @@ def test_small_talk_requests_do_not_create_actions(utterance: str) -> None:
 
 
 @pytest.mark.parametrize(
-    ("utterance", "expected_task_type", "expected_intent"),
+    "utterance",
     [
-        (
-            "오른쪽 팔이 불편한데 기록해줘",
-            TaskType.STAFF_MESSAGE.value,
-            Intent.SAVE_STAFF_MESSAGE.value,
-        ),
-        ("휴대폰 좀 줘", TaskType.ROBOT_ACTION.value, Intent.DELIVER_OBJECT.value),
-        ("노트북 가져다줘", TaskType.FALLBACK.value, Intent.UNKNOWN.value),
+        "오른쪽 팔이 불편한데 기록해줘",
+        "휴대폰 좀 줘",
+        "노트북 가져다줘",
     ],
 )
-def test_keyword_route_override_beats_high_confidence_llm_misclassification(
+def test_router_remains_llm_first_for_high_confidence_classification(
     utterance: str,
-    expected_task_type: str,
-    expected_intent: str,
 ) -> None:
     graph = compile_graph(
         AgentDependencies(
@@ -176,11 +180,14 @@ def test_keyword_route_override_beats_high_confidence_llm_misclassification(
     state = graph.invoke(initial_agent_state(_request(utterance)))
     response = response_from_state(state).model_dump(by_alias=True)["data"]
 
-    assert response["taskType"] == expected_task_type
-    assert response["intent"] == expected_intent
+    assert response["taskType"] == TaskType.NURSE_CALL.value
+    assert response["intent"] == Intent.CALL_NURSE.value
     assert response["loopMeta"]["fastPathUsed"] is False
-    if utterance in {"휴대폰 좀 줘", "노트북 가져다줘"}:
-        assert "GET_OBJECT_POLICY" in response["loopMeta"]["usedTools"]
+    assert "GET_OBJECT_POLICY" not in response["loopMeta"]["usedTools"]
+    assert [item["schemaName"] for item in response["loopMeta"]["llmTrace"][:2]] == [
+        "router",
+        "nurse_call_slots",
+    ]
 
 
 def test_payload_build_does_not_override_router_intent() -> None:
@@ -209,7 +216,10 @@ def test_payload_build_does_not_override_router_intent() -> None:
     assert result["agent_state"] == "SUCCESS"
     assert result["robot_task_payload"] is None
     assert result["nurse_call_payload"] is not None
-    assert {item["action_type"] for item in result["action_plan"]} == {"TRIGGER_NURSE_CALL"}
+    assert {item["action_type"] for item in result["action_plan"]} == {
+        "SAVE_REQUEST_MISSION",
+        "TRIGGER_NURSE_CALL",
+    }
     return
     dependencies = AgentDependencies(
         settings=Settings(),
@@ -281,13 +291,18 @@ def test_fast_path_latency_and_llm_call_count(utterance: str) -> None:
             "DELIVER_OBJECT",
             {"SAVE_REQUEST_MISSION", "INVOKE_CONTROL_PC"},
         ),
-        ("간호사 불러줘", "NURSE_CALL", "CALL_NURSE", {"TRIGGER_NURSE_CALL"}),
+        (
+            "간호사 불러줘",
+            "NURSE_CALL",
+            "CALL_NURSE",
+            {"SAVE_REQUEST_MISSION", "TRIGGER_NURSE_CALL"},
+        ),
         ("멈춰", "SYSTEM_CONTROL", "EMERGENCY_STOP", {"INVOKE_CONTROL_PC"}),
         (
             "오른쪽 팔이 불편한데 기록해줘",
             "STAFF_MESSAGE",
             "SAVE_STAFF_MESSAGE",
-            {"SAVE_STAFF_MESSAGE"},
+            {"SAVE_REQUEST_MISSION", "SAVE_STAFF_MESSAGE"},
         ),
     ],
 )
@@ -379,6 +394,21 @@ class AlwaysNurseCallLLM:
         schema_name: str | None = None,
     ) -> dict[str, Any]:
         del messages
+        if schema_name == "router":
+            return {
+                "problemDefinition": "LLM이 높은 confidence로 간호사 호출로 분류했다.",
+                "taskType": TaskType.NURSE_CALL.value,
+                "intent": Intent.CALL_NURSE.value,
+                "intentConfidence": 1.0,
+                "needsContext": False,
+                "reason": "test LLM-first classification",
+            }
+        if schema_name == "nurse_call_slots":
+            return {
+                "callReason": "LLM classified nurse call",
+                "urgency": "HIGH",
+                "missingFields": [],
+            }
         if schema_name == "reflection":
             return {"isProblemSolved": True, "shouldRetry": False}
         return {}

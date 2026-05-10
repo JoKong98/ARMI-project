@@ -1,3 +1,136 @@
+INTENT_ROUTER_PROMPT = """
+You are the intent router for a hospital care agent.
+Classify only the task and intent. Do not extract detailed payload fields.
+Return only one JSON object:
+{
+  "problemDefinition": "short Korean summary",
+  "taskType": (
+    "ROBOT_ACTION | SMALL_TALK | INFO_REQUEST | NURSE_CALL | "
+    "STAFF_MESSAGE | SYSTEM_CONTROL | FALLBACK"
+  ),
+  "intent": (
+    "DELIVER_OBJECT | RETURN_HOME | EMERGENCY_STOP | CALL_NURSE | "
+    "SMALL_TALK | INFO_REQUEST | SAVE_STAFF_MESSAGE | UNKNOWN"
+  ),
+  "intentConfidence": 0.0,
+  "needsContext": false,
+  "reason": "short reason"
+}
+
+Allowed pairs:
+- ROBOT_ACTION: DELIVER_OBJECT, RETURN_HOME
+- STAFF_MESSAGE: SAVE_STAFF_MESSAGE
+- NURSE_CALL: CALL_NURSE
+- SYSTEM_CONTROL: EMERGENCY_STOP
+- INFO_REQUEST: INFO_REQUEST
+- SMALL_TALK: SMALL_TALK
+- FALLBACK: UNKNOWN
+
+Set needsContext true when the utterance references prior conversation or a
+previous object, such as "that", "earlier", "the previous one", "그거",
+"아까", or "방금".
+"""
+
+DELIVERY_SLOT_PROMPT = """
+Extract only delivery slots for a hospital care robot.
+Return only one JSON object:
+{
+  "targetObject": "object name or null",
+  "targetLocationHint": "source/location hint or null",
+  "handoverTargetLocation": "handover location or null",
+  "replaceActiveRobotMission": false,
+  "missingFields": []
+}
+Do not decide safety policy. Object policy is checked by a runtime tool.
+"""
+
+INFO_SLOT_PROMPT = """
+Extract only information-request slots.
+Return only one JSON object:
+{
+  "query": "short searchable query",
+  "infoKind": (
+    "CURRENT_TIME | CURRENT_DATE | WEATHER | NEWS | FINANCE_QUOTE | GENERAL"
+  ),
+  "financeSymbol": "stock name or ticker phrase or null",
+  "financeMetric": "CURRENT_PRICE | null",
+  "searchTopic": "general | news | null",
+  "searchTimeRange": "day | week | month | year | null",
+  "backupQueries": [],
+  "exactTerms": [],
+  "aliasTerms": [],
+  "requiresWebSearch": true,
+  "missingFields": []
+}
+Use requiresWebSearch false for CURRENT_TIME and CURRENT_DATE.
+Preserve the user's key noun phrase, compound noun, or unfamiliar term exactly
+in query.
+Do not split, paraphrase, or simplify coined terms when building query.
+If the user asks for a stock's current price, keep the stock name or ticker
+exactly and include the current price intent in query.
+Build query like a search engine query, not like a chat reply.
+Keep query short and single-intent. Prefer entity + attribute keywords over
+full sentences.
+Also return 1 to 3 backupQueries that would be useful if the first query fails.
+Use exactTerms for names that must remain unchanged in retrieval.
+Use aliasTerms for alternate language names, official English names, or
+common alternate spellings of the same entity.
+Remove filler such as "please", "tell me", "explain easily", or repeated
+politeness when it does not change retrieval.
+Do not pack multiple questions into one query. Keep only the core retrieval target.
+Use searchTopic/searchTimeRange for news or recentness constraints instead of
+stuffing every condition into query when possible.
+"""
+
+STAFF_MESSAGE_SLOT_PROMPT = """
+Extract only staff-message slots.
+Return only one JSON object:
+{
+  "message": "content to save for staff",
+  "messageType": (
+    "SYMPTOM_REPORT | DISCOMFORT_REPORT | CARE_REQUEST | "
+    "PATIENT_QUESTION | OTHER"
+  ),
+  "bodyPart": "body part or null",
+  "targetRole": "NURSE",
+  "urgency": "NORMAL | HIGH | EMERGENCY",
+  "missingFields": []
+}
+Do not claim the message has already been saved.
+"""
+
+NURSE_CALL_SLOT_PROMPT = """
+Extract only nurse-call slots.
+Return only one JSON object:
+{
+  "callReason": "reason for nurse call",
+  "urgency": "HIGH | EMERGENCY",
+  "missingFields": []
+}
+Do not claim the nurse has already been called.
+"""
+
+SYSTEM_CONTROL_SLOT_PROMPT = """
+Extract only system-control slots.
+Return only one JSON object:
+{
+  "systemCommand": "EMERGENCY_STOP",
+  "urgency": "EMERGENCY",
+  "missingFields": []
+}
+Only use EMERGENCY_STOP for explicit stop/cancel/emergency-stop commands.
+"""
+
+RETURN_HOME_SLOT_PROMPT = """
+Extract only robot return-home slots.
+Return only one JSON object:
+{
+  "systemCommand": "RETURN_HOME",
+  "urgency": "NORMAL",
+  "missingFields": []
+}
+"""
+
 ROUTER_PROMPT = """
 You are the lightweight Router for a hospital care planning Agent.
 Return only one JSON object matching this schema:
@@ -57,6 +190,11 @@ Allowed taskType-intent pairs:
 - INFO_REQUEST: INFO_REQUEST
 - SMALL_TALK: SMALL_TALK
 - FALLBACK: UNKNOWN
+
+Required Spring actions:
+- DELIVER_OBJECT: SAVE_REQUEST_MISSION, then INVOKE_CONTROL_PC.
+- RETURN_HOME: SAVE_REQUEST_MISSION, then INVOKE_CONTROL_PC.
+- EMERGENCY_STOP: INVOKE_CONTROL_PC only.
 
 Classify record/relay requests as STAFF_MESSAGE/SAVE_STAFF_MESSAGE:
 - "기록해줘", "남겨줘", "전달해줘", "메모해줘"

@@ -46,9 +46,14 @@ class AgentState(TypedDict, total=False):
     next_action: str
     tool_plan: list[str]
     tool_results: dict[str, Any]
+    search_plan: dict[str, Any] | None
     search_payload: dict[str, Any] | None
     search_results: dict[str, Any] | None
     search_summary: str | None
+    search_attempt_count: int
+    rewritten_search_query: str | None
+    search_queries_tried: list[str]
+    search_validation: dict[str, Any] | None
     observations: list[str]
     reflections: list[dict[str, Any]]
     loop_count: int
@@ -64,6 +69,7 @@ class AgentState(TypedDict, total=False):
     error_code: str | None
     error_message: str | None
     loop_trace: list[str]
+    llm_trace: list[dict[str, Any]]
     started_at: str
     elapsed_ms: int
     final_reason: str | None
@@ -76,6 +82,8 @@ class AgentState(TypedDict, total=False):
     object_policy_error: str | None
     pre_policy_guard_applied: bool
     pre_policy_guard_reason: str | None
+    route_override_applied: bool
+    route_override_reason: str | None
     task_intent_pair_repaired: bool
     task_intent_pair_error: str | None
     payload_validation_summary: dict[str, Any]
@@ -100,12 +108,21 @@ class AgentState(TypedDict, total=False):
     post_processed_response_text: str | None
     detected_intent: str | None
     context_required: bool
+    slot_fill_completed: bool
+    planning_required: bool
+    candidate_next_actions: list[str]
+    llm_action_selection_required: bool
+    progress_state: str | None
+    interim_response_text: str | None
     _started_monotonic: float
 
 
 def initial_agent_state(request: AgentPlanRequest) -> AgentState:
     payloads = empty_payload()
     utterance = request.utterance or request.quick_action_code or ""
+    recent_context = _recent_context_from_request(request.conversation_history)
+    active_mission = _active_mission_from_request(request)
+    active_nurse_call = _active_nurse_call_from_request(request)
     return AgentState(
         request_id=request.request_id,
         trace_id=request.trace_id,
@@ -116,9 +133,9 @@ def initial_agent_state(request: AgentPlanRequest) -> AgentState:
         quick_action_code=request.quick_action_code,
         utterance=utterance,
         normalized_text=" ".join(utterance.strip().split()),
-        recent_context=[],
-        active_mission=None,
-        active_nurse_call=None,
+        recent_context=recent_context,
+        active_mission=active_mission,
+        active_nurse_call=active_nurse_call,
         tablet_runtime=None,
         context_summary=None,
         context_window_size=request.context_window_size,
@@ -143,9 +160,14 @@ def initial_agent_state(request: AgentPlanRequest) -> AgentState:
         next_action="",
         tool_plan=[],
         tool_results={},
+        search_plan=None,
         search_payload=None,
         search_results=None,
         search_summary=None,
+        search_attempt_count=0,
+        rewritten_search_query=None,
+        search_queries_tried=[],
+        search_validation=None,
         observations=[],
         reflections=[],
         loop_count=0,
@@ -161,6 +183,7 @@ def initial_agent_state(request: AgentPlanRequest) -> AgentState:
         error_code=None,
         error_message=None,
         loop_trace=[],
+        llm_trace=[],
         started_at=datetime.now(UTC).isoformat(),
         elapsed_ms=0,
         final_reason=None,
@@ -173,6 +196,8 @@ def initial_agent_state(request: AgentPlanRequest) -> AgentState:
         object_policy_error=None,
         pre_policy_guard_applied=False,
         pre_policy_guard_reason=None,
+        route_override_applied=False,
+        route_override_reason=None,
         task_intent_pair_repaired=False,
         task_intent_pair_error=None,
         payload_validation_summary={},
@@ -197,5 +222,44 @@ def initial_agent_state(request: AgentPlanRequest) -> AgentState:
         post_processed_response_text=None,
         detected_intent=None,
         context_required=True,
+        slot_fill_completed=False,
+        planning_required=False,
+        candidate_next_actions=[],
+        llm_action_selection_required=False,
+        progress_state=None,
+        interim_response_text=None,
         _started_monotonic=time.perf_counter(),
     )
+
+
+def _recent_context_from_request(history: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    normalized: list[dict[str, Any]] = []
+    for item in history:
+        if not isinstance(item, dict):
+            continue
+        speaker = str(item.get("speaker", "")).upper()
+        role = "assistant" if speaker == "AI" else "user"
+        normalized.append(
+            {
+                "role": role,
+                "text": item.get("text", ""),
+                "timestamp": item.get("createdAt"),
+            }
+        )
+    return normalized
+
+
+def _active_mission_from_request(request: AgentPlanRequest) -> dict[str, Any] | None:
+    if isinstance(request.active_mission_summary, dict):
+        active_mission = dict(request.active_mission_summary)
+        active_mission.setdefault("hasActiveMission", bool(request.has_active_mission))
+        return active_mission
+    if request.has_active_mission is not None:
+        return {"hasActiveMission": bool(request.has_active_mission)}
+    return None
+
+
+def _active_nurse_call_from_request(request: AgentPlanRequest) -> dict[str, Any] | None:
+    if request.has_active_nurse_call is not None:
+        return {"hasActiveNurseCall": bool(request.has_active_nurse_call)}
+    return None

@@ -17,7 +17,7 @@ public class FakeControlPcClient implements ControlPcClient {
 	private static final Logger log = LoggerFactory.getLogger(FakeControlPcClient.class);
 
 	@Override
-	public ControlHealthResult health() {
+	public ControlHealthResult health(String robotId) {
 		return new ControlHealthResult(true, "Fake Control PC is ready.");
 	}
 
@@ -26,16 +26,10 @@ public class FakeControlPcClient implements ControlPcClient {
 		log.info("Fake Control PC submitTask command={}", command);
 		return new ControlSubmitResult(
 			true,
-			"SUCCESS",
-			"COMPLETED",
-			null,
+			command.controlRequestId(),
+			"RECEIVED",
 			"Fake Control PC accepted task.",
-			null,
-			null,
-			null,
-			null,
-			0,
-			0L
+			null
 		);
 	}
 
@@ -44,16 +38,10 @@ public class FakeControlPcClient implements ControlPcClient {
 		log.info("Fake Control PC emergencyStop command={}", command);
 		return new ControlSubmitResult(
 			true,
-			"SUCCESS",
+			command.controlRequestId(),
 			"SAFETY_STOP",
-			"ESTOP_TRIGGERED",
 			"Fake Control PC accepted emergency stop.",
-			null,
-			null,
-			null,
-			null,
-			0,
-			0L
+			"ESTOP_TRIGGERED"
 		);
 	}
 }
