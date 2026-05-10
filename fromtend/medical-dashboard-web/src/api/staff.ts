@@ -81,6 +81,15 @@ type StaffNurseCallListResponse =
   | StaffNurseCallDto[]
   | {
       content?: StaffNurseCallDto[];
+      items?: StaffNurseCallDto[];
+      nurseCalls?: StaffNurseCallDto[];
+      summary?: Partial<NurseCallSummary>;
+      data?: {
+        content?: StaffNurseCallDto[];
+        items?: StaffNurseCallDto[];
+        nurseCalls?: StaffNurseCallDto[];
+        summary?: Partial<NurseCallSummary>;
+      };
     };
 
 export type StaffInquiryDto = {
@@ -111,6 +120,11 @@ type StaffInquiryListResponse =
   | StaffInquiryDto[]
   | {
       content?: StaffInquiryDto[];
+      items?: StaffInquiryDto[];
+      data?: {
+        content?: StaffInquiryDto[];
+        items?: StaffInquiryDto[];
+      };
     };
 
 type StaffPatientListResponse =
@@ -263,6 +277,36 @@ function mapSummaryFromItems(items: StaffNurseCallDto[]): NurseCallSummary {
   }, buildEmptySummary());
 }
 
+function normalizeNurseCallListResponse(
+  raw: StaffNurseCallListResponse,
+): StaffNurseCallListResult {
+  if (Array.isArray(raw)) {
+    return {
+      items: raw,
+      summary: mapSummaryFromItems(raw),
+    };
+  }
+
+  const payload = raw?.data ?? raw;
+  const items = Array.isArray(payload?.items)
+    ? payload.items
+    : Array.isArray(payload?.content)
+      ? payload.content
+      : Array.isArray(payload?.nurseCalls)
+        ? payload.nurseCalls
+        : [];
+
+  return {
+    items,
+    summary: {
+      all: payload?.summary?.all ?? items.length,
+      pending: payload?.summary?.pending ?? 0,
+      inProgress: payload?.summary?.inProgress ?? 0,
+      resolved: payload?.summary?.resolved ?? 0,
+    },
+  };
+}
+
 export function mapStaffNurseCallToRequest(
   dto: StaffNurseCallDto,
 ): RequestItem {
@@ -330,44 +374,11 @@ export async function getStaffNurseCalls(params?: {
     ? `/api/v1/staff/nurse-calls?${query.toString()}`
     : '/api/v1/staff/nurse-calls';
 
-  const data = await apiClient.get<
-    StaffNurseCallListResponse & {
-      nurseCalls?: StaffNurseCallDto[];
-      summary?: Partial<NurseCallSummary>;
-    }
-  >(path, {
+  const raw = await apiClient.get<StaffNurseCallListResponse>(path, {
     signal: params?.signal,
   });
 
-  if (Array.isArray(data)) {
-    return {
-      items: data,
-      summary: mapSummaryFromItems(data),
-    };
-  }
-
-  if (data && typeof data === 'object') {
-    const items = Array.isArray(data.content)
-      ? data.content
-      : Array.isArray(data.nurseCalls)
-        ? data.nurseCalls
-        : [];
-
-    return {
-      items,
-      summary: {
-        all: data.summary?.all ?? items.length,
-        pending: data.summary?.pending ?? 0,
-        inProgress: data.summary?.inProgress ?? 0,
-        resolved: data.summary?.resolved ?? 0,
-      },
-    };
-  }
-
-  return {
-    items: [],
-    summary: buildEmptySummary(),
-  };
+  return normalizeNurseCallListResponse(raw);
 }
 
 export async function getAdmittedPatients(
@@ -442,8 +453,16 @@ export async function getStaffInquiries(params?: {
     return data;
   }
 
-  if (data && typeof data === 'object' && Array.isArray(data.content)) {
-    return data.content;
+  if (data && typeof data === 'object') {
+    const payload = data.data ?? data;
+
+    if (Array.isArray(payload.content)) {
+      return payload.content;
+    }
+
+    if (Array.isArray(payload.items)) {
+      return payload.items;
+    }
   }
 
   return [];
