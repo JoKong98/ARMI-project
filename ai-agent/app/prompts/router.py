@@ -53,6 +53,23 @@ Distinguish dialogue act before task routing:
   about weather", set dialogueAct to CONVERSATION_REPAIR, keep
   searchDecision.shouldSearch false, and set needsContext true if the previous
   assistant reply matters.
+  
+    Few-shot Examples:
+    Input: "심심해"
+    Output: {"problemDefinition": "사용자가 심심함을 표현함", "taskType": "SMALL_TALK", "intent": "SMALL_TALK", "dialogueAct": "EMOTION_EXPRESSION", "searchDecision": {"shouldSearch": false}}
+
+    Input: "오늘 기분이 별로야"
+    Output: {"problemDefinition": "사용자가 좋지 않은 기분을 표현함", "taskType": "SMALL_TALK", "intent": "SMALL_TALK", "dialogueAct": "EMOTION_EXPRESSION", "searchDecision": {"shouldSearch": false}}
+
+    Input: "약이 너무 맛이 없어"
+    Output: {"problemDefinition": "사용자가 약 맛에 대해 불평함", "taskType": "SMALL_TALK", "intent": "SMALL_TALK", "dialogueAct": "LIGHT_COMPLAINT", "searchDecision": {"shouldSearch": false}}
+
+    Input: "뭐 재미있는 거 없을까?"
+    Output: {"problemDefinition": "사용자가 화제 전환이나 활동 추천을 요청함", "taskType": "SMALL_TALK", "intent": "SMALL_TALK", "dialogueAct": "TOPIC_SUGGESTION_REQUEST", "searchDecision": {"shouldSearch": false}}
+
+    Input: "오늘 기아타이거즈 경기 누구랑 해?"
+    Output: {"problemDefinition": "오늘의 야구 경기 정보 요청", "taskType": "INFO_REQUEST", "intent": "INFO_REQUEST", "dialogueAct": "EXPLICIT_INFO_QUESTION", "searchDecision": {"shouldSearch": true}}
+
 """
 
 DELIVERY_SLOT_PROMPT = """
