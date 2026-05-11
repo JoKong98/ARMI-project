@@ -10,6 +10,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
+import jakarta.validation.Valid;
+
 import com.armi.project.common.response.ApiResponse;
 import com.armi.project.common.security.jwt.JwtAuthenticationPrincipal;
 import com.armi.project.domain.nursecall.dto.request.NurseCallStatusUpdateRequest;
@@ -157,7 +159,7 @@ public class StaffNurseCallController {
 	})
 	public ResponseEntity<ApiResponse<NurseCallStatusUpdateResponse>> updateNurseCallStatus(
 		@PathVariable Long nurseCallId,
-		@RequestBody NurseCallStatusUpdateRequest request,
+		@Valid @RequestBody NurseCallStatusUpdateRequest request,
 		@AuthenticationPrincipal JwtAuthenticationPrincipal principal
 	) {
 		NurseCallStatusUpdateResponse response = staffNurseCallFacade.updateNurseCallStatus(
