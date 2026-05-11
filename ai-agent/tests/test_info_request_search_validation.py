@@ -148,6 +148,426 @@ def test_external_knowledge_question_does_not_route_to_small_talk() -> None:
     assert "WEB_SEARCH" in data["loopMeta"]["usedTools"]
 
 
+def test_info_search_validation_builds_recovery_plan_when_results_are_out_of_domain() -> None:
+    state = _invoke_state(
+        "롯데 자이언츠 2026년 5월 12일 경기 결과",
+        reasoning_client=WrongDomainValidationReasoningClient(),
+        web_search_client=StaticSearchClient(
+            {
+                "success": True,
+                "provider": "test",
+                "query": "롯데 자이언츠 2026년 5월 12일 경기 결과",
+                "answer": "Search completed",
+                "results": [
+                    {
+                        "title": "IPL fixture roundup",
+                        "snippet": "IPL 2026 season match: teams and updates from Mumbai Indians.",
+                    }
+                ],
+                "error": None,
+            }
+        ),
+    )
+    validation = state["search_validation"]
+
+    assert validation["failure_type"] in {"WRONG_DOMAIN", "TOO_BROAD_QUERY"}
+    assert validation["should_retry"] is True
+    assert validation["final_fallback_reason"] != "USER_QUERY_UNCLEAR"
+    assert isinstance(validation["recovery_search_plan"], dict)
+    assert validation["recovery_search_plan"]["country"] == "south korea"
+    assert validation["recovery_search_plan"]["language"] == "ko"
+    assert validation["recovery_search_plan"]["domain_category"] == "sports"
+    assert validation["recovery_search_plan"]["expected_answer_type"] == "match_result"
+    
+
+
+def test_web_search_retries_with_recovery_search_plan_primary_query() -> None:
+    reasoning_client = ValidationSequenceReasoningClient(
+        router_response=INFO_REQUEST_ROUTER_RESPONSE,
+        validation_results=[
+            {
+                "isRelevant": False,
+                "isAnswerable": False,
+                "needsClarification": False,
+                "needsContext": False,
+                "clarificationQuestion": None,
+                "failureType": "WRONG_DOMAIN",
+                "shouldRetry": True,
+                "recoverySearchPlan": {
+                    "primary_query": "KBO Giants vs Lotte today",
+                    "backupQueries": ["KBO Giants scores today"],
+                    "country": "south korea",
+                    "language": "ko",
+                    "domainCategory": "sports",
+                    "expectedAnswerType": "match_result",
+                    "mustIncludeConcepts": [["KBO"], ["KBO giants"]],
+                    "avoidConcepts": [["IPL"]],
+                },
+                "reason": "search was from wrong sport",
+            },
+            {
+                "isRelevant": True,
+                "isAnswerable": True,
+                "needsClarification": False,
+                "needsContext": False,
+                "clarificationQuestion": None,
+                "rewriteQuery": None,
+                "reason": "search results are now relevant",
+            },
+        ],
+        info_slots={
+            "query": "KBO schedule for Giants",
+            "infoKind": "SPORTS",
+            "searchTopic": "sports",
+            "searchTimeRange": "day",
+            "backupQueries": ["KBO schedule 2026-05-12"],
+            "country": "south korea",
+            "language": "ko",
+            "domainCategory": "sports",
+            "expectedAnswerType": "match_result",
+            "mustIncludeConcepts": [["KBO"]],
+            "avoidConcepts": [["IPL"]],
+            "requiresWebSearch": True,
+            "missingFields": [],
+        },
+    )
+    search_client = CapturingSequentialSearchClient(
+        [
+            {
+                "success": True,
+                "provider": "test",
+                "query": "",
+                "answer": "This is MLB highlights.",
+                "results": [{"title": "MLB", "snippet": "MLB highlights and scores"}],
+                "error": None,
+            },
+            {
+                "success": True,
+                "provider": "test",
+                "query": "",
+                "answer": "KBO Giants beat Lotte 4-3.",
+                "results": [
+                    {
+                        "title": "KBO recap",
+                        "snippet": "KBO Giants beat Lotte 4-3 with a close result.",
+                    }
+                ],
+                "error": None,
+            },
+        ]
+    )
+    state = _invoke_state(
+        "KBO schedule for Giants",
+        reasoning_client=reasoning_client,
+        web_search_client=search_client,
+    )
+
+    assert state["search_attempt_count"] == 2
+    assert state["search_queries_tried"][1] == "KBO Giants vs Lotte today"
+    assert state["search_debug"][1]["internalMetadata"]["retrySource"] == "recoverySearchPlan"
+
+
+def test_web_search_recovery_search_plan_preserves_metadata_into_payload_and_debug() -> None:
+    reasoning_client = ValidationSequenceReasoningClient(
+        router_response=INFO_REQUEST_ROUTER_RESPONSE,
+        validation_results=[
+            {
+                "isRelevant": False,
+                "isAnswerable": False,
+                "needsClarification": False,
+                "needsContext": False,
+                "clarificationQuestion": None,
+                "failureType": "WRONG_DOMAIN",
+                "shouldRetry": True,
+                "recoverySearchPlan": {
+                    "primary_query": "KBO Giants vs Lotte today",
+                    "backupQueries": ["KBO Giants scores today"],
+                    "country": "south korea",
+                    "language": "ko",
+                    "domainCategory": "sports",
+                    "expectedAnswerType": "match_result",
+                    "mustIncludeConcepts": [["KBO"], ["KBO giants"]],
+                    "avoidConcepts": [["IPL"], ["baseball"]],
+                },
+                "reason": "search was from wrong sport",
+            },
+            {
+                "isRelevant": True,
+                "isAnswerable": True,
+                "needsClarification": False,
+                "needsContext": False,
+                "clarificationQuestion": None,
+                "rewriteQuery": None,
+                "reason": "search results are now relevant",
+            },
+        ],
+        info_slots={
+            "query": "KBO schedule for Giants",
+            "infoKind": "SPORTS",
+            "searchTopic": "sports",
+            "searchTimeRange": "day",
+            "country": "south korea",
+            "language": "ko",
+            "domainCategory": "sports",
+            "expectedAnswerType": "match_result",
+            "requiresWebSearch": True,
+            "mustIncludeConcepts": [["KBO"]],
+            "avoidConcepts": [["MLB"]],
+            "missingFields": [],
+        },
+    )
+    search_client = CapturingSequentialSearchClient(
+        [
+            {
+                "success": True,
+                "provider": "test",
+                "query": "",
+                "answer": "This is MLB highlights.",
+                "results": [{"title": "MLB", "snippet": "MLB highlights and scores"}],
+                "error": None,
+            },
+            {
+                "success": True,
+                "provider": "test",
+                "query": "",
+                "answer": "KBO Giants beat Lotte 4-3.",
+                "results": [
+                    {
+                        "title": "KBO recap",
+                        "snippet": "KBO Giants beat Lotte 4-3 with a close result.",
+                    }
+                ],
+                "error": None,
+            },
+        ]
+    )
+    state = _invoke_state(
+        "KBO schedule for Giants",
+        reasoning_client=reasoning_client,
+        web_search_client=search_client,
+    )
+    second_payload = search_client.payloads[1]
+
+    assert second_payload["country"] == "south korea"
+    assert second_payload["language"] == "ko"
+    assert second_payload["domainCategory"] == "sports"
+    assert second_payload["expectedAnswerType"] == "match_result"
+    assert second_payload["mustIncludeConcepts"] == [["KBO"], ["KBO giants"]]
+    assert second_payload["avoidConcepts"] == [["IPL"], ["baseball"]]
+    assert state["search_debug"][1]["internalMetadata"]["country"] == "south korea"
+    assert state["search_debug"][1]["internalMetadata"]["language"] == "ko"
+    assert state["search_debug"][1]["internalMetadata"]["domainCategory"] == "sports"
+
+
+def test_web_search_skips_recovery_primary_if_already_executed_query() -> None:
+    reasoning_client = ValidationSequenceReasoningClient(
+        router_response=INFO_REQUEST_ROUTER_RESPONSE,
+        validation_results=[
+            {
+                "isRelevant": False,
+                "isAnswerable": False,
+                "needsClarification": False,
+                "needsContext": False,
+                "clarificationQuestion": None,
+                "failureType": "WRONG_DOMAIN",
+                "shouldRetry": True,
+                "recoverySearchPlan": {
+                    "primary_query": "KBO Giants schedule",
+                    "backupQueries": ["KBO Giants backup search"],
+                    "country": "south korea",
+                    "language": "ko",
+                    "domainCategory": "sports",
+                    "expectedAnswerType": "match_result",
+                },
+                "reason": "search was from wrong sport",
+            },
+            {
+                "isRelevant": True,
+                "isAnswerable": True,
+                "needsClarification": False,
+                "needsContext": False,
+                "clarificationQuestion": None,
+                "rewriteQuery": None,
+                "reason": "search results are now relevant",
+            },
+        ],
+        info_slots={
+            "query": "KBO Giants schedule",
+            "infoKind": "SPORTS",
+            "searchTopic": "sports",
+            "searchTimeRange": "day",
+            "backupQueries": ["KBO Giants backup query"],
+            "country": "south korea",
+            "language": "ko",
+            "domainCategory": "sports",
+            "requiresWebSearch": True,
+            "missingFields": [],
+        },
+    )
+    search_client = CapturingSequentialSearchClient(
+        [
+            {
+                "success": True,
+                "provider": "test",
+                "query": "",
+                "answer": "This is MLB highlights.",
+                "results": [{"title": "MLB", "snippet": "MLB highlights and scores"}],
+                "error": None,
+            },
+            {
+                "success": True,
+                "provider": "test",
+                "query": "",
+                "answer": "KBO Giants beat Lotte 4-3.",
+                "results": [
+                    {
+                        "title": "KBO recap",
+                        "snippet": "KBO Giants beat Lotte 4-3 with a close result.",
+                    }
+                ],
+                "error": None,
+            },
+        ]
+    )
+    state = _invoke_state(
+        "KBO Giants schedule",
+        reasoning_client=reasoning_client,
+        web_search_client=search_client,
+    )
+
+    assert state["search_queries_tried"][0] == "KBO Giants schedule"
+    assert state["search_queries_tried"][1] == "KBO Giants backup search"
+
+
+def test_web_search_without_recovery_plan_uses_rewrite_and_backup_queries() -> None:
+    reasoning_client = ValidationSequenceReasoningClient(
+        router_response=INFO_REQUEST_ROUTER_RESPONSE,
+        validation_results=[
+            {
+                "isRelevant": False,
+                "isAnswerable": False,
+                "needsClarification": False,
+                "needsContext": False,
+                "clarificationQuestion": None,
+                "shouldRetry": True,
+                "rewriteQuery": "KBO Giants revised query",
+                "reason": "rewrite needed for reliable result",
+            },
+            {
+                "isRelevant": True,
+                "isAnswerable": True,
+                "needsClarification": False,
+                "needsContext": False,
+                "clarificationQuestion": None,
+                "rewriteQuery": None,
+                "reason": "search results are now relevant",
+            },
+        ],
+        info_slots={
+            "query": "KBO schedule for Giants",
+            "infoKind": "SPORTS",
+            "searchTopic": "sports",
+            "searchTimeRange": "day",
+            "backupQueries": ["KBO schedule backup query"],
+            "country": "south korea",
+            "language": "ko",
+            "domainCategory": "sports",
+            "requiresWebSearch": True,
+            "missingFields": [],
+        },
+    )
+    search_client = CapturingSequentialSearchClient(
+        [
+            {
+                "success": True,
+                "provider": "test",
+                "query": "",
+                "answer": "This is MLB highlights.",
+                "results": [{"title": "MLB", "snippet": "MLB highlights and scores"}],
+                "error": None,
+            },
+            {
+                "success": True,
+                "provider": "test",
+                "query": "",
+                "answer": "KBO Giants beat Lotte 4-3.",
+                "results": [
+                    {
+                        "title": "KBO recap",
+                        "snippet": "KBO Giants beat Lotte 4-3 with a close result.",
+                    }
+                ],
+                "error": None,
+            },
+        ]
+    )
+    state = _invoke_state(
+        "KBO schedule for Giants",
+        reasoning_client=reasoning_client,
+        web_search_client=search_client,
+    )
+
+    assert state["search_queries_tried"][1] == "KBO Giants revised query"
+
+
+def test_web_search_does_not_retry_when_should_retry_is_false_even_with_recovery_plan() -> None:
+    reasoning_client = ValidationSequenceReasoningClient(
+        router_response=INFO_REQUEST_ROUTER_RESPONSE,
+        validation_results=[
+            {
+                "isRelevant": False,
+                "isAnswerable": False,
+                "needsClarification": False,
+                "needsContext": False,
+                "clarificationQuestion": None,
+                "shouldRetry": False,
+                "recoverySearchPlan": {
+                    "primary_query": "KBO Giants fallback",
+                    "country": "south korea",
+                    "language": "ko",
+                    "domainCategory": "sports",
+                },
+                "finalFallbackReason": "SEARCH_NO_RELEVANT_RESULTS",
+                "failureType": "NO_RESULTS",
+                "reason": "no answerable result",
+            },
+        ],
+        info_slots={
+            "query": "KBO schedule for Giants",
+            "infoKind": "SPORTS",
+            "searchTopic": "sports",
+            "searchTimeRange": "day",
+            "backupQueries": ["KBO schedule backup query"],
+            "country": "south korea",
+            "language": "ko",
+            "domainCategory": "sports",
+            "requiresWebSearch": True,
+            "missingFields": [],
+        },
+    )
+    search_client = CapturingSequentialSearchClient(
+        [
+            {
+                "success": True,
+                "provider": "test",
+                "query": "",
+                "answer": "This is MLB highlights.",
+                "results": [{"title": "MLB", "snippet": "MLB highlights and scores"}],
+                "error": None,
+            }
+        ]
+    )
+    state = _invoke_state(
+        "KBO schedule for Giants",
+        reasoning_client=reasoning_client,
+        web_search_client=search_client,
+    )
+
+    assert state["search_attempt_count"] == 1
+    assert state["search_queries_tried"] == ["KBO schedule for Giants"]
+    assert len(search_client.payloads) == 1
+
+
 def test_web_search_success_does_not_emit_raw_snippet_as_response() -> None:
     state = _invoke_state(
         "오늘 날씨 알려줘",
@@ -673,6 +1093,61 @@ class SequentialSearchClient:
         return result
 
 
+class CapturingSequentialSearchClient:
+    def __init__(self, results: list[dict[str, Any]]) -> None:
+        self._results = list(results)
+        self.payloads: list[dict[str, Any]] = []
+
+    async def search(self, payload: dict[str, Any]) -> dict[str, Any]:
+        self.payloads.append(dict(payload))
+        index = min(len(self.payloads) - 1, len(self._results) - 1)
+        result = dict(self._results[index])
+        result["query"] = payload.get("query")
+        return result
+
+
+class ValidationSequenceReasoningClient(MockLLMClient):
+    def __init__(
+        self,
+        *,
+        validation_results: list[dict[str, Any]],
+        info_slots: dict[str, Any] | None = None,
+        router_response: dict[str, Any] | None = None,
+    ) -> None:
+        self._validation_results = list(validation_results)
+        self._validation_call_count = 0
+        self._info_slots = info_slots
+        self._router_response = router_response
+
+    async def complete_json(
+        self,
+        messages: list[dict[str, str]],
+        schema_name: str | None = None,
+    ) -> dict[str, Any]:
+        if schema_name == "router":
+            if self._router_response is not None:
+                return self._router_response
+        if schema_name == "info_slots":
+            if self._info_slots is not None:
+                return self._info_slots
+        if schema_name == "info_search_validation":
+            index = min(self._validation_call_count, len(self._validation_results) - 1)
+            self._validation_call_count += 1
+            result = self._validation_results[index]
+            return dict(result)
+        return await super().complete_json(messages, schema_name=schema_name)
+
+
+INFO_REQUEST_ROUTER_RESPONSE = {
+    "problemDefinition": "user asks for sports schedule details",
+    "taskType": "INFO_REQUEST",
+    "intent": "INFO_REQUEST",
+    "intentConfidence": 0.91,
+    "needsContext": False,
+    "reason": "sports information request",
+}
+
+
 class EmptyContextClient:
     async def get_recent_context(self, payload: dict[str, Any]) -> dict[str, Any]:
         del payload
@@ -740,7 +1215,7 @@ class NewsInfoSlotReasoningClient(MockLLMClient):
         if schema_name == "info_slots":
             return {
                 "query": "OpenAI pricing changes",
-                "infoKind": "NEWS",
+                "infoKind": "GENERAL",
                 "searchTopic": None,
                 "searchTimeRange": None,
                 "requiresWebSearch": True,
@@ -767,7 +1242,7 @@ class SearchPlanReasoningClient(MockLLMClient):
         if schema_name == "info_slots":
             return {
                 "query": "오픈AI 가격 정책 최근 뉴스",
-                "infoKind": "NEWS",
+                "infoKind": "GENERAL",
                 "searchTopic": "news",
                 "searchTimeRange": "day",
                 "backupQueries": [
@@ -828,6 +1303,56 @@ class RewriteValidationReasoningClient(MockLLMClient):
                 "clarificationQuestion": None,
                 "rewriteQuery": None,
                 "reason": "질문한 지역의 날씨를 답할 수 있습니다.",
+            }
+        return await super().complete_json(messages, schema_name=schema_name)
+
+
+class WrongDomainValidationReasoningClient(MockLLMClient):
+    async def complete_json(
+        self,
+        messages: list[dict[str, str]],
+        schema_name: str | None = None,
+    ) -> dict[str, Any]:
+        if schema_name == "info_slots":
+            return {
+                "query": "롯데 자이언츠 2026년 5월 12일 경기 결과",
+                "infoKind": "SPORTS",
+                "searchTopic": "sports",
+                "searchTimeRange": "day",
+                "backupQueries": ["롯데 자이언츠 경기 결과", "KBO 롯데 자이언츠"],
+                "exactTerms": ["KBO", "롯데 자이언츠"],
+                "aliasTerms": ["Lotte Giants"],
+                "country": "south korea",
+                "language": "ko",
+                "domainCategory": "sports",
+                "expectedAnswerType": "match_result",
+                "mustIncludeConcepts": [["KBO"], ["롯데 자이언츠"]],
+                "avoidConcepts": [["MLB"]],
+                "requiresWebSearch": True,
+                "missingFields": [],
+            }
+        if schema_name == "info_search_validation":
+            return {
+                "isRelevant": False,
+                "isAnswerable": False,
+                "needsClarification": False,
+                "needsContext": False,
+                "clarificationQuestion": None,
+                "rewriteQuery": None,
+                "failureType": "WRONG_DOMAIN",
+                "missingConcepts": ["KBO", "롯데 자이언츠"],
+                "badMatches": ["IPL", "MLB"],
+                "shouldRetry": True,
+                "recoverySearchPlan": {
+                    "country": "south korea",
+                    "language": "ko",
+                    "domainCategory": "sports",
+                    "expectedAnswerType": "match_result",
+                    "mustIncludeConcepts": [["KBO"], ["롯데 자이언츠"]],
+                    "avoidConcepts": [["MLB"], ["IPL"]],
+                },
+                "finalFallbackReason": "SEARCH_NO_RELEVANT_RESULTS",
+                "reason": "search result is from another league",
             }
         return await super().complete_json(messages, schema_name=schema_name)
 

@@ -50,3 +50,21 @@ class SearchPlan(CamelModel):
                 if text:
                     normalized.append([text])
         return normalized
+
+
+class SearchValidation(CamelModel):
+    decisive: bool = False
+    is_answerable: bool = False
+    is_relevant: bool = False
+    needs_clarification: bool = False
+    needs_context: bool = False
+    reason: str | None = None
+    rewrite_query: str | None = None
+    clarification_question: str | None = None
+
+    failure_type: str | None = None
+    missing_concepts: list[str] = Field(default_factory=list)
+    bad_matches: list[str] = Field(default_factory=list)
+    should_retry: bool = False
+    recovery_search_plan: SearchPlan | None = None
+    final_fallback_reason: str | None = None

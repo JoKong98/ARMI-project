@@ -64,7 +64,7 @@ from app.prompts.router import (
     STAFF_MESSAGE_SLOT_PROMPT,
     SYSTEM_CONTROL_SLOT_PROMPT,
 )
-from app.schemas.search_plan import SearchPlan
+from app.schemas.search_plan import SearchPlan, SearchValidation
 from app.schemas.enums import (
     ActionType,
     AgentStateStatus,
@@ -2693,13 +2693,38 @@ class GraphNodes:
             "error": "NO_QUERY_ATTEMPTED",
         }
         try:
-            candidate_queries = list(search_plan.get("queries") or [])
+            candidate_queries: list[tuple[str, str]] = [
+                (self._coerce_optional_string(query) or "", "originalSearchPlan")
+                for query in search_plan.get("queries") or []
+            ]
+            candidate_queries = [
+                (query, source)
+                for query, source in candidate_queries
+                if query
+            ]
+            attempted_query_keys: set[str] = set()
+            previous_validation: dict[str, Any] | None = None
+
             while candidate_queries and search_attempt_count < SEARCH_PLAN_MAX_CANDIDATES:
-                current_query = str(candidate_queries.pop(0) or "").strip()
-                if not current_query or current_query in search_queries_tried:
+                current_query, retry_source = candidate_queries.pop(0)
+                if not current_query:
                     continue
+
+                query_key = current_query.strip().lower()
+                if query_key in attempted_query_keys:
+                    continue
+
                 search_attempt_count += 1
-                payload = {**base_payload, "query": current_query}
+                attempted_query_keys.add(query_key)
+                payload = self._rebuild_search_payload(
+                    base_payload=base_payload,
+                    query=current_query,
+                    search_plan=search_plan,
+                    recovery_plan=(
+                        previous_validation.get("recovery_search_plan") if previous_validation is not None else None
+                    ),
+                    retry_source=retry_source,
+                )
                 last_payload = payload
                 search_queries_tried.append(current_query)
                 search_started_at = time.perf_counter()
@@ -2737,6 +2762,13 @@ class GraphNodes:
                                 "url": truncate_text(item.get("url"), max_chars=160),
                             }
                         )
+                previous_failure_type = None
+                previous_bad_matches = []
+                previous_missing_concepts = []
+                if previous_validation is not None:
+                    previous_failure_type = previous_validation.get("failure_type")
+                    previous_bad_matches = previous_validation.get("bad_matches") or []
+                    previous_missing_concepts = previous_validation.get("missing_concepts") or []
                 search_debug.append(
                     {
                         "attempt": search_attempt_count,
@@ -2752,9 +2784,25 @@ class GraphNodes:
                             "is_answerable": bool(validation.get("is_answerable")),
                             "needs_context": bool(validation.get("needs_context")),
                             "needs_clarification": bool(validation.get("needs_clarification")),
+                            "failure_type": validation.get("failure_type"),
+                            "should_retry": bool(validation.get("should_retry")),
+                            "final_fallback_reason": validation.get("final_fallback_reason"),
                             "decisive": bool(validation.get("decisive")),
                             "reason": validation.get("reason"),
                             "rewrite_query": self._coerce_optional_string(validation.get("rewrite_query")),
+                            "missing_concepts": validation.get("missing_concepts", []),
+                            "bad_matches": validation.get("bad_matches", []),
+                        },
+                        "internalMetadata": {
+                            "retrySource": retry_source,
+                            "recoveryApplied": retry_source == "recoverySearchPlan",
+                            "previousFailureType": previous_failure_type,
+                            "previousBadMatches": previous_bad_matches,
+                            "previousMissingConcepts": previous_missing_concepts,
+                            "executedQuery": current_query,
+                            "country": payload.get("country"),
+                            "language": payload.get("language"),
+                            "domainCategory": payload.get("domainCategory"),
                         },
                     }
                 )
@@ -2779,15 +2827,31 @@ class GraphNodes:
                         ),
                     }
 
-                retry_query = self._next_retry_query(
-                    original_query=str(base_payload["query"] or "").strip(),
+                if not bool(validation.get("should_retry")):
+                    break
+
+                retry_queries = self._build_retry_queries(
                     current_query=current_query,
+                    search_plan=search_plan,
                     validation=validation,
-                    attempt=search_attempt_count,
                 )
-                if retry_query is not None and retry_query not in search_queries_tried:
-                    rewritten_search_query = retry_query
-                    candidate_queries.append(retry_query)
+                existing_query_keys = {
+                    self._normalize_query_for_retry_key(item[0]) for item in candidate_queries
+                } | attempted_query_keys
+                retry_query_items: list[tuple[str, str]] = []
+                for retry_query, retry_query_source in retry_queries:
+                    normalized_retry_key = self._normalize_query_for_retry_key(retry_query)
+                    if not normalized_retry_key or normalized_retry_key == query_key:
+                        continue
+                    if normalized_retry_key in existing_query_keys:
+                        continue
+                    if retry_query_source == "rewriteQuery":
+                        rewritten_search_query = retry_query
+                    retry_query_items.append((retry_query, retry_query_source))
+                    existing_query_keys.add(normalized_retry_key)
+                candidate_queries = retry_query_items + candidate_queries
+
+                previous_validation = validation
 
             return self._info_search_fallback_update(
                 state,
@@ -3087,13 +3151,12 @@ class GraphNodes:
         query: str,
         state: dict[str, Any],
     ) -> dict[str, Any]:
-        if not raw_result:
-            return deterministic
-        is_relevant = deterministic.get("is_relevant", True) and self._coerce_bool(
+        raw_result = raw_result or {}
+        is_relevant = self._coerce_bool(
             raw_result.get("isRelevant") if "isRelevant" in raw_result else raw_result.get("is_relevant"),
             deterministic.get("is_relevant", True),
         )
-        is_answerable = deterministic.get("is_answerable", True) and self._coerce_bool(
+        is_answerable = self._coerce_bool(
             raw_result.get("isAnswerable")
             if "isAnswerable" in raw_result
             else raw_result.get("is_answerable"),
@@ -3128,20 +3191,204 @@ class GraphNodes:
             )
             if rewrite_query == query:
                 rewrite_query = None
-        reason = self._coerce_optional_string(raw_result.get("reason")) or deterministic.get("reason")
+
+        should_retry = self._coerce_bool(
+            raw_result.get("shouldRetry")
+            if "shouldRetry" in raw_result
+            else raw_result.get("should_retry"),
+            False,
+        )
+        if not should_retry and rewrite_query:
+            should_retry = True
+
+        missing_concepts = self._normalize_string_list(
+            raw_result.get("missingConcepts")
+            if "missingConcepts" in raw_result
+            else raw_result.get("missing_concepts")
+        )
+        bad_matches = self._normalize_string_list(
+            raw_result.get("badMatches")
+            if "badMatches" in raw_result
+            else raw_result.get("bad_matches")
+        )
+        recovery_plan_raw = raw_result.get("recoverySearchPlan") if isinstance(
+            raw_result.get("recoverySearchPlan"), dict
+        ) else raw_result.get("recovery_search_plan")
+        failure_type = self._coerce_optional_string(
+            raw_result.get("failureType") if "failureType" in raw_result else raw_result.get("failure_type")
+        )
+        final_fallback_reason = self._coerce_optional_string(
+            raw_result.get("finalFallbackReason")
+            if "finalFallbackReason" in raw_result
+            else raw_result.get("final_fallback_reason")
+        )
+
+        is_relevant = bool(deterministic.get("is_relevant", True) and is_relevant)
+        is_answerable = bool(deterministic.get("is_answerable", True) and is_answerable)
+
+        if needs_context:
+            is_relevant = False
+            is_answerable = False
+
         if needs_context and not clarification_question:
             clarification_question = self._info_request_clarification_text(state, None)
-        return {
-            **deterministic,
-            "is_relevant": is_relevant,
-            "is_answerable": is_answerable,
-            "needs_context": needs_context,
-            "needs_clarification": needs_clarification or needs_context,
-            "clarification_question": clarification_question,
-            "rewrite_query": rewrite_query,
-            "reason": reason,
-            "decisive": False,
-        }
+
+        final_fallback_reason = final_fallback_reason or self._derive_final_fallback_reason(
+            failure_type=failure_type,
+            is_relevant=is_relevant,
+            is_answerable=is_answerable,
+            should_retry=should_retry,
+            needs_clarification=needs_clarification,
+            needs_context=needs_context,
+        )
+        recovery_search_plan = self._build_recovery_search_plan(
+            state=state,
+            should_retry=should_retry,
+            query=query,
+            rewrite_query=rewrite_query,
+            raw_recovery_plan=recovery_plan_raw,
+            missing_concepts=missing_concepts,
+            bad_matches=bad_matches,
+        )
+        reason = self._coerce_optional_string(raw_result.get("reason")) or deterministic.get("reason")
+        normalized = SearchValidation.model_validate(
+            {
+                "decisive": bool(deterministic.get("decisive", False)),
+                "is_answerable": bool(is_answerable),
+                "is_relevant": bool(is_relevant),
+                "needs_clarification": bool(needs_clarification),
+                "needs_context": bool(needs_context),
+                "reason": reason,
+                "rewrite_query": rewrite_query,
+                "clarification_question": clarification_question,
+                "failure_type": failure_type,
+                "missing_concepts": missing_concepts,
+                "bad_matches": bad_matches,
+                "should_retry": should_retry,
+                "recovery_search_plan": recovery_search_plan,
+                "final_fallback_reason": final_fallback_reason,
+            }
+        ).model_dump()
+
+        return normalized
+
+    @staticmethod
+    def _derive_final_fallback_reason(
+        *,
+        failure_type: str | None,
+        is_relevant: bool,
+        is_answerable: bool,
+        should_retry: bool,
+        needs_clarification: bool,
+        needs_context: bool,
+    ) -> str | None:
+        if failure_type == "PROVIDER_ERROR":
+            return "SEARCH_PROVIDER_ERROR"
+        if failure_type in {"NO_RESULTS", "TOO_BROAD_QUERY", "WRONG_DOMAIN"}:
+            return "SEARCH_NO_RELEVANT_RESULTS"
+        if not is_relevant:
+            return "SEARCH_NO_RELEVANT_RESULTS"
+        if not is_answerable:
+            return "ANSWER_UNSUPPORTED_BY_RESULTS"
+        if needs_context or needs_clarification:
+            if should_retry:
+                return "SEARCH_NO_RELEVANT_RESULTS"
+            return "USER_QUERY_UNCLEAR"
+        return None
+
+    def _build_recovery_search_plan(
+        self,
+        *,
+        state: dict[str, Any],
+        should_retry: bool,
+        query: str,
+        rewrite_query: str | None,
+        raw_recovery_plan: Any,
+        missing_concepts: list[str],
+        bad_matches: list[str],
+    ) -> dict[str, Any] | None:
+        if not should_retry:
+            return None
+        if not isinstance(raw_recovery_plan, dict):
+            return None
+        if not raw_recovery_plan:
+            return None
+
+        base_plan_raw = state.get("search_plan")
+        base_plan = None
+        if isinstance(base_plan_raw, dict):
+            try:
+                base_plan = SearchPlan.model_validate(base_plan_raw)
+            except Exception:
+                base_plan = None
+
+        recovery_plan = None
+        if isinstance(raw_recovery_plan, dict):
+            try:
+                recovery_plan = SearchPlan.model_validate(raw_recovery_plan)
+            except Exception:
+                recovery_plan = None
+
+        if recovery_plan is None:
+            if base_plan is not None:
+                recovery_plan = base_plan.model_copy(deep=True)
+            else:
+                recovery_plan = SearchPlan()
+
+        if base_plan is not None:
+            if not recovery_plan.country:
+                recovery_plan.country = base_plan.country
+            if not recovery_plan.language:
+                recovery_plan.language = base_plan.language
+            if not recovery_plan.domain_category:
+                recovery_plan.domain_category = base_plan.domain_category
+            if not recovery_plan.expected_answer_type:
+                recovery_plan.expected_answer_type = base_plan.expected_answer_type
+            if not recovery_plan.must_include_concepts:
+                recovery_plan.must_include_concepts = base_plan.must_include_concepts
+            if not recovery_plan.avoid_concepts:
+                recovery_plan.avoid_concepts = base_plan.avoid_concepts
+
+        effective_rewrite_query = rewrite_query or query
+        if effective_rewrite_query and effective_rewrite_query not in recovery_plan.queries:
+            recovery_plan.queries = self._dedupe_strings([effective_rewrite_query] + recovery_plan.queries)
+        if rewrite_query and rewrite_query not in recovery_plan.backup_queries:
+            recovery_plan.backup_queries = self._dedupe_strings([rewrite_query] + recovery_plan.backup_queries)
+
+        if missing_concepts:
+            recovery_plan.must_include_concepts = self._extend_concept_groups(
+                recovery_plan.must_include_concepts,
+                missing_concepts,
+            )
+        if bad_matches:
+            recovery_plan.avoid_concepts = self._extend_concept_groups(
+                recovery_plan.avoid_concepts,
+                bad_matches,
+            )
+
+        if rewrite_query:
+            recovery_plan.primary_query = rewrite_query
+
+        return recovery_plan.model_dump()
+
+    @staticmethod
+    def _extend_concept_groups(
+        groups: list[list[str]],
+        additions: list[str],
+    ) -> list[list[str]]:
+        normalized = [GraphNodes._normalize_string_list(group) for group in groups]
+        normalized = [group for group in normalized if group]
+        existing = {tuple(term.lower() for term in group) for group in normalized}
+        for item in additions:
+            text = item.strip()
+            if not text:
+                continue
+            key = (text.lower(),)
+            if key in existing:
+                continue
+            existing.add(key)
+            normalized.append([text])
+        return normalized
 
     @staticmethod
     def _info_search_result_is_usable(validation: dict[str, Any]) -> bool:
@@ -3150,6 +3397,127 @@ class GraphNodes:
             and validation.get("is_answerable")
             and not validation.get("needs_context")
         )
+
+    @staticmethod
+    def _normalize_query_for_retry_key(value: str | None) -> str:
+        return str(value or "").strip().lower()
+
+    def _rebuild_search_payload(
+        self,
+        *,
+        base_payload: dict[str, Any],
+        query: str,
+        search_plan: dict[str, Any],
+        recovery_plan: Any,
+        retry_source: str,
+    ) -> dict[str, Any]:
+        payload = {**base_payload, "query": query}
+        primary_plan = self._coerce_plan_metadata(source_plan=search_plan)
+        if retry_source == "recoverySearchPlan" and isinstance(recovery_plan, dict):
+            recovery_metadata = self._coerce_plan_metadata(source_plan=recovery_plan)
+        else:
+            recovery_metadata = None
+
+        metadata = recovery_metadata or primary_plan
+        if not metadata:
+            return payload
+
+        if metadata.get("country"):
+            payload["country"] = metadata.get("country")
+        if metadata.get("language"):
+            payload["language"] = metadata.get("language")
+        if metadata.get("domainCategory"):
+            payload["domainCategory"] = metadata.get("domainCategory")
+        elif metadata.get("domain_category"):
+            payload["domainCategory"] = metadata.get("domain_category")
+
+        expected_answer_type = metadata.get("expectedAnswerType")
+        if not expected_answer_type:
+            expected_answer_type = metadata.get("expected_answer_type")
+        if expected_answer_type:
+            payload["expectedAnswerType"] = expected_answer_type
+        must_include_concepts = metadata.get("mustIncludeConcepts")
+        if not must_include_concepts:
+            must_include_concepts = metadata.get("must_include_concepts")
+        if must_include_concepts:
+            payload["mustIncludeConcepts"] = must_include_concepts
+        avoid_concepts = metadata.get("avoidConcepts")
+        if not avoid_concepts:
+            avoid_concepts = metadata.get("avoid_concepts")
+        if avoid_concepts:
+            payload["avoidConcepts"] = avoid_concepts
+        return payload
+
+    def _coerce_plan_metadata(self, *, source_plan: dict[str, Any]) -> dict[str, Any]:
+        metadata: dict[str, Any] = {}
+        if not isinstance(source_plan, dict):
+            return metadata
+        country = source_plan.get("country")
+        if country:
+            metadata["country"] = country
+        language = source_plan.get("language")
+        if language:
+            metadata["language"] = language
+        expected_answer_type = source_plan.get("expectedAnswerType") or source_plan.get("expected_answer_type")
+        if expected_answer_type:
+            metadata["expectedAnswerType"] = expected_answer_type
+        domain_category = source_plan.get("domainCategory") or source_plan.get("domain_category")
+        if domain_category:
+            metadata["domainCategory"] = domain_category
+        must_include_concepts = source_plan.get("mustIncludeConcepts")
+        if not must_include_concepts:
+            must_include_concepts = source_plan.get("must_include_concepts")
+        if must_include_concepts:
+            metadata["mustIncludeConcepts"] = must_include_concepts
+        avoid_concepts = source_plan.get("avoidConcepts")
+        if not avoid_concepts:
+            avoid_concepts = source_plan.get("avoid_concepts")
+        if avoid_concepts:
+            metadata["avoidConcepts"] = avoid_concepts
+        return metadata
+
+    def _build_retry_queries(
+        self,
+        *,
+        current_query: str,
+        search_plan: dict[str, Any],
+        validation: dict[str, Any],
+    ) -> list[tuple[str, str]]:
+        if not bool(validation.get("should_retry")):
+            return []
+
+        candidates: list[tuple[str, str]] = []
+
+        recovery_plan = validation.get("recovery_search_plan")
+        if isinstance(recovery_plan, dict):
+            primary_query = self._coerce_optional_string(recovery_plan.get("primary_query"))
+            if primary_query:
+                candidates.append((primary_query, "recoverySearchPlan"))
+            for backup_query in recovery_plan.get("backup_queries") or []:
+                backup_query_text = self._coerce_optional_string(backup_query)
+                if backup_query_text:
+                    candidates.append((backup_query_text, "recoverySearchPlan"))
+
+        rewrite_query = self._coerce_optional_string(validation.get("rewrite_query"))
+        if rewrite_query:
+            candidates.append((rewrite_query, "rewriteQuery"))
+
+        for query in search_plan.get("backupQueries") or search_plan.get("backup_queries") or []:
+            backup = self._coerce_optional_string(query)
+            if backup:
+                candidates.append((backup, "backupQuery"))
+
+        normalized_candidates = []
+        seen: set[str] = set()
+        for candidate_query, candidate_source in candidates:
+            key = self._normalize_query_for_retry_key(candidate_query)
+            if not key or key == self._normalize_query_for_retry_key(current_query):
+                continue
+            if key in seen:
+                continue
+            normalized_candidates.append((candidate_query, candidate_source))
+            seen.add(key)
+        return normalized_candidates
 
     @staticmethod
     def _next_retry_query(

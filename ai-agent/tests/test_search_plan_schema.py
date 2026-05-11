@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from app.schemas.search_plan import SearchPlan
+from app.schemas.search_plan import SearchPlan, SearchValidation
 
 
 def test_search_plan_schema_parses_extended_fields() -> None:
@@ -78,3 +78,62 @@ def test_search_plan_schema_backward_compatible_with_old_output() -> None:
     assert plan.search_intent is None
     assert plan.domain_category is None
     assert plan.preferred_domains == []
+
+
+def test_search_validation_schema_parses_existing_output() -> None:
+    raw = {
+        "isRelevant": True,
+        "isAnswerable": True,
+        "needsClarification": False,
+        "needsContext": False,
+        "clarificationQuestion": None,
+        "rewriteQuery": None,
+        "reason": "search results are sufficient",
+    }
+    validation = SearchValidation.model_validate(raw)
+
+    assert validation.is_relevant is True
+    assert validation.is_answerable is True
+    assert validation.should_retry is False
+    assert validation.failure_type is None
+    assert validation.recovery_search_plan is None
+    assert validation.missing_concepts == []
+    assert validation.bad_matches == []
+
+
+def test_search_validation_schema_parses_new_fields() -> None:
+    raw = {
+        "decisive": False,
+        "isRelevant": False,
+        "isAnswerable": False,
+        "needsClarification": False,
+        "needsContext": False,
+        "clarificationQuestion": None,
+        "rewriteQuery": "KBO 2026-05-12 Lotte Giants result",
+        "failureType": "WRONG_DOMAIN",
+        "missingConcepts": ["KBO", "롯데 자이언츠"],
+        "badMatches": ["MLB", "IPL"],
+        "shouldRetry": True,
+        "recoverySearchPlan": {
+            "country": "south korea",
+            "language": "ko",
+            "domainCategory": "sports",
+            "expectedAnswerType": "match_result",
+            "mustIncludeConcepts": [["KBO"], ["롯데 자이언츠"]],
+            "avoidConcepts": [["MLB"]],
+        },
+        "finalFallbackReason": "SEARCH_NO_RELEVANT_RESULTS",
+        "reason": "results come from unrelated sports league",
+    }
+
+    validation = SearchValidation.model_validate(raw)
+
+    assert validation.failure_type == "WRONG_DOMAIN"
+    assert validation.should_retry is True
+    assert validation.recovery_search_plan is not None
+    assert validation.recovery_search_plan.country == "south korea"
+    assert validation.recovery_search_plan.language == "ko"
+    assert validation.recovery_search_plan.domain_category == "sports"
+    assert validation.recovery_search_plan.expected_answer_type == "match_result"
+    assert validation.missing_concepts == ["KBO", "롯데 자이언츠"]
+    assert validation.bad_matches == ["MLB", "IPL"]
