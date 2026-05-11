@@ -11,8 +11,10 @@ import '../features/realtime/armi_realtime_event.dart';
 import '../features/realtime/armi_realtime_service.dart';
 import '../features/voice/armi_wake_word_engine.dart';
 import '../features/voice/armi_voice_engine.dart';
+import '../features/voice/audio_capture_service.dart';
 import '../features/voice/native_android_wake_word_engine.dart';
 import '../features/voice/native_android_voice_engine.dart';
+import '../features/voice/speaker_verification_service.dart';
 import '../screens/widgets/armi_conversation_sheet.dart';
 import '../theme/armi_colors.dart';
 import '../widgets/armi_avatar_webview.dart';
@@ -102,6 +104,8 @@ class _PatientTesseractHomeScreenState
   final SpringArmiApiRepository _repository = SpringArmiApiRepository();
   final ArmiVoiceEngine _voiceEngine = NativeAndroidVoiceEngine();
   final ArmiWakeWordEngine _wakeWordEngine = NativeAndroidWakeWordEngine();
+  final SpeakerVerificationService _speakerService = SpeakerVerificationService();
+  final AudioCaptureService _verifyAudioCapture = AudioCaptureService();
   final GlobalKey<ArmiAvatarWebViewState> _avatarKey =
       GlobalKey<ArmiAvatarWebViewState>();
   final TextEditingController _textController = TextEditingController();
@@ -202,6 +206,7 @@ class _PatientTesseractHomeScreenState
       duration: const Duration(seconds: 18),
     )..repeat();
     unawaited(_initializeWakeWord());
+    unawaited(_initializeSpeakerVerification());
     _initializeRealtimeIfPossible();
   }
 
@@ -215,6 +220,8 @@ class _PatientTesseractHomeScreenState
     _textFocusNode.dispose();
     unawaited(_wakeWordEngine.dispose());
     unawaited(_voiceEngine.dispose());
+    _verifyAudioCapture.dispose();
+    _speakerService.dispose();
     super.dispose();
   }
 
@@ -1026,6 +1033,71 @@ class _PatientTesseractHomeScreenState
     }
   }
 
+  // ── 발화자 검증 ────────────────────────────────────────────────────────────
+
+  /// 앱 시작 시 발화자 검증 서비스를 초기화하고 저장된 프로필을 로드합니다.
+  Future<void> _initializeSpeakerVerification() async {
+    try {
+      await _speakerService.initialize();
+      if (_speakerService.state == SpeakerVerificationState.error) {
+        debugPrint('[SpeakerVerify] 초기화 실패: ${_speakerService.errorMessage}');
+        return;
+      }
+
+      final patientId = ArmiTabletSessionStore.patientId?.toString() ??
+          ArmiTabletSessionStore.tabletId;
+      if (patientId == null) {
+        debugPrint('[SpeakerVerify] patientId 없음 → 검증 비활성화');
+        return;
+      }
+
+      final hasProfile = await _speakerService.hasVoiceProfile(patientId);
+      if (hasProfile) {
+        await _speakerService.loadProfile(patientId);
+        debugPrint('[SpeakerVerify] 프로필 로드 완료: patientId=$patientId');
+      } else {
+        debugPrint('[SpeakerVerify] 등록된 프로필 없음 → 검증 비활성화');
+      }
+    } catch (e) {
+      debugPrint('[SpeakerVerify] 초기화 오류 → 검증 비활성화: $e');
+    }
+  }
+
+  /// 웨이크워드 감지 직후 1.5초 오디오를 캡처해 발화자를 검증합니다.
+  ///
+  /// - 등록된 프로필이 없으면 true(허용)
+  /// - 캡처/검증 오류 시 true(허용) — 서비스 중단 방지
+  Future<bool> _verifySpeaker() async {
+    if (!_speakerService.isEnrolled) {
+      debugPrint('[SpeakerVerify] 등록 프로필 없음 → 허용');
+      return true;
+    }
+
+    try {
+      debugPrint('[SpeakerVerify] 발화자 검증 시작 (1.5초 캡처)');
+      final started = await _verifyAudioCapture.startRecording();
+      if (!started) {
+        debugPrint('[SpeakerVerify] 마이크 시작 실패 → 허용');
+        return true;
+      }
+
+      await Future.delayed(const Duration(milliseconds: 1500));
+      final samples = await _verifyAudioCapture.stopRecording();
+
+      if (samples == null || samples.isEmpty) {
+        debugPrint('[SpeakerVerify] 오디오 없음 → 허용');
+        return true;
+      }
+
+      final result = _speakerService.verify(samples);
+      debugPrint('[SpeakerVerify] 검증 결과: $result');
+      return result;
+    } catch (e) {
+      debugPrint('[SpeakerVerify] 검증 오류 → 허용: $e');
+      return true;
+    }
+  }
+
   Future<void> _initializeWakeWord() async {
     try {
       await _wakeWordEngine.initialize();
@@ -1070,6 +1142,15 @@ class _PatientTesseractHomeScreenState
     debugPrint('[ARMI WakeWord] detected commandText=$commandText');
 
     try {
+      // ── 발화자 검증 ──────────────────────────────────────────────────────
+      final verified = await _verifySpeaker();
+      if (!verified) {
+        debugPrint('[ARMI WakeWord] 발화자 검증 실패 → 무시');
+        await _speakSystemOrMissionMessage('죄송합니다. 등록된 환자만 이용할 수 있습니다.');
+        return;
+      }
+      // ────────────────────────────────────────────────────────────────────
+
       if (commandText != null && commandText.isNotEmpty) {
         debugPrint('[ARMI WakeWord] command text consumed; skip command STT');
         await _handleWakeWordWithCommand(commandText);
