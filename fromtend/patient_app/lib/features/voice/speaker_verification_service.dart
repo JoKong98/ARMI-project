@@ -44,6 +44,8 @@ class SpeakerVerificationService {
   static const int sampleRate = 16000;
 
   // ── 내부 상태 ──────────────────────────────────────────────────────────────
+  static bool _bindingsInitialized = false;
+
   sherpa_onnx.SpeakerEmbeddingExtractor? _extractor;
   sherpa_onnx.SpeakerEmbeddingManager? _manager;
 
@@ -78,6 +80,13 @@ class SpeakerVerificationService {
     _errorMessage = null;
 
     try {
+      if (!_bindingsInitialized) {
+        debugPrint('[SpeakerVerification] sherpa initBindings start');
+        sherpa_onnx.initBindings();
+        _bindingsInitialized = true;
+        debugPrint('[SpeakerVerification] sherpa initBindings done');
+      }
+
       final modelPath = await _copyAssetToCache(_modelAssetPath);
       debugPrint('[SpeakerVerification] model path=$modelPath');
 
