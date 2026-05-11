@@ -765,7 +765,7 @@ class BaseOllamaLLMClient:
         client_kwargs: dict[str, Any] = {"timeout": self._timeout}
         if self._transport is not None:
             client_kwargs["transport"] = self._transport
-        client_kwargs["hooks"] = build_httpx_hooks(
+        client_kwargs["event_hooks"] = build_httpx_hooks(
             "llm.ollama",
             request_body=False,
             response_body=False,
