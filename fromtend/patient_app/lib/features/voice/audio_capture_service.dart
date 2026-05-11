@@ -15,6 +15,12 @@ class AudioCaptureService {
   StreamSubscription<Uint8List>? _streamSubscription;
   final List<Float32List> _buffer = [];
 
+  /// PCM 청크를 Float32List로 변환하여 외부로 브로드캐스트하는 스트림.
+  /// [startRecording] 이후에 구독 가능하며 [stopRecording] 호출 시 닫힌다.
+  /// VAD 등 실시간 오디오 분석에 활용된다.
+  StreamController<Float32List>? _chunkController;
+  Stream<Float32List>? get chunkStream => _chunkController?.stream;
+
   /// 현재 녹음 중인지 여부
   bool get isRecording => _isRecording;
 
@@ -28,6 +34,7 @@ class AudioCaptureService {
       }
 
       _buffer.clear();
+      _chunkController = StreamController<Float32List>.broadcast();
 
       final stream = await _recorder.startStream(
         const RecordConfig(
@@ -42,6 +49,7 @@ class AudioCaptureService {
         (Uint8List pcmBytes) {
           final floatSamples = _pcm16ToFloat32(pcmBytes);
           _buffer.add(floatSamples);
+          _chunkController?.add(floatSamples);
         },
         onError: (error) {
           debugPrint('[AudioCapture] 스트림 오류: $error');
@@ -64,6 +72,8 @@ class AudioCaptureService {
     try {
       await _streamSubscription?.cancel();
       _streamSubscription = null;
+      await _chunkController?.close();
+      _chunkController = null;
       await _recorder.stop();
       _isRecording = false;
 
@@ -90,6 +100,8 @@ class AudioCaptureService {
   /// 리소스 해제
   void dispose() {
     _streamSubscription?.cancel();
+    _chunkController?.close();
+    _chunkController = null;
     _recorder.dispose();
   }
 

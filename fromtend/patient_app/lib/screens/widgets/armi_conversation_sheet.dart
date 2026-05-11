@@ -36,6 +36,7 @@ class ArmiConversationSheet extends StatefulWidget {
     required this.onSubmitDirectInput,
     required this.collapseRequestId,
     required this.expandRequestId,
+    this.isNightMode = false,
   });
 
   /// 패널 외부에서 collapse를 요청하는 단조 증가 카운터.
@@ -63,6 +64,7 @@ class ArmiConversationSheet extends StatefulWidget {
   final TextEditingController inputController;
   final FocusNode inputFocusNode;
   final VoidCallback onSubmitDirectInput;
+  final bool isNightMode;
 
   @override
   State<ArmiConversationSheet> createState() => _ArmiConversationSheetState();
@@ -227,12 +229,16 @@ class _ArmiConversationSheetState extends State<ArmiConversationSheet> {
                   filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.05),
+                      color: widget.isNightMode
+                          ? const Color(0xFF111827).withValues(alpha: 0.88)
+                          : Colors.white.withValues(alpha: 0.05),
                       borderRadius: const BorderRadius.vertical(
                         top: Radius.circular(28),
                       ),
                       border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.84),
+                        color: widget.isNightMode
+                            ? const Color(0x334B5563)
+                            : Colors.white.withValues(alpha: 0.84),
                       ),
                       boxShadow: const [
                         BoxShadow(
@@ -274,9 +280,11 @@ class _ArmiConversationSheetState extends State<ArmiConversationSheet> {
                                     width: 54,
                                     height: 5,
                                     decoration: BoxDecoration(
-                                      color: ArmiColors.textMuted.withValues(
-                                        alpha: 0.32,
-                                      ),
+                                      color: widget.isNightMode
+                                          ? const Color(0xFF475569)
+                                          : ArmiColors.textMuted.withValues(
+                                              alpha: 0.32,
+                                            ),
                                       borderRadius: BorderRadius.circular(999),
                                     ),
                                   ),
@@ -285,7 +293,7 @@ class _ArmiConversationSheetState extends State<ArmiConversationSheet> {
                                 Row(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    const Expanded(
+                                    Expanded(
                                       child: Column(
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
@@ -295,16 +303,20 @@ class _ArmiConversationSheetState extends State<ArmiConversationSheet> {
                                             style: TextStyle(
                                               fontSize: 33,
                                               fontWeight: FontWeight.w800,
-                                              color: ArmiColors.textPrimary,
+                                              color: widget.isNightMode
+                                                  ? const Color(0xFFF8FAFC)
+                                                  : ArmiColors.textPrimary,
                                             ),
                                           ),
-                                          SizedBox(height: 4),
+                                          const SizedBox(height: 4),
                                           Text(
                                             '필요할 때만 펼쳐서 대화를 확인하세요.',
                                             style: TextStyle(
                                               fontSize: 22,
                                               fontWeight: FontWeight.w600,
-                                              color: ArmiColors.textSecondary,
+                                              color: widget.isNightMode
+                                                  ? const Color(0xFFCBD5E1)
+                                                  : ArmiColors.textSecondary,
                                             ),
                                           ),
                                         ],

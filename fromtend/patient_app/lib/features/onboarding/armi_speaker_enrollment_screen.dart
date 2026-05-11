@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:math' show min;
+import 'dart:math' show min, sqrt;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -23,16 +23,19 @@ enum _EnrollmentStep {
   /// 모델 초기화 중
   initializing,
 
-  /// 문장 안내 중 — 마이크 버튼 대기
+  /// 문장 표시 + 짧은 준비 대기 (1.2s 후 마이크 활성)
   preRecording,
 
-  /// 문장 녹음 중
+  /// 마이크 활성, 발화 시작 대기 (VAD)
+  listening,
+
+  /// 발화 감지됨 — PCM 수집 중
   recording,
 
   /// 임베딩 추출 / 등록 처리 중
   processing,
 
-  /// 검증 테스트 대기
+  /// 검증 테스트 대기 (수동 마이크 탭)
   verifyReady,
 
   /// 검증 녹음 중
@@ -48,11 +51,13 @@ enum _EnrollmentStep {
   failed,
 }
 
-/// 발화자 음성 등록 화면 (3문장 등록 플로우).
+/// 발화자 음성 등록 화면 (3문장 자동 등록 플로우).
 ///
 /// 흐름:
 /// 1. 모델 초기화 + 기존 프로필 확인
-/// 2. 3개 문장 순서대로 녹음 (각 1초 이상)
+/// 2. 3개 문장 순서대로 자동 녹음
+///    preRecording (1.2s 대기) → listening (VAD 대기) → recording (발화 감지 후)
+///    → 무음 1.5s 지속 시 자동 종료 / fallback 15s
 /// 3. 3개 임베딩 평균 → 등록
 /// 4. 검증 테스트 — 추가 발화 후 본인 확인
 /// 5. 성공 시 서버에 voiceRegistered 전송 → 다음 화면
@@ -73,8 +78,23 @@ class _ArmiSpeakerEnrollmentScreenState
     '아미야, 간호사에게 알려주세요.',
   ];
 
-  /// 문장당 최소 녹음 시간 (초)
-  static const double _minSentenceSec = 1.0;
+  // ── VAD 매개변수 ──────────────────────────────────────────────────────────
+
+  /// 발화 시작 감지 RMS 임계값 (Float32 정규화, 0.0–1.0 범위).
+  /// 보통 대화 음성의 RMS는 0.02–0.1, 배경 소음은 0.001–0.01.
+  static const double _speechRmsThreshold = 0.020;
+
+  /// 무음 감지 RMS 임계값 (발화 종료 후 이 값 이하 지속 시 녹음 종료).
+  static const double _silenceRmsThreshold = 0.012;
+
+  /// 무음이 이 시간(ms) 이상 지속되면 녹음 자동 종료.
+  static const int _silenceDurationMs = 1500;
+
+  /// 발화 감지 대기 fallback 최대 시간 (초).
+  static const int _maxListeningSec = 15;
+
+  /// 최소 유효 오디오 샘플 수 (16 kHz × 1.5초)
+  static const int _minSentenceSamples = 24000;
 
   // ── 서비스 ───────────────────────────────────────────────────────────────
   final GlobalKey<ArmiAvatarWebViewState> _avatarKey =
@@ -91,7 +111,25 @@ class _ArmiSpeakerEnrollmentScreenState
   String? _errorMessage;
   double _recordingDuration = 0.0;
   Timer? _durationTimer;
+
+  /// true = 녹음 실패(오디오 짧음/발화 없음) → 현재 문장 재시도 가능
+  /// false = 초기화/권한 오류 → 처음부터 재시작 필요
+  bool _isRecordingFailure = false;
+
   String? _patientId;
+
+  // ── VAD 상태 ──────────────────────────────────────────────────────────────
+  StreamSubscription<Float32List>? _vadSubscription;
+
+  /// 발화 감지 후 무음이 일정 시간 지속되면 녹음 종료하는 타이머.
+  /// 음성이 다시 들리면 취소·재시작된다.
+  Timer? _silenceTimer;
+
+  /// listening → 녹음 시작 전 짧은 준비 딜레이 타이머.
+  Timer? _prepareTimer;
+
+  /// listening / recording fallback 최대 시간 타이머.
+  Timer? _fallbackTimer;
 
   // ── 애니메이션 ────────────────────────────────────────────────────────────
   late final AnimationController _pulseCtrl;
@@ -124,6 +162,7 @@ class _ArmiSpeakerEnrollmentScreenState
 
   @override
   void dispose() {
+    _cancelVad();
     _durationTimer?.cancel();
     _pulseCtrl.dispose();
     _wave1.dispose();
@@ -168,7 +207,8 @@ class _ArmiSpeakerEnrollmentScreenState
 
     if (hasProfile) {
       final loaded = await _verificationService.loadProfile(_patientId!);
-      debugPrint('[SpeakerEnroll] loadProfile result=$loaded  isEnrolled=${_verificationService.isEnrolled}');
+      debugPrint(
+          '[SpeakerEnroll] loadProfile result=$loaded  isEnrolled=${_verificationService.isEnrolled}');
     }
 
     if (!mounted) return;
@@ -181,19 +221,41 @@ class _ArmiSpeakerEnrollmentScreenState
       return;
     }
 
-    debugPrint('[SpeakerEnroll] 등록 프로필 없음 → 1/3 녹음 단계 시작');
+    debugPrint('[SpeakerEnroll] 등록 프로필 없음 → 1/3 준비 시작');
     _goToPreRecording();
   }
 
-  // ── 문장 녹음 ─────────────────────────────────────────────────────────────
+  // ── VAD 기반 자동 녹음 플로우 ──────────────────────────────────────────────
 
-  Future<void> _startRecording() async {
+  /// 현재 [_currentSample] 문장 준비 상태로 진입.
+  /// 재시도 시 _currentSample을 변경하지 않고 그대로 호출한다.
+  void _goToPreRecording() {
+    if (!mounted) return;
+    _cancelVad();
     setState(() {
-      _step = _EnrollmentStep.recording;
+      _step = _EnrollmentStep.preRecording;
+      _errorMessage = null;
       _recordingDuration = 0.0;
+      _isRecordingFailure = false;
     });
-    await _avatarKey.currentState?.setAvatarState(ArmiAvatarState.listening);
-    _startWaves();
+    _avatarKey.currentState?.setAvatarState(ArmiAvatarState.idle);
+
+    // 1.2초 후 자동으로 마이크 활성
+    _prepareTimer = Timer(const Duration(milliseconds: 1200), () {
+      if (mounted && _step == _EnrollmentStep.preRecording) {
+        unawaited(_startListening());
+      }
+    });
+  }
+
+  /// 마이크를 활성화하고 VAD로 발화 시작을 대기한다.
+  Future<void> _startListening() async {
+    if (!mounted) return;
+    _prepareTimer?.cancel();
+    _prepareTimer = null;
+
+    setState(() => _step = _EnrollmentStep.listening);
+    await _avatarKey.currentState?.setAvatarState(ArmiAvatarState.idle);
 
     final started = await _audioCaptureService.startRecording();
     if (!started) {
@@ -201,34 +263,119 @@ class _ArmiSpeakerEnrollmentScreenState
       return;
     }
 
-    _durationTimer = Timer.periodic(const Duration(milliseconds: 200), (_) {
+    // PCM 스트림 VAD 구독
+    _vadSubscription =
+        _audioCaptureService.chunkStream?.listen(_onVadChunk);
+
+    // Fallback: 최대 _maxListeningSec 초 후 강제 처리
+    _fallbackTimer =
+        Timer(Duration(seconds: _maxListeningSec), _onFallbackTimeout);
+
+    debugPrint('[SpeakerEnroll] listening started (VAD active)');
+  }
+
+  /// 매 PCM 청크마다 RMS를 계산하여 발화 시작/무음 종료를 판단한다.
+  void _onVadChunk(Float32List samples) {
+    if (!mounted) return;
+    final rms = _computeRms(samples);
+
+    switch (_step) {
+      case _EnrollmentStep.listening:
+        if (rms >= _speechRmsThreshold) {
+          // 발화 시작 감지 → recording 상태로 전환
+          debugPrint(
+              '[SpeakerEnroll] VAD speech start rms=${rms.toStringAsFixed(4)}');
+          _beginRecordingFromVad();
+        }
+      case _EnrollmentStep.recording:
+        if (rms >= _speechRmsThreshold) {
+          // 발화 지속 — 무음 타이머 초기화
+          _silenceTimer?.cancel();
+          _silenceTimer = null;
+        } else if (rms < _silenceRmsThreshold) {
+          // 무음 감지 — 카운트다운 (null-aware: 이미 타이머 있으면 skip)
+          _silenceTimer ??= Timer(
+            const Duration(milliseconds: _silenceDurationMs),
+            _onSilenceDetected,
+          );
+        }
+      default:
+        break;
+    }
+  }
+
+  /// VAD가 발화 시작을 감지했을 때 recording 상태로 전환.
+  void _beginRecordingFromVad() {
+    if (!mounted || _step != _EnrollmentStep.listening) return;
+    setState(() {
+      _step = _EnrollmentStep.recording;
+      _recordingDuration = _audioCaptureService.getRecordingDurationSec();
+    });
+    _startWaves();
+    _avatarKey.currentState?.setAvatarState(ArmiAvatarState.listening);
+    _durationTimer =
+        Timer.periodic(const Duration(milliseconds: 200), (_) {
       if (!mounted || _step != _EnrollmentStep.recording) {
         _durationTimer?.cancel();
         return;
       }
-      setState(
-          () => _recordingDuration = _audioCaptureService.getRecordingDurationSec());
+      setState(() =>
+          _recordingDuration =
+              _audioCaptureService.getRecordingDurationSec());
     });
   }
 
-  Future<void> _stopRecording() async {
+  /// 발화 후 무음이 [_silenceDurationMs] 지속됨 → 녹음 자동 종료.
+  void _onSilenceDetected() {
+    _silenceTimer = null;
+    if (!mounted || _step != _EnrollmentStep.recording) return;
+    debugPrint('[SpeakerEnroll] VAD silence detected → stop recording');
+    _vadSubscription?.cancel();
+    _vadSubscription = null;
+    unawaited(_stopRecording());
+  }
+
+  /// listening/recording fallback — 최대 시간 초과 시 처리.
+  void _onFallbackTimeout() {
+    if (!mounted) return;
+    debugPrint('[SpeakerEnroll] fallback timeout step=$_step');
+    _vadSubscription?.cancel();
+    _vadSubscription = null;
+    _silenceTimer?.cancel();
+    _silenceTimer = null;
     _durationTimer?.cancel();
     _stopWaves();
 
-    if (_recordingDuration < _minSentenceSec) {
-      await _audioCaptureService.stopRecording();
-      _goToPreRecording();
-      _showSnackBar(
-          '${_minSentenceSec.toStringAsFixed(0)}초 이상 말씀해 주세요.');
-      return;
+    if (_step == _EnrollmentStep.listening) {
+      // 발화 없음 — 마이크 정지 후 재시도 안내
+      unawaited(_audioCaptureService.stopRecording());
+      _setRecordingFailed('말씀하신 내용이 들리지 않았어요. 다시 시도해 주세요.');
+    } else if (_step == _EnrollmentStep.recording) {
+      unawaited(_stopRecording());
     }
+  }
+
+  // ── 문장 녹음 종료 ─────────────────────────────────────────────────────────
+
+  Future<void> _stopRecording() async {
+    if (_step != _EnrollmentStep.recording) return; // 중복 호출 방지
+    _durationTimer?.cancel();
+    _vadSubscription?.cancel();
+    _vadSubscription = null;
+    _silenceTimer?.cancel();
+    _silenceTimer = null;
+    _fallbackTimer?.cancel();
+    _fallbackTimer = null;
+    _stopWaves();
 
     setState(() => _step = _EnrollmentStep.processing);
     await _avatarKey.currentState?.setAvatarState(ArmiAvatarState.thinking);
 
     final samples = await _audioCaptureService.stopRecording();
-    if (samples == null || samples.isEmpty) {
-      _setError('녹음 데이터가 없습니다. 다시 시도해주세요.');
+
+    // 유효성 검사: 최소 1.5초(24000 samples) 미만이면 실패
+    if (samples == null || samples.length < _minSentenceSamples) {
+      _setRecordingFailed('음성이 너무 짧아요. 화면의 문장을 다시 한 번 읽어 주세요.');
       return;
     }
 
@@ -256,7 +403,8 @@ class _ArmiSpeakerEnrollmentScreenState
     if (!mounted) return;
 
     if (!success) {
-      _setError(_verificationService.errorMessage ?? '등록에 실패했습니다. 다시 시도해 주세요.');
+      _setError(
+          _verificationService.errorMessage ?? '등록에 실패했습니다. 다시 시도해 주세요.');
       return;
     }
 
@@ -265,7 +413,7 @@ class _ArmiSpeakerEnrollmentScreenState
     await _avatarKey.currentState?.setAvatarState(ArmiAvatarState.idle);
   }
 
-  // ── 검증 테스트 ───────────────────────────────────────────────────────────
+  // ── 검증 테스트 (수동 tap 기반, VAD 없음) ──────────────────────────────────
 
   Future<void> _startVerificationRecording() async {
     setState(() {
@@ -281,13 +429,15 @@ class _ArmiSpeakerEnrollmentScreenState
       return;
     }
 
-    _durationTimer = Timer.periodic(const Duration(milliseconds: 200), (_) {
+    _durationTimer =
+        Timer.periodic(const Duration(milliseconds: 200), (_) {
       if (!mounted || _step != _EnrollmentStep.verifyRecording) {
         _durationTimer?.cancel();
         return;
       }
-      setState(
-          () => _recordingDuration = _audioCaptureService.getRecordingDurationSec());
+      setState(() =>
+          _recordingDuration =
+              _audioCaptureService.getRecordingDurationSec());
     });
   }
 
@@ -295,7 +445,7 @@ class _ArmiSpeakerEnrollmentScreenState
     _durationTimer?.cancel();
     _stopWaves();
 
-    if (_recordingDuration < _minSentenceSec) {
+    if (_recordingDuration < 1.0) {
       await _audioCaptureService.stopRecording();
       setState(() => _step = _EnrollmentStep.verifyReady);
       _showSnackBar('조금 더 길게 말씀해 주세요.');
@@ -326,16 +476,6 @@ class _ArmiSpeakerEnrollmentScreenState
   }
 
   // ── 다음 단계 이동 ────────────────────────────────────────────────────────
-
-  void _goToPreRecording() {
-    if (!mounted) return;
-    setState(() {
-      _step = _EnrollmentStep.preRecording;
-      _errorMessage = null;
-      _recordingDuration = 0.0;
-    });
-    _avatarKey.currentState?.setAvatarState(ArmiAvatarState.idle);
-  }
 
   Future<void> _proceedToNext() async {
     setState(() => _step = _EnrollmentStep.processing);
@@ -395,15 +535,18 @@ class _ArmiSpeakerEnrollmentScreenState
 
   // ── 재시작 ────────────────────────────────────────────────────────────────
 
+  /// 처음부터 전체 다시 시작 (currentSample = 0 리셋)
   void _resetAll() {
-    _stopWaves();
+    _cancelVad();
     _durationTimer?.cancel();
+    _stopWaves();
     _collectedSamples.clear();
     setState(() {
       _currentSample = 0;
       _errorMessage = null;
       _recordingDuration = 0.0;
       _verificationPassed = false;
+      _isRecordingFailure = false;
     });
     _goToPreRecording();
   }
@@ -445,8 +588,20 @@ class _ArmiSpeakerEnrollmentScreenState
   void _onMicTap() {
     switch (_step) {
       case _EnrollmentStep.preRecording:
-        unawaited(_startRecording());
+        // 준비 딜레이 취소 후 즉시 마이크 활성
+        _prepareTimer?.cancel();
+        _prepareTimer = null;
+        unawaited(_startListening());
+      case _EnrollmentStep.listening:
+        // VAD 건너뜀 — 즉시 recording 상태로 전환
+        _vadSubscription?.cancel();
+        _vadSubscription = null;
+        _beginRecordingFromVad();
       case _EnrollmentStep.recording:
+        _silenceTimer?.cancel();
+        _silenceTimer = null;
+        _vadSubscription?.cancel();
+        _vadSubscription = null;
         unawaited(_stopRecording());
       case _EnrollmentStep.verifyReady:
         unawaited(_startVerificationRecording());
@@ -461,11 +616,46 @@ class _ArmiSpeakerEnrollmentScreenState
 
   // ── 헬퍼 ─────────────────────────────────────────────────────────────────
 
+  /// 모든 VAD 관련 타이머 / 구독을 취소한다.
+  void _cancelVad() {
+    _prepareTimer?.cancel();
+    _prepareTimer = null;
+    _vadSubscription?.cancel();
+    _vadSubscription = null;
+    _silenceTimer?.cancel();
+    _silenceTimer = null;
+    _fallbackTimer?.cancel();
+    _fallbackTimer = null;
+  }
+
+  /// PCM Float32 청크의 RMS(Root Mean Square)를 계산한다.
+  static double _computeRms(Float32List samples) {
+    if (samples.isEmpty) return 0.0;
+    double sum = 0;
+    for (final s in samples) {
+      sum += s * s;
+    }
+    return sqrt(sum / samples.length);
+  }
+
+  /// 심각한 오류 — 처음부터 재시작 필요
   void _setError(String message) {
     if (!mounted) return;
     setState(() {
       _step = _EnrollmentStep.failed;
       _errorMessage = message;
+      _isRecordingFailure = false;
+    });
+    _avatarKey.currentState?.setAvatarState(ArmiAvatarState.confused);
+  }
+
+  /// 녹음 실패 (오디오 짧음/발화 없음) — 현재 문장 재시도 가능
+  void _setRecordingFailed(String message) {
+    if (!mounted) return;
+    setState(() {
+      _step = _EnrollmentStep.failed;
+      _errorMessage = message;
+      _isRecordingFailure = true;
     });
     _avatarKey.currentState?.setAvatarState(ArmiAvatarState.confused);
   }
@@ -479,10 +669,14 @@ class _ArmiSpeakerEnrollmentScreenState
 
   void _startWaves() {
     _wave1.repeat();
-    Future.delayed(const Duration(milliseconds: 340),
-        () { if (mounted) _wave2.repeat(); });
-    Future.delayed(const Duration(milliseconds: 680),
-        () { if (mounted) _wave3.repeat(); });
+    Future.delayed(
+        const Duration(milliseconds: 340), () {
+      if (mounted) _wave2.repeat();
+    });
+    Future.delayed(
+        const Duration(milliseconds: 680), () {
+      if (mounted) _wave3.repeat();
+    });
   }
 
   void _stopWaves() {
@@ -491,20 +685,38 @@ class _ArmiSpeakerEnrollmentScreenState
     _wave3.stop();
   }
 
-  // ── UI ────────────────────────────────────────────────────────────────────
+  // ── UI 헬퍼 ───────────────────────────────────────────────────────────────
 
   bool get _isRecording =>
       _step == _EnrollmentStep.recording ||
       _step == _EnrollmentStep.verifyRecording;
+
+  /// 등록 문장 카드를 표시해야 하는 상태
+  bool get _showSentenceCard =>
+      _step == _EnrollmentStep.preRecording ||
+      _step == _EnrollmentStep.listening ||
+      _step == _EnrollmentStep.recording ||
+      _step == _EnrollmentStep.processing ||
+      (_step == _EnrollmentStep.failed && _isRecordingFailure);
+
+  /// 헤더 진행 점을 표시해야 하는 상태
+  bool get _showProgressDots =>
+      _step == _EnrollmentStep.preRecording ||
+      _step == _EnrollmentStep.listening ||
+      _step == _EnrollmentStep.recording ||
+      _step == _EnrollmentStep.processing ||
+      (_step == _EnrollmentStep.failed && _isRecordingFailure);
 
   String get _statusTitle {
     switch (_step) {
       case _EnrollmentStep.initializing:
         return '음성 모델을 준비하고 있어요';
       case _EnrollmentStep.preRecording:
-        return '이렇게 말씀해 주세요 (${_currentSample + 1}/3)';
+        return '화면의 문장을 읽어 주세요  (${_currentSample + 1}/3)';
+      case _EnrollmentStep.listening:
+        return '듣고 있어요  (${_currentSample + 1}/3)';
       case _EnrollmentStep.recording:
-        return '말씀해 주세요 (${_currentSample + 1}/3)';
+        return '녹음 중이에요  (${_currentSample + 1}/3)';
       case _EnrollmentStep.processing:
         return '음성을 분석하고 있어요';
       case _EnrollmentStep.verifyReady:
@@ -525,9 +737,11 @@ class _ArmiSpeakerEnrollmentScreenState
       case _EnrollmentStep.initializing:
         return '잠시만 기다려주세요...';
       case _EnrollmentStep.preRecording:
-        return _sentences[_currentSample];
+        return '말씀해 주세요';
+      case _EnrollmentStep.listening:
+        return '말씀하시면 자동으로 시작됩니다';
       case _EnrollmentStep.recording:
-        return '${_recordingDuration.toStringAsFixed(1)}초 녹음 중...';
+        return '녹음 중이에요.';
       case _EnrollmentStep.processing:
         return '잠시만 기다려주세요...';
       case _EnrollmentStep.verifyReady:
@@ -548,12 +762,20 @@ class _ArmiSpeakerEnrollmentScreenState
   IconData get _micIcon {
     if (_step == _EnrollmentStep.success) return Icons.check;
     if (_isRecording) return Icons.stop;
+    if (_step == _EnrollmentStep.listening) return Icons.mic;
+    if (_step == _EnrollmentStep.preRecording) return Icons.play_arrow_rounded;
     return Icons.mic;
   }
 
   Color get _micColor {
     if (_step == _EnrollmentStep.success) return Colors.green;
     if (_isRecording) return Colors.red;
+    if (_step == _EnrollmentStep.listening) {
+      return ArmiColors.primary.withValues(alpha: 0.85);
+    }
+    if (_step == _EnrollmentStep.preRecording) {
+      return ArmiColors.primary.withValues(alpha: 0.70);
+    }
     return ArmiColors.primary;
   }
 
@@ -567,16 +789,22 @@ class _ArmiSpeakerEnrollmentScreenState
             final w = c.maxWidth;
             final h = c.maxHeight;
 
-            final avatarSize = min(w * 0.62, h * 0.88).clamp(220.0, 820.0);
+            final avatarSize =
+                min(w * 0.62, h * 0.88).clamp(220.0, 820.0);
             final avatarCY = h * 0.30;
             final hPad = w * 0.07;
             final headerTop = h * 0.024;
             final headerButtonSize = h * 0.058;
-            final titleSize = min(h * 0.045, w * 0.032).clamp(22.0, 48.0);
-            final bodySize = min(h * 0.028, w * 0.020).clamp(14.0, 30.0);
+            final titleSize =
+                min(h * 0.045, w * 0.032).clamp(22.0, 48.0);
+            final bodySize =
+                min(h * 0.028, w * 0.020).clamp(14.0, 30.0);
             final micAreaSize = h * 0.17;
             final micButtonSize = h * 0.125;
             final statusTop = h * 0.56;
+            // 등록 문장 글씨 크기 — 침대에서도 잘 보이도록 크게
+            final sentenceFontSize =
+                (h * 0.040).clamp(30.0, 46.0);
 
             return Stack(
               clipBehavior: Clip.hardEdge,
@@ -627,10 +855,7 @@ class _ArmiSpeakerEnrollmentScreenState
                           color: ArmiColors.textPrimary,
                         ),
                       ),
-                      // 진행 점 (문장 등록 단계에서만 표시)
-                      if (_step == _EnrollmentStep.preRecording ||
-                          _step == _EnrollmentStep.recording ||
-                          _step == _EnrollmentStep.processing) ...[
+                      if (_showProgressDots) ...[
                         const Spacer(),
                         _ProgressDots(
                           total: 3,
@@ -654,7 +879,7 @@ class _ArmiSpeakerEnrollmentScreenState
                   ),
                 ),
 
-                // ── 상태 텍스트 ────────────────────────────────────────────
+                // ── 상태 텍스트 영역 ──────────────────────────────────────
                 Positioned(
                   left: hPad,
                   right: hPad,
@@ -662,6 +887,7 @@ class _ArmiSpeakerEnrollmentScreenState
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      // 제목
                       Text(
                         _statusTitle,
                         textAlign: TextAlign.center,
@@ -676,36 +902,135 @@ class _ArmiSpeakerEnrollmentScreenState
                         ),
                       ),
                       SizedBox(height: h * 0.010),
-                      // preRecording: 문장을 강조 박스로 표시
-                      if (_step == _EnrollmentStep.preRecording)
+
+                      // ── 등록 문장 카드 ────────────────────────────────────
+                      if (_showSentenceCard)
                         Container(
-                          margin:
-                              EdgeInsets.symmetric(vertical: h * 0.008),
+                          width: double.infinity,
+                          margin: EdgeInsets.symmetric(
+                              vertical: h * 0.008),
                           padding: EdgeInsets.symmetric(
-                            horizontal: w * 0.04,
-                            vertical: h * 0.016,
+                            horizontal: w * 0.05,
+                            vertical: h * 0.022,
                           ),
                           decoration: BoxDecoration(
-                            color: ArmiColors.primaryTint
-                                .withValues(alpha: 0.70),
-                            borderRadius: BorderRadius.circular(16),
+                            color: _isRecording
+                                ? ArmiColors.primary
+                                    .withValues(alpha: 0.12)
+                                : ArmiColors.primaryTint
+                                    .withValues(alpha: 0.72),
+                            borderRadius: BorderRadius.circular(22),
                             border: Border.all(
-                              color: ArmiColors.primary
-                                  .withValues(alpha: 0.30),
+                              color: _isRecording
+                                  ? ArmiColors.primary
+                                      .withValues(alpha: 0.55)
+                                  : ArmiColors.primary
+                                      .withValues(alpha: 0.28),
+                              width: _isRecording ? 2.0 : 1.2,
                             ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: ArmiColors.primary
+                                    .withValues(alpha: 0.10),
+                                blurRadius: 14,
+                                offset: const Offset(0, 4),
+                              ),
+                            ],
                           ),
                           child: Text(
                             _sentences[_currentSample],
                             textAlign: TextAlign.center,
                             style: TextStyle(
-                              fontSize: bodySize * 1.1,
-                              fontWeight: FontWeight.w700,
+                              fontSize: sentenceFontSize,
+                              fontWeight: FontWeight.w800,
                               color: ArmiColors.primaryDeep,
-                              height: 1.5,
+                              height: 1.50,
+                              letterSpacing: -0.4,
                             ),
                           ),
-                        )
-                      else
+                        ),
+
+                      SizedBox(height: h * 0.010),
+
+                      // ── 상태별 보조 표시 ──────────────────────────────────
+                      if (_step == _EnrollmentStep.preRecording) ...[
+                        Text(
+                          '말씀해 주세요',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: bodySize * 0.95,
+                            fontWeight: FontWeight.w600,
+                            color: ArmiColors.primary,
+                          ),
+                        ),
+                      ] else if (_step ==
+                          _EnrollmentStep.listening) ...[
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.hearing_rounded,
+                              color: ArmiColors.primary,
+                              size: bodySize * 1.2,
+                            ),
+                            SizedBox(width: w * 0.014),
+                            Text(
+                              '듣고 있어요.',
+                              style: TextStyle(
+                                fontSize: bodySize,
+                                fontWeight: FontWeight.w600,
+                                color: ArmiColors.primary,
+                              ),
+                            ),
+                          ],
+                        ),
+                        SizedBox(height: h * 0.006),
+                        Text(
+                          '말씀하시면 자동으로 시작됩니다',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: bodySize * 0.80,
+                            color: ArmiColors.textSecondary,
+                          ),
+                        ),
+                      ] else if (_step ==
+                          _EnrollmentStep.recording) ...[
+                        Text(
+                          '녹음 중 · ${_recordingDuration.toStringAsFixed(1)}초',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: bodySize,
+                            fontWeight: FontWeight.w600,
+                            color: ArmiColors.primary,
+                          ),
+                        ),
+                        SizedBox(height: h * 0.008),
+                        // 불확정 프로그레스 (고정 시간 없음)
+                        SizedBox(
+                          width: w * 0.55,
+                          child: LinearProgressIndicator(
+                            value: null,
+                            minHeight: 6,
+                            borderRadius: BorderRadius.circular(3),
+                            color: ArmiColors.primary,
+                            backgroundColor: Colors.grey.shade200,
+                          ),
+                        ),
+                      ] else if (_step == _EnrollmentStep.failed &&
+                          _isRecordingFailure) ...[
+                        // 녹음 실패 — 에러 메시지
+                        Text(
+                          _errorMessage ?? '다시 녹음해 주세요.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: bodySize,
+                            fontWeight: FontWeight.w500,
+                            color: Colors.red.shade700,
+                            height: 1.35,
+                          ),
+                        ),
+                      ] else if (!_showSentenceCard) ...[
+                        // 등록 문장 카드가 없는 상태(검증/성공/초기화 오류)
                         Text(
                           _statusSubtitle,
                           textAlign: TextAlign.center,
@@ -717,20 +1042,6 @@ class _ArmiSpeakerEnrollmentScreenState
                                 : ArmiColors.textSecondary,
                             height: 1.32,
                             letterSpacing: -0.2,
-                          ),
-                        ),
-                      // 녹음 진행 바
-                      if (_isRecording) ...[
-                        SizedBox(height: h * 0.012),
-                        SizedBox(
-                          width: w * 0.5,
-                          child: LinearProgressIndicator(
-                            value: (_recordingDuration / 3.0)
-                                .clamp(0.0, 1.0),
-                            minHeight: 6,
-                            borderRadius: BorderRadius.circular(3),
-                            color: ArmiColors.primary,
-                            backgroundColor: Colors.grey.shade200,
                           ),
                         ),
                       ],
@@ -761,7 +1072,7 @@ class _ArmiSpeakerEnrollmentScreenState
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        // 마이크 버튼
+                        // 마이크 버튼 영역
                         SizedBox(
                           width: micAreaSize,
                           height: micAreaSize,
@@ -817,24 +1128,68 @@ class _ArmiSpeakerEnrollmentScreenState
                         ),
                         SizedBox(height: h * 0.010),
 
-                        // 하단 보조 버튼
-                        if (_step == _EnrollmentStep.failed) ...[
+                        // ── 하단 보조 버튼 ──────────────────────────────────
+
+                        // failed: 녹음 실패 (재시도 가능)
+                        if (_step == _EnrollmentStep.failed &&
+                            _isRecordingFailure) ...[
+                          ElevatedButton.icon(
+                            onPressed: _goToPreRecording,
+                            icon: const Icon(Icons.refresh),
+                            label: const Text('다시 녹음하기'),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: ArmiColors.primary,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 28, vertical: 14),
+                              textStyle: TextStyle(
+                                  fontSize: bodySize,
+                                  fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          TextButton(
+                            onPressed: _resetAll,
+                            child: Text(
+                              '처음부터 다시 시도',
+                              style: TextStyle(
+                                  color: ArmiColors.textSecondary),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () =>
+                                Navigator.of(context).pop(),
+                            child: Text(
+                              '건너뛰기',
+                              style: TextStyle(
+                                  color: ArmiColors.textSecondary,
+                                  fontSize: bodySize * 0.85),
+                            ),
+                          ),
+
+                        // failed: 초기화/권한 오류 (전체 재시작 필요)
+                        ] else if (_step == _EnrollmentStep.failed &&
+                            !_isRecordingFailure) ...[
                           TextButton(
                             onPressed: _resetAll,
                             child: const Text('처음부터 다시 시도'),
                           ),
                           TextButton(
-                            onPressed: () => Navigator.of(context).pop(),
+                            onPressed: () =>
+                                Navigator.of(context).pop(),
                             child: Text(
                               '건너뛰기',
                               style: TextStyle(
                                   color: ArmiColors.textSecondary),
                             ),
                           ),
+
+                        // success + 검증 통과
                         ] else if (_step == _EnrollmentStep.success &&
                             _verificationPassed) ...[
                           TextButton(
-                            onPressed: () => unawaited(_clearAndReset()),
+                            onPressed: () =>
+                                unawaited(_clearAndReset()),
                             child: Text(
                               '등록된 음성 초기화',
                               style: TextStyle(
@@ -843,10 +1198,13 @@ class _ArmiSpeakerEnrollmentScreenState
                               ),
                             ),
                           ),
+
+                        // success + 검증 미통과
                         ] else if (_step == _EnrollmentStep.success &&
                             !_verificationPassed) ...[
                           Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
+                            mainAxisAlignment:
+                                MainAxisAlignment.center,
                             children: [
                               TextButton(
                                 onPressed: () =>
@@ -865,10 +1223,29 @@ class _ArmiSpeakerEnrollmentScreenState
                               ),
                             ],
                           ),
-                        ] else if (_step == _EnrollmentStep.preRecording ||
-                            _step == _EnrollmentStep.verifyReady) ...[
+
+                        // verifyReady: 건너뛰기
+                        ] else if (_step ==
+                            _EnrollmentStep.verifyReady) ...[
                           TextButton(
-                            onPressed: () => Navigator.of(context).pop(),
+                            onPressed: () =>
+                                Navigator.of(context).pop(),
+                            child: Text(
+                              '건너뛰기',
+                              style: TextStyle(
+                                color: ArmiColors.textSecondary,
+                                fontSize: bodySize * 0.85,
+                              ),
+                            ),
+                          ),
+
+                        // preRecording / listening: 건너뛰기만 표시
+                        ] else if (_step ==
+                                _EnrollmentStep.preRecording ||
+                            _step == _EnrollmentStep.listening) ...[
+                          TextButton(
+                            onPressed: () =>
+                                Navigator.of(context).pop(),
                             child: Text(
                               '건너뛰기',
                               style: TextStyle(
@@ -975,7 +1352,8 @@ class _CircleButton extends StatelessWidget {
             ),
           ],
         ),
-        child: Icon(icon, size: size * 0.44, color: ArmiColors.textPrimary),
+        child: Icon(icon,
+            size: size * 0.44, color: ArmiColors.textPrimary),
       ),
     );
   }
