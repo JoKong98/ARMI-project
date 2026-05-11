@@ -6,6 +6,8 @@ from typing import Any, Protocol
 
 import httpx
 
+from app.monitoring.httpx_client_logging import build_httpx_hooks, log_httpx_error
+
 TAVILY_SEARCH_URL = "https://api.tavily.com/search"
 
 
@@ -115,17 +117,38 @@ class TavilyWebSearchClient:
         async with httpx.AsyncClient(
             timeout=self._timeout_seconds,
             transport=self._transport,
+            hooks=build_httpx_hooks(
+                "web_search.tavily",
+                request_body=False,
+                response_body=False,
+            ),
         ) as client:
-            response = await client.post(
-                TAVILY_SEARCH_URL,
-                json=request_body,
-                headers={
-                    "Authorization": f"Bearer {self._api_key}",
-                    "Content-Type": "application/json",
-                },
-            )
-            response.raise_for_status()
-            data = response.json()
+            try:
+                response = await client.post(
+                    TAVILY_SEARCH_URL,
+                    json=request_body,
+                    headers={
+                        "Authorization": f"Bearer {self._api_key}",
+                        "Content-Type": "application/json",
+                    },
+                )
+                response.raise_for_status()
+                data = response.json()
+            except Exception as exc:
+                log_httpx_error(
+                    "web_search.tavily",
+                    exc,
+                    request=client.build_request(
+                        "POST",
+                        TAVILY_SEARCH_URL,
+                        json=request_body,
+                        headers={
+                            "Authorization": "Bearer ***",
+                            "Content-Type": "application/json",
+                        },
+                    ),
+                )
+                raise
 
         results = [
             _clean_result(
