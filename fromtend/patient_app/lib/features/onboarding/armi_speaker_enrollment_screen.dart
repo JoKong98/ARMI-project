@@ -401,6 +401,38 @@ class _ArmiSpeakerEnrollmentScreenState
     _goToPreRecording();
   }
 
+  /// 저장된 음성 프로필을 삭제하고 처음부터 다시 등록합니다.
+  Future<void> _clearAndReset() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('음성 등록 초기화'),
+        content: const Text('등록된 환자 음성을 초기화할까요?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('취소'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            child: const Text('초기화'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    if (_patientId != null) {
+      await _verificationService.clearProfile(_patientId!);
+      debugPrint('[SpeakerEnroll] 음성 프로필 초기화 완료: $_patientId');
+    }
+
+    _showSnackBar('음성 등록이 초기화되었습니다.');
+    _resetAll();
+  }
+
   // ── 마이크 버튼 탭 ────────────────────────────────────────────────────────
 
   void _onMicTap() {
@@ -793,12 +825,25 @@ class _ArmiSpeakerEnrollmentScreenState
                             ),
                           ),
                         ] else if (_step == _EnrollmentStep.success &&
+                            _verificationPassed) ...[
+                          TextButton(
+                            onPressed: () => unawaited(_clearAndReset()),
+                            child: Text(
+                              '등록된 음성 초기화',
+                              style: TextStyle(
+                                color: ArmiColors.textSecondary,
+                                fontSize: bodySize * 0.85,
+                              ),
+                            ),
+                          ),
+                        ] else if (_step == _EnrollmentStep.success &&
                             !_verificationPassed) ...[
                           Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
                               TextButton(
-                                onPressed: _resetAll,
+                                onPressed: () =>
+                                    unawaited(_clearAndReset()),
                                 child: const Text('다시 등록'),
                               ),
                               const SizedBox(width: 16),
