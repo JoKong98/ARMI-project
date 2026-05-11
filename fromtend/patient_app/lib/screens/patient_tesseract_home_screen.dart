@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
@@ -932,6 +933,7 @@ class _PatientTesseractHomeScreenState
       wakeWordPromptTitle: wakeWordPromptTitle ?? '네, 듣고 있어요.',
       wakeWordPromptSubtitle:
           wakeWordPromptSubtitle ?? '필요한 것을 말씀해 주세요.',
+      requireSpeakerVerification: true,
     );
   }
 
@@ -1063,32 +1065,51 @@ class _PatientTesseractHomeScreenState
     }
   }
 
-  /// 웨이크워드 감지 직후 1.5초 오디오를 캡처해 발화자를 검증합니다.
+  /// 웨이크워드 발화 오디오로 발화자를 검증합니다.
+  ///
+  /// 우선순위:
+  ///  1. 웨이크워드 인식 중 onBufferReceived 로 캡처된 PCM 오디오 사용
+  ///  2. 해당 오디오가 없으면(기기 미지원) 허용 처리 — 침묵 캡처 의미 없음
   ///
   /// - 등록된 프로필이 없으면 true(허용)
-  /// - 캡처/검증 오류 시 true(허용) — 서비스 중단 방지
-  Future<bool> _verifySpeaker() async {
+  /// - 검증 오류 시 true(허용) — 서비스 중단 방지
+  ///
+  /// 임계값: 0.40 (짧은 발화 특성 보정)
+  static const double _verifyThreshold = 0.70;
+
+  /// PCM 16-bit 리틀엔디언 → Float32 (-1.0 ~ 1.0) 변환
+  static Float32List _pcm16ToFloat32(Uint8List pcmBytes) {
+    final numSamples = pcmBytes.length ~/ 2;
+    final result = Float32List(numSamples);
+    final byteData = ByteData.sublistView(pcmBytes);
+    for (int i = 0; i < numSamples; i++) {
+      result[i] = byteData.getInt16(i * 2, Endian.little) / 32768.0;
+    }
+    return result;
+  }
+
+  /// [audioBytes] STT 세션에서 캡처된 PCM 16-bit 오디오.
+  /// null 또는 너무 짧으면 기기 미지원으로 판단해 허용 처리한다.
+  Future<bool> _verifySpeaker(Uint8List? audioBytes) async {
     if (!_speakerService.isEnrolled) {
       debugPrint('[SpeakerVerify] 등록 프로필 없음 → 허용');
       return true;
     }
 
     try {
-      debugPrint('[SpeakerVerify] 발화자 검증 시작 (1.5초 캡처)');
-      final started = await _verifyAudioCapture.startRecording();
-      if (!started) {
-        debugPrint('[SpeakerVerify] 마이크 시작 실패 → 허용');
+      if (audioBytes == null || audioBytes.length < 8000) {
+        // 8000 bytes = 0.25초(16kHz 16-bit) 미만 — 검증 불가 → 허용
+        debugPrint('[SpeakerVerify] 오디오 없음(기기 미지원) → 허용');
         return true;
       }
 
-      await Future.delayed(const Duration(milliseconds: 1500));
-      final samples = await _verifyAudioCapture.stopRecording();
+      final samples = _pcm16ToFloat32(audioBytes);
+      debugPrint(
+        '[SpeakerVerify] 검증 오디오 '
+        '(${audioBytes.length} bytes → ${samples.length} samples)',
+      );
 
-      if (samples == null || samples.isEmpty) {
-        debugPrint('[SpeakerVerify] 오디오 없음 → 허용');
-        return true;
-      }
-
+      _speakerService.setThreshold(_verifyThreshold);
       final result = _speakerService.verify(samples);
       debugPrint('[SpeakerVerify] 검증 결과: $result');
       return result;
@@ -1132,6 +1153,22 @@ class _PatientTesseractHomeScreenState
     return null;
   }
 
+  Uint8List? _consumeWakeWordAudioBytes() {
+    final engine = _wakeWordEngine;
+    if (engine is NativeAndroidWakeWordEngine) {
+      return engine.consumeLastDetectedAudioBytes();
+    }
+    return null;
+  }
+
+  Uint8List? _consumeSttAudioBytes() {
+    final engine = _voiceEngine;
+    if (engine is NativeAndroidVoiceEngine) {
+      return engine.consumeLastListenAudioBytes();
+    }
+    return null;
+  }
+
   Future<void> _handleWakeWordDetected() async {
     if (!mounted || _isWakeWordHandling) {
       return;
@@ -1139,22 +1176,24 @@ class _PatientTesseractHomeScreenState
 
     _isWakeWordHandling = true;
     final commandText = _consumeWakeWordCommandText();
-    debugPrint('[ARMI WakeWord] detected commandText=$commandText');
+    final wakeWordBytes = _consumeWakeWordAudioBytes();
+    debugPrint('[ARMI WakeWord] detected commandText=$commandText wakeWordBytes=${wakeWordBytes?.length ?? 0}');
+
+    if (_wakeWordEngine.isListening) await _wakeWordEngine.stopListening();
 
     try {
-      // ── 발화자 검증 ──────────────────────────────────────────────────────
-      final verified = await _verifySpeaker();
-      if (!verified) {
-        debugPrint('[ARMI WakeWord] 발화자 검증 실패 → 무시');
-        await _speakSystemOrMissionMessage('죄송합니다. 등록된 환자만 이용할 수 있습니다.');
-        return;
-      }
-      // ────────────────────────────────────────────────────────────────────
-
       if (commandText != null && commandText.isNotEmpty) {
+        // "아미야 + 명령어" 케이스: 웨이크워드 발화 오디오로 검증
+        final verified = await _verifySpeaker(wakeWordBytes);
+        if (!verified) {
+          debugPrint('[ARMI WakeWord] 발화자 검증 실패 → 무시');
+          await _speakSystemOrMissionMessage('죄송합니다. 등록된 환자만 이용할 수 있습니다.');
+          return;
+        }
         debugPrint('[ARMI WakeWord] command text consumed; skip command STT');
         await _handleWakeWordWithCommand(commandText);
       } else {
+        // "아미야"만 발화한 케이스: STT 후 명령어 오디오로 검증
         debugPrint('[ARMI WakeWord] no command text; start command STT');
         await _handleWakeWordTriggered(
           wakeWordPromptTitle: '네, 듣고 있어요.',
@@ -1166,6 +1205,11 @@ class _PatientTesseractHomeScreenState
       debugPrintStack(stackTrace: stackTrace);
     } finally {
       _isWakeWordHandling = false;
+      // 엔진을 사전에 중지했으므로 서브 함수(shouldResumeWakeWord=false)가
+      // 재시작을 생략한다. 바쁘지 않을 때 여기서 확실히 재시작한다.
+      if (mounted && !_isBusy && !_wakeWordEngine.isListening) {
+        await _startWakeWordListening();
+      }
     }
   }
 
@@ -1205,6 +1249,7 @@ class _PatientTesseractHomeScreenState
     String? wakeWordPromptTitle,
     String? wakeWordPromptSubtitle,
     bool isFollowUp = false,
+    bool requireSpeakerVerification = false,
   }) async {
     if (_isBusy) return;
     if (isFollowUp && _isConversationVoiceLoopActive) return;
@@ -1236,6 +1281,19 @@ class _PatientTesseractHomeScreenState
         localeId: 'ko-KR',
         listenFor: const Duration(seconds: 10),
       );
+
+      // ── 발화자 검증 (웨이크워드로 진입한 경우에만) ──────────────────────
+      if (requireSpeakerVerification) {
+        final sttBytes = _consumeSttAudioBytes();
+        final verified = await _verifySpeaker(sttBytes);
+        if (!verified) {
+          debugPrint('[SpeakerVerify] _startVoiceFlow: 검증 실패 → 거부');
+          await _speakSystemOrMissionMessage('죄송합니다. 등록된 환자만 이용할 수 있습니다.');
+          sttFailed = true;
+          return;
+        }
+      }
+      // ────────────────────────────────────────────────────────────────────
 
       if (recognizedText == null || recognizedText.trim().isEmpty) {
         sttFailed = true;

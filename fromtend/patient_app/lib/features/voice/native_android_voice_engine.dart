@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -11,6 +12,16 @@ import 'armi_voice_engine.dart';
 /// Android 이외 플랫폼에서는 각 메서드가 즉시 반환(no-op)된다.
 class NativeAndroidVoiceEngine implements ArmiVoiceEngine {
   static const MethodChannel _channel = MethodChannel('armi/native_voice');
+
+  Uint8List? _lastListenAudioBytes;
+
+  /// 마지막 listenOnce 세션의 오디오 바이트 (한 번만 읽을 수 있음).
+  /// 기기가 onBufferReceived 를 지원하지 않으면 null.
+  Uint8List? consumeLastListenAudioBytes() {
+    final bytes = _lastListenAudioBytes;
+    _lastListenAudioBytes = null;
+    return bytes;
+  }
 
   @override
   Future<void> initialize() async {
@@ -40,11 +51,21 @@ class NativeAndroidVoiceEngine implements ArmiVoiceEngine {
       return null;
     }
     final normalizedLocale = localeId.replaceAll('_', '-');
-    final result = await _channel.invokeMethod<String>('listenOnce', {
+    final raw = await _channel.invokeMethod<Map<Object?, Object?>>('listenOnce', {
       'localeId': normalizedLocale,
       'listenForMs': listenFor.inMilliseconds,
     });
-    return result;
+    if (raw == null) return null;
+
+    final text = raw['text'] as String?;
+    final dynamic rawBytes = raw['audioBytes'];
+    _lastListenAudioBytes = rawBytes is Uint8List ? rawBytes : null;
+
+    debugPrint(
+      '[NativeAndroidVoiceEngine] listenOnce text=$text '
+      'audioBytes=${_lastListenAudioBytes?.length ?? 0}',
+    );
+    return text;
   }
 
   @override

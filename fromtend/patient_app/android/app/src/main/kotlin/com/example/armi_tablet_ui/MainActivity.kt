@@ -17,6 +17,7 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayOutputStream
 import java.util.Locale
 
 class MainActivity : FlutterActivity() {
@@ -48,6 +49,7 @@ class MainActivity : FlutterActivity() {
     private var latestFinalText: String = ""
     private var lastSpeechUpdateAt: Long = 0L
     private var listenTimeoutHandler: Handler? = null
+    private val sttAudioBuffer = ByteArrayOutputStream()
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -214,6 +216,7 @@ class MainActivity : FlutterActivity() {
         latestPartialText = ""
         latestFinalText = ""
         lastSpeechUpdateAt = 0L
+        sttAudioBuffer.reset()
     }
 
     /**
@@ -302,7 +305,10 @@ class MainActivity : FlutterActivity() {
         if (errorCode != null) {
             pending.error(errorCode, errorMessage, null)
         } else {
-            pending.success(value)
+            val capturedBytes = sttAudioBuffer.toByteArray().takeIf { it.isNotEmpty() }
+            sttAudioBuffer.reset()
+            Log.d(TAG, "[STT] audioBytes=${capturedBytes?.size ?: 0} token=$token")
+            pending.success(mapOf("text" to value, "audioBytes" to capturedBytes))
         }
     }
 
@@ -371,6 +377,7 @@ class MainActivity : FlutterActivity() {
                     Log.d(TAG, "[STT] ignore stale onReadyForSpeech token=$token active=$activeListenToken")
                     return
                 }
+                sttAudioBuffer.reset()
                 Log.d(TAG, "[STT] ready token=$token")
             }
 
@@ -385,7 +392,9 @@ class MainActivity : FlutterActivity() {
 
             override fun onRmsChanged(rmsdB: Float) {}
 
-            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onBufferReceived(buffer: ByteArray?) {
+                buffer?.let { sttAudioBuffer.write(it) }
+            }
 
             override fun onEndOfSpeech() {
                 if (token != activeListenToken) {
@@ -533,6 +542,9 @@ class MainActivity : FlutterActivity() {
                         "text" to result.rawText,
                         "wakeWord" to (result.wakeWord ?: ""),
                         "commandText" to (result.commandText ?: ""),
+                        // PCM 16-bit 오디오 바이트 (없으면 null)
+                        // Flutter 쪽에서 Uint8List 로 수신됨
+                        "audioBytes" to result.audioBytes,
                     )
                     wakeWordEventSink?.success(payload)
                 }

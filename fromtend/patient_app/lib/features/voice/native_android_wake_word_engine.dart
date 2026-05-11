@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -32,6 +33,16 @@ class NativeAndroidWakeWordEngine implements ArmiWakeWordEngine {
     final value = _lastDetectedCommandText?.trim();
     _lastDetectedCommandText = null;
     return (value != null && value.isNotEmpty) ? value : null;
+  }
+
+  /// 웨이크워드 발화 중 캡처된 PCM 16-bit 오디오 바이트 (한 번만 읽을 수 있음).
+  /// Android SpeechRecognizer의 onBufferReceived 가 지원되지 않는 기기에서는 null.
+  Uint8List? _lastDetectedAudioBytes;
+
+  Uint8List? consumeLastDetectedAudioBytes() {
+    final bytes = _lastDetectedAudioBytes;
+    _lastDetectedAudioBytes = null;
+    return bytes;
   }
 
   @override
@@ -95,10 +106,19 @@ class NativeAndroidWakeWordEngine implements ArmiWakeWordEngine {
       final commandText = event['commandText'] as String?;
       _lastDetectedCommandText =
           (commandText != null && commandText.isNotEmpty) ? commandText : null;
-      debugPrint('[ARMI WakeWord] detected commandText=$_lastDetectedCommandText');
+
+      // PCM 오디오 바이트 (Kotlin ByteArray → Dart Uint8List)
+      final dynamic rawBytes = event['audioBytes'];
+      _lastDetectedAudioBytes = rawBytes is Uint8List ? rawBytes : null;
+
+      debugPrint(
+        '[ARMI WakeWord] detected commandText=$_lastDetectedCommandText '
+        'audioBytes=${_lastDetectedAudioBytes?.length ?? 0}',
+      );
     } else {
       // String "wakeWord" — 구버전 호환
       _lastDetectedCommandText = null;
+      _lastDetectedAudioBytes = null;
       debugPrint('[ARMI WakeWord] detected (legacy string event)');
     }
 

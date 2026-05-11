@@ -9,6 +9,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.util.Log
+import java.io.ByteArrayOutputStream
 
 /** wake word 감지 결과 및 함께 발화된 명령어 텍스트 */
 data class WakeWordParseResult(
@@ -16,7 +17,29 @@ data class WakeWordParseResult(
     val rawText: String,
     val wakeWord: String?,
     val commandText: String?,
-)
+    /** onBufferReceived 로 캡처된 PCM 16-bit 16kHz 모노 오디오 (없으면 null) */
+    val audioBytes: ByteArray? = null,
+) {
+    // ByteArray는 구조적 equals/hashCode가 자동 생성되지 않으므로 명시
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is WakeWordParseResult) return false
+        return detected == other.detected &&
+            rawText == other.rawText &&
+            wakeWord == other.wakeWord &&
+            commandText == other.commandText &&
+            (audioBytes contentEquals other.audioBytes)
+    }
+
+    override fun hashCode(): Int {
+        var result = detected.hashCode()
+        result = 31 * result + rawText.hashCode()
+        result = 31 * result + (wakeWord?.hashCode() ?: 0)
+        result = 31 * result + (commandText?.hashCode() ?: 0)
+        result = 31 * result + (audioBytes?.contentHashCode() ?: 0)
+        return result
+    }
+}
 
 /**
  * Android SpeechRecognizer 기반의 키워드 감지 루프.
@@ -47,6 +70,9 @@ class WakeWordDetector(
 
     // 세션 카운터: 오래된 콜백을 무시하기 위한 토큰
     private var sessionId = 0
+
+    // 발화 오디오 버퍼 (onBufferReceived → PCM 16-bit 16kHz 모노)
+    private val audioBuffer = ByteArrayOutputStream()
 
     private var isRunning = false
     private var isPaused = false
@@ -133,13 +159,17 @@ class WakeWordDetector(
 
             override fun onReadyForSpeech(params: Bundle?) {
                 Log.v(TAG, "onReadyForSpeech session=$currentSession")
+                audioBuffer.reset()   // 세션마다 버퍼 초기화
             }
 
             override fun onBeginningOfSpeech() {}
 
             override fun onRmsChanged(rmsdB: Float) {}
 
-            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onBufferReceived(buffer: ByteArray?) {
+                // PCM 오디오를 버퍼에 누적 (기기/구현에 따라 호출 안 될 수 있음)
+                buffer?.let { audioBuffer.write(it) }
+            }
 
             override fun onEndOfSpeech() {
                 Log.v(TAG, "onEndOfSpeech session=$currentSession")
@@ -218,8 +248,12 @@ class WakeWordDetector(
             return
         }
         lastDetectedMs = now
-        Log.d(TAG, "[WakeWord] DETECTED raw='${parseResult.rawText}' commandText='${parseResult.commandText}'")
-        onDetected(parseResult)
+
+        // 버퍼에 쌓인 발화 오디오 (없으면 null — 기기가 onBufferReceived 미지원)
+        val capturedBytes = audioBuffer.toByteArray().takeIf { it.isNotEmpty() }
+        Log.d(TAG, "[WakeWord] DETECTED raw='${parseResult.rawText}' commandText='${parseResult.commandText}' audioBytes=${capturedBytes?.size ?: 0}")
+
+        onDetected(parseResult.copy(audioBytes = capturedBytes))
         // 디바운스 시간 이후 루프 재시작
         mainHandler.postDelayed({ startLoop() }, DEBOUNCE_MS)
     }

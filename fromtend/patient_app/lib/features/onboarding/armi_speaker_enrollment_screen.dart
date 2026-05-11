@@ -159,22 +159,29 @@ class _ArmiSpeakerEnrollmentScreenState
         ArmiTabletSessionStore.tabletId ??
         'patient_default';
 
+    debugPrint('[SpeakerEnroll] patientId=$_patientId');
+
     // 기존 등록 프로필 확인
     final hasProfile =
         await _verificationService.hasVoiceProfile(_patientId!);
+    debugPrint('[SpeakerEnroll] hasVoiceProfile=$hasProfile');
+
     if (hasProfile) {
-      await _verificationService.loadProfile(_patientId!);
+      final loaded = await _verificationService.loadProfile(_patientId!);
+      debugPrint('[SpeakerEnroll] loadProfile result=$loaded  isEnrolled=${_verificationService.isEnrolled}');
     }
 
     if (!mounted) return;
 
     if (_verificationService.isEnrolled) {
+      debugPrint('[SpeakerEnroll] 기존 등록 프로필 발견 → success로 바로 이동');
       _verificationPassed = true;
       setState(() => _step = _EnrollmentStep.success);
       await _avatarKey.currentState?.setAvatarState(ArmiAvatarState.confirm);
       return;
     }
 
+    debugPrint('[SpeakerEnroll] 등록 프로필 없음 → 1/3 녹음 단계 시작');
     _goToPreRecording();
   }
 

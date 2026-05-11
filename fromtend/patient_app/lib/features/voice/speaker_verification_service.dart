@@ -280,16 +280,23 @@ class SpeakerVerificationService {
 
     try {
       final embedding = _computeEmbedding(audioSamples);
-      if (embedding == null) return false;
+      if (embedding == null) {
+        debugPrint('[SpeakerVerification] verify: 임베딩 추출 실패 (오디오 너무 짧거나 무음)');
+        return false;
+      }
+
+      // 임계값별 결과를 로그로 출력해 실제 유사도 범위를 파악한다.
+      final at30 = _manager!.verify(name: _enrolledPatientId!, embedding: embedding, threshold: 0.30);
+      final at40 = _manager!.verify(name: _enrolledPatientId!, embedding: embedding, threshold: 0.40);
+      final at50 = _manager!.verify(name: _enrolledPatientId!, embedding: embedding, threshold: 0.50);
+      final at60 = _manager!.verify(name: _enrolledPatientId!, embedding: embedding, threshold: 0.60);
+      debugPrint('[SpeakerVerification] verify @0.30=$at30 @0.40=$at40 @0.50=$at50 @0.60=$at60 (active=$_threshold)');
 
       final result = _manager!.verify(
         name: _enrolledPatientId!,
         embedding: embedding,
         threshold: _threshold,
       );
-
-      debugPrint(
-          '[SpeakerVerification] verify result=$result threshold=$_threshold');
       return result;
     } catch (e) {
       debugPrint('[SpeakerVerification] 검증 오류: $e');
