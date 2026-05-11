@@ -1,6 +1,6 @@
 import { ApiError, type ApiFailureResponse, type ApiRequestOptions } from './types';
 
-const DEFAULT_API_BASE_URL = 'https://k14a208.p.ssafy.io';
+const DEFAULT_API_BASE_URL = '';
 
 const API_BASE_URL =
   import.meta.env.VITE_ARMI_API_BASE_URL ?? DEFAULT_API_BASE_URL;

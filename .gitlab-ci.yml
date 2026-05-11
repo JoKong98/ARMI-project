@@ -53,6 +53,22 @@ backend-build:
     - chmod +x gradlew
     - ./gradlew clean bootJar -x test --no-daemon
 
+frontend-build:
+  image: node:20-alpine
+  stage: build
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes:
+        - fromtend/medical-dashboard-web/**/*
+    - if: '$CI_COMMIT_BRANCH == "dev"'
+      changes:
+        - fromtend/medical-dashboard-web/**/*
+    - when: never
+  script:
+    - cd fromtend/medical-dashboard-web
+    - npm ci
+    - npm run build
+
 mattermost-mr-notify:
   image: alpine:3.20
   stage: .pre

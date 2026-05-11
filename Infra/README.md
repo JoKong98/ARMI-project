@@ -45,7 +45,8 @@ EC2 dev 서버의 애플리케이션 기준 경로는 다음과 같다.
 
 | 컨테이너 | Compose 서비스 | 역할 |
 |---|---|---|
-| `nginx` | `nginx` | HTTPS 진입점, React 정적 파일 서빙, Backend reverse proxy |
+| `nginx` | `nginx` | HTTPS 진입점, Backend 및 Frontend reverse proxy |
+| `frontend-web` | `frontend-web` | React 정적 파일 서빙 (Nginx 기반 전용 컨테이너) |
 | `armi-backend` | `backend` | Spring Boot API 서버 |
 | `armi-postgres` | `postgres` | PostgreSQL 데이터베이스 |
 | `armi-redis` | `redis` | Redis runtime/cache 저장소 |
@@ -59,16 +60,19 @@ EC2 dev 서버의 애플리케이션 기준 경로는 다음과 같다.
 
         ↓ HTTPS / WSS
 
-[Nginx]
-  ├─ React 정적 파일 서빙
-  ├─ REST API proxy
-  ├─ WebSocket proxy
-  ├─ Swagger/OpenAPI proxy
-  ├─ Actuator proxy
-  ├─ Internal API proxy
-  └─ gRPC bridge proxy
+[Nginx (Gateway)]
+  ├─ React Web Proxy (to frontend-web)
+  ├─ REST API proxy (to backend)
+  ├─ WebSocket proxy (to backend)
+  ├─ Swagger/OpenAPI proxy (to backend)
+  ├─ Actuator proxy (to backend)
+  ├─ Internal API proxy (to backend)
+  └─ gRPC bridge proxy (to backend)
 
         ↓ Docker internal network
+
+[Frontend-web]
+  └─ React 정적 파일 서빙 (Port 80)
 
 [Spring Backend]
   ├─ PostgreSQL
@@ -79,10 +83,10 @@ EC2 dev 서버의 애플리케이션 기준 경로는 다음과 같다.
 
 핵심 원칙은 다음과 같다.
 
-- 외부 HTTP/HTTPS 진입점은 Nginx다.
+- 외부 HTTP/HTTPS 진입점은 Nginx(Gateway)다.
 - Spring Backend는 API, 인증, 상태 관리, WebSocket, DB/Redis 접근을 담당한다.
 - PostgreSQL과 Redis는 외부에 직접 노출하지 않는 구조다.
-- React 웹은 별도 Docker 이미지가 아니라, build 산출물인 `dist`를 Nginx가 정적 서빙한다.
+- React 웹은 전용 Docker 이미지(`frontend-web`)로 빌드되어 실행되며, Gateway Nginx가 이를 프록시한다.
 - Flutter 앱은 EC2에서 서빙하지 않고, 앱이 직접 dev 서버의 HTTPS/WSS 주소로 접근한다.
 
 ---
@@ -153,17 +157,19 @@ Nginx는 다음 역할을 담당한다.
 
 ## 7. React 웹 배포 구조
 
-React 웹은 별도 Docker 이미지로 실행하지 않는다.
+React 웹은 전용 Docker 이미지(`frontend-web`)로 빌드되어 실행된다.
 
 현재 구조는 다음과 같다.
 
 ```text
 fromtend/medical-dashboard-web
-  ↓ npm ci && npm run build
+  ↓ (Docker build)
+  ↓ npm ci && npm run build (in Build Stage)
+  ↓ dist copy to nginx (in Production Stage)
 
-dist 폴더 마운트
+Gateway Nginx Proxy
   ↓
-Nginx 정적 파일 서빙
+frontend-web Container (Port 80)
 ```
 
 ---
@@ -201,15 +207,19 @@ Infra 환경 변수 파일은 다음 2개를 기준으로 관리한다.
 
 ## 11. 배포 구조 요약
 
-현재 배포의 변경 감지 정책은 다음과 같다.
+현재 배포의 변경 감지 정책은 `deploy-dev.sh`에 의해 제어된다. 배포 대상 파일이 하나도 없을 때만 프로세스를 스킵하며, 대상이 하나라도 있으면 관련된 서비스를 갱신한다.
 
 | 변경 경로 | 배포 동작 |
 |---|---|
-| `Backend/` | Backend build + restart + Nginx reload + health check |
-| `fromtend/medical-dashboard-web/` | React build + Nginx reload + health check |
-| `Infra/` | Backend build + restart + Nginx reload + health check |
-| `fromtend/patient_app/` | 실제 배포 작업 없음 |
-| 문서만 변경 | 실제 배포 작업 없음 |
+| `Backend/` | Backend build + up |
+| `fromtend/medical-dashboard-web/` | Frontend Docker build + restart |
+| `Infra/nginx/` | `nginx -t` 검증 후 restart |
+| `Infra/docker-compose.yml`, `scripts/` | 전체 컨테이너 풀 빌드 및 재시작 |
+| `ai-agent/` | EC2 compose 배포 대상 아님 (외부 서버 운영) |
+| `fromtend/patient_app/` | 배포 작업 없음 |
+| `.gitlab-ci.yml`, 문서 변경 | 배포 작업 없음 |
+
+> **주의:** Nginx 설정 변경이나 Frontend 배포 시에도 백엔드 라우팅 침범을 방지하기 위해 배포 직후 `/actuator/health` 라우팅 검증(Smoke check)을 수행한다. 
 
 배포에 대한 상세 절차와 정책은 `Infra/DEPLOY.md`에서 관리한다.
 
