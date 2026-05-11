@@ -1637,9 +1637,9 @@ class _PatientTesseractHomeScreenState
       );
       debugPrint('[UI FLOW] nurse call created');
       await _switchState(
-        avatarState: ArmiAvatarState.confirm,
-        title: '간호사 호출을 보냈어요.',
-        subtitle: '곧 도움을 받을 수 있도록 전달했어요.',
+        avatarState: ArmiAvatarState.alert,
+        title: '긴급 호출이 전달됐어요.',
+        subtitle: '의료진에게 긴급 알림을 보냈어요. 잠시만 기다려 주세요.',
       );
     } catch (error, stackTrace) {
       debugPrint('[UI FLOW] nurse call failed: $error');
