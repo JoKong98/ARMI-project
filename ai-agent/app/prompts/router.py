@@ -112,6 +112,8 @@ exactly and include the current price intent in query.
 Build query like a search engine query, not like a chat reply.
 Keep query short and single-intent. Prefer entity + attribute keywords over
 full sentences.
+If the user asks for multiple facts in one sentence, keep only one primary
+intent in `query` and put the others in `backupQueries`.
 Also return 1 to 3 backupQueries that would be useful if the first query fails.
 Use exactTerms for names that must remain unchanged in retrieval.
 Use aliasTerms for alternate language names, official English names, or
@@ -119,8 +121,14 @@ common alternate spellings of the same entity.
 Remove filler such as "please", "tell me", "explain easily", or repeated
 politeness when it does not change retrieval.
 Do not pack multiple questions into one query. Keep only the core retrieval target.
+If a query would become conversational (for example: 'can you tell me ...',
+'what about ...', 'could you explain ...'), strip only retrieval-relevant
+tokens and output the cleaned retrieval phrase.
+Do not add time words like "today", "currently", "요즘", "최근", "최신" into query
+when they can be represented as searchTopic or searchTimeRange.
 Use searchTopic/searchTimeRange for news or recentness constraints instead of
 stuffing every condition into query when possible.
+Return null query only when the retrieval target is not extractable.
 """
 
 STAFF_MESSAGE_SLOT_PROMPT = """
