@@ -94,7 +94,7 @@ def log_plan_event(
         event["stateBytes"] = _json_size(_compact_state_for_logging(state))
         event["loopCount"] = int(state.get("loop_count", 0) or 0)
         event["loopTrace"] = ",".join(state.get("loop_trace", []))
-    logger.info("agent plan loop event", extra=event)
+    logger.info("agent.loop.plan.%s", phase, extra=event)
 
 
 def log_node_input(node_name: str, state: dict[str, Any], *, elapsed_ms: int | None = None) -> None:
@@ -116,7 +116,7 @@ def log_node_input(node_name: str, state: dict[str, Any], *, elapsed_ms: int | N
     }
     if elapsed_ms is not None:
         event["elapsedMs"] = int(elapsed_ms)
-    logger.info("agent node loop input", extra=event)
+    logger.info("agent.loop.node_input", extra=event)
 
 
 def log_node_exit(node_name: str, state: dict[str, Any], *, elapsed_ms: int | None = None) -> None:
@@ -140,7 +140,7 @@ def log_node_exit(node_name: str, state: dict[str, Any], *, elapsed_ms: int | No
     }
     if elapsed_ms is not None:
         event["elapsedMs"] = int(elapsed_ms)
-    logger.info("agent node loop exit", extra=event)
+    logger.info("agent.loop.node_exit", extra=event)
 
 
 def log_llm_call(
@@ -172,7 +172,7 @@ def log_llm_call(
         "errorType": trace.get("errorType"),
         "errorMessage": trace.get("errorMessage"),
     }
-    logger.info("agent llm call", extra=payload)
+    logger.info("agent.loop.llm_call", extra=payload)
 
 
 def _state_core_fields(state: dict[str, Any]) -> dict[str, Any]:

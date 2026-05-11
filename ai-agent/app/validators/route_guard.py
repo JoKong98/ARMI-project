@@ -423,6 +423,8 @@ def is_staff_message_text(text: str) -> bool:
 
 def is_info_request_text(text: str) -> bool:
     normalized = normalize_text(text)
+    if _has_sports_query_signal(normalized) or _has_finance_query_signal(normalized):
+        return True
     if is_current_time_request(normalized) or is_current_date_request(normalized):
         return True
     if is_finance_quote_request(normalized):
@@ -456,6 +458,47 @@ def is_small_talk_text(text: str) -> bool:
         return False
     return any(keyword in normalized for keyword in SMALL_TALK_KEYWORDS) or is_service_complaint_text(
         normalized
+    )
+
+
+def _has_sports_query_signal(text: str) -> bool:
+    return bool(
+        re.search(
+            r"(?:\bt1\b|\bdk\b|"
+            r"\uacbd\uae30|"          # 경기
+            r"\uc694\uc57d|"          # 요약
+            r"\uc694\uc57d\ud574\uc8fc|"   # 요약해줘
+            r"\uc2a4\ucf54\uc5b4|"    # 스코어
+            r"\uc810\uc218|"          # 점수
+            r"\uc2b9\ubd80|"          # 승부
+            r"\ub9ac\uae30|"          # 리그
+            r"\uc815\uaddc\ub9ac\uadf8|" # 정규리그
+            r"\ud50c\ub808\uc774\uc624\ud504|" # 플레이오프
+            r"\uc6b0\uc218|"
+            r"\ud328\ubc30|"
+            r"\uc131",
+            text,
+        )
+    )
+
+
+def _has_finance_query_signal(text: str) -> bool:
+    return bool(
+        re.search(
+            r"(?:\uc8fc\uc2dd|"   # 주식
+            r"\uc8fc\uac00|"      # 주가
+            r"\uc2dc\uc138|"      # 시세
+            r"\uac00\uaca9|"     # 가격
+            r"\ud604\uc7ac\uac00|" # 현재가
+            r"\uc885\ubaa9|"      # 종목
+            r"\uc7ac\ud14c\ud06c|" # 재테크
+            r"\ud22c\uc790|"      # 투자
+            r"\uac70\ub798\ub7c9|" # 거래량
+            r"\uc0bc\uc131\uc804\uc790|" # 삼성전자
+            r"sk\ud558\uc774\ub2dd\uc2a4|" # sk하이닉스
+            r"\ud604\ub300\ucc28)", # 현대차
+            text,
+        )
     )
 
 
@@ -510,6 +553,8 @@ def extract_staff_target_role(text: str) -> str:
 
 def is_finance_quote_request(text: str) -> bool:
     normalized = normalize_text(text)
+    if _has_finance_query_signal(normalized):
+        return True
     if not any(keyword in normalized for keyword in FINANCE_QUOTE_KEYWORDS):
         return False
     return any(
