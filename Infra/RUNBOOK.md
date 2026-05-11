@@ -32,6 +32,7 @@ docker compose --env-file .env.dev ps
 
 기대 상태는 다음과 같다.
 - `nginx` : `Up`
+- `frontend-web` : `Up`
 - `armi-backend` : `Up`, `healthy`
 - `armi-postgres` : `Up`, `healthy`
 - `armi-redis` : `Up`, `healthy`
@@ -116,11 +117,11 @@ docker compose --env-file .env.dev exec nginx sh -lc 'ls -al /usr/share/nginx/ht
 
 ## 10. FE 환경 변수 확인
 
-React 웹의 API/WS URL 설정을 확인한다.
+React 웹의 API/WS URL 설정을 확인한다. 로컬 개발(`npm run dev`) 시에는 `vite.config.ts`의 `server.proxy` 설정을 통해 `/api`, `/ws` 요청이 dev 서버로 전달될 수 있다.
 
 ```bash
 cd ~/armi-dev/app
-grep -RniE "VITE_API_BASE_URL|VITE_ARMI_API_BASE_URL|VITE_WS_URL|VITE_ARMI_WS_URL|DEFAULT_API_BASE_URL|DEFAULT_WS|wss://|ws://|/ws" \
+grep -RniE "VITE_API_BASE_URL|VITE_ARMI_API_BASE_URL|VITE_WS_URL|VITE_ARMI_WS_URL|DEFAULT_API_BASE_URL|DEFAULT_WS|wss://|ws://|/ws|proxy" \
   fromtend/medical-dashboard-web \
   --exclude-dir=node_modules \
   --exclude-dir=dist \
