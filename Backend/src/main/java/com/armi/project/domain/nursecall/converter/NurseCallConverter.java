@@ -52,6 +52,8 @@ public class NurseCallConverter {
 			context.missionId(),
 			context.patientId(),
 			context.patientName(),
+			context.patientAge(),
+			context.patientSex() != null ? context.patientSex().name() : null,
 			context.bedStationId(),
 			context.roomCode(),
 			context.bedNumber(),

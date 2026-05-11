@@ -3,6 +3,7 @@ package com.armi.project.domain.mission.facade;
 import java.time.OffsetDateTime;
 
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,11 +28,10 @@ import com.armi.project.domain.mission.exception.MissionErrorCode;
 import com.armi.project.domain.mission.service.MissionService;
 import com.armi.project.domain.robotactionlog.entity.RobotTaskStatus;
 import com.armi.project.domain.session.entity.Session;
-import com.armi.project.domain.session.exception.SessionErrorCode;
-import com.armi.project.domain.session.repository.SessionRepository;
+import com.armi.project.domain.session.service.SessionService;
 import com.armi.project.realtime.event.MissionEvent;
 import com.armi.project.realtime.event.TabletEvent;
-import com.armi.project.realtime.publisher.RealtimePublisher;
+import com.armi.project.realtime.event.spring.MissionCanceledSpringEvent;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -46,12 +46,12 @@ public class MissionCancelFacade {
 	private static final String CANCEL_MESSAGE = "미션이 취소되었습니다.";
 
 	private final MissionService missionService;
-	private final SessionRepository sessionRepository;
+	private final SessionService sessionService;
 	private final MissionStateConverter missionStateConverter;
 	private final ObjectProvider<MissionRuntimeStateStore> missionRuntimeStateStoreProvider;
 	private final ObjectProvider<RobotRuntimeStateStore> robotRuntimeStateStoreProvider;
 	private final ObjectProvider<TabletRuntimeStateStore> tabletRuntimeStateStoreProvider;
-	private final ObjectProvider<RealtimePublisher> realtimePublisherProvider;
+	private final ApplicationEventPublisher eventPublisher;
 
 	@Transactional
 	public CancelMissionResponse cancel(
@@ -65,8 +65,7 @@ public class MissionCancelFacade {
 		String previousStatus = mission.getMissionStatus().name();
 		String cancelReason = resolveReason(request);
 
-		Session session = sessionRepository.findById(mission.getSessionId())
-			.orElseThrow(() -> new BusinessException(SessionErrorCode.SESSION_NOT_FOUND));
+		Session session = sessionService.getSession(mission.getSessionId());
 
 		validateAccess(principal, session.getTabletId());
 
@@ -181,10 +180,6 @@ public class MissionCancelFacade {
 	}
 
 	private void publishCanceledEvent(Mission mission, String tabletId, String cancelReason, OffsetDateTime occurredAt) {
-		RealtimePublisher publisher = realtimePublisherProvider.getIfAvailable();
-		if (publisher == null) {
-			return;
-		}
 		MissionEvent missionEvent = new MissionEvent(
 			EVENT_TYPE_MISSION_CANCELED.name(),
 			mission.getMissionId(),
@@ -207,8 +202,12 @@ public class MissionCancelFacade {
 			CANCEL_MESSAGE,
 			occurredAt
 		);
-		publisher.publishToMission(mission.getMissionId(), missionEvent);
-		publisher.publishToTablet(tabletId, tabletEvent);
+		eventPublisher.publishEvent(new MissionCanceledSpringEvent(
+			mission.getMissionId(),
+			tabletId,
+			missionEvent,
+			tabletEvent
+		));
 	}
 
 	private void safeRuntimeUpdate(String operation, Runnable update) {

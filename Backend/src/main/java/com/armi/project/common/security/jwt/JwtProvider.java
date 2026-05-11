@@ -6,6 +6,7 @@ import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
+import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -21,6 +22,17 @@ import java.util.UUID;
 public class JwtProvider {
 
 	private final JwtProperties jwtProperties;
+
+	@PostConstruct
+	public void validateSecret() {
+		int byteLength = jwtProperties.secret().getBytes(StandardCharsets.UTF_8).length;
+		if (byteLength < 32) {
+			throw new IllegalStateException(
+				"JWT secret is too short: " + byteLength + " bytes. HS256 requires at least 32 bytes. " +
+				"Set a sufficiently long JWT_SECRET environment variable."
+			);
+		}
+	}
 
 	public String issueTabletToken(String tabletId, Long patientId, Long bedStationId) {
 		Map<String, Object> claims = new HashMap<>();

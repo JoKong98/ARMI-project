@@ -84,7 +84,9 @@ public class RobotControlActionExecutor implements AgentPlanActionExecutor {
 			metadataLong(payload.metadata(), "bedStationId"),
 			payload.intent(),
 			payload.targetObject(),
-			payload.handoverTargetLocation()
+			payload.handoverTargetLocation(),
+			action.timeoutMs(),
+			maxRetry(action)
 		));
 		return toExecutionResult(action, result);
 	}
@@ -101,7 +103,9 @@ public class RobotControlActionExecutor implements AgentPlanActionExecutor {
 			payload.sessionId(),
 			payload.patientId(),
 			metadataLong(payload.metadata(), "bedStationId"),
-			payload.reason()
+			payload.reason(),
+			action.timeoutMs(),
+			maxRetry(action)
 		));
 		return toExecutionResult(action, result);
 	}
@@ -114,7 +118,8 @@ public class RobotControlActionExecutor implements AgentPlanActionExecutor {
 			.map(AgentPlanActionExecutionResult::resultRefId)
 			.map(this::parseMissionId)
 			.orElseThrow(() -> invalidResponse(
-				"INVOKE_CONTROL_PC action 전에 성공한 SAVE_REQUEST_MISSION 결과가 없습니다. actionId=" + action.actionId()
+				"INVOKE_CONTROL_PC action 전에 성공한 SAVE_REQUEST_MISSION 결과가 없습니다. actionId="
+					+ action.actionId()
 			));
 	}
 
@@ -210,5 +215,9 @@ public class RobotControlActionExecutor implements AgentPlanActionExecutor {
 		} catch (NumberFormatException e) {
 			throw invalidResponse("metadata." + key + "가 Long 형식이 아닙니다.");
 		}
+	}
+
+	private Integer maxRetry(AgentPlanAction action) {
+		return action.retryPolicy() == null ? null : action.retryPolicy().maxRetry();
 	}
 }

@@ -1,0 +1,779 @@
+﻿<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ARMI Tesseract Avatar</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: #fff; font-family: 'Segoe UI', sans-serif; }
+canvas { display: block; position: fixed; top: 0; left: 0; z-index: 0; }
+
+#state-label { display: none; }
+
+#ui { display: none; }
+.btn {
+  padding: 6px 14px; border-radius: 18px;
+  border: 1.5px solid rgba(0,0,0,0.12);
+  font-size: 12px; font-weight: 600; cursor: pointer;
+  color: rgba(0,0,0,0.65); background: rgba(0,0,0,0.05);
+  transition: all 0.18s; white-space: nowrap;
+}
+.btn:hover { background: rgba(0,0,0,0.1); color: #000; }
+.btn.active { background: rgba(0,0,0,0.15); color: #000; border-color: rgba(0,0,0,0.35); }
+</style>
+</head>
+<body>
+<div id="state-label">ARMI IDLE</div>
+<script src="https://unpkg.com/three@0.128.0/build/three.min.js"></script>
+<script>
+// ?? Renderer ??????????????????????????????????????????????????
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xFFFFFF);
+
+const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 100);
+camera.position.set(0, 0, 11);
+camera.lookAt(0, 0, 0);
+
+// ?? Lights ????????????????????????????????????????????????????
+scene.add(new THREE.AmbientLight(0xffffff, 0.28));
+const sun = new THREE.DirectionalLight(0xffffff, 1.55);
+sun.position.set(5, 8, 7);
+scene.add(sun);
+const fill = new THREE.DirectionalLight(0xA8D8FF, 0.34);
+fill.position.set(-4, -2, -4);
+scene.add(fill);
+const rimA = new THREE.PointLight(0x8BD2FF, 0.34, 22);
+rimA.position.set(0, 7, 3);
+scene.add(rimA);
+const rimB = new THREE.PointLight(0xEEF8FF, 0.16, 16);
+rimB.position.set(-4, -4, 5);
+scene.add(rimB);
+
+// ?? State color config ????????????????????????????????????????
+const STATE_COLORS = {
+  idle:      new THREE.Color(0x4E86C7),
+  listening: new THREE.Color(0x2EA7B8),
+  thinking:  new THREE.Color(0x6B63CC),
+  speaking:  new THREE.Color(0x5B72E8),
+  searching: new THREE.Color(0x4E9FDB),
+  moving:    new THREE.Color(0xD38A49),
+  grabbing:  new THREE.Color(0x43A985),
+  alert:     new THREE.Color(0xC45545),
+  confirm:   new THREE.Color(0x39A26B),
+  confused:  new THREE.Color(0xB28A4D),
+};
+const STATE_LABELS = {
+  idle:      'ARMI IDLE',
+  listening: 'ARMI LISTENING',
+  thinking:  'ARMI THINKING',
+  speaking:  'ARMI SPEAKING',
+  searching: 'ARMI SEARCHING',
+  moving:    'ARMI MOVING',
+  grabbing:  'ARMI GRABBING',
+  alert:     'ARMI ALERT',
+  confirm:   'ARMI CONFIRM',
+  confused:  'ARMI CONFUSED',
+};
+
+// ?? Rounded Box Geometry ??????????????????????????????????????
+function makeRoundedBox(w, h, d, r) {
+  const eps = 0.0001, rad = r - eps;
+  const shape = new THREE.Shape();
+  shape.absarc(eps,     eps,     eps, -Math.PI/2, -Math.PI,   true);
+  shape.absarc(eps,     h-rad*2, eps,  Math.PI,    Math.PI/2, true);
+  shape.absarc(w-rad*2, h-rad*2, eps,  Math.PI/2,  0,         true);
+  shape.absarc(w-rad*2, eps,     eps,  0,          -Math.PI/2,true);
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: d-rad*2, bevelEnabled: true,
+    bevelSegments: 3, steps: 1,
+    bevelSize: rad, bevelThickness: rad, curveSegments: 4,
+  });
+  geo.center();
+  return geo;
+}
+const cubeGeo = makeRoundedBox(0.494, 0.494, 0.494, 0.0715);
+
+// ?? Shape definitions ??27 positions each ????????????????????
+function lerp1(a, b, t) { return a + (b - a) * t; }
+function samplePolyline(vertices, count) {
+  const segLengths = [];
+  let total = 0;
+  for (let i = 0; i < vertices.length - 1; i++) {
+    const dx = vertices[i + 1].x - vertices[i].x;
+    const dy = vertices[i + 1].y - vertices[i].y;
+    const dz = (vertices[i + 1].z || 0) - (vertices[i].z || 0);
+    const len = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    segLengths.push(len);
+    total += len;
+  }
+
+  const pts = [];
+  for (let i = 0; i < count; i++) {
+    const targetDist = (i / (count - 1)) * total;
+    let acc = 0;
+    let segIndex = 0;
+    while (segIndex < segLengths.length - 1 && acc + segLengths[segIndex] < targetDist) {
+      acc += segLengths[segIndex];
+      segIndex++;
+    }
+    const segLen = segLengths[segIndex] || 1;
+    const localT = (targetDist - acc) / segLen;
+    const a = vertices[segIndex];
+    const b = vertices[segIndex + 1];
+    pts.push({
+      x: lerp1(a.x, b.x, localT),
+      y: lerp1(a.y, b.y, localT),
+      z: lerp1(a.z || 0, b.z || 0, localT),
+    });
+  }
+  return pts;
+}
+
+// 3횞3횞3 home grid with jitter
+function shapeIdle() {
+  const N = 3, STEP = 0.82, OFF = (N-1)/2 * STEP;
+  const pts = [];
+  for (let ix = 0; ix < N; ix++)
+    for (let iy = 0; iy < N; iy++)
+      for (let iz = 0; iz < N; iz++)
+        pts.push({ x: ix*STEP-OFF, y: iy*STEP-OFF, z: iz*STEP-OFF });
+  return pts;
+}
+
+// Listening: waveform icon sampled from a zig-zag polyline (27 cubes total)
+function shapeSoundWave() {
+  const polyline = [
+    { x: -4.7, y: 0.0 },
+    { x: -3.15, y: 0.0 },
+    { x: -2.2, y: 1.05 },
+    { x: -1.3, y: -1.55 },
+    { x: -0.4, y: 1.15 },
+    { x: 0.35, y: -1.0 },
+    { x: 1.15, y: 2.75 },
+    { x: 2.15, y: -3.15 },
+    { x: 2.95, y: 1.2 },
+    { x: 3.65, y: -0.9 },
+    { x: 4.35, y: 0.0 },
+    { x: 5.7, y: 0.0 },
+  ];
+  return samplePolyline(polyline, 27);
+}
+
+// Speaking: microphone silhouette (27 cubes total)
+function shapeMicrophone() {
+  const pts = [];
+
+  // Microphone head / grille: 3 x 4 = 12
+  for (let ix = 0; ix < 3; ix++) {
+    for (let iy = 0; iy < 4; iy++) {
+      pts.push({ x: (ix - 1) * 0.6, y: 1.3 + iy * 0.55, z: (ix - 1) * 0.08 });
+    }
+  }
+
+  // Stem: 1 x 5 = 5
+  for (let iy = 0; iy < 5; iy++) {
+    pts.push({ x: 0, y: -0.1 - iy * 0.52, z: 0 });
+  }
+
+  // Base: 5
+  for (let ix = 0; ix < 5; ix++) {
+    pts.push({ x: (ix - 2) * 0.55, y: -2.95, z: 0 });
+  }
+
+  // Side supports / yoke arms: 5
+  pts.push({ x: -1.05, y: 1.25, z: 0 });
+  pts.push({ x: 1.05, y: 1.25, z: 0 });
+  pts.push({ x: -1.2, y: 0.65, z: 0 });
+  pts.push({ x: 1.2, y: 0.65, z: 0 });
+  pts.push({ x: 0, y: 1.95, z: 0.12 });
+
+  return pts;
+}
+
+function shapeListeningGate() {
+  const pts = [];
+  const rings = [
+    { r: 2.05, n: 10 },
+    { r: 1.35, n: 9 },
+    { r: 0.7, n: 8 },
+  ];
+  for (const ring of rings) {
+    for (let i = 0; i < ring.n; i++) {
+      const a = (i / ring.n) * Math.PI * 2;
+      pts.push({ x: Math.cos(a) * ring.r, y: Math.sin(a) * ring.r, z: 0 });
+    }
+  }
+  return pts;
+}
+
+function shapeSpeakingEmitter() {
+  const pts = [];
+  const rings = [
+    { r: 2.05, n: 10 },
+    { r: 1.35, n: 9 },
+    { r: 0.7, n: 8 },
+  ];
+  for (const ring of rings) {
+    for (let i = 0; i < ring.n; i++) {
+      const a = (i / ring.n) * Math.PI * 2;
+      pts.push({ x: Math.cos(a) * ring.r, y: Math.sin(a) * ring.r, z: 0 });
+    }
+  }
+  return pts;
+}
+
+// Processing orbit: two clean rings only (27 cubes total)
+function shapeThinkingRing() {
+  const pts = [];
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    pts.push({ x: Math.cos(a) * 2.0, y: Math.sin(a) * 2.0, z: 0 });
+  }
+  for (let i = 0; i < 11; i++) {
+    const a = (i / 11) * Math.PI * 2 + Math.PI / 11;
+    pts.push({ x: Math.cos(a) * 1.0, y: Math.sin(a) * 1.0, z: 0.04 });
+  }
+  return pts;
+}
+
+// Exclamation mark: bar (21) + dot (6) ??dot moved lower
+function shapeExclamation() {
+  const pts = [];
+  // 3 cols 횞 7 rows = 21 (bar, centered vertically)
+  for (let ix = 0; ix < 3; ix++)
+    for (let iy = 0; iy < 7; iy++)
+      pts.push({ x: (ix-1)*0.38, y: 0.5 + iy*0.42, z: (ix-1)*0.12 });
+  // Dot: 6 ??far below bar
+  for (let i = 0; i < 6; i++) {
+    const a = (i/6)*Math.PI*2;
+    pts.push({ x: Math.cos(a)*0.32, y: -2.0 + Math.sin(a)*0.32, z: 0 });
+  }
+  return pts;
+}
+
+// Checkmark: short left stroke (8) + long right stroke (19)
+function shapeCheckmark() {
+  const pts = [];
+  for (let i = 0; i < 8; i++) {
+    const t = i/7;
+    pts.push({ x: lerp1(-2.2,-0.5,t), y: lerp1(0.2,-1.4,t), z: (i%3-1)*0.1 });
+  }
+  for (let i = 0; i < 19; i++) {
+    const t = i/18;
+    pts.push({ x: lerp1(-0.5,2.5,t), y: lerp1(-1.4,2.1,t), z: (i%3-1)*0.1 });
+  }
+  return pts;
+}
+
+// Question mark: upright standard question mark using a sampled polyline + dot (27 cubes total)
+function shapeQuestionMark() {
+  const pts = [];
+  const hook = [
+    { x: -1.2, y: 2.0 },
+    { x: -0.35, y: 2.7 },
+    { x: 0.9, y: 2.55 },
+    { x: 1.35, y: 1.65 },
+    { x: 0.9, y: 0.95 },
+    { x: 0.25, y: 0.45 },
+    { x: 0.0, y: 0.05 },
+    { x: 0.0, y: -0.55 },
+  ];
+  pts.push(...samplePolyline(hook, 21));
+
+  const dotCenterY = -2.45;
+  const dotR = 0.34;
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    pts.push({ x: Math.cos(a) * dotR, y: dotCenterY + Math.sin(a) * dotR, z: 0 });
+  }
+  return pts;
+}
+
+function shapeArrowRight() {
+  const polyline = [
+    { x: -3.0, y: 0.0 },
+    { x: 0.7, y: 0.0 },
+    { x: 0.7, y: -1.0 },
+    { x: 2.6, y: 0.0 },
+    { x: 0.7, y: 1.0 },
+    { x: 0.7, y: 0.0 },
+    { x: -3.0, y: 0.0 },
+  ];
+  return samplePolyline(polyline, 27);
+}
+
+function shapeGrabber() {
+  const pts = [];
+
+  // Top wrist / holder (7)
+  for (let iy = 0; iy < 4; iy++) pts.push({ x: 0, y: 2.2 - iy * 0.45, z: 0 });
+  pts.push({ x: -0.3, y: 0.9, z: 0 });
+  pts.push({ x: 0.3, y: 0.9, z: 0 });
+  pts.push({ x: 0, y: 0.45, z: 0 });
+
+  // Left claw arm (6)
+  for (let i = 0; i < 6; i++) {
+    const t = i / 5;
+    pts.push({ x: lerp1(-0.25, -1.65, t), y: lerp1(0.35, -1.05, t), z: 0 });
+  }
+
+  // Left inner tip (4)
+  for (let i = 0; i < 4; i++) {
+    const t = i / 3;
+    pts.push({ x: lerp1(-1.65, -0.78, t), y: lerp1(-1.05, -1.75, t), z: 0 });
+  }
+
+  // Right claw arm (6)
+  for (let i = 0; i < 6; i++) {
+    const t = i / 5;
+    pts.push({ x: lerp1(0.25, 1.65, t), y: lerp1(0.35, -1.05, t), z: 0 });
+  }
+
+  // Right inner tip (4)
+  for (let i = 0; i < 4; i++) {
+    const t = i / 3;
+    pts.push({ x: lerp1(1.65, 0.78, t), y: lerp1(-1.05, -1.75, t), z: 0 });
+  }
+
+  return pts;
+}
+
+const SHAPE_POS = {
+  idle:      shapeIdle(),
+  listening: shapeListeningGate(),
+  thinking:  shapeThinkingRing(),
+  speaking:  shapeSpeakingEmitter(),
+  searching: shapeThinkingRing(),
+  moving:    shapeArrowRight(),
+  grabbing:  shapeGrabber(),
+  alert:     shapeExclamation(),
+  confirm:   shapeCheckmark(),
+  confused:  shapeQuestionMark(),
+};
+
+const SHAPE_SCALE = {
+  idle: 0.9,
+  listening: 0.82,
+  thinking: 0.72,
+  speaking: 0.82,
+  searching: 0.78,
+  moving: 0.82,
+  grabbing: 0.86,
+  alert: 0.72,
+  confirm: 0.74,
+  confused: 0.72,
+};
+
+// ?? Build 27 cubes ????????????????????????????????????????????
+const cubes = [];
+const masterGroup = new THREE.Group();
+scene.add(masterGroup);
+
+const idlePos = shapeIdle();
+for (let i = 0; i < 27; i++) {
+  const p = idlePos[i];
+  // Random jitter for organic home look
+  const jx = (Math.random()-0.5)*0.22;
+  const jy = (Math.random()-0.5)*0.22;
+  const jz = (Math.random()-0.5)*0.18;
+
+  const mat = new THREE.MeshPhongMaterial({
+    color: new THREE.Color(0x6EA3E2),
+    emissive: new THREE.Color(0x163767),
+    emissiveIntensity: 0.03,
+    specular: new THREE.Color(0xF4FBFF),
+    shininess: 165,
+    transparent: false,
+    opacity: 1.0,
+  });
+
+  const mesh = new THREE.Mesh(cubeGeo, mat);
+  const shellMat = new THREE.MeshPhongMaterial({
+    color: new THREE.Color(0xEAF7FF),
+    emissive: new THREE.Color(0x8FCBFF),
+    emissiveIntensity: 0.015,
+    specular: new THREE.Color(0xFFFFFF),
+    shininess: 260,
+    transparent: true,
+    opacity: 0.18,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const shell = new THREE.Mesh(cubeGeo, shellMat);
+  shell.scale.set(1.12, 1.12, 1.12);
+
+  const g = new THREE.Group();
+  g.add(shell);
+  g.add(mesh);
+  g.position.set(p.x + jx, p.y + jy, p.z + jz);
+  g.rotation.set(
+    (Math.random()-0.5)*0.4,
+    (Math.random()-0.5)*0.4,
+    (Math.random()-0.5)*0.25
+  );
+
+  g.userData = {
+    i,
+    homeX: p.x + jx, homeY: p.y + jy, homeZ: p.z + jz,
+    phase: i * 0.42 + Math.random(),
+    baseRX: g.rotation.x,
+    baseRY: g.rotation.y,
+    baseRZ: g.rotation.z,
+  };
+  g._mat = mat;
+  g._shellMat = shellMat;
+
+  masterGroup.add(g);
+  cubes.push(g);
+}
+
+// ?? State machine ?????????????????????????????????????????????
+let currentState = 'idle';
+let stateTime = 0;
+let transitionTime = 1;
+const tColor = STATE_COLORS.idle.clone();
+let thinkingAngle = 0;
+
+function setState(name) {
+  if (!STATE_COLORS[name]) return;
+  currentState = name;
+  stateTime = 0;
+  transitionTime = 0;
+  thinkingAngle = 0;
+  tColor.copy(STATE_COLORS[name]);
+  document.getElementById('state-label').textContent = STATE_LABELS[name] || ('ARMI ' + name);
+  document.querySelectorAll('.btn').forEach(b =>
+    b.classList.toggle('active', b.dataset.state === name)
+  );
+}
+
+window.setArmiState = function(state) {
+  setState(state);
+};
+window.getArmiStates = function() {
+  return Object.keys(STATE_COLORS);
+};
+
+// ?? Helpers ????????????????????????????????????????????????????
+function lerp(a, b, t) { return a + (b-a)*t; }
+function easeOut3(t) { return 1 - Math.pow(1-Math.min(t,1), 3); }
+function easeInOut(t) { t = Math.min(t,1); return t<0.5 ? 2*t*t : -1+(4-2*t)*t; }
+
+// ?? Render loop ???????????????????????????????????????????????
+const clock = new THREE.Clock();
+
+renderer.setAnimationLoop(() => {
+  const dt = clock.getDelta();
+  stateTime += dt;
+  transitionTime += dt;
+  const t = stateTime;
+
+  // Group rotation: idle rotates slowly; shape states face-on
+  const isShapeState = currentState !== 'idle';
+  if (!isShapeState) {
+    masterGroup.rotation.y += dt * 0.1;
+    masterGroup.rotation.x += (0 - masterGroup.rotation.x) * 0.03;
+    masterGroup.rotation.z += (0 - masterGroup.rotation.z) * 0.05;
+  } else if (currentState === 'thinking' || currentState === 'searching') {
+    // Thinking/searching: ring rotates in Z (face-on spin)
+    thinkingAngle += dt * (currentState === 'searching' ? 1.1 : 0.85);
+    masterGroup.rotation.y += (0 - masterGroup.rotation.y) * 0.05;
+    masterGroup.rotation.x += (0 - masterGroup.rotation.x) * 0.05;
+    masterGroup.rotation.z += (0 - masterGroup.rotation.z) * 0.05;
+  } else {
+    // Face-on for shape states, with semantic z-rotation for some states
+    masterGroup.rotation.y += (0 - masterGroup.rotation.y) * 0.05;
+    masterGroup.rotation.x += (0 - masterGroup.rotation.x) * 0.05;
+    let targetZ = 0;
+    if (currentState === 'confused') targetZ = Math.sin(t * 2.6) * 0.11;
+    if (currentState === 'alert') targetZ = Math.sin(t * 13.0) * 0.03;
+    masterGroup.rotation.z += (targetZ - masterGroup.rotation.z) * 0.12;
+  }
+
+  const target = SHAPE_POS[currentState];
+  const blend = easeInOut(Math.min(t * 0.65, 1));
+
+  cubes.forEach((cg, i) => {
+    const d = cg.userData;
+    const phase = d.phase;
+    const tp = target[i];
+    const shapeScale = SHAPE_SCALE[currentState] || 1;
+    const spx = tp.x * shapeScale;
+    const spy = tp.y * shapeScale;
+    const spz = (tp.z || 0) * shapeScale;
+
+    let tx, ty, tz;
+    let sx = 1, sy = 1, sz = 1;
+
+    if (currentState === 'idle') {
+      // Calm breathing with a subtle living-core pulse.
+      const dist = Math.sqrt(d.homeX**2 + d.homeY**2 + d.homeZ**2);
+      const core = Math.max(0, 1 - dist / 1.5);
+      const b = Math.sin(t * 0.72 + phase) * 0.028;
+      tx = d.homeX + Math.sin(t * 0.4 + phase * 1.2) * 0.01;
+      ty = d.homeY + b + core * Math.sin(t * 1.1 + phase) * 0.015;
+      tz = d.homeZ;
+      const breathe = 1 + b * 0.03 + core * 0.02 * (0.5 + 0.5 * Math.sin(t * 1.4));
+      sx = sy = sz = breathe;
+
+      if (i % 8 === 0) {
+        const cycle = 10.0;
+        const off = (i * 2.2) % cycle;
+        const cp = ((t + off) % cycle) / cycle;
+        const bell = Math.pow(Math.max(0, Math.sin(cp * Math.PI)), 2);
+        const len = Math.sqrt(d.homeX**2 + d.homeY**2 + d.homeZ**2) + 0.01;
+        tx += (d.homeX/len) * bell * 0.4;
+        ty += (d.homeY/len) * bell * 0.4;
+        tz += (d.homeZ/len) * bell * 0.26;
+      }
+
+    } else if (currentState === 'thinking') {
+      // Processing: two rings only, no center cluster.
+      if (i < 16) {
+        const a = (i / 16) * Math.PI * 2 + thinkingAngle;
+        const r = 1.45;
+        tx = Math.cos(a) * r;
+        ty = Math.sin(a) * r;
+        tz = 0;
+        const trail = 0.22 + 0.78 * Math.max(0, Math.sin(thinkingAngle + i * 0.22));
+        sx = sy = sz = 0.9 + trail * 0.1;
+      } else {
+        const j = i - 16;
+        const a = (j / 11) * Math.PI * 2 - thinkingAngle * 1.35;
+        const r = 0.8;
+        tx = Math.cos(a) * r;
+        ty = Math.sin(a) * r;
+        tz = Math.sin(a * 2.0) * 0.04;
+        const pulse = 0.86 + 0.08 * Math.max(0, Math.sin(-thinkingAngle * 1.35 + j * 0.25));
+        sx = sy = sz = pulse;
+      }
+      tx = lerp(d.homeX, tx, blend);
+      ty = lerp(d.homeY, ty, blend);
+      tz = lerp(d.homeZ, tz, blend);
+
+    } else if (currentState === 'listening') {
+      tx = lerp(d.homeX, spx, blend);
+      ty = lerp(d.homeY, spy, blend);
+      tz = lerp(d.homeZ, spz, blend);
+      // Listening: 3 concentric circles pulse from outside to inside.
+      const cycle = (t * 0.95) % 1;
+      const ringIndex = i < 10 ? 0 : (i < 19 ? 1 : 2);
+      const ringStart = [0.00, 0.24, 0.48][ringIndex];
+      let local = (cycle - ringStart) / 0.36;
+      local = Math.max(0, Math.min(1, local));
+      let pulse = 0;
+      if (local > 0) {
+        pulse = local < 0.5 ? (local / 0.5) : (1 - (local - 0.5) / 0.5);
+      }
+      const radial = Math.sqrt(spx * spx + spy * spy) + 0.0001;
+      const dirX = spx / radial;
+      const dirY = spy / radial;
+      const amp = 0.24 * pulse;
+      tx += dirX * amp;
+      ty += dirY * amp;
+      sx = sy = sz = 0.96 + pulse * 0.14;
+
+    } else if (currentState === 'speaking') {
+      tx = lerp(d.homeX, spx, blend);
+      ty = lerp(d.homeY, spy, blend);
+      tz = lerp(d.homeZ, spz, blend);
+      // Speaking: 3 concentric circles pulse from inside to outside.
+      const cycle = (t * 0.95) % 1;
+      const ringIndex = i < 10 ? 0 : (i < 19 ? 1 : 2);
+      const ringStart = [0.48, 0.24, 0.00][ringIndex];
+      let local = (cycle - ringStart) / 0.36;
+      local = Math.max(0, Math.min(1, local));
+      let pulse = 0;
+      if (local > 0) {
+        pulse = local < 0.5 ? (local / 0.5) : (1 - (local - 0.5) / 0.5);
+      }
+      const radial = Math.sqrt(spx * spx + spy * spy) + 0.0001;
+      const dirX = spx / radial;
+      const dirY = spy / radial;
+      const amp = 0.24 * pulse;
+      tx += dirX * amp;
+      ty += dirY * amp;
+      sx = sy = sz = 0.96 + pulse * 0.14;
+
+    } else if (currentState === 'searching') {
+      tx = lerp(d.homeX, spx, blend);
+      ty = lerp(d.homeY, spy, blend);
+      tz = lerp(d.homeZ, spz, blend);
+      const baseAngle = (i/27) * Math.PI * 2 + thinkingAngle;
+      const r = 1.75 + Math.sin(t * 2.0 + i * 0.2) * 0.05;
+      tx = lerp(tx, Math.cos(baseAngle) * r, 0.75);
+      ty = lerp(ty, Math.sin(baseAngle) * r, 0.75);
+      tz = lerp(tz, Math.sin(baseAngle * 2.0) * 0.08, 0.75);
+      const pulse = 0.88 + 0.16 * Math.sin(t * 3.0 + i * 0.25);
+      sx = sy = sz = pulse;
+
+    } else if (currentState === 'moving') {
+      tx = lerp(d.homeX, spx, blend);
+      ty = lerp(d.homeY, spy, blend);
+      tz = lerp(d.homeZ, spz, blend);
+      const travel = ((t * 0.6) + i / 27) % 1;
+      tx += travel * 0.55;
+      ty += Math.sin(t * 4.0 + i * 0.25) * 0.03;
+      sx = 0.98 + 0.12 * Math.max(0, Math.sin(travel * Math.PI));
+      sy = 0.98 + 0.06 * Math.max(0, Math.sin(travel * Math.PI));
+      sz = 0.98 + 0.06 * Math.max(0, Math.sin(travel * Math.PI));
+
+    } else if (currentState === 'grabbing') {
+      tx = lerp(d.homeX, spx, blend);
+      ty = lerp(d.homeY, spy, blend);
+      tz = lerp(d.homeZ, spz, blend);
+
+      // Gripper from above: open wide, descend, close completely, then hold the grasp.
+      const cycle = (t * 0.66) % 1;
+      let openAmt = 0, downAmt = 0, holdAmt = 0;
+      if (cycle < 0.28) {
+        const p = cycle / 0.28;          // open wide
+        openAmt = p;
+        downAmt = p * 0.06;
+      } else if (cycle < 0.58) {
+        const p = (cycle - 0.28) / 0.30; // descend while staying open
+        openAmt = 1;
+        downAmt = 0.06 + p * 0.34;
+      } else if (cycle < 0.84) {
+        const p = (cycle - 0.58) / 0.26; // close completely
+        openAmt = 1 - p;
+        downAmt = 0.40 + p * 0.08;
+        holdAmt = p;
+      } else {
+        openAmt = 0;
+        downAmt = 0.48;
+        holdAmt = 1;
+      }
+      const spread = 0.98 * openAmt - 0.12 * holdAmt;
+
+      // top wrist/body descends straight down
+      if (i < 7) {
+        ty -= downAmt * 0.58;
+      }
+      if (i >= 7 && i < 11) {
+        ty -= downAmt * 0.44;
+      }
+
+      // left claw arm and tip: move toward center to fully close
+      if (i >= 7 && i < 17) {
+        const local = i - 7;
+        const tipWeight = 0.25 + local / 9;
+        tx += -tipWeight * spread;
+        ty -= downAmt * (0.26 + tipWeight * 0.42);
+      }
+
+      // right claw arm and tip: symmetrical close
+      if (i >= 17) {
+        const local = i - 17;
+        const tipWeight = 0.25 + local / 9;
+        tx += tipWeight * spread;
+        ty -= downAmt * (0.26 + tipWeight * 0.42);
+      }
+
+      sx = 1 + 0.02 * holdAmt;
+      sy = 1 + 0.05 * holdAmt;
+      sz = 1 + 0.02 * holdAmt;
+
+    } else if (currentState === 'alert') {
+      tx = lerp(d.homeX, spx, blend);
+      ty = lerp(d.homeY, spy, blend);
+      tz = lerp(d.homeZ, spz, blend);
+      // Alert: rigid alarm-like shaking with strong heartbeat pulses.
+      const beat = Math.pow(Math.max(0, Math.sin(t * 8.2)), 6);
+      const shake = Math.sign(Math.sin(t * 18.0 + phase)) * 0.045;
+      tx += shake * (0.6 + Math.min(1, Math.abs(spy) / 2.8) * 0.4);
+      ty += beat * 0.10;
+      sx = 1 + beat * 0.18;
+      sy = 1 + beat * 0.22;
+      sz = 1 + beat * 0.18;
+
+    } else if (currentState === 'confirm') {
+      tx = lerp(d.homeX, spx, blend);
+      ty = lerp(d.homeY, spy, blend);
+      tz = lerp(d.homeZ, spz, blend);
+      // Gentle settle
+      sx = sy = sz = 1 + Math.sin(t * 1.2 + phase) * 0.02;
+
+    } else if (currentState === 'confused') {
+      tx = lerp(d.homeX, spx, blend);
+      ty = lerp(d.homeY, spy, blend);
+      tz = lerp(d.homeZ, spz, blend);
+      // Confused: hesitant side-to-side sway and slight pause, clearer than jelly wobble.
+      const sway = Math.sin(t * 2.6) * 0.16;
+      const yBias = Math.max(0.15, (spy + 2.0) / 4.5);
+      tx += sway * yBias;
+      ty += Math.abs(Math.sin(t * 2.6 + 0.7)) * 0.025 * yBias;
+      tz += Math.cos(t * 2.6 + phase) * 0.01 * yBias;
+      sx = 1 + 0.02 * Math.abs(Math.sin(t * 2.6));
+      sy = 1 + 0.03 * Math.abs(Math.sin(t * 2.6 + 0.7));
+      sz = 1 + 0.02 * Math.abs(Math.sin(t * 2.6));
+    }
+
+    if (transitionTime < 0.34 && currentState !== 'alert') {
+      const p = transitionTime / 0.34;
+      const centerBias = 1 - easeOut3(p);
+      tx *= (1 - centerBias);
+      ty *= (1 - centerBias);
+      tz *= (1 - centerBias);
+    }
+
+    cg.position.x += (tx - cg.position.x) * 0.09;
+    cg.position.y += (ty - cg.position.y) * 0.09;
+    cg.position.z += (tz - cg.position.z) * 0.09;
+    cg.scale.x += (sx - cg.scale.x) * 0.1;
+    cg.scale.y += (sy - cg.scale.y) * 0.1;
+    cg.scale.z += (sz - cg.scale.z) * 0.1;
+
+    cg._mat.color.lerp(tColor.clone().lerp(new THREE.Color(0xBFD7EE), 0.12), 0.06);
+    cg._mat.emissive.copy(tColor).multiplyScalar(currentState === 'alert' ? 0.07 : 0.04);
+    cg._shellMat.color.lerp(new THREE.Color(0xF2FAFF).lerp(tColor, currentState === 'speaking' ? 0.1 : 0.06), 0.05);
+    cg._shellMat.emissive.copy(tColor).multiplyScalar(currentState === 'alert' ? 0.03 : 0.018);
+    cg._shellMat.opacity += ((currentState === 'alert' ? 0.22 : 0.18) - cg._shellMat.opacity) * 0.08;
+  });
+
+  // Separation: prevent overlap
+  const MIN_D = 0.68, REP = 0.028;
+  for (let a = 0; a < 27; a++) {
+    for (let b = a+1; b < 27; b++) {
+      const ca = cubes[a], cb = cubes[b];
+      const dx = ca.position.x - cb.position.x;
+      const dy = ca.position.y - cb.position.y;
+      const dz = ca.position.z - cb.position.z;
+      const d2 = dx*dx + dy*dy + dz*dz;
+      if (d2 < MIN_D*MIN_D && d2 > 0.0001) {
+        const d = Math.sqrt(d2);
+        const push = (MIN_D-d)*REP;
+        const nx=dx/d, ny=dy/d, nz=dz/d;
+        ca.position.x+=nx*push; ca.position.y+=ny*push; ca.position.z+=nz*push;
+        cb.position.x-=nx*push; cb.position.y-=ny*push; cb.position.z-=nz*push;
+      }
+    }
+  }
+
+  camera.position.x = Math.sin(t*0.07)*0.3;
+  camera.position.y = Math.sin(t*0.05)*0.25;
+  camera.lookAt(0, 0, 0);
+  renderer.render(scene, camera);
+});
+
+// ?? UI ????????????????????????????????????????????????????????
+document.querySelectorAll('.btn').forEach(b =>
+  b.addEventListener('click', () => setState(b.dataset.state))
+);
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+</body>
+</html>
+
+
+

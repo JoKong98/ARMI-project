@@ -57,13 +57,14 @@ ControlSubmitResult emergencyStop(EmergencyStopCommand command);
 
 - `ControlPcClient` interface와 `FakeControlPcClient`가 존재한다.
 - `FakeControlPcClient`는 local/dev/test profile에서 사용된다.
-- proto 파일, generated stub, real gRPC client는 아직 없다.
-- Gradle protobuf/gRPC plugin과 dependency는 아직 없다.
+- proto 파일, generated stub, real gRPC client가 존재한다.
+- Gradle protobuf/gRPC plugin과 dependency가 추가되어 있다.
 - 일반 로봇 작업은 `controlPcClient.submitTask(ControlTaskCommand)`로 호출한다.
 - 현재 `submitTask(ControlTaskCommand)` 경로에서 처리하는 task type은 `PICK_AND_DELIVER`, `RETURN_HOME`이다.
 - 현재 `ControlTaskType`에는 `EMERGENCY_STOP`이 없다.
-- Emergency Stop은 `controlPcClient.emergencyStop(EmergencyStopCommand)`로 별도 호출한다.
-- `StreamTaskEvents`는 목표 계약으로 존재하지만 Spring 수신 루프 구현은 아직 별도 작업이다.
+- Spring 내부에서는 Emergency Stop을 `controlPcClient.emergencyStop(EmergencyStopCommand)`로 분리해 호출한다.
+- real gRPC adapter는 별도 RPC가 아니라 `SubmitTask.task_type=EMERGENCY_STOP`으로 전송한다.
+- `StreamTaskEvents` 수신 루프가 구현되어 있고, 수신 이벤트는 Spring이 Mission runtime/WebSocket/DB 상태로 반영한다.
 
 현재 구현과 목표 gRPC 계약 사이에는 adapter mapping이 필요하다. real gRPC client는 내부 `ControlPcClient` contract 뒤에 구현하고, Agent executor나 facade가 generated stub에 직접 의존하지 않게 유지한다.
 
@@ -79,8 +80,8 @@ Spring 서버가 제어 PC에 **단건 작업 요청**을 보낸다.
 - 홈 복귀
 - 긴급 정지
 
-현재 Spring 내부 구현에서는 긴급 정지를 `SubmitTask.task_type=EMERGENCY_STOP`으로 보내지 않고 별도 `emergencyStop(...)` command로 호출한다.
-최종 gRPC 계약에서 Emergency Stop을 별도 RPC로 둘지, `SubmitTask.task_type=EMERGENCY_STOP`으로 통합할지는 Control PC 팀과 확정해야 한다.
+현재 Spring 내부 구현에서는 긴급 정지를 별도 `emergencyStop(...)` command로 분리한다.
+real gRPC adapter는 Control PC proto에 별도 emergency stop RPC가 없으므로 `SubmitTask.task_type=EMERGENCY_STOP`으로 전송한다.
 
 ### 3.2 StreamTaskEvents
 

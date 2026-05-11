@@ -7,6 +7,8 @@ import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+
+import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -89,15 +91,13 @@ public class StaffPatientInquiryController {
 	public ResponseEntity<ApiResponse<PatientInquiryListResponse>> getPatientInquiryList(
 		@RequestParam(required = false) String status,
 		@RequestParam(required = false) String category,
-		@RequestParam(required = false) Integer page,
-		@RequestParam(required = false) Integer size,
+		@RequestParam(required = false) Long patientId,
 		@AuthenticationPrincipal JwtAuthenticationPrincipal principal
 	) {
 		PatientInquiryListResponse response = staffPatientInquiryFacade.getPatientInquiryList(
 			status,
 			category,
-			page,
-			size,
+			patientId,
 			principal
 		);
 		return ResponseEntity.ok(ApiResponse.success(response));
@@ -147,7 +147,7 @@ public class StaffPatientInquiryController {
 	})
 	public ResponseEntity<ApiResponse<PatientInquiryStatusUpdateResponse>> updatePatientInquiryStatus(
 		@PathVariable Long patientInquiryId,
-		@RequestBody PatientInquiryStatusUpdateRequest request,
+		@Valid @RequestBody PatientInquiryStatusUpdateRequest request,
 		@AuthenticationPrincipal JwtAuthenticationPrincipal principal
 	) {
 		PatientInquiryStatusUpdateResponse response = staffPatientInquiryFacade.updatePatientInquiryStatus(
@@ -195,7 +195,7 @@ public class StaffPatientInquiryController {
 	})
 	public ResponseEntity<ApiResponse<PatientInquiryMemoUpdateResponse>> updatePatientInquiryMemo(
 		@PathVariable Long patientInquiryId,
-		@RequestBody PatientInquiryMemoUpdateRequest request,
+		@Valid @RequestBody PatientInquiryMemoUpdateRequest request,
 		@AuthenticationPrincipal JwtAuthenticationPrincipal principal
 	) {
 		PatientInquiryMemoUpdateResponse response = staffPatientInquiryFacade.updatePatientInquiryMemo(

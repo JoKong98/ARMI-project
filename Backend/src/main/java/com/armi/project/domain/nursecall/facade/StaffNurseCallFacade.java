@@ -4,8 +4,6 @@ import java.time.OffsetDateTime;
 import java.util.List;
 
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Component;
 
 import com.armi.project.common.exception.BusinessException;
@@ -41,9 +39,6 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 public class StaffNurseCallFacade {
 
-	private static final int DEFAULT_PAGE = 0;
-	private static final int DEFAULT_SIZE = 20;
-
 	private final NurseCallService nurseCallService;
 	private final NurseCallConverter nurseCallConverter;
 	private final MissionService missionService;
@@ -55,19 +50,17 @@ public class StaffNurseCallFacade {
 	public NurseCallListResponse getNurseCallList(
 		String status,
 		String priority,
-		Integer page,
-		Integer size,
+		Long patientId,
 		JwtAuthenticationPrincipal principal
 	) {
 		validateStaffAccess(principal);
 
 		NurseCallStatus statusFilter = parseStatus(status);
 		NurseCallPriority priorityFilter = parsePriority(priority);
-		Pageable pageable = PageRequest.of(resolvePage(page), resolveSize(size));
 		List<NurseCallListItemContext> contexts = nurseCallService.getNurseCallList(
 			statusFilter,
 			priorityFilter,
-			pageable
+			patientId
 		);
 
 		long all = nurseCallService.countNurseCalls(null, priorityFilter);
@@ -145,26 +138,6 @@ public class StaffNurseCallFacade {
 		} catch (IllegalArgumentException e) {
 			throw new BusinessException(NurseCallErrorCode.INVALID_PRIORITY);
 		}
-	}
-
-	private int resolvePage(Integer page) {
-		if (page == null) {
-			return DEFAULT_PAGE;
-		}
-		if (page < 0) {
-			throw new BusinessException(NurseCallErrorCode.INVALID_REQUEST);
-		}
-		return page;
-	}
-
-	private int resolveSize(Integer size) {
-		if (size == null) {
-			return DEFAULT_SIZE;
-		}
-		if (size <= 0) {
-			throw new BusinessException(NurseCallErrorCode.INVALID_REQUEST);
-		}
-		return size;
 	}
 
 	private void updateNurseCallRuntimeState(NurseCall nurseCall, Long bedStationId) {

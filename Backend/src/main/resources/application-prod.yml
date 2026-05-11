@@ -36,3 +36,7 @@ app:
     inbound-token: ${AGENT_INBOUND_TOKEN}
     connect-timeout: ${AGENT_CONNECT_TIMEOUT:2s}
     read-timeout: ${AGENT_READ_TIMEOUT:5s}
+  control-pc:
+    address: ${CONTROL_PC_ADDRESS}
+    connect-timeout: ${CONTROL_PC_CONNECT_TIMEOUT:3s}
+    robot-id: ${CONTROL_PC_ROBOT_ID}

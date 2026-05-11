@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Optional;
 
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
 
 import com.armi.project.agent.client.AgentHealthClient;
@@ -38,6 +39,7 @@ import com.armi.project.domain.request.entity.Request;
 import com.armi.project.domain.request.entity.RequestStatus;
 import com.armi.project.domain.request.service.RequestService;
 import com.armi.project.domain.session.entity.Session;
+import com.armi.project.domain.session.exception.SessionErrorCode;
 import com.armi.project.domain.session.service.SessionService;
 import com.armi.project.domain.tablet.converter.TabletRequestConverter;
 import com.armi.project.domain.tablet.dto.request.PatientRequestCreateRequest;
@@ -83,7 +85,7 @@ public class TabletRequestFacade {
 
 		patientService.validateAdmittedStatus(ctx.patientId());
 
-		Session session = sessionService.getOrCreateSession(ctx.patientId(), tabletId, ctx.bedStationId());
+		Session session = resolveSession(ctx.patientId(), tabletId, ctx.bedStationId());
 
 		if (requestService.hasActiveConversationRequest(session.getSessionId())) {
 			throw new BusinessException(RequestErrorCode.ACTIVE_CONVERSATION_CONFLICT);
@@ -183,7 +185,7 @@ public class TabletRequestFacade {
 				new AgentPlanActionExecutionContext(newRequest, request.inputType())
 			);
 			completeRequestAfterAgentPlan(newRequest, data);
-			publishMissionCreatedIfPresent(tabletId, session, newRequest, data, actionResults);
+			handleActionResults(tabletId, session, newRequest, data, actionResults);
 		} catch (AgentClientException e) {
 			requestService.failRequest(newRequest);
 			publishRealtimeSafely(() -> realtimePublisher.publishTabletError(
@@ -202,9 +204,6 @@ public class TabletRequestFacade {
 	}
 
 	private void completeRequestAfterAgentPlan(Request request, AgentPlanResponse.AgentPlanData data) {
-		if (data.actionPlan() != null && !data.actionPlan().isEmpty()) {
-			return;
-		}
 		if (data.agentState() == AgentState.FALLBACK) {
 			requestService.changeStatus(request, RequestStatus.FALLBACK);
 			return;
@@ -234,7 +233,9 @@ public class TabletRequestFacade {
 			session == null ? null : session.getSessionId(),
 			context.patientId(),
 			context.bedStationId(),
-			"태블릿 긴급정지 API 요청"
+			"태블릿 긴급정지 API 요청",
+			null,
+			null
 		));
 		if (!result.success()) {
 			throwEmergencyStopException(result);
@@ -268,7 +269,7 @@ public class TabletRequestFacade {
 		}
 	}
 
-	private void publishMissionCreatedIfPresent(
+	private void handleActionResults(
 		String tabletId,
 		Session session,
 		Request request,
@@ -278,24 +279,37 @@ public class TabletRequestFacade {
 		if (actionResults == null) {
 			return;
 		}
-		actionResults.stream()
-				.filter(result -> result.success() && ActionType.SAVE_REQUEST_MISSION == result.actionType())
-				.map(result -> parseLong(result.resultRefId()))
-				.flatMap(Optional::stream)
-				.findFirst()
-				.ifPresent(missionId -> {
-					updateMissionRuntimeState(tabletId, session, request, missionId, data.intent(), MissionStatus.READY);
-					updateTabletRuntimeState(tabletId, session, missionId, null, true, true, false);
-					publishRealtimeSafely(() -> realtimePublisher.publishTabletMissionCreated(
-						tabletId,
-						missionId,
-						request.getRequestId(),
-						session.getSessionId(),
-						data.taskType().name(),
-						data.intent().name(),
-						MissionStatus.READY
-					));
-				});
+
+		Long missionId = actionResults.stream()
+			.filter(result -> result.success() && ActionType.SAVE_REQUEST_MISSION == result.actionType())
+			.map(result -> parseLong(result.resultRefId()))
+			.flatMap(Optional::stream)
+			.findFirst()
+			.orElse(null);
+
+		Long nurseCallId = actionResults.stream()
+			.filter(result -> result.success() && ActionType.TRIGGER_NURSE_CALL == result.actionType())
+			.map(result -> parseLong(result.resultRefId()))
+			.flatMap(Optional::stream)
+			.findFirst()
+			.orElse(null);
+
+		if (missionId != null) {
+			updateMissionRuntimeState(tabletId, session, request, missionId, data.intent(), MissionStatus.READY);
+			publishRealtimeSafely(() -> realtimePublisher.publishTabletMissionCreated(
+				tabletId,
+				missionId,
+				request.getRequestId(),
+				session.getSessionId(),
+				data.taskType().name(),
+				data.intent().name(),
+				MissionStatus.READY
+			));
+		}
+
+		if (missionId != null || nurseCallId != null) {
+			updateTabletRuntimeState(tabletId, session, missionId, nurseCallId, true, missionId != null, nurseCallId != null);
+		}
 	}
 
 	private Optional<Long> parseLong(String value) {
@@ -413,6 +427,15 @@ public class TabletRequestFacade {
 				OffsetDateTime.now()
 			)
 		);
+	}
+
+	private Session resolveSession(Long patientId, String tabletId, Long bedStationId) {
+		try {
+			return sessionService.getOrCreateSession(patientId, tabletId, bedStationId);
+		} catch (DataIntegrityViolationException e) {
+			return sessionService.findActiveSession(tabletId)
+				.orElseThrow(() -> new BusinessException(SessionErrorCode.SESSION_NOT_FOUND));
+		}
 	}
 
 	private void validateTabletAccess(String tabletId, JwtAuthenticationPrincipal principal) {

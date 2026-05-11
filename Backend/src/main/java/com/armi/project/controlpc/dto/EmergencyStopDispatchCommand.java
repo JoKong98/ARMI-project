@@ -7,6 +7,8 @@ public record EmergencyStopDispatchCommand(
 	Long sessionId,
 	Long patientId,
 	Long bedStationId,
-	String reason
+	String reason,
+	Integer timeoutMs,
+	Integer maxRetry
 ) {
 }
