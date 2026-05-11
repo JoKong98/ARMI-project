@@ -9,7 +9,7 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public enum RequestErrorCode implements ErrorCode {
 
-	INVALID_STATUS_TRANSITION(HttpStatus.BAD_REQUEST, "REQUEST_400_STATE", "허용되지 않은 요청 상태 전이입니다."),
+	INVALID_STATUS_TRANSITION(HttpStatus.CONFLICT, "REQUEST_409_STATE", "허용되지 않은 요청 상태 전이입니다."),
 	ACTIVE_CONVERSATION_CONFLICT(
 		HttpStatus.CONFLICT,
 		"ACTIVE_CONVERSATION_CONFLICT",
