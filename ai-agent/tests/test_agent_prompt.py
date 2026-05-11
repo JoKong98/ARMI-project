@@ -32,26 +32,40 @@ def run_samples(samples: list[str]) -> None:
         print("[TASK]", data.task_type)
         print("[RESP]", data.response_text)
         print("[ACTION_PLAN]", [item.model_dump() for item in data.action_plan])
+        print(
+            "[META] "
+            f"request_id={data.request_id} "
+            f"session_id={data.session_id} "
+            f"intent_confidence={data.intent_confidence} "
+            f"urgency={data.urgency}"
+        )
 
         loop_meta = getattr(data, "loop_meta", None)
-        search_debug = []
+        search_plan = getattr(loop_meta, "search_plan", None) if loop_meta is not None else None
+        search_attempt_count = len(getattr(loop_meta, "search_debug", []) or []) if loop_meta is not None else 0
         if loop_meta is not None:
-            search_debug = getattr(loop_meta, "search_debug", None) or []
+            search_debug = getattr(loop_meta, "search_debug", []) or []
             if not isinstance(search_debug, list):
                 search_debug = []
-
-        search_attempt_count = (
-            getattr(loop_meta, "search_attempt_count", len(search_debug))
-            if loop_meta is not None
-            else len(search_debug)
-        )
+            search_attempt_count = getattr(
+                loop_meta, "search_attempt_count", len(search_debug)
+            )
+        else:
+            search_debug = []
         print(f"[SEARCH_ATTEMPT] {search_attempt_count}")
 
-        search_plan = None
         if loop_meta is not None:
-            search_plan = getattr(loop_meta, "search_plan", None)
-            if search_plan is None:
-                search_plan = getattr(data, "search_plan", None)
+            loop_meta_raw = loop_meta.model_dump()
+            print(
+                "[LOOP_META_SUMMARY] "
+                f"loop_count={loop_meta_raw.get('loop_count')} "
+                f"used_tools={len(loop_meta_raw.get('used_tools', []))} "
+                f"final_reason={loop_meta_raw.get('final_reason')} "
+                f"fast_path={loop_meta_raw.get('fast_path_used')} "
+                f"light_path={loop_meta_raw.get('light_path_used')} "
+                f"search_plan_present={search_plan is not None} "
+                f"debug_items={len(search_debug)}"
+            )
 
         if isinstance(search_plan, dict):
             print("[SEARCH_PLAN]", search_plan)
