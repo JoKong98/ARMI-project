@@ -87,14 +87,28 @@ class TavilyWebSearchClient:
             return _empty_query_result("tavily")
 
         topic = _clean_text(payload.get("topic")) or self._topic
+        original_topic = topic
         country = _clean_text(payload.get("country")) or self._country
         language = _clean_text(payload.get("language"))
+        expected_answer_type = _clean_text(
+            payload.get("expectedAnswerType") or payload.get("expected_answer_type")
+        )
         domain_category = _clean_text(
             payload.get("domainCategory") or payload.get("domain_category")
         )
         looks_like_news = _looks_like_news_query(query)
         if looks_like_news and topic == "general":
             topic = "news"
+        topic_override_reason = None
+        expected_answer_type_normalized = expected_answer_type.lower()
+        if (
+            country
+            and topic == "news"
+            and expected_answer_type_normalized
+            in {"match_result", "schedule", "weather", "factual_answer"}
+        ):
+            topic = "general"
+            topic_override_reason = "country requires topic=general for Tavily search"
         time_range = _clean_text(payload.get("timeRange")) or self._time_range
         if topic == "news" and not time_range:
             time_range = "day"
@@ -189,11 +203,18 @@ class TavilyWebSearchClient:
             "metadata": {
                 "responseTime": data.get("response_time"),
                 "requestId": data.get("request_id"),
+                "originalTopic": original_topic,
+                "executedTopic": topic,
+                "topicOverrideReason": topic_override_reason,
                 "countrySkippedReason": country_skipped_reason,
                 "internalMetadata": {
                     "country": country or None,
+                    "originalTopic": original_topic,
+                    "executedTopic": topic,
                     "language": language or None,
                     "domainCategory": domain_category or None,
+                    "topicOverrideReason": topic_override_reason,
+                    "countrySkippedReason": country_skipped_reason,
                 },
             },
         }

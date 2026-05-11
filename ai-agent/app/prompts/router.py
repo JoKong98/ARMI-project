@@ -137,6 +137,10 @@ If a query would become conversational (for example: 'can you tell me ...',
 tokens and output the cleaned retrieval phrase.
 For query generation, avoid truncated words such as "cut fragments". Use natural
 words like "result", "match result", or "score".
+For local, location-sensitive lookups (results, schedules, scores, weather, or
+regional factual queries), prefer searchTopic="general" and fill both country and
+language when available.
+Use searchTopic="news" only for explicit news-summary requests.
 Do not add time words like "today", "currently", or "now" into query
 when they can be represented as searchTopic or searchTimeRange.
 When the question is Korean or contains Korean entities (for example sports teams),

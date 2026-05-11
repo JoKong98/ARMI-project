@@ -2661,6 +2661,10 @@ class GraphNodes:
         )
         if search_plan.get("country"):
             base_payload["country"] = search_plan.get("country")
+        if search_plan.get("expectedAnswerType"):
+            base_payload["expectedAnswerType"] = search_plan.get("expectedAnswerType")
+        elif search_plan.get("expected_answer_type"):
+            base_payload["expectedAnswerType"] = search_plan.get("expected_answer_type")
         if search_plan.get("language"):
             base_payload["language"] = search_plan.get("language")
         if search_plan.get("domainCategory"):
