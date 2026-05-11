@@ -8,8 +8,10 @@ FRONTEND_DIR="$APP_DIR/fromtend/medical-dashboard-web"
 TARGET_BRANCH="${1:-dev}"
 ENV_FILE="${ENV_FILE:-.env.dev}"
 BACKEND_SERVICE="backend"
+FRONTEND_SERVICE="frontend-web"
 
 HEALTH_URL="https://k14a208.p.ssafy.io/actuator/health"
+FRONTEND_URL="https://k14a208.p.ssafy.io/"
 HEALTH_CHECK_RETRIES="${HEALTH_CHECK_RETRIES:-20}"
 HEALTH_CHECK_INTERVAL_SECONDS="${HEALTH_CHECK_INTERVAL_SECONDS:-5}"
 
@@ -62,39 +64,53 @@ echo "LAST_PROCESSED_SHA=${LAST_PROCESSED_SHA:-none}"
 
 BACKEND_CHANGED=false
 FRONTEND_CHANGED=false
+NGINX_CHANGED=false
+FULL_DEPLOY=false
+DEPLOYABLE_CHANGES=false
 
 echo "[4/8] Detect deployable changes"
 
-if [ -z "$LAST_PROCESSED_SHA" ]; then
+if [ -z "$LAST_PROCESSED_SHA" ] || ! git cat-file -e "$LAST_PROCESSED_SHA^{commit}" 2>/dev/null; then
   echo "No previous deploy state found — building all deployable components."
-  BACKEND_CHANGED=true
-  FRONTEND_CHANGED=true
-elif ! git cat-file -e "$LAST_PROCESSED_SHA^{commit}" 2>/dev/null; then
-  echo "Previous deploy state commit is not available — building all deployable components."
-  BACKEND_CHANGED=true
-  FRONTEND_CHANGED=true
+  FULL_DEPLOY=true
+  DEPLOYABLE_CHANGES=true
 elif [ "$LAST_PROCESSED_SHA" = "$DEPLOY_SHA" ]; then
   echo "No new commits since last processed deploy."
 else
   CHANGED="$(git diff --name-only "$LAST_PROCESSED_SHA" "$DEPLOY_SHA")"
-
   echo "Changed files:"
   echo "$CHANGED"
 
-  echo "$CHANGED" | grep -q "^Backend/" && BACKEND_CHANGED=true || true
-  echo "$CHANGED" | grep -q "^fromtend/medical-dashboard-web/" && FRONTEND_CHANGED=true || true
-  echo "$CHANGED" | grep -q "^Infra/" && BACKEND_CHANGED=true || true
+  while IFS= read -r file; do
+    if [[ "$file" == Backend/* ]]; then
+      BACKEND_CHANGED=true
+      DEPLOYABLE_CHANGES=true
+    elif [[ "$file" == fromtend/medical-dashboard-web/* ]]; then
+      FRONTEND_CHANGED=true
+      DEPLOYABLE_CHANGES=true
+    elif [[ "$file" == Infra/nginx/* ]]; then
+      NGINX_CHANGED=true
+      DEPLOYABLE_CHANGES=true
+    elif [[ "$file" == Infra/docker-compose.yml ]] || [[ "$file" == Infra/scripts/* ]]; then
+      FULL_DEPLOY=true
+      DEPLOYABLE_CHANGES=true
+    elif [[ "$file" == ai-agent/* ]]; then
+      echo "Notice: ai-agent deploy is external and must be handled separately."
+    elif [[ "$file" == fromtend/patient_app/* ]] || [[ "$file" == docs/* ]] || [[ "$file" == *.md ]] || [[ "$file" == .gitlab-ci.yml ]]; then
+      # Known skip targets, do nothing
+      :
+    else
+      # Unknown path -> fail-safe full deploy
+      FULL_DEPLOY=true
+      DEPLOYABLE_CHANGES=true
+    fi
+  done <<< "$CHANGED"
 fi
 
-echo "BACKEND_CHANGED=$BACKEND_CHANGED"
-echo "FRONTEND_CHANGED=$FRONTEND_CHANGED"
-
-if [ "$BACKEND_CHANGED" != "true" ] && [ "$FRONTEND_CHANGED" != "true" ]; then
+if [ "$DEPLOYABLE_CHANGES" != "true" ]; then
   echo "No deployable changes detected."
-  echo "Skip frontend build, backend build, container restart, nginx reload, and health check."
-
+  echo "Skip frontend build, backend build, container restart, nginx reload, and smoke check."
   echo "$DEPLOY_SHA" > "$DEPLOY_STATE_FILE"
-
   echo "========================================"
   echo " ARMI dev deploy completed - no deployable changes"
   echo " Processed SHA: $DEPLOY_SHORT_SHA"
@@ -104,117 +120,82 @@ fi
 
 echo "[5/8] Move to compose directory"
 cd "$COMPOSE_DIR"
+docker compose --env-file "$ENV_FILE" config > /dev/null
 
-if [ "$FRONTEND_CHANGED" = "true" ]; then
-  echo "[5.5/8] Build frontend web"
-  cd "$FRONTEND_DIR"
-
-  npm ci --prefer-offline
-  npm run build
-
-  cd "$COMPOSE_DIR"
+if [ "$FULL_DEPLOY" = "true" ]; then
+  echo "[6/8] Full deploy"
+  docker compose --env-file "$ENV_FILE" build
+  docker compose --env-file "$ENV_FILE" up -d
+  docker compose --env-file "$ENV_FILE" exec nginx nginx -t
+  docker compose --env-file "$ENV_FILE" restart nginx
 else
-  echo "[5.5/8] Skip frontend web build"
+  if [ "$FRONTEND_CHANGED" = "true" ]; then
+    echo "[6/8] Build and up frontend-web Docker image"
+    docker compose --env-file "$ENV_FILE" build "$FRONTEND_SERVICE"
+    docker compose --env-file "$ENV_FILE" up -d "$FRONTEND_SERVICE"
+    docker compose --env-file "$ENV_FILE" exec nginx nginx -t
+    docker compose --env-file "$ENV_FILE" restart nginx
+  fi
+
+  if [ "$BACKEND_CHANGED" = "true" ]; then
+    echo "[6/8] Build and up backend Docker image"
+    docker compose --env-file "$ENV_FILE" build "$BACKEND_SERVICE"
+    docker compose --env-file "$ENV_FILE" up -d "$BACKEND_SERVICE"
+
+    BACKEND_CONTAINER_ID="$(docker compose --env-file "$ENV_FILE" ps -q "$BACKEND_SERVICE")"
+    if [ -n "$BACKEND_CONTAINER_ID" ]; then
+      for attempt in $(seq 1 "$HEALTH_CHECK_RETRIES"); do
+        BACKEND_HEALTH_STATUS="$(docker inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$BACKEND_CONTAINER_ID")"
+        echo "Docker health attempt ${attempt}/${HEALTH_CHECK_RETRIES}: $BACKEND_HEALTH_STATUS"
+        if [ "$BACKEND_HEALTH_STATUS" = "healthy" ]; then
+          break
+        elif [ "$BACKEND_HEALTH_STATUS" = "unhealthy" ] || [ "$BACKEND_HEALTH_STATUS" = "none" ]; then
+          echo "ERROR: backend container health failed."
+          docker compose --env-file "$ENV_FILE" logs --tail=200 "$BACKEND_SERVICE"
+          exit 1
+        fi
+        sleep "$HEALTH_CHECK_INTERVAL_SECONDS"
+      done
+    fi
+  fi
+
+  if [ "$NGINX_CHANGED" = "true" ] && [ "$FRONTEND_CHANGED" != "true" ] && [ "$FULL_DEPLOY" != "true" ]; then
+    echo "[6/8] Nginx configuration changed"
+    docker compose --env-file "$ENV_FILE" exec nginx nginx -t
+    docker compose --env-file "$ENV_FILE" restart nginx
+  fi
 fi
 
-if [ "$BACKEND_CHANGED" = "true" ]; then
-  echo "[6/8] Build backend Docker image"
-  docker compose --env-file "$ENV_FILE" build "$BACKEND_SERVICE"
+echo "[7/8] Smoke check (라우팅 검증)"
+sleep 3
 
-  echo "[6.5/8] Restart containers"
-  docker compose --env-file "$ENV_FILE" up -d --remove-orphans
-else
-  echo "[6/8] Skip backend Docker image build"
-  echo "[6.5/8] Skip container restart"
-fi
-
-echo "[7/8] Reload nginx"
-docker compose --env-file "$ENV_FILE" exec nginx nginx -s reload
-
-echo "[8/8] Check backend health"
-
-BACKEND_CONTAINER_ID="$(docker compose --env-file "$ENV_FILE" ps -q "$BACKEND_SERVICE")"
-if [ -z "$BACKEND_CONTAINER_ID" ]; then
-  echo "ERROR: backend container not found."
+echo "Check Frontend Route:"
+if ! curl -fsSI "$FRONTEND_URL" | head -n 1; then
+  echo "ERROR: frontend route smoke check failed."
   docker compose --env-file "$ENV_FILE" ps
+  docker compose --env-file "$ENV_FILE" logs --tail=100 nginx || true
+  docker compose --env-file "$ENV_FILE" logs --tail=100 "$FRONTEND_SERVICE" || true
   exit 1
 fi
 
-for attempt in $(seq 1 "$HEALTH_CHECK_RETRIES"); do
-  BACKEND_HEALTH_STATUS="$(docker inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$BACKEND_CONTAINER_ID")"
-  echo "Docker health attempt ${attempt}/${HEALTH_CHECK_RETRIES}: $BACKEND_HEALTH_STATUS"
-
-  case "$BACKEND_HEALTH_STATUS" in
-    healthy)
-      break
-      ;;
-    unhealthy)
-      echo "ERROR: backend container is unhealthy."
-      echo
-      echo "===== docker compose ps ====="
-      docker compose --env-file "$ENV_FILE" ps
-      echo
-      echo "===== backend logs tail ====="
-      docker compose --env-file "$ENV_FILE" logs --tail=200 "$BACKEND_SERVICE"
-      exit 1
-      ;;
-    none)
-      echo "ERROR: backend container has no Docker healthcheck result."
-      echo
-      echo "===== docker compose ps ====="
-      docker compose --env-file "$ENV_FILE" ps
-      echo
-      echo "===== backend logs tail ====="
-      docker compose --env-file "$ENV_FILE" logs --tail=200 "$BACKEND_SERVICE"
-      exit 1
-      ;;
-    *)
-      if [ "$attempt" -eq "$HEALTH_CHECK_RETRIES" ]; then
-        echo "ERROR: backend container health did not become healthy."
-        echo
-        echo "===== docker compose ps ====="
-        docker compose --env-file "$ENV_FILE" ps
-        echo
-        echo "===== backend logs tail ====="
-        docker compose --env-file "$ENV_FILE" logs --tail=200 "$BACKEND_SERVICE"
-        exit 1
-      fi
-      sleep "$HEALTH_CHECK_INTERVAL_SECONDS"
-      ;;
-  esac
-done
-
+echo "Check Backend Health Route:"
 HEALTH_OK=false
-
 for attempt in $(seq 1 "$HEALTH_CHECK_RETRIES"); do
-  echo "Health check attempt ${attempt}/${HEALTH_CHECK_RETRIES}"
-
   if curl -fsS --max-time 5 "$HEALTH_URL" | grep -qE '"status"[[:space:]]*:[[:space:]]*"UP"'; then
     HEALTH_OK=true
     break
   fi
-
   sleep "$HEALTH_CHECK_INTERVAL_SECONDS"
 done
 
 if [ "$HEALTH_OK" != "true" ]; then
-  echo "ERROR: Backend health check failed."
-  echo "Health URL: $HEALTH_URL"
-  echo
-  echo "===== smoke failure patterns ====="
-  docker compose --env-file "$ENV_FILE" logs --tail=200 "$BACKEND_SERVICE" \
-    | grep -E 'APPLICATION FAILED TO START|FlywayException|PSQLException|RedisConnectionFailureException' || true
-  echo
-  echo "===== docker compose ps ====="
-  docker compose --env-file "$ENV_FILE" ps
-  echo
-  echo "===== backend logs tail ====="
-  docker compose --env-file "$ENV_FILE" logs --tail=200 "$BACKEND_SERVICE"
+  echo "ERROR: 배포 직후 라우팅 검증(Smoke check) 실패."
+  docker compose --env-file "$ENV_FILE" logs --tail=200 "$BACKEND_SERVICE" || true
   exit 1
 fi
-
 echo "Backend health check passed."
 
+echo "[8/8] Update deploy state"
 echo "$DEPLOY_SHA" > "$DEPLOY_STATE_FILE"
 
 echo "========================================"
