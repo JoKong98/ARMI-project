@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../constants/armi_avatar_state.dart';
 import '../features/api/armi_api_exception.dart';
@@ -190,6 +191,7 @@ class _PatientTesseractHomeScreenState
   String? _lastSpokenAssistantMessageId;
   bool _isRobotMissionFlowActive = false;
   bool _isNurseCallFlowActive = false;
+  bool _isNightMode = false;
 
   // ── Realtime (WebSocket/STOMP) ─────────────────────────────────────────────
   final ArmiRealtimeService _realtimeService = ArmiRealtimeService();
@@ -208,6 +210,7 @@ class _PatientTesseractHomeScreenState
     )..repeat();
     unawaited(_initializeWakeWord());
     unawaited(_initializeSpeakerVerification());
+    unawaited(_loadNightMode());
     _initializeRealtimeIfPossible();
   }
 
@@ -224,6 +227,23 @@ class _PatientTesseractHomeScreenState
     _verifyAudioCapture.dispose();
     _speakerService.dispose();
     super.dispose();
+  }
+
+  // ── Night mode persistence ─────────────────────────────────────────────────
+
+  Future<void> _loadNightMode() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getBool('armi_night_mode_enabled') ?? false;
+    if (mounted && saved != _isNightMode) {
+      setState(() => _isNightMode = saved);
+    }
+  }
+
+  Future<void> _toggleNightMode() async {
+    final next = !_isNightMode;
+    setState(() => _isNightMode = next);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('armi_night_mode_enabled', next);
   }
 
   // ── Accent color ───────────────────────────────────────────────────────────
@@ -252,6 +272,21 @@ class _PatientTesseractHomeScreenState
         return const Color(0xFF78B6FF);
     }
   }
+
+  // ── Night mode colors ──────────────────────────────────────────────────────
+  Color get _pageBackgroundColor =>
+      _isNightMode ? const Color(0xFF07111F) : Colors.white;
+  Color get _surfaceColor =>
+      _isNightMode ? const Color(0xFF101B2D) : Colors.white;
+  Color get _surfaceGlassColor => _isNightMode
+      ? const Color(0xCC111827)
+      : Colors.white.withValues(alpha: 0.96);
+  Color get _primaryTextColor =>
+      _isNightMode ? const Color(0xFFF8FAFC) : ArmiColors.textPrimary;
+  Color get _secondaryTextColor =>
+      _isNightMode ? const Color(0xFFCBD5E1) : ArmiColors.textSecondary;
+  Color get _borderColor =>
+      _isNightMode ? const Color(0x334B5563) : const Color(0xFFDDEAF8);
 
   // ── State management ───────────────────────────────────────────────────────
   Future<void> _setAvatarState(String state) async {
@@ -1075,7 +1110,7 @@ class _PatientTesseractHomeScreenState
   /// - 검증 오류 시 true(허용) — 서비스 중단 방지
   ///
   /// 임계값: 0.40 (짧은 발화 특성 보정)
-  static const double _verifyThreshold = 0.70;
+  static const double _verifyThreshold = 0.65;
 
   /// PCM 16-bit 리틀엔디언 → Float32 (-1.0 ~ 1.0) 변환
   static Float32List _pcm16ToFloat32(Uint8List pcmBytes) {
@@ -1989,8 +2024,8 @@ class _PatientTesseractHomeScreenState
     return Container(
       decoration: BoxDecoration(
         borderRadius: br,
-        color: Colors.white.withValues(alpha: 0.96),
-        border: Border.all(color: const Color(0xFFDDEAF8), width: 1.25),
+        color: _surfaceGlassColor,
+        border: Border.all(color: _borderColor, width: 1.25),
         boxShadow: const [
           BoxShadow(
             color: Color(0x0F000000),
@@ -2030,9 +2065,9 @@ class _PatientTesseractHomeScreenState
       child: Container(
         width: railWidth,
         height: railHeight,
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          boxShadow: [
+        decoration: BoxDecoration(
+          color: _surfaceColor,
+          boxShadow: const [
             BoxShadow(
               color: Color(0x12000000),
               blurRadius: 22,
@@ -2065,7 +2100,9 @@ class _PatientTesseractHomeScreenState
                     width: railWidth * 0.45,
                     height: 1.2,
                     decoration: BoxDecoration(
-                      color: const Color(0xFFD0DCE8),
+                      color: _isNightMode
+                          ? const Color(0xFF2D3F55)
+                          : const Color(0xFFD0DCE8),
                       borderRadius: BorderRadius.circular(1),
                     ),
                   ),
@@ -2113,7 +2150,9 @@ class _PatientTesseractHomeScreenState
           action.icon,
           size: btnSize * 0.52,
           // 활성: accent 색상 / 비활성: 차분한 슬레이트 블루
-          color: isActive ? accent : const Color(0xFF5C6E86),
+          color: isActive
+              ? accent
+              : (_isNightMode ? const Color(0xFF94A3B8) : const Color(0xFF5C6E86)),
         ),
       ),
     );
@@ -2127,7 +2166,9 @@ class _PatientTesseractHomeScreenState
       style: TextStyle(
         fontSize: labelSize,
         fontWeight: FontWeight.w700,
-        color: ArmiColors.clinicalBlue.withValues(alpha: 0.60),
+        color: _isNightMode
+            ? const Color(0xFF64748B)
+            : ArmiColors.clinicalBlue.withValues(alpha: 0.60),
         letterSpacing: 0.8,
       ),
     );
@@ -2152,9 +2193,14 @@ class _PatientTesseractHomeScreenState
             child: OutlinedButton(
               onPressed: onLeft,
               style: OutlinedButton.styleFrom(
-                foregroundColor: ArmiColors.textSecondary,
-                side: const BorderSide(color: Color(0xFFD6E2F0), width: 1.4),
-                backgroundColor: Colors.white,
+                foregroundColor: _secondaryTextColor,
+                side: BorderSide(
+                  color: _isNightMode
+                      ? const Color(0xFF2D4A6A)
+                      : const Color(0xFFD6E2F0),
+                  width: 1.4,
+                ),
+                backgroundColor: _surfaceColor,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(22),
                 ),
@@ -2323,7 +2369,7 @@ class _PatientTesseractHomeScreenState
               fontSize: titleSize,
               fontWeight: FontWeight.w900,
               height: 1.12,
-              color: ArmiColors.textPrimary,
+              color: _primaryTextColor,
               letterSpacing: -0.6,
             ),
           ),
@@ -2336,7 +2382,7 @@ class _PatientTesseractHomeScreenState
               fontSize: bodySize,
               fontWeight: FontWeight.w600,
               height: 1.45,
-              color: ArmiColors.textSecondary,
+              color: _secondaryTextColor,
             ),
           ),
           const Spacer(),
@@ -2401,7 +2447,7 @@ class _PatientTesseractHomeScreenState
               fontSize: titleSize,
               fontWeight: FontWeight.w900,
               height: 1.12,
-              color: ArmiColors.textPrimary,
+              color: _primaryTextColor,
               letterSpacing: -0.6,
             ),
           ),
@@ -2414,7 +2460,7 @@ class _PatientTesseractHomeScreenState
               fontSize: bodySize,
               fontWeight: FontWeight.w600,
               height: 1.45,
-              color: ArmiColors.textSecondary,
+              color: _secondaryTextColor,
             ),
           ),
           const Spacer(),
@@ -2458,7 +2504,7 @@ class _PatientTesseractHomeScreenState
               fontSize: titleSize,
               fontWeight: FontWeight.w900,
               height: 1.12,
-              color: ArmiColors.textPrimary,
+              color: _primaryTextColor,
               letterSpacing: -0.6,
             ),
           ),
@@ -2471,7 +2517,7 @@ class _PatientTesseractHomeScreenState
               fontSize: bodySize,
               fontWeight: FontWeight.w600,
               height: 1.45,
-              color: ArmiColors.textSecondary,
+              color: _secondaryTextColor,
             ),
           ),
           const Spacer(),
@@ -2517,24 +2563,28 @@ class _PatientTesseractHomeScreenState
               style: TextStyle(
                 fontSize: bodySize,
                 fontWeight: FontWeight.w600,
-                color: ArmiColors.textPrimary,
+                color: _primaryTextColor,
               ),
               decoration: InputDecoration(
                 hintText: '필요한 내용을 입력해 주세요.',
                 hintStyle: TextStyle(
                   fontSize: bodySize - 2,
-                  color: ArmiColors.textMuted,
+                  color: _isNightMode
+                      ? const Color(0xFF64748B)
+                      : ArmiColors.textMuted,
                 ),
                 filled: true,
-                fillColor: const Color(0xFFF0F5FB),
+                fillColor: _isNightMode
+                    ? const Color(0xFF1A2744)
+                    : const Color(0xFFF0F5FB),
                 contentPadding: const EdgeInsets.all(18),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(20),
-                  borderSide: const BorderSide(color: Color(0xFFD6E2F0)),
+                  borderSide: BorderSide(color: _borderColor),
                 ),
                 enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(20),
-                  borderSide: const BorderSide(color: Color(0xFFD6E2F0)),
+                  borderSide: BorderSide(color: _borderColor),
                 ),
                 focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(20),
@@ -2584,7 +2634,7 @@ class _PatientTesseractHomeScreenState
               fontSize: titleSize,
               fontWeight: FontWeight.w900,
               height: 1.12,
-              color: ArmiColors.textPrimary,
+              color: _primaryTextColor,
               letterSpacing: -0.6,
             ),
           ),
@@ -2597,7 +2647,7 @@ class _PatientTesseractHomeScreenState
               fontSize: bodySize,
               fontWeight: FontWeight.w600,
               height: 1.45,
-              color: ArmiColors.textSecondary,
+              color: _secondaryTextColor,
             ),
           ),
           const Spacer(),
@@ -2611,6 +2661,51 @@ class _PatientTesseractHomeScreenState
             accent: accent,
           ),
         ],
+      ),
+    );
+  }
+
+  // ── Night mode toggle button ───────────────────────────────────────────────
+  Widget _buildNightModeToggle({required double btnSize}) {
+    return GestureDetector(
+      onTap: _toggleNightMode,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOutCubic,
+        width: btnSize,
+        height: btnSize,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(18),
+          color: _isNightMode
+              ? const Color(0xFF1E3A5F)
+              : const Color(0xFFEAF2FF),
+          border: Border.all(
+            color: _isNightMode
+                ? const Color(0xFF2D5A8E)
+                : const Color(0xFFBDD7F5),
+            width: 1.4,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: _isNightMode
+                  ? const Color(0x661E3A5F)
+                  : const Color(0x22BDD7F5),
+              blurRadius: 12,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Center(
+          child: Icon(
+            _isNightMode
+                ? Icons.nightlight_round
+                : Icons.nightlight_outlined,
+            size: btnSize * 0.46,
+            color: _isNightMode
+                ? const Color(0xFF93C5FD)
+                : const Color(0xFF5C7DA8),
+          ),
+        ),
       ),
     );
   }
@@ -2670,7 +2765,7 @@ class _PatientTesseractHomeScreenState
     final accent = _accentForState(_avatarState);
 
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: _pageBackgroundColor,
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) {
@@ -2783,7 +2878,7 @@ class _PatientTesseractHomeScreenState
               padding: EdgeInsets.fromLTRB(hPad, vPad, hPad, vPad),
               child: Container(
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: _pageBackgroundColor,
                   borderRadius: BorderRadius.circular(36),
                   boxShadow: [
                     BoxShadow(
@@ -2841,6 +2936,17 @@ class _PatientTesseractHomeScreenState
 
                       // ── 2b. Blue radial glow — left panel 영역 ──────────
                       // 패널 뒤쪽에만 국소적인 파란 glow를 추가해 왼쪽 잘림/단절감을 완화
+
+                      // ── 2c. Night mode dark overlay ──────────────────────
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: AnimatedOpacity(
+                            duration: const Duration(milliseconds: 400),
+                            opacity: _isNightMode ? 0.82 : 0.0,
+                            child: const ColoredBox(color: Color(0xFF07111F)),
+                          ),
+                        ),
+                      ),
 
                       // ── 3. Tesseract avatar — fixed, never moves ─────────
                       AnimatedPositioned(
@@ -2917,19 +3023,26 @@ class _PatientTesseractHomeScreenState
                         ),
                       ),
 
-                      // ── 6. ARMI logo — top-left ──────────────────────────
+                      // ── 6. ARMI logo + 연결됨 pill + 야간 모드 토글 — top-left
                       Positioned(
-                        // ARMI + 연결됨 pill:
-                        // 연결됨은 로고 아래가 아니라 오른쪽에 Row로 배치됨
                         left: 28,
                         top: 26,
                         child: AnimatedSlide(
                           duration: const Duration(milliseconds: 680),
                           curve: Curves.easeOutCubic,
                           offset: foregroundOffset,
-                          child: _HeaderLeft(
-                            logoSize: logoSize,
-                            pillHeight: connectionPillHeight,
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              _HeaderLeft(
+                                logoSize: logoSize,
+                                pillHeight: connectionPillHeight,
+                              ),
+                              const SizedBox(width: 14),
+                              _buildNightModeToggle(
+                                btnSize: connectionPillHeight * 1.5,
+                              ),
+                            ],
                           ),
                         ),
                       ),

@@ -23,6 +23,8 @@ dependencies:
   record: ^6.1.0
   # 모델 파일 캐시 경로
   path_provider: ^2.1.0
+  # 야간 모드 등 설정 영속화
+  shared_preferences: ^2.3.0
 
 dev_dependencies:
   flutter_test:
