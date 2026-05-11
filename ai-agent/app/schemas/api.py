@@ -89,6 +89,8 @@ class LoopMeta(CamelModel):
     policy_decision: str | None = None
     reflections: list[dict[str, Any]] = Field(default_factory=list)
     search_debug: list[dict[str, Any]] = Field(default_factory=list)
+    search_attempt_count: int = 0
+    search_validation: dict[str, Any] | None = None
 
 
 class ErrorDetail(CamelModel):
@@ -200,6 +202,8 @@ def response_from_state(state: dict[str, Any]) -> AgentPlanResponse:
                 "policy_decision": _policy_decision(state),
                 "reflections": state.get("reflections", []),
                 "search_debug": state.get("search_debug", []),
+                "search_attempt_count": state.get("search_attempt_count", 0),
+                "search_validation": state.get("search_validation"),
             },
             "error": error,
         }

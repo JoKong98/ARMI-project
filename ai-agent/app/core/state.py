@@ -55,6 +55,7 @@ class AgentState(TypedDict, total=False):
     search_results: dict[str, Any] | None
     search_summary: str | None
     search_attempt_count: int
+    search_debug: list[dict[str, Any]]
     rewritten_search_query: str | None
     search_queries_tried: list[str]
     search_validation: dict[str, Any] | None
@@ -174,6 +175,7 @@ def initial_agent_state(request: AgentPlanRequest) -> AgentState:
         search_results=None,
         search_summary=None,
         search_attempt_count=0,
+        search_debug=[],
         rewritten_search_query=None,
         search_queries_tried=[],
         search_validation=None,
