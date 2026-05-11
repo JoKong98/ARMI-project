@@ -20,6 +20,22 @@ SERVICE_CONSTRAINTS = [
         "body contact, and medical device operation."
     ),
 ]
+ROUTER_CONTEXT_SUMMARY_MAX_CHARS = 420
+FINAL_ANSWER_CONTEXT_SUMMARY_MAX_CHARS = 520
+FINAL_ANSWER_SEARCH_SUMMARY_MAX_CHARS = 320
+FINAL_ANSWER_RESPONSE_DRAFT_MAX_CHARS = 280
+FINAL_ANSWER_UTTERANCE_MAX_CHARS = 420
+FINAL_ANSWER_CONTEXT_LIMIT = 4
+FINAL_ANSWER_CONTEXT_ITEM_TEXT_MAX_CHARS = 120
+FINAL_ANSWER_RESPONSE_GOAL_MAX_CHARS = 240
+FINAL_ANSWER_ACTION_SUMMARY_MAX_CHARS = 220
+FINAL_ANSWER_CONTEXT_ITEMS_LIMIT = 4
+REFERENCE_CONTEXT_ITEMS_LIMIT = 5
+METADATA_ITEM_MAX_CHARS = 120
+ROUTER_UTTERANCE_MAX_CHARS = 420
+REFERENCE_UTTERANCE_MAX_CHARS = 320
+ROUTER_NORMALIZED_TEXT_MAX_CHARS = 220
+ENTITY_TEXT_MAX_CHARS = 140
 FINAL_ANSWER_EXECUTION_BOUNDARY = (
     "Agent는 환자 요청을 이해하고 actionPlan/payload를 준비한다. "
     "DB 저장, 간호사 호출, Control PC 호출, 로봇 실행은 Spring이 수행한다."
@@ -34,13 +50,16 @@ FINAL_ANSWER_SAFETY_CONSTRAINTS = [
 
 
 def build_router_input(state: dict[str, Any]) -> RouterInput:
+    context_summary = state.get("context_summary") or summarize_context(state)
+    if context_summary:
+        context_summary = truncate_text(context_summary, max_chars=ROUTER_CONTEXT_SUMMARY_MAX_CHARS)
     return RouterInput(
-        utterance=state.get("utterance", ""),
-        normalized_text=state.get("normalized_text", ""),
+        utterance=truncate_text(state.get("utterance", ""), max_chars=ROUTER_UTTERANCE_MAX_CHARS),
+        normalized_text=truncate_text(state.get("normalized_text", ""), max_chars=ROUTER_NORMALIZED_TEXT_MAX_CHARS),
         input_type=str(state.get("input_type", "")),
         quick_action_code=state.get("quick_action_code"),
         metadata=_minimal_metadata(state.get("metadata")),
-        context_summary=state.get("context_summary") or summarize_context(state),
+        context_summary=context_summary,
         allowed_task_types=[item.value for item in TaskType],
         allowed_intents=[item.value for item in Intent],
         allowed_tools=[item.value for item in RuntimeTool],
@@ -56,11 +75,11 @@ def build_reference_resolution_input(state: dict[str, Any]) -> ReferenceResoluti
             "text": truncate_text(item.get("text"), max_chars=160),
             "timestamp": item.get("timestamp"),
         }
-        for item in take_recent(state.get("recent_context", []), limit=5)
+        for item in take_recent(state.get("recent_context", []), limit=REFERENCE_CONTEXT_ITEMS_LIMIT)
         if isinstance(item, dict)
     ]
     return ReferenceResolutionInput(
-        utterance=state.get("utterance", ""),
+        utterance=truncate_text(state.get("utterance", ""), max_chars=REFERENCE_UTTERANCE_MAX_CHARS),
         recent_context=recent_context,
         active_mission_summary=_mission_summary(state.get("active_mission")),
         active_nurse_call_summary=_nurse_call_summary(state.get("active_nurse_call")),
@@ -78,7 +97,7 @@ def build_reflection_input(state: dict[str, Any], *, max_loop_count: int) -> Ref
         tool_results_summary=summarize_tool_results(state),
         payload_validation_summary=summarize_payload_validation(state),
         action_plan_summary=summarize_action_plan(state),
-        response_draft=truncate_text(state.get("response_text"), max_chars=300) or None,
+        response_draft=truncate_text(state.get("response_text"), max_chars=220) or None,
         success_criteria=_success_criteria(state),
         loop_count=int(state.get("loop_count", 0) or 0),
         max_loop_count=max_loop_count,
@@ -91,17 +110,20 @@ def build_final_answer_input(state: dict[str, Any]) -> FinalAnswerInput:
     last_user_utterance = _last_context_utterance(recent_context, role="user")
     last_assistant_utterance = _last_context_utterance(recent_context, role="assistant")
     return FinalAnswerInput(
-        utterance=state.get("utterance", ""),
+        utterance=truncate_text(state.get("utterance", ""), max_chars=FINAL_ANSWER_UTTERANCE_MAX_CHARS),
         task_type=state.get("task_type", TaskType.FALLBACK.value),
         intent=state.get("intent", Intent.UNKNOWN.value),
         agent_state=state.get("agent_state", "SUCCESS"),
         problem_definition=truncate_text(state.get("problem_definition"), max_chars=220),
-        context_summary=state.get("context_summary") or summarize_context(state),
+        context_summary=truncate_text(
+            state.get("context_summary") or summarize_context(state),
+            max_chars=FINAL_ANSWER_CONTEXT_SUMMARY_MAX_CHARS,
+        ),
         recent_context=recent_context,
         last_user_utterance=last_user_utterance,
         last_assistant_utterance=last_assistant_utterance,
         dialogue_act=truncate_text(state.get("dialogue_act"), max_chars=80) or None,
-        user_goal=truncate_text(state.get("user_goal"), max_chars=160) or None,
+        user_goal=truncate_text(state.get("user_goal"), max_chars=ENTITY_TEXT_MAX_CHARS) or None,
         response_strategy=_response_strategy(state),
         search_decision=_search_decision_summary(state),
         target_object=_entity_text(entities, "target_object"),
@@ -109,12 +131,18 @@ def build_final_answer_input(state: dict[str, Any]) -> FinalAnswerInput:
         or _entity_text(entities, "message"),
         call_reason=_entity_text(entities, "call_reason"),
         system_command=_entity_text(entities, "system_command"),
-        search_summary=state.get("search_summary"),
+        search_summary=truncate_text(
+            state.get("search_summary"),
+            max_chars=FINAL_ANSWER_SEARCH_SUMMARY_MAX_CHARS,
+        ),
         action_summary=_action_summary_text(state),
         action_plan_summary=summarize_action_plan(state),
         payload_summary=_payload_summary(state),
-        draft_response_text=_draft_response_text(state),
-        response_goal=_response_goal(state),
+        draft_response_text=truncate_text(
+            _draft_response_text(state),
+            max_chars=FINAL_ANSWER_RESPONSE_DRAFT_MAX_CHARS,
+        ),
+        response_goal=truncate_text(_response_goal(state), max_chars=FINAL_ANSWER_RESPONSE_GOAL_MAX_CHARS),
         execution_boundary=FINAL_ANSWER_EXECUTION_BOUNDARY,
         safety_constraints=FINAL_ANSWER_SAFETY_CONSTRAINTS,
         error_code=state.get("error_code"),
@@ -124,7 +152,7 @@ def build_final_answer_input(state: dict[str, Any]) -> FinalAnswerInput:
 
 def summarize_context(state: dict[str, Any]) -> str | None:
     recent = []
-    for item in take_recent(state.get("recent_context", []), limit=5):
+    for item in take_recent(state.get("recent_context", []), limit=FINAL_ANSWER_CONTEXT_ITEMS_LIMIT):
         if not isinstance(item, dict):
             continue
         role = item.get("role", "unknown")
@@ -140,7 +168,8 @@ def summarize_context(state: dict[str, Any]) -> str | None:
         pieces.append(f"activeMission={active_mission}")
     if active_call:
         pieces.append(f"activeNurseCall={active_call}")
-    return "; ".join(pieces) if pieces else None
+    context = "; ".join(pieces) if pieces else None
+    return truncate_text(context, max_chars=ROUTER_CONTEXT_SUMMARY_MAX_CHARS) if context else None
 
 
 def summarize_tool_results(state: dict[str, Any]) -> dict[str, Any]:
@@ -219,7 +248,8 @@ def summarize_search_results(search_results: Any) -> str | None:
         for item in results[:3]
         if isinstance(item, dict) and item.get("snippet")
     ]
-    return " ".join(snippets) if snippets else None
+    summary = " ".join(snippets) if snippets else None
+    return truncate_text(summary, max_chars=220) if summary else None
 
 
 def _minimal_metadata(metadata: Any) -> dict[str, Any]:
@@ -233,7 +263,11 @@ def _minimal_metadata(metadata: Any) -> dict[str, Any]:
         "bedStationId",
         "locale",
     }
-    return {key: value for key, value in metadata.items() if key in allowed}
+    return {
+        key: truncate_text(metadata.get(key), max_chars=METADATA_ITEM_MAX_CHARS)
+        for key in allowed
+        if metadata.get(key) is not None
+    }
 
 
 def _mission_summary(active_mission: Any) -> dict[str, Any] | None:
@@ -247,14 +281,22 @@ def _mission_summary(active_mission: Any) -> dict[str, Any] | None:
         "missionStatus",
         "requestedTarget",
     ]
-    return {key: active_mission.get(key) for key in keys if key in active_mission}
+    return {
+        key: truncate_text(active_mission.get(key), max_chars=120)
+        for key in keys
+        if key in active_mission
+    }
 
 
 def _nurse_call_summary(active_nurse_call: Any) -> dict[str, Any] | None:
     if not isinstance(active_nurse_call, dict) or not active_nurse_call:
         return None
     keys = ["hasActiveNurseCall", "nurseCallId", "nurseCallStatus", "priority"]
-    return {key: active_nurse_call.get(key) for key in keys if key in active_nurse_call}
+    return {
+        key: truncate_text(active_nurse_call.get(key), max_chars=120)
+        for key in keys
+        if key in active_nurse_call
+    }
 
 
 def _reflection_entities(entities: Any) -> dict[str, Any]:
@@ -277,7 +319,7 @@ def _reflection_entities(entities: Any) -> dict[str, Any]:
         "urgency",
     }
     return {
-        key: truncate_text(value, max_chars=160)
+        key: truncate_text(value, max_chars=ENTITY_TEXT_MAX_CHARS)
         for key, value in entities.items()
         if key in allowed
     }
@@ -310,13 +352,13 @@ def _success_criteria(state: dict[str, Any]) -> list[str]:
     if intent == Intent.CALL_NURSE.value:
         return [
             "nurseCallPayload is present.",
-            "actionPlan contains TRIGGER_NURSE_CALL only.",
+            "actionPlan contains SAVE_REQUEST_MISSION and TRIGGER_NURSE_CALL in order.",
             "response says the request will be passed along, not completed.",
         ]
     if intent == Intent.SAVE_STAFF_MESSAGE.value:
         return [
             "staffPayload is present.",
-            "actionPlan contains SAVE_STAFF_MESSAGE only.",
+            "actionPlan contains SAVE_REQUEST_MISSION and SAVE_STAFF_MESSAGE in order.",
             "response says the message will be recorded or passed along.",
         ]
     if intent == Intent.INFO_REQUEST.value:
@@ -337,7 +379,11 @@ def _last_trace_item(state: dict[str, Any]) -> str | None:
 def _action_summary_text(state: dict[str, Any]) -> str | None:
     summary = summarize_action_plan(state)
     action_types = [str(item) for item in summary["actionTypes"] if item]
-    return ", ".join(action_types) if action_types else None
+    return (
+        truncate_text(", ".join(action_types), max_chars=FINAL_ANSWER_ACTION_SUMMARY_MAX_CHARS)
+        if action_types
+        else None
+    )
 
 
 def _payload_summary(state: dict[str, Any]) -> dict[str, Any]:
@@ -354,18 +400,22 @@ def _payload_summary(state: dict[str, Any]) -> dict[str, Any]:
         summary["targetObjectValidation"] = state.get("target_object_validation")
     if state.get("replace_active_robot_mission"):
         summary["replaceActiveRobotMission"] = True
+    summary["actionPlanSize"] = len(state.get("action_plan", []) or [])
     return summary
 
 
 def _recent_context_for_final_answer(state: dict[str, Any]) -> list[dict[str, Any]]:
     recent_context: list[dict[str, Any]] = []
-    for item in take_recent(state.get("recent_context", []), limit=4):
+    for item in take_recent(state.get("recent_context", []), limit=FINAL_ANSWER_CONTEXT_LIMIT):
         if not isinstance(item, dict):
             continue
-        text = truncate_text(item.get("text"), max_chars=120)
+        text = truncate_text(item.get("text"), max_chars=FINAL_ANSWER_CONTEXT_ITEM_TEXT_MAX_CHARS)
         if not text:
             continue
-        recent_context.append({"role": item.get("role"), "text": text})
+        role = item.get("role")
+        if role not in {"user", "assistant"}:
+            continue
+        recent_context.append({"role": str(role), "text": text})
     return recent_context
 
 

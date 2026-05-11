@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 import threading
 import time
@@ -31,6 +32,7 @@ from app.builders.response_builder import (
 from app.clients.llm_client import LLMJsonParseError
 from app.config import AgentDependencies
 from app.core.state import KST_LOCALE, KST_TIMEZONE, KST_TIMEZONE_NAME
+from app.monitoring.loop_logger import log_llm_call
 from app.prompting.input_builders import (
     build_final_answer_input,
     build_reference_resolution_input,
@@ -125,6 +127,29 @@ LATENCY_KEYS = (
     "smallTalkFinalAnswerLlmMs",
     "responseModelElapsedMs",
     "finalizationMs",
+)
+SLOT_FILL_UTTERANCE_MAX_CHARS = 240
+SLOT_FILL_NORMALIZED_TEXT_MAX_CHARS = 180
+SLOT_FILL_CONTEXT_SUMMARY_MAX_CHARS = 260
+SLOT_FILL_ENTITY_TEXT_MAX_CHARS = 120
+SLOT_FILL_ENTITY_LIST_MAX = 8
+SLOT_FILL_ENTITY_LIST_ITEM_MAX_CHARS = 160
+FINAL_ANSWER_INPUT_PREVIEW_MAX_CHARS = 2200
+FINAL_ANSWER_PROMPT_PREVIEW_MAX_CHARS = 2600
+FINAL_ANSWER_OUTPUT_PREVIEW_MAX_CHARS = 1400
+SLOT_FILL_ACTIVE_STATE_KEYS = (
+    "hasActiveMission",
+    "missionId",
+    "taskType",
+    "intent",
+    "missionStatus",
+    "requestedTarget",
+)
+SLOT_FILL_ACTIVE_NURSE_CALL_KEYS = (
+    "hasActiveNurseCall",
+    "nurseCallId",
+    "nurseCallStatus",
+    "priority",
 )
 LIGHT_PATH_CLEAR_INFO_REQUEST = "CLEAR_INFO_REQUEST"
 LIGHT_PATH_CLEAR_SMALL_TALK = "CLEAR_SMALL_TALK"
@@ -355,7 +380,11 @@ class GraphNodes:
                 node_start,
             )
         router_input = build_router_input(state)
-        router_messages = build_json_messages(INTENT_ROUTER_PROMPT, router_input)
+        router_messages = build_json_messages(
+            INTENT_ROUTER_PROMPT,
+            router_input,
+            node_name="router",
+        )
         raw_result, trace_entry, llm_error = self._call_llm_json_with_trace(
             state,
             node_name="router",
@@ -484,7 +513,11 @@ class GraphNodes:
             node_name="slot_fill",
             schema_name=schema_name,
             client=self._reasoning_client(),
-            messages=build_json_messages(prompt, slot_payload),
+            messages=build_json_messages(
+                prompt,
+                slot_payload,
+                node_name="slot_fill",
+            ),
         )
         llm_trace_update = self._llm_trace_update(state, trace_entry)
         llm_latency = int(trace_entry.get("elapsedMs", 0) or 0)
@@ -783,6 +816,7 @@ class GraphNodes:
         resolution_messages = build_json_messages(
             REFERENCE_RESOLUTION_PROMPT,
             build_reference_resolution_input({**state, **update}),
+            node_name="reference_resolution",
         )
         resolution, trace_entry, llm_error = self._call_llm_json_with_trace(
             state,
@@ -980,6 +1014,7 @@ class GraphNodes:
             PLANNING_PROMPT,
             state,
             {"deterministic_plan": deterministic_plan},
+            node_name="planning",
         )
         planning, trace_entry, llm_error = self._call_llm_json_with_trace(
             state,
@@ -1434,17 +1469,107 @@ class GraphNodes:
 
     @staticmethod
     def _slot_fill_payload(state: dict[str, Any]) -> dict[str, Any]:
+        def _compact_entities(entities: Any) -> dict[str, Any]:
+            if not isinstance(entities, dict):
+                return {}
+            allow_keys = {
+                "target_object",
+                "target_object_id",
+                "target_object_alias",
+                "target_object_aliases",
+                "target_location_hint",
+                "handover_target_location",
+                "call_reason",
+                "query",
+                "info_kind",
+                "message",
+                "message_type",
+                "body_part",
+                "target_role",
+                "urgency",
+                "info_topic",
+                "system_command",
+                "finance_symbol",
+                "finance_metric",
+                "exact_terms",
+                "alias_terms",
+                "backup_queries",
+            }
+            compacted: dict[str, Any] = {}
+            for key, value in entities.items():
+                if key not in allow_keys or value in (None, "", []):
+                    continue
+                compacted_value = GraphNodes._compact_slot_entity_value(value)
+                if compacted_value in (None, "", []):
+                    continue
+                compacted[key] = compacted_value
+            return compacted
+
+        context_summary = state.get("context_summary")
+        if isinstance(context_summary, str):
+            context_summary = truncate_text(context_summary, max_chars=SLOT_FILL_CONTEXT_SUMMARY_MAX_CHARS)
+
         return {
-            "utterance": state.get("utterance"),
-            "normalizedText": state.get("normalized_text"),
+            "utterance": truncate_text(state.get("utterance"), max_chars=SLOT_FILL_UTTERANCE_MAX_CHARS),
+            "normalizedText": truncate_text(
+                state.get("normalized_text"),
+                max_chars=SLOT_FILL_NORMALIZED_TEXT_MAX_CHARS,
+            ),
             "taskType": state.get("task_type"),
             "intent": state.get("intent"),
             "intentConfidence": state.get("intent_confidence"),
-            "contextSummary": state.get("context_summary"),
-            "existingEntities": state.get("entities", {}),
-            "activeMissionSummary": state.get("active_mission"),
-            "activeNurseCallSummary": state.get("active_nurse_call"),
+            "contextSummary": context_summary,
+            "existingEntities": _compact_entities(state.get("entities", {})),
+            "activeMissionSummary": GraphNodes._compact_slot_payload_summary(
+                state.get("active_mission"),
+                SLOT_FILL_ACTIVE_STATE_KEYS,
+            ),
+            "activeNurseCallSummary": GraphNodes._compact_slot_payload_summary(
+                state.get("active_nurse_call"),
+                SLOT_FILL_ACTIVE_NURSE_CALL_KEYS,
+            ),
         }
+
+    @staticmethod
+    def _compact_slot_payload_summary(value: Any, keys: tuple[str, ...]) -> dict[str, Any] | None:
+        if not isinstance(value, dict) or not value:
+            return None
+        summary: dict[str, Any] = {}
+        for key in keys:
+            if key in value:
+                summary[key] = truncate_text(value.get(key), max_chars=SLOT_FILL_ENTITY_TEXT_MAX_CHARS)
+        if not summary:
+            for key in list(value.keys())[:SLOT_FILL_ENTITY_LIST_MAX]:
+                summary[key] = truncate_text(value[key], max_chars=SLOT_FILL_ENTITY_TEXT_MAX_CHARS)
+        return summary or None
+
+    @staticmethod
+    def _compact_slot_entity_value(value: Any) -> Any:
+        if isinstance(value, str):
+            return truncate_text(value, max_chars=SLOT_FILL_ENTITY_TEXT_MAX_CHARS)
+        if isinstance(value, bool):
+            return value
+        if value is None or isinstance(value, (int, float)):
+            return value
+        if isinstance(value, list):
+            compacted = [
+                GraphNodes._compact_slot_entity_value(item)
+                for item in value[:SLOT_FILL_ENTITY_LIST_MAX]
+            ]
+            compacted = [item for item in compacted if item not in (None, "", [])]
+            if len(value) > SLOT_FILL_ENTITY_LIST_MAX:
+                compacted.append(f"...truncatedItems:{len(value) - SLOT_FILL_ENTITY_LIST_MAX}")
+            return compacted
+        if isinstance(value, dict):
+            compacted: dict[str, Any] = {}
+            for key, item in list(value.items())[:SLOT_FILL_ENTITY_LIST_MAX]:
+                compacted_value = GraphNodes._compact_slot_entity_value(item)
+                if compacted_value not in (None, "", []):
+                    compacted[str(key)] = compacted_value
+            if len(value) > SLOT_FILL_ENTITY_LIST_MAX:
+                compacted["...truncatedKeys"] = len(value) - SLOT_FILL_ENTITY_LIST_MAX
+            return compacted
+        return truncate_text(str(value), max_chars=SLOT_FILL_ENTITY_LIST_ITEM_MAX_CHARS)
 
     def _slot_state_update(
         self,
@@ -1905,9 +2030,15 @@ class GraphNodes:
         if intent == Intent.EMERGENCY_STOP.value:
             return [ActionType.INVOKE_CONTROL_PC.value]
         if intent == Intent.SAVE_STAFF_MESSAGE.value:
-            return [ActionType.SAVE_STAFF_MESSAGE.value]
+            return [
+                ActionType.SAVE_REQUEST_MISSION.value,
+                ActionType.SAVE_STAFF_MESSAGE.value,
+            ]
         if intent == Intent.CALL_NURSE.value:
-            return [ActionType.TRIGGER_NURSE_CALL.value]
+            return [
+                ActionType.SAVE_REQUEST_MISSION.value,
+                ActionType.TRIGGER_NURSE_CALL.value,
+            ]
         return []
 
     @staticmethod
@@ -2044,7 +2175,11 @@ class GraphNodes:
             resolution = self._call_async_with_timeout(
                 self._reference_resolution_client().complete_json,
                 self.dependencies.settings.reference_model_timeout_seconds,
-                self._llm_messages(REFERENCE_RESOLUTION_PROMPT, state),
+                self._llm_messages(
+                    REFERENCE_RESOLUTION_PROMPT,
+                    state,
+                    node_name="reference_resolution",
+                ),
                 schema_name="reference_resolution",
             )
         except Exception:
@@ -2163,6 +2298,7 @@ class GraphNodes:
                 "preferred_next_action": preferred_next_action,
                 "candidate_next_actions": candidate_next_actions,
             },
+            node_name="action_selection",
         )
         selection, trace_entry, llm_error = self._call_llm_json_with_trace(
             state,
@@ -2662,7 +2798,11 @@ class GraphNodes:
             node_name="info_search_validation",
             schema_name="info_search_validation",
             client=self._reasoning_client(),
-            messages=build_json_messages(INFO_SEARCH_VALIDATION_PROMPT, payload),
+            messages=build_json_messages(
+                INFO_SEARCH_VALIDATION_PROMPT,
+                payload,
+                node_name="info_search_validation",
+            ),
         )
         normalized = self._normalize_info_search_validation(
             raw_result or {},
@@ -3485,6 +3625,7 @@ class GraphNodes:
                 {**state, **update, "loop_count": loop_count},
                 max_loop_count=max_loop_count,
             ),
+            node_name="reflection",
         )
         raw_reflection, trace_entry, llm_error = self._call_llm_json_with_trace(
             state,
@@ -3599,6 +3740,7 @@ class GraphNodes:
                         "loop_count": loop_count,
                         "max_loop_count": max_loop_count,
                     },
+                    node_name="reflection_legacy",
                 ),
                 schema_name="reflection",
             )
@@ -3811,7 +3953,7 @@ class GraphNodes:
                     "response_model_elapsed_ms": 0,
                     "response_timeout_fallback_used": False,
                     "response_fallback_reason": None,
-                    "final_answer_input": prompt_payload,
+                    "final_answer_input": self._compact_debug_text(prompt_payload),
                     "final_answer_prompt": None,
                     "final_answer_raw_output": None,
                     "post_processed_response_text": response_text,
@@ -3830,7 +3972,11 @@ class GraphNodes:
         timeout_fallback_used = False
         fallback_reason: str | None = None
         raw_response_text: str | None = None
-        prompt_messages = build_json_messages(FINAL_ANSWER_PROMPT, prompt_payload)
+        prompt_messages = build_json_messages(
+            FINAL_ANSWER_PROMPT,
+            prompt_payload,
+            node_name="final_answer",
+        )
 
         generated_text, trace_entry, llm_error = self._call_llm_text_with_trace(
             state,
@@ -3876,9 +4022,15 @@ class GraphNodes:
                 "response_model_elapsed_ms": llm_latency,
                 "response_timeout_fallback_used": timeout_fallback_used,
                 "response_fallback_reason": fallback_reason,
-                "final_answer_input": prompt_payload,
-                "final_answer_prompt": self._prompt_debug_text(prompt_messages),
-                "final_answer_raw_output": raw_response_text,
+                "final_answer_input": self._compact_debug_text(prompt_payload),
+                "final_answer_prompt": self._compact_debug_text(
+                    self._prompt_debug_text(prompt_messages),
+                    max_chars=FINAL_ANSWER_PROMPT_PREVIEW_MAX_CHARS,
+                ),
+                "final_answer_raw_output": self._compact_debug_text(
+                    raw_response_text,
+                    max_chars=FINAL_ANSWER_OUTPUT_PREVIEW_MAX_CHARS,
+                ),
                 "post_processed_response_text": response_text,
                 "latency": latency_update,
             },
@@ -3903,17 +4055,19 @@ class GraphNodes:
         llm_update: dict[str, int] = {}
         raw_response_text: str | None = None
         final_answer_input = build_final_answer_input(state)
+        final_answer_payload = {
+            **final_answer_input.model_dump(
+                mode="json",
+                by_alias=True,
+                exclude_none=True,
+            ),
+            "fallbackResponseText": fallback_response_text,
+        }
 
         prompt_messages = build_json_messages(
             SMALL_TALK_RESPONSE_PROMPT,
-            {
-                **final_answer_input.model_dump(
-                    mode="json",
-                    by_alias=True,
-                    exclude_none=True,
-                ),
-                "fallbackResponseText": fallback_response_text,
-            },
+            final_answer_payload,
+            node_name="small_talk_final_answer",
         )
         generated_text, trace_entry, llm_error = self._call_llm_text_with_trace(
             state,
@@ -3955,16 +4109,15 @@ class GraphNodes:
                 "response_generation_mode": response_mode,
                 "response_model_elapsed_ms": llm_latency,
                 "response_timeout_fallback_used": timeout_fallback_used,
-                "final_answer_input": {
-                    **final_answer_input.model_dump(
-                        mode="json",
-                        by_alias=True,
-                        exclude_none=True,
-                    ),
-                    "fallbackResponseText": fallback_response_text,
-                },
-                "final_answer_prompt": self._prompt_debug_text(prompt_messages),
-                "final_answer_raw_output": raw_response_text,
+                "final_answer_input": self._compact_debug_text(final_answer_payload),
+                "final_answer_prompt": self._compact_debug_text(
+                    self._prompt_debug_text(prompt_messages),
+                    max_chars=FINAL_ANSWER_PROMPT_PREVIEW_MAX_CHARS,
+                ),
+                "final_answer_raw_output": self._compact_debug_text(
+                    raw_response_text,
+                    max_chars=FINAL_ANSWER_OUTPUT_PREVIEW_MAX_CHARS,
+                ),
                 "post_processed_response_text": response_text,
                 "latency": latency_update,
             },
@@ -3982,6 +4135,11 @@ class GraphNodes:
     ) -> dict[str, Any]:
         if self._is_deterministic_current_info_request(state):
             response_text = self._current_info_response_text(state)
+            info_prompt_input = self._compact_debug_text(
+                build_final_answer_input(
+                    {**state, "response_text": response_text}
+                ).model_dump(mode="json", by_alias=True, exclude_none=True)
+            )
             used_tools_update = (
                 self._used_tool_update(state, RuntimeTool.SYSTEM_TIME.value)
                 if RuntimeTool.SYSTEM_TIME.value not in state.get("used_tools", [])
@@ -3998,6 +4156,12 @@ class GraphNodes:
                     "response_generation_mode": RESPONSE_MODE_DETERMINISTIC,
                     "response_model_elapsed_ms": 0,
                     "response_timeout_fallback_used": False,
+                    "final_answer_input": info_prompt_input,
+                    "final_answer_prompt": None,
+                    "final_answer_raw_output": self._compact_debug_text(
+                        response_text,
+                        max_chars=FINAL_ANSWER_OUTPUT_PREVIEW_MAX_CHARS,
+                    ),
                     "latency": {
                         "finalAnswerLlmMs": 0,
                         "infoFinalAnswerLlmMs": 0,
@@ -4057,6 +4221,16 @@ class GraphNodes:
                     "response_generation_mode": RESPONSE_MODE_FALLBACK_TEMPLATE,
                     "response_model_elapsed_ms": 0,
                     "response_timeout_fallback_used": True,
+                    "final_answer_input": self._compact_debug_text(
+                        build_final_answer_input(
+                            {**state, "response_text": fallback_response_text}
+                        ).model_dump(mode="json", by_alias=True, exclude_none=True),
+                    ),
+                    "final_answer_prompt": None,
+                    "final_answer_raw_output": self._compact_debug_text(
+                        fallback_response_text,
+                        max_chars=FINAL_ANSWER_OUTPUT_PREVIEW_MAX_CHARS,
+                    ),
                     "latency": {
                         "finalAnswerLlmMs": 0,
                         "infoFinalAnswerLlmMs": 0,
@@ -4092,6 +4266,15 @@ class GraphNodes:
                 ),
                 max_sentences=2,
             )
+            info_prompt_input = self._compact_debug_text(
+                {
+                    **build_final_answer_input(
+                        {**state, "response_text": response_text}
+                    ).model_dump(mode="json", by_alias=True, exclude_none=True),
+                    "deterministicAnswerDraft": response_text,
+                    "fallbackResponseText": response_text,
+                }
+            )
             return self._with_latency(
                 state,
                 {
@@ -4102,6 +4285,12 @@ class GraphNodes:
                     "response_generation_mode": RESPONSE_MODE_DETERMINISTIC,
                     "response_model_elapsed_ms": 0,
                     "response_timeout_fallback_used": False,
+                    "final_answer_input": info_prompt_input,
+                    "final_answer_prompt": None,
+                    "final_answer_raw_output": self._compact_debug_text(
+                        response_text,
+                        max_chars=FINAL_ANSWER_OUTPUT_PREVIEW_MAX_CHARS,
+                    ),
                     "latency": {
                         "finalAnswerLlmMs": 0,
                         "infoFinalAnswerLlmMs": 0,
@@ -4112,15 +4301,17 @@ class GraphNodes:
                 node_start,
             )
 
+        info_prompt_input = {
+            **build_final_answer_input(
+                {**state, "response_text": response_text}
+            ).model_dump(mode="json", by_alias=True, exclude_none=True),
+            "deterministicAnswerDraft": response_text,
+            "fallbackResponseText": response_text,
+        }
         prompt_messages = build_json_messages(
             INFO_ANSWER_POLISH_PROMPT,
-            {
-                **build_final_answer_input(
-                    {**state, "response_text": response_text}
-                ).model_dump(mode="json", by_alias=True, exclude_none=True),
-                "deterministicAnswerDraft": response_text,
-                "fallbackResponseText": response_text,
-            },
+            info_prompt_input,
+            node_name="info_final_answer",
         )
         polished_text, trace_entry, llm_error = self._call_llm_text_with_trace(
             state,
@@ -4170,6 +4361,15 @@ class GraphNodes:
                 "response_model_elapsed_ms": llm_latency,
                 "response_timeout_fallback_used": timeout_fallback_used,
                 "response_fallback_reason": fallback_reason,
+                "final_answer_input": self._compact_debug_text(info_prompt_input),
+                "final_answer_prompt": self._compact_debug_text(
+                    self._prompt_debug_text(prompt_messages),
+                    max_chars=FINAL_ANSWER_PROMPT_PREVIEW_MAX_CHARS,
+                ),
+                "final_answer_raw_output": self._compact_debug_text(
+                    polished_text if polished_text is not None else response_text,
+                    max_chars=FINAL_ANSWER_OUTPUT_PREVIEW_MAX_CHARS,
+                ),
                 "latency": latency_update,
             },
             "finalAnswerLlmMs",
@@ -4342,6 +4542,7 @@ class GraphNodes:
         prompt: str,
         state: dict[str, Any],
         extra: dict[str, Any] | None = None,
+        node_name: str | None = None,
     ) -> list[dict[str, str]]:
         """Deprecated compatibility wrapper; prefer node input builders."""
         payload = {
@@ -4363,7 +4564,7 @@ class GraphNodes:
         }
         if extra:
             payload.update(extra)
-        return build_json_messages(prompt, payload)
+        return build_json_messages(prompt, payload, node_name=node_name)
 
     def _call_async(
         self,
@@ -4419,6 +4620,13 @@ class GraphNodes:
                 messages=messages,
                 output=result,
             )
+            log_llm_call(
+                node_name=node_name,
+                schema_name=schema_name,
+                state=state,
+                messages=messages,
+                trace=trace,
+            )
             return result, trace, None
         except Exception as exc:
             trace = self._llm_trace_entry(
@@ -4430,6 +4638,13 @@ class GraphNodes:
                 success=False,
                 messages=messages,
                 error=exc,
+            )
+            log_llm_call(
+                node_name=node_name,
+                schema_name=schema_name,
+                state=state,
+                messages=messages,
+                trace=trace,
             )
             return None, trace, exc
 
@@ -4463,6 +4678,13 @@ class GraphNodes:
                 messages=messages,
                 output=result,
             )
+            log_llm_call(
+                node_name=node_name,
+                schema_name=schema_name,
+                state=state,
+                messages=messages,
+                trace=trace,
+            )
             return result, trace, None
         except Exception as exc:
             trace = self._llm_trace_entry(
@@ -4474,6 +4696,13 @@ class GraphNodes:
                 success=False,
                 messages=messages,
                 error=exc,
+            )
+            log_llm_call(
+                node_name=node_name,
+                schema_name=schema_name,
+                state=state,
+                messages=messages,
+                trace=trace,
             )
             return None, trace, exc
 
@@ -4678,6 +4907,22 @@ class GraphNodes:
             f"{message.get('role', 'unknown')}:\n{message.get('content', '')}"
             for message in messages
         )
+
+    def _compact_debug_text(
+        self,
+        value: Any,
+        *,
+        max_chars: int = FINAL_ANSWER_INPUT_PREVIEW_MAX_CHARS,
+    ) -> str | None:
+        if value is None:
+            return None
+        if isinstance(value, str):
+            return truncate_text(value, max_chars=max_chars)
+        try:
+            serialized = json.dumps(value, ensure_ascii=False, default=str)
+        except TypeError:
+            serialized = str(value)
+        return truncate_text(serialized, max_chars=max_chars)
 
     @staticmethod
     def _client_model_name(client: Any) -> str | None:
