@@ -6,14 +6,12 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.util.ReflectionTestUtils.setField;
 
 import java.time.OffsetDateTime;
-import java.util.Map;
 import java.util.Optional;
 
 import org.junit.jupiter.api.DisplayName;
@@ -23,27 +21,17 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.context.ApplicationEventPublisher;
 
 import com.armi.project.common.exception.BusinessException;
 import com.armi.project.common.runtime.model.MissionRuntimeState;
 import com.armi.project.common.runtime.model.RobotRuntimeStatus;
 import com.armi.project.common.runtime.model.UpdateMissionRuntimeStateCommand;
-import com.armi.project.common.runtime.model.UpdateRobotRuntimeStateCommand;
-import com.armi.project.common.runtime.model.UpdateTabletRuntimeStateCommand;
 import com.armi.project.common.runtime.store.MissionRuntimeStateStore;
 import com.armi.project.common.runtime.store.RobotRuntimeStateStore;
 import com.armi.project.common.runtime.store.TabletRuntimeStateStore;
 import com.armi.project.common.security.jwt.JwtAuthenticationPrincipal;
 import com.armi.project.common.security.jwt.TokenType;
-import com.armi.project.common.websocket.enums.WebSocketEventType;
-import com.armi.project.common.websocket.publisher.MissionWebSocketPublisher;
-import com.armi.project.common.websocket.publisher.StaffNurseCallWebSocketPublisher;
-import com.armi.project.common.websocket.publisher.StaffInquiryWebSocketPublisher;
-import com.armi.project.common.websocket.publisher.TabletWebSocketPublisher;
-import com.armi.project.common.websocket.publisher.NurseCallWebSocketPublisher;
-import com.armi.project.common.websocket.publisher.WebSocketEventPublisher;
-import com.armi.project.common.websocket.publisher.WebSocketPayloadFlattener;
 import com.armi.project.domain.mission.converter.MissionStateConverter;
 import com.armi.project.domain.mission.dto.request.CancelMissionRequest;
 import com.armi.project.domain.mission.dto.response.CancelMissionResponse;
@@ -56,11 +44,8 @@ import com.armi.project.domain.mission.exception.MissionErrorCode;
 import com.armi.project.domain.mission.service.MissionService;
 import com.armi.project.domain.robotactionlog.entity.RobotTaskStatus;
 import com.armi.project.domain.session.entity.Session;
-import com.armi.project.domain.session.repository.SessionRepository;
-import com.armi.project.realtime.event.MissionEvent;
-import com.armi.project.realtime.publisher.RealtimePublisher;
-import com.armi.project.realtime.publisher.WebSocketRealtimePublisher;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.armi.project.domain.session.service.SessionService;
+import com.armi.project.realtime.event.spring.MissionCanceledSpringEvent;
 
 @ExtendWith(MockitoExtension.class)
 class MissionCancelFacadeTest {
@@ -75,13 +60,13 @@ class MissionCancelFacadeTest {
 	private MissionService missionService;
 
 	@Mock
-	private SessionRepository sessionRepository;
+	private SessionService sessionService;
 
 	@Mock
 	private MissionStateConverter missionStateConverter;
 
 	@Mock
-	private ObjectProvider<RealtimePublisher> realtimePublisherProvider;
+	private ApplicationEventPublisher eventPublisher;
 
 	@Mock
 	private ObjectProvider<MissionRuntimeStateStore> missionRuntimeStateStoreProvider;
@@ -101,9 +86,6 @@ class MissionCancelFacadeTest {
 	@Mock
 	private RobotRuntimeStateStore robotRuntimeStateStore;
 
-	@Mock
-	private RealtimePublisher realtimePublisher;
-
 	@Test
 	@DisplayName("진행 중인 미션을 취소하고 상태 전이와 이벤트를 처리한다")
 	void cancel_success() {
@@ -114,9 +96,8 @@ class MissionCancelFacadeTest {
 		Session session = createSession();
 
 		when(missionService.getMission(MISSION_ID)).thenReturn(mission);
-		when(sessionRepository.findById(SESSION_ID)).thenReturn(Optional.of(session));
+		when(sessionService.getSession(SESSION_ID)).thenReturn(session);
 		when(missionService.cancelMission(MISSION_ID, CANCEL_REASON)).thenReturn(canceledMission);
-		when(realtimePublisherProvider.getIfAvailable()).thenReturn(realtimePublisher);
 		when(missionRuntimeStateStoreProvider.getIfAvailable()).thenReturn(missionRuntimeStateStore);
 		when(tabletRuntimeStateStoreProvider.getIfAvailable()).thenReturn(tabletRuntimeStateStore);
 		when(robotRuntimeStateStoreProvider.getIfAvailable()).thenReturn(robotRuntimeStateStore);
@@ -134,45 +115,35 @@ class MissionCancelFacadeTest {
 
 		assertThat(response.missionId()).isEqualTo(MISSION_ID);
 		assertThat(response.missionStatus()).isEqualTo(MissionStatus.CANCELED.name());
-		verify(realtimePublisher, times(1)).publishToMission(eq(MISSION_ID), org.mockito.ArgumentMatchers.any(MissionEvent.class));
+		verify(eventPublisher, times(1)).publishEvent(any(MissionCanceledSpringEvent.class));
 	}
 
 	@Test
-	@DisplayName("mission cancel keeps mission/tablet publish path and external payload is flat")
-	void cancel_success_publishesFlatPayloadExternally() {
+	@DisplayName("mission cancel publishes MissionCanceledSpringEvent with correct data")
+	void cancel_success_publishesMissionCanceledSpringEvent() {
+		MissionCancelFacade facade = createFacade();
 		Mission mission = createMission(MissionStatus.READY);
 		Mission canceledMission = createMission(MissionStatus.CANCELED);
 		setField(canceledMission, "failReason", CANCEL_REASON);
 		Session session = createSession();
-		SimpMessagingTemplate messagingTemplate = org.mockito.Mockito.mock(SimpMessagingTemplate.class);
-		WebSocketPayloadFlattener flattener =
-			new WebSocketPayloadFlattener(new ObjectMapper().findAndRegisterModules());
-		WebSocketEventPublisher eventPublisher = new WebSocketEventPublisher(messagingTemplate, flattener);
-		RealtimePublisher realtimePublisher = new WebSocketRealtimePublisher(
-			new MissionWebSocketPublisher(eventPublisher),
-			new TabletWebSocketPublisher(eventPublisher),
-			new NurseCallWebSocketPublisher(eventPublisher),
-			new StaffNurseCallWebSocketPublisher(eventPublisher),
-			new StaffInquiryWebSocketPublisher(eventPublisher),
-			eventPublisher
-		);
-		MissionCancelFacade facade = createFacade();
 
 		when(missionService.getMission(MISSION_ID)).thenReturn(mission);
-		when(sessionRepository.findById(SESSION_ID)).thenReturn(Optional.of(session));
+		when(sessionService.getSession(SESSION_ID)).thenReturn(session);
 		when(missionService.cancelMission(MISSION_ID, CANCEL_REASON)).thenReturn(canceledMission);
-		when(realtimePublisherProvider.getIfAvailable()).thenReturn(realtimePublisher);
+		when(missionStateConverter.toCancelResponse(any(), any(), any(), any()))
+			.thenReturn(new CancelMissionResponse(MISSION_ID, REQUEST_ID, SESSION_ID, TABLET_ID, MissionStatus.READY.name(), MissionStatus.CANCELED.name(), OffsetDateTime.now()));
 
 		facade.cancel(MISSION_ID, new CancelMissionRequest(CANCEL_REASON), createTabletPrincipal());
 
-		ArgumentCaptor<Map<String, Object>> payloadCaptor = ArgumentCaptor.forClass(Map.class);
-		verify(messagingTemplate, times(2)).convertAndSend(anyString(), payloadCaptor.capture());
-		assertThat(payloadCaptor.getAllValues()).anySatisfy(payload -> {
-			assertThat(payload.get("type")).isEqualTo("MISSION_CANCELED");
-			assertThat(payload.get("missionId")).isEqualTo(MISSION_ID);
-			assertThat(payload.get("missionStatus")).isEqualTo("CANCELED");
-			assertThat(payload.get("cancelReason")).isEqualTo(CANCEL_REASON);
-		});
+		ArgumentCaptor<Object> springEventCaptor = ArgumentCaptor.forClass(Object.class);
+		verify(eventPublisher, times(1)).publishEvent(springEventCaptor.capture());
+		assertThat(springEventCaptor.getValue()).isInstanceOf(MissionCanceledSpringEvent.class);
+		MissionCanceledSpringEvent springEvent = (MissionCanceledSpringEvent) springEventCaptor.getValue();
+		assertThat(springEvent.missionId()).isEqualTo(MISSION_ID);
+		assertThat(springEvent.tabletId()).isEqualTo(TABLET_ID);
+		assertThat(springEvent.missionEvent().eventType()).isEqualTo("MISSION_CANCELED");
+		assertThat(springEvent.missionEvent().cancelReason()).isEqualTo(CANCEL_REASON);
+		assertThat(springEvent.missionEvent().missionStatus()).isEqualTo("CANCELED");
 	}
 
 	@Test
@@ -200,9 +171,8 @@ class MissionCancelFacadeTest {
 		Session session = createSession();
 
 		when(missionService.getMission(MISSION_ID)).thenReturn(mission);
-		when(sessionRepository.findById(SESSION_ID)).thenReturn(Optional.of(session));
+		when(sessionService.getSession(SESSION_ID)).thenReturn(session);
 		when(missionService.cancelMission(MISSION_ID, CANCEL_REASON)).thenReturn(canceledMission);
-		when(realtimePublisherProvider.getIfAvailable()).thenReturn(realtimePublisher);
 		when(missionRuntimeStateStoreProvider.getIfAvailable()).thenReturn(missionRuntimeStateStore);
 		when(missionStateConverter.toCancelResponse(any(), any(), any(), any()))
 			.thenReturn(new CancelMissionResponse(MISSION_ID, REQUEST_ID, SESSION_ID, TABLET_ID, MissionStatus.READY.name(), MissionStatus.CANCELED.name(), OffsetDateTime.now()));
@@ -216,12 +186,12 @@ class MissionCancelFacadeTest {
 	private MissionCancelFacade createFacade() {
 		return new MissionCancelFacade(
 			missionService,
-			sessionRepository,
+			sessionService,
 			missionStateConverter,
 			missionRuntimeStateStoreProvider,
 			robotRuntimeStateStoreProvider,
 			tabletRuntimeStateStoreProvider,
-			realtimePublisherProvider
+			eventPublisher
 		);
 	}
 

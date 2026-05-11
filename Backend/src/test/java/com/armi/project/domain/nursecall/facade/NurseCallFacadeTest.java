@@ -18,6 +18,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.context.ApplicationEventPublisher;
 
 import com.armi.project.common.exception.BusinessException;
 import com.armi.project.common.runtime.model.UpdateNurseCallRuntimeStateCommand;
@@ -50,7 +51,7 @@ import com.armi.project.domain.session.entity.Session;
 import com.armi.project.domain.session.service.SessionService;
 import com.armi.project.domain.tablet.service.TabletService;
 import com.armi.project.realtime.event.NurseCallEvent;
-import com.armi.project.realtime.publisher.RealtimePublisher;
+import com.armi.project.realtime.event.spring.NurseCallCreatedSpringEvent;
 
 @ExtendWith(MockitoExtension.class)
 class NurseCallFacadeTest {
@@ -80,7 +81,7 @@ class NurseCallFacadeTest {
 	private ChatMessageService chatMessageService;
 
 	@Mock
-	private RealtimePublisher realtimePublisher;
+	private ApplicationEventPublisher eventPublisher;
 
 	@Mock
 	private ObjectProvider<TabletRuntimeStateStore> tabletRuntimeStateStoreProvider;
@@ -128,9 +129,10 @@ class NurseCallFacadeTest {
 		assertThat(response.cancelEnabled()).isTrue();
 		verify(chatMessageService).createUserMessage(7003L, 3001L, 101L, "도와주세요");
 
-		ArgumentCaptor<NurseCallEvent> eventCaptor = ArgumentCaptor.forClass(NurseCallEvent.class);
-		verify(realtimePublisher).publishNurseCallEvent(eventCaptor.capture());
-		NurseCallEvent event = eventCaptor.getValue();
+		ArgumentCaptor<Object> springEventCaptor = ArgumentCaptor.forClass(Object.class);
+		verify(eventPublisher).publishEvent(springEventCaptor.capture());
+		assertThat(springEventCaptor.getValue()).isInstanceOf(NurseCallCreatedSpringEvent.class);
+		NurseCallEvent event = ((NurseCallCreatedSpringEvent) springEventCaptor.getValue()).payload();
 		assertThat(event.eventType()).isEqualTo(WebSocketEventType.NURSE_CALL_CREATED.name());
 		assertThat(event.tabletId()).isEqualTo("TAB-05");
 		assertThat(event.nurseCallId()).isEqualTo(9001L);
@@ -195,7 +197,7 @@ class NurseCallFacadeTest {
 		CreateNurseCallResponse response = facade.createNurseCall("TAB-05", request, createPrincipal("TAB-05"));
 
 		assertThat(response.nurseCallId()).isEqualTo(9001L);
-		verify(realtimePublisher).publishNurseCallEvent(any(NurseCallEvent.class));
+		verify(eventPublisher).publishEvent(any(NurseCallCreatedSpringEvent.class));
 	}
 
 	@Test
@@ -270,7 +272,7 @@ class NurseCallFacadeTest {
 			nurseCallService,
 			chatMessageService,
 			new NurseCallConverter(),
-			realtimePublisher,
+			eventPublisher,
 			tabletRuntimeStateStoreProvider,
 			nurseCallRuntimeStateStoreProvider
 		);
