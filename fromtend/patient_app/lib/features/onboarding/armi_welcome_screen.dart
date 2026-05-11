@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import '../../constants/armi_avatar_state.dart';
 import '../../theme/armi_colors.dart';
 import '../../widgets/armi_avatar_webview.dart';
-import 'armi_voice_screen.dart';
+import 'armi_speaker_enrollment_screen.dart';
 import 'toss_page_route.dart';
 
 class ArmiWelcomeScreen extends StatefulWidget {
@@ -101,7 +101,7 @@ class _ArmiWelcomeScreenState extends State<ArmiWelcomeScreen>
 
   void _onStart() {
     Navigator.of(context).push(
-      TossPageRoute(page: const ArmiVoiceScreen()),
+      TossPageRoute(page: const ArmiSpeakerEnrollmentScreen()),
     );
   }
 
@@ -245,7 +245,7 @@ class _ArmiWelcomeScreenState extends State<ArmiWelcomeScreen>
                         child: SlideTransition(
                           position: _line3Slide,
                           child: Text(
-                            '이름을 말씀해 주시면 바로 시작할게요',
+                            '목소리를 등록하고 바로 시작할게요',
                             style: TextStyle(
                               fontSize: bodySize,
                               fontWeight: FontWeight.w600,
@@ -298,7 +298,7 @@ class _ArmiWelcomeScreenState extends State<ArmiWelcomeScreen>
                               size: btnH * 0.46,
                             ),
                             label: Text(
-                              '음성으로 시작하기',
+                              '음성 등록 시작하기',
                               style: TextStyle(
                                 fontSize: bodySize * 1.02,
                                 fontWeight: FontWeight.w800,

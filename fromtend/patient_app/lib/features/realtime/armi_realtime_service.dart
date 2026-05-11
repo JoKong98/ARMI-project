@@ -6,7 +6,7 @@ import 'package:stomp_dart_client/stomp_dart_client.dart';
 
 import 'armi_realtime_event.dart';
 
-/// STOMP over WebSocket 실시간 이벤트 수신 서비스.
+/// STOMP over native WebSocket 실시간 이벤트 수신 서비스.
 ///
 /// 사용 순서:
 /// 1. [connect] — 연결 및 tablet 채널 구독
@@ -17,6 +17,13 @@ import 'armi_realtime_event.dart';
 /// WebSocket 장애는 앱을 크래시시키지 않으며, 이벤트가 도달하지 않으면
 /// REST 폴링이 단독으로 동작한다.
 class ArmiRealtimeService {
+  /// Spring STOMP native WebSocket endpoint.
+  ///
+  /// 주의:
+  /// - native WebSocket: wss://...
+  /// - SockJS: https://...
+  ///
+  /// 현재 서버는 native WebSocket STOMP 기준으로 연결한다.
   static const String defaultSocketUrl = 'wss://k14a208.p.ssafy.io/ws';
 
   final StreamController<ArmiRealtimeEvent> _controller =
@@ -55,7 +62,7 @@ class ArmiRealtimeService {
     };
 
     _client = StompClient(
-      config: StompConfig.sockJS(
+      config: StompConfig(
         url: defaultSocketUrl,
         stompConnectHeaders: headers,
         webSocketConnectHeaders: headers,
@@ -74,7 +81,7 @@ class ArmiRealtimeService {
     );
 
     _client!.activate();
-    debugPrint('[Realtime] activating connection to $defaultSocketUrl');
+    debugPrint('[Realtime] activating native WebSocket to $defaultSocketUrl');
   }
 
   void _onConnected(StompFrame frame, {required String tabletId}) {
@@ -93,11 +100,13 @@ class ArmiRealtimeService {
   /// `/topic/tablets/{tabletId}` — 태블릿 레벨 이벤트 구독
   void subscribeTablet(String tabletId) {
     if (_client == null || !_isConnected) return;
+
     _tabletSub?.call(unsubscribeHeaders: {});
     _tabletSub = _client!.subscribe(
       destination: '/topic/tablets/$tabletId',
       callback: (frame) => _dispatch(frame),
     );
+
     debugPrint('[Realtime] subscribed /topic/tablets/$tabletId');
   }
 
@@ -107,14 +116,18 @@ class ArmiRealtimeService {
   void subscribeSession({required String tabletId, required int sessionId}) {
     if (_client == null || !_isConnected) return;
     if (_subscribedSessionId == sessionId) return;
+
     _sessionSub?.call(unsubscribeHeaders: {});
     _subscribedSessionId = sessionId;
+
     _sessionSub = _client!.subscribe(
       destination: '/topic/tablets/$tabletId/sessions/$sessionId',
       callback: (frame) => _dispatch(frame),
     );
+
     debugPrint(
-        '[Realtime] subscribed /topic/tablets/$tabletId/sessions/$sessionId');
+      '[Realtime] subscribed /topic/tablets/$tabletId/sessions/$sessionId',
+    );
   }
 
   /// `/topic/missions/{missionId}` — 미션 상태 이벤트 구독
@@ -123,12 +136,15 @@ class ArmiRealtimeService {
   void subscribeMission(int missionId) {
     if (_client == null || !_isConnected) return;
     if (_subscribedMissionId == missionId) return;
+
     _missionSub?.call(unsubscribeHeaders: {});
     _subscribedMissionId = missionId;
+
     _missionSub = _client!.subscribe(
       destination: '/topic/missions/$missionId',
       callback: (frame) => _dispatch(frame),
     );
+
     debugPrint('[Realtime] subscribed /topic/missions/$missionId');
   }
 
@@ -154,14 +170,22 @@ class ArmiRealtimeService {
     try {
       final body = frame.body;
       if (body == null || body.trim().isEmpty) return;
-      final json = jsonDecode(body) as Map<String, dynamic>;
-      final event = ArmiRealtimeEvent.fromJson(json);
+
+      final decoded = jsonDecode(body);
+      if (decoded is! Map<String, dynamic>) {
+        debugPrint('[Realtime] ignored non-object payload: $body');
+        return;
+      }
+
+      final event = ArmiRealtimeEvent.fromJson(decoded);
       debugPrint('[Realtime] event received: $event');
+
       if (!_controller.isClosed) {
         _controller.add(event);
       }
-    } catch (error) {
+    } catch (error, stackTrace) {
       debugPrint('[Realtime] dispatch error: $error');
+      debugPrintStack(stackTrace: stackTrace);
     }
   }
 
@@ -172,9 +196,11 @@ class ArmiRealtimeService {
     _tabletSub?.call(unsubscribeHeaders: {});
     _sessionSub?.call(unsubscribeHeaders: {});
     _missionSub?.call(unsubscribeHeaders: {});
+
     _tabletSub = null;
     _sessionSub = null;
     _missionSub = null;
+
     _subscribedSessionId = null;
     _subscribedMissionId = null;
     _isConnected = false;
@@ -184,6 +210,7 @@ class ArmiRealtimeService {
     } catch (error) {
       debugPrint('[Realtime] deactivate error: $error');
     }
+
     _client = null;
     debugPrint('[Realtime] disconnected and cleaned up');
   }

@@ -10,7 +10,7 @@ class ArmiApiConfig {
   static const String baseUrl = 'https://k14a208.p.ssafy.io';
 
   static const Duration connectTimeout = Duration(seconds: 10);
-  static const Duration receiveTimeout = Duration(seconds: 15);
+  static const Duration receiveTimeout = Duration(seconds: 60);
 
   static const String setupPath = '/api/v1/tablets/auth/setup';
 

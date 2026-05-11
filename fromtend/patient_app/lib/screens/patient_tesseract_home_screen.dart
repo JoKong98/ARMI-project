@@ -119,7 +119,7 @@ class _PatientTesseractHomeScreenState
       apiCode: 'WATER',
       utterance: '물 좀 가져다줘',
       confirmText: '물을 가져다드릴까요?',
-      hintText: '물을 준비하고 전달해드릴게요.',
+      hintText: '물 요청을 전달하고 있어요.',
     ),
     _QuickAction(
       label: '핸드폰',
@@ -127,7 +127,7 @@ class _PatientTesseractHomeScreenState
       apiCode: 'PHONE',
       utterance: '핸드폰 좀 가져다줘',
       confirmText: '핸드폰을 가져다드릴까요?',
-      hintText: '핸드폰 위치를 확인하고 있어요.',
+      hintText: '핸드폰 요청을 전달하고 있어요.',
     ),
     _QuickAction(
       label: '휴지',
@@ -135,7 +135,7 @@ class _PatientTesseractHomeScreenState
       apiCode: 'TISSUE',
       utterance: '휴지 좀 가져다줘',
       confirmText: '휴지를 가져다드릴까요?',
-      hintText: '휴지를 준비하고 있어요.',
+      hintText: '휴지 요청을 전달하고 있어요.',
     ),
     _QuickAction(
       label: '화장실',
@@ -143,7 +143,7 @@ class _PatientTesseractHomeScreenState
       apiCode: 'TOILET',
       utterance: '화장실 가고 싶어요. 도와주세요',
       confirmText: '화장실 이동 도움을 요청할까요?',
-      hintText: '도움을 요청하고 있어요.',
+      hintText: '간호사에게 화장실 이동 도움을 요청하고 있어요.',
     ),
     _QuickAction(
       label: '직접입력',
@@ -1371,14 +1371,23 @@ class _PatientTesseractHomeScreenState
     final action = _selectedAction;
     if (action == null) return;
     _isBusy = true;
+
+    // 웨이크워드 루프를 일시 정지 — 요청 처리 중 오감지 방지
+    if (_wakeWordEngine.isListening) await _wakeWordEngine.stopListening();
+
+    final isToilet = action.apiCode == 'TOILET';
+    debugPrint('[QUICK ACTION] label=${action.label} code=${action.apiCode} inputType=TOUCH');
+
+    // 사용자 발화를 대화 내역에 즉시 추가
+    _appendConversationMessage(isUser: true, text: action.utterance);
+
     try {
-      debugPrint('[UI FLOW] quick request tapped, stay on current screen');
       await _handleRequestFlow(
-        inputType: 'VOICE',
+        inputType: 'QUICK_BUTTON',
         utterance: action.utterance,
         quickActionCode: action.apiCode,
-        thinkingTitle: '요청을 확인하고 있어요.',
-        thinkingSubtitle: '잠시만 기다려 주세요.',
+        thinkingTitle: isToilet ? '간호사를 호출하고 있어요.' : '요청을 확인하고 있어요.',
+        thinkingSubtitle: isToilet ? '화장실 이동 도움을 요청하고 있어요.' : '잠시만 기다려 주세요.',
         action: action,
       );
     } finally {
@@ -1586,12 +1595,21 @@ class _PatientTesseractHomeScreenState
       // ── 실패 처리 ──
       if (_isFailedStatus(status.requestStatus)) {
         debugPrint('[UI FLOW] failed status confirmed');
-        const failedMessage = '요청을 처리하지 못했어요. 다시 한 번 말씀해 주세요.';
-        await _autoCancelCurrentRequestAfterFailure(
-          userMessage: failedMessage,
-          tryCancelMission: false,
-        );
-        await _speakThenRestartConversationListening(failedMessage);
+        if (quickActionCode == 'TOILET') {
+          const failedMessage = '간호사 호출을 보내지 못했어요. 가까운 보호자나 의료진에게 알려 주세요.';
+          await _autoCancelCurrentRequestAfterFailure(
+            userMessage: failedMessage,
+            tryCancelMission: false,
+          );
+          await _speakSystemOrMissionMessage(failedMessage);
+        } else {
+          const failedMessage = '요청을 처리하지 못했어요. 로봇 상태를 확인하거나 다시 시도해 주세요.';
+          await _autoCancelCurrentRequestAfterFailure(
+            userMessage: failedMessage,
+            tryCancelMission: false,
+          );
+          await _speakSystemOrMissionMessage(failedMessage);
+        }
         return;
       }
 
@@ -1772,9 +1790,38 @@ class _PatientTesseractHomeScreenState
         return;
       }
 
-      const failedMessage = '요청을 처리하지 못했어요. 다시 한 번 말씀해 주세요.';
-      await _autoCancelCurrentRequestAfterFailure(userMessage: failedMessage);
-      await _speakThenRestartConversationListening(failedMessage);
+      // 502 — Agent 응답 파싱 오류
+      if (error is ArmiApiException &&
+          (error.statusCode == 502 ||
+              error.code == 'AGENT_CLIENT_502_INVALID_RESPONSE')) {
+        debugPrint('[UI FLOW] 502 agent invalid response');
+        if (quickActionCode == 'TOILET') {
+          const failedMessage = '간호사 호출을 보내지 못했어요. 가까운 보호자나 의료진에게 알려 주세요.';
+          await _autoCancelCurrentRequestAfterFailure(userMessage: failedMessage);
+          await _speakSystemOrMissionMessage(failedMessage);
+        } else {
+          const failedMessage = '요청을 처리하지 못했어요. 로봇 상태를 확인하거나 다시 시도해 주세요.';
+          await _autoCancelCurrentRequestAfterFailure(userMessage: failedMessage);
+          await _speakSystemOrMissionMessage(failedMessage);
+        }
+        return;
+      }
+
+      if (quickActionCode == 'TOILET') {
+        const failedMessage = '간호사 호출을 보내지 못했어요. 가까운 보호자나 의료진에게 알려 주세요.';
+        await _autoCancelCurrentRequestAfterFailure(userMessage: failedMessage);
+        await _speakSystemOrMissionMessage(failedMessage);
+      } else if (quickActionCode != null) {
+        // 퀵버튼(로봇 미션) 실패 — STT 재시작 없음
+        const failedMessage = '요청을 처리하지 못했어요. 로봇 상태를 확인하거나 다시 시도해 주세요.';
+        await _autoCancelCurrentRequestAfterFailure(userMessage: failedMessage);
+        await _speakSystemOrMissionMessage(failedMessage);
+      } else {
+        // 일반 conversation 실패 — STT 재시작 허용
+        const failedMessage = '요청을 처리하지 못했어요. 다시 한 번 말씀해 주세요.';
+        await _autoCancelCurrentRequestAfterFailure(userMessage: failedMessage);
+        await _speakThenRestartConversationListening(failedMessage);
+      }
     }
   }
 
