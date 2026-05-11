@@ -85,6 +85,24 @@ class ControlPcGrpcAuthServerInterceptorTest {
 		verify(fixture.next, never()).startCall(any(), any());
 	}
 
+	@Test
+	@DisplayName("auth 설정이 누락되면 fail-closed로 UNAUTHENTICATED를 반환한다")
+	void interceptCall_missingAuthProperties_rejects() {
+		ControlPcProperties properties = new ControlPcProperties(
+			"127.0.0.1:50051",
+			Duration.ofSeconds(3),
+			"ROBOT-01",
+			null
+		);
+		ControlPcGrpcAuthServerInterceptor interceptor = new ControlPcGrpcAuthServerInterceptor(properties);
+		CallFixture fixture = new CallFixture();
+
+		interceptor.interceptCall(fixture.call, headers("secret-token"), fixture.next);
+
+		verifyUnauthenticated(fixture.call);
+		verify(fixture.next, never()).startCall(any(), any());
+	}
+
 	private ControlPcGrpcAuthServerInterceptor interceptor(boolean enabled, String token) {
 		ControlPcProperties properties = new ControlPcProperties(
 			"127.0.0.1:50051",

@@ -33,11 +33,11 @@ public class ControlPcGrpcAuthServerInterceptor implements ServerInterceptor {
 		ServerCallHandler<ReqT, RespT> next
 	) {
 		ControlPcProperties.Auth auth = authProperties();
-		if (auth == null || !auth.enabled()) {
+		if (auth != null && !auth.enabled()) {
 			return next.startCall(call, headers);
 		}
 
-		String configuredToken = auth.token();
+		String configuredToken = auth != null ? auth.token() : null;
 		String authorization = headers.get(AUTHORIZATION_KEY);
 		if (!isValidBearerToken(authorization, configuredToken)) {
 			call.close(Status.UNAUTHENTICATED.withDescription("Invalid gRPC authorization"), new Metadata());
