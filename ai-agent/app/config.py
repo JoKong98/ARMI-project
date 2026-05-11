@@ -57,7 +57,7 @@ NODE_LLM_POLICY = {
 
 @dataclass(frozen=True)
 class Settings:
-    llm_provider: str = field(default_factory=lambda: os.getenv("LLM_PROVIDER", "mock"))
+    llm_provider: str = field(default_factory=lambda: os.getenv("LLM_PROVIDER", "ollama_qwen"))
     llm_api_key: str | None = field(default_factory=lambda: os.getenv("LLM_API_KEY"))
     spring_base_url: str | None = field(default_factory=lambda: os.getenv("SPRING_BASE_URL"))
     spring_to_agent_token: str | None = field(
@@ -252,7 +252,7 @@ def build_dependencies(settings: Settings | None = None) -> AgentDependencies:
 
 def _build_web_search_client(settings: Settings) -> WebSearchClient:
     provider = settings.web_search_provider.strip().lower()
-    if settings.use_mock_clients or provider == "mock":
+    if settings.use_mock_clients:
         return MockWebSearchClient()
 
     selected = provider

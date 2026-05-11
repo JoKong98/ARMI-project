@@ -818,7 +818,9 @@ class GemmaOllamaLLMClient(BaseOllamaLLMClient):
 
 
 def get_llm_client(settings: Any, *, model_override: str | None = None) -> BaseLLMClient:
-    provider = settings.llm_provider.lower()
+    provider = (settings.llm_provider or "").strip().lower()
+    if not provider:
+        raise ValueError("LLM_PROVIDER must be set.")
     if provider == "mock":
         return MockLLMClient()
     if provider == "ollama_qwen":

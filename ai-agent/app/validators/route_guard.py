@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 from dataclasses import dataclass
 import re
@@ -459,6 +459,46 @@ def is_small_talk_text(text: str) -> bool:
     )
 
 
+def _has_sports_query_signal(text: str) -> bool:
+    normalized = normalize_text(text)
+    tokens = (
+        "t1",
+        "dk",
+        "\uacbd\uae30",
+        "\uc694\uc57d",
+        "\uc694\uc57d\ud574\uc8fc",
+        "\uc2a4\ucf54\uc5b4",
+        "\uc810\uc218",
+        "\uc2b9\ubd80",
+        "\ub9ac\uae30",
+        "\uc815\uaddc\ub9ac\uadf8",
+        "\ud50c\ub808\uc774\uc624\ud504",
+        "\uc6b0\uc218",
+        "\ud328\ubc30",
+        "\uc131",
+    )
+    return any(token in normalized for token in tokens)
+
+
+def _has_finance_query_signal(text: str) -> bool:
+    normalized = normalize_text(text)
+    tokens = (
+        "\uc8fc\uc2dd",
+        "\uc8fc\uac00",
+        "\uc2dc\uc138",
+        "\uac00\uaca9",
+        "\ud604\uc7ac\uac00",
+        "\uc885\ubaa9",
+        "\uc7ac\ud14c\ud06c",
+        "\ud22c\uc790",
+        "\uac70\ub798\ub7c9",
+        "\uc0bc\uc131\uc804\uc790",
+        "sk\ud558\uc774\ub2dd\uc2a4",
+        "\ud604\ub300\ucc28",
+    )
+    return any(token in normalized for token in tokens)
+
+
 def requires_external_knowledge(text: str) -> bool:
     normalized = normalize_text(text)
     if is_current_time_request(normalized) or is_current_date_request(normalized):
@@ -639,3 +679,5 @@ def _looks_like_targeted_knowledge_question(text: str) -> bool:
         return False
     tokens = [token for token in text.split() if token not in {"뭐야", "뭔지", "어때", "알아", "뜻", "설명", "추천", "좀", "이거", "그거", "저거"}]
     return bool(tokens)
+
+

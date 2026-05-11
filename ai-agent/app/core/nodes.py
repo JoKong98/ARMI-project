@@ -563,6 +563,8 @@ class GraphNodes:
         return {}
 
     def _fast_path_update(self, state: dict[str, Any]) -> dict[str, Any] | None:
+        if not self._route_override_enabled():
+            return None
         normalized_text = state["normalized_text"]
         blocked_object = extract_direct_dangerous_object(normalized_text)
         if blocked_object:
@@ -1311,6 +1313,8 @@ class GraphNodes:
         return update
 
     def _deterministic_router_update(self, state: dict[str, Any]) -> dict[str, Any] | None:
+        if not self._route_override_enabled():
+            return None
         normalized_text = str(state.get("normalized_text") or state.get("utterance") or "")
         decision = route_override_for_text(normalized_text, state.get("entities", {}))
         if self._should_defer_for_context_reference(
@@ -2088,6 +2092,8 @@ class GraphNodes:
     ) -> bool:
         if not GraphNodes._has_context_reference(text):
             return False
+        if not GraphNodes._route_override_enabled():
+            return True
         route_decision = decision or route_override_for_text(text, entities or {})
         if route_decision is None:
             return True
@@ -2096,6 +2102,10 @@ class GraphNodes:
             Intent.CALL_NURSE.value,
             Intent.EMERGENCY_STOP.value,
         }
+
+    @staticmethod
+    def _route_override_enabled() -> bool:
+        return False
 
     def _light_path_problem_definition(
         self,
@@ -5027,6 +5037,14 @@ class GraphNodes:
 
     @staticmethod
     def _should_fetch_context(text: str) -> bool:
+        if not GraphNodes._route_override_enabled():
+            if needs_recent_context(text):
+                return True
+            if is_small_talk_text(text):
+                return True
+            if is_info_request_text(text):
+                return False
+            return True
         if needs_recent_context(text):
             decision = route_override_for_text(text, {})
             if decision is not None and decision.intent in {
@@ -5063,6 +5081,8 @@ class GraphNodes:
 
     @staticmethod
     def _route_guard_update(state: dict[str, Any], analysis: dict[str, Any]) -> dict[str, Any]:
+        if not GraphNodes._route_override_enabled():
+            return analysis
         normalized_text = state.get("normalized_text", state.get("utterance", ""))
         decision = route_override_for_text(
             normalized_text,
