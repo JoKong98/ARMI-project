@@ -165,6 +165,100 @@ export default function App() {
     () => new Set(),
   );
 
+  async function loadNurseCalls(options?: {
+    signal?: AbortSignal;
+    silent?: boolean;
+  }) {
+    if (!isAuthenticated) {
+      return;
+    }
+
+    if (!options?.silent) {
+      console.info('[STAFF API] loading nurse-calls');
+      setNurseCallsLoadState('loading');
+    }
+    setRequestLoadError(null);
+
+    try {
+      const priority = getPriorityFilter(activeFilter);
+      const status = getStatusFilter(activeFilter);
+      const response = await getStaffNurseCalls({
+        status,
+        priority,
+        patientId: selectedPatientId ?? undefined,
+        signal: options?.signal,
+      });
+
+      console.info('[STAFF API] nurse-calls loaded', response.items.length);
+      const mappedRequests = response.items.map(mapStaffNurseCallToRequest);
+
+      setRequests(mappedRequests);
+      setNurseCallSummary({
+        all: response.summary.all,
+        pending: response.summary.pending,
+        inProgress: response.summary.inProgress,
+        resolved: response.summary.resolved,
+      });
+      setEmergencyCount((previous) => {
+        if (
+          priority === 'EMERGENCY' &&
+          status === undefined &&
+          selectedPatientId == null
+        ) {
+          return response.items.length;
+        }
+
+        if (
+          priority === undefined &&
+          status === undefined &&
+          selectedPatientId == null
+        ) {
+          return response.items.filter(
+            (item) => item.priority?.toUpperCase() === 'EMERGENCY',
+          ).length;
+        }
+
+        return previous;
+      });
+      setNurseCallsLoadState('success');
+      setSelectedRequestId((current) => {
+        if (!current) {
+          return current;
+        }
+
+        return mappedRequests.some((request) => request.id === current)
+          ? current
+          : null;
+      });
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') {
+        return;
+      }
+
+      console.warn(
+        '[STAFF API] nurse-calls failed, using mock fallback',
+        error,
+      );
+      setRequests(MOCK_REQUESTS);
+      setNurseCallSummary({
+        all: MOCK_REQUESTS.length,
+        pending: MOCK_REQUESTS.filter((request) => request.status === 'PENDING').length,
+        inProgress: MOCK_REQUESTS.filter((request) => request.status === 'IN_PROGRESS').length,
+        resolved: MOCK_REQUESTS.filter((request) => request.status === 'RESOLVED').length,
+      });
+      setEmergencyCount(
+        MOCK_REQUESTS.filter((request) => request.priority === 'EMERGENCY').length,
+      );
+      setNurseCallsLoadState('fallback');
+
+      if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+        setRequestLoadError('인증 오류로 mock 데이터를 표시 중입니다.');
+      } else {
+        setRequestLoadError('호출 목록 API 실패로 mock 데이터를 표시 중입니다.');
+      }
+    }
+  }
+
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setDebouncedPatientSearch(patientSearch.trim());
@@ -218,93 +312,27 @@ export default function App() {
     }
 
     const controller = new AbortController();
-    let ignore = false;
-
-    async function loadNurseCalls() {
-      console.info('[STAFF API] loading nurse-calls');
-      setNurseCallsLoadState('loading');
-      setRequestLoadError(null);
-
-      try {
-        const priority = getPriorityFilter(activeFilter);
-        const status = getStatusFilter(activeFilter);
-        const response = await getStaffNurseCalls({
-          status,
-          priority,
-          patientId: selectedPatientId ?? undefined,
-          signal: controller.signal,
-        });
-
-        if (ignore) {
-          return;
-        }
-
-        console.info('[STAFF API] nurse-calls loaded', response.items.length);
-        setRequests(response.items.map(mapStaffNurseCallToRequest));
-        setNurseCallSummary({
-          all: response.summary.all,
-          pending: response.summary.pending,
-          inProgress: response.summary.inProgress,
-          resolved: response.summary.resolved,
-        });
-        setEmergencyCount((previous) => {
-          if (
-            priority === 'EMERGENCY' &&
-            status === undefined &&
-            selectedPatientId == null
-          ) {
-            return response.items.length;
-          }
-
-          if (
-            priority === undefined &&
-            status === undefined &&
-            selectedPatientId == null
-          ) {
-            return response.items.filter(
-              (item) => item.priority?.toUpperCase() === 'EMERGENCY',
-            ).length;
-          }
-
-          return previous;
-        });
-        setNurseCallsLoadState('success');
-      } catch (error) {
-        if (ignore) {
-          return;
-        }
-
-        console.warn(
-          '[STAFF API] nurse-calls failed, using mock fallback',
-          error,
-        );
-        setRequests(MOCK_REQUESTS);
-        setNurseCallSummary({
-          all: MOCK_REQUESTS.length,
-          pending: MOCK_REQUESTS.filter((request) => request.status === 'PENDING').length,
-          inProgress: MOCK_REQUESTS.filter((request) => request.status === 'IN_PROGRESS').length,
-          resolved: MOCK_REQUESTS.filter((request) => request.status === 'RESOLVED').length,
-        });
-        setEmergencyCount(
-          MOCK_REQUESTS.filter((request) => request.priority === 'EMERGENCY').length,
-        );
-        setNurseCallsLoadState('fallback');
-
-        if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
-          setRequestLoadError('인증 오류로 mock 데이터를 표시 중입니다.');
-        } else {
-          setRequestLoadError('호출 목록 API 실패로 mock 데이터를 표시 중입니다.');
-        }
-      }
-    }
-
-    void loadNurseCalls();
+    const timeoutId = window.setTimeout(() => {
+      void loadNurseCalls({ signal: controller.signal });
+    }, 0);
 
     return () => {
-      ignore = true;
+      window.clearTimeout(timeoutId);
       controller.abort();
     };
   }, [activeFilter, isAuthenticated, selectedPatientId]);
+
+  useEffect(() => {
+    if (!isAuthenticated || activeTab !== 'queue') {
+      return;
+    }
+
+    const intervalId = window.setInterval(() => {
+      void loadNurseCalls({ silent: true });
+    }, 5000);
+
+    return () => window.clearInterval(intervalId);
+  }, [activeFilter, activeTab, isAuthenticated, selectedPatientId]);
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -477,6 +505,7 @@ export default function App() {
         ),
       );
       setSelectedRequestId(id);
+      await loadNurseCalls({ silent: true });
     } catch (error) {
       console.warn('[ARMI Medical Web] Failed to update nurse call status.', error);
       if (error instanceof ApiError) {
@@ -558,6 +587,7 @@ export default function App() {
             : request,
         ),
       );
+      await loadNurseCalls({ silent: true });
     } catch (error) {
       console.warn('[MISSION CANCEL] failed', error);
     } finally {

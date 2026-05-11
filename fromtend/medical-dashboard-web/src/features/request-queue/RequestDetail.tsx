@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import type { RequestItem } from '../../types/request';
 import PriorityBadge from '../../components/PriorityBadge';
 import StatusBadge from '../../components/StatusBadge';
+import { hasVisibleRequestText } from './requestText';
 
 interface RelatedMemo {
   id: string;
@@ -70,8 +71,8 @@ function canCancelRequest(item: RequestItem): boolean {
 
 function InfoRow({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex gap-3 border-b border-slate-100 py-3 last:border-b-0">
-      <span className="w-24 flex-shrink-0 pl-2 pt-0.5 text-base text-slate-400">
+    <div className="flex gap-4 border-b border-slate-100 py-3 last:border-b-0">
+      <span className="w-24 flex-shrink-0 pl-2 pt-0.5 text-base font-medium text-slate-400">
         {label}
       </span>
       <span className="flex-1 text-base text-slate-700">{children}</span>
@@ -100,7 +101,7 @@ export default function RequestDetail({
         </div>
         <p className="text-lg font-medium">요청을 선택해 주세요</p>
         <p className="mt-1 text-base">
-          좌측 목록에서 요청을 클릭하면 상세 내용을 표시합니다.
+          좌측 목록에서 요청을 선택하면 상세 대응 화면이 열립니다.
         </p>
       </div>
     );
@@ -113,6 +114,7 @@ export default function RequestDetail({
 
   const canStopRobot = Boolean(item.robotId) && item.status === 'IN_PROGRESS';
   const canCancelMission = canCancelRequest(item);
+  const showRequestText = hasVisibleRequestText(item.requestedText);
 
   const handleCancelMission = () => {
     const confirmed = window.confirm('이 요청을 취소하시겠습니까?');
@@ -125,20 +127,22 @@ export default function RequestDetail({
   };
 
   return (
-    <div className="flex h-full flex-col">
-      <div className="border-b border-slate-100 px-6 pt-5 pb-4">
-        <div className="mb-3 flex items-start justify-between gap-3">
-          <div>
-            <div className="mb-1 flex items-center gap-2">
-              <span className="text-2xl font-bold text-slate-800">
+    <div className="flex h-full flex-col bg-slate-50/60">
+      <div className="border-b border-slate-200 bg-white px-6 pt-5 pb-4">
+        <div className="mb-4 flex items-start justify-between gap-4">
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-3xl font-bold text-slate-800">
                 {item.roomCode}호
               </span>
               {item.bedNumber && (
-                <span className="rounded bg-slate-100 px-2 py-0.5 text-base font-medium text-slate-500">
+                <span className="rounded-lg bg-slate-100 px-3 py-1 text-base font-semibold text-slate-500">
                   {item.bedNumber}침상
                 </span>
               )}
-              <span className="text-xl text-slate-700">{item.patientName}</span>
+              <span className="text-2xl font-semibold text-slate-700">
+                {item.patientName}
+              </span>
             </div>
             {(item.gender || item.age || item.admissionDay) && (
               <p className="text-base text-slate-500">
@@ -152,86 +156,71 @@ export default function RequestDetail({
               </p>
             )}
           </div>
-          <div className="flex gap-2">
+
+          <div className="flex items-center gap-2">
             <PriorityBadge priority={item.priority} size="md" resolved={resolved} />
             <StatusBadge status={item.status} size="md" />
           </div>
         </div>
 
         <div className="flex flex-wrap gap-2">
+          {item.priority === 'EMERGENCY' && !resolved && (
+            <span className="rounded-full border border-red-200 bg-red-50 px-3 py-1 text-sm font-semibold text-red-700">
+              긴급 대응 필요
+            </span>
+          )}
           {item.fallRisk && (
-            <span className="rounded-full border border-orange-200 bg-orange-100 px-2.5 py-1 text-sm font-semibold text-orange-700">
+            <span className="rounded-full border border-orange-200 bg-orange-100 px-3 py-1 text-sm font-semibold text-orange-700">
               낙상 주의
             </span>
           )}
           {item.assistanceRequired && (
-            <span className="rounded-full border border-blue-200 bg-blue-100 px-2.5 py-1 text-sm font-semibold text-blue-700">
+            <span className="rounded-full border border-blue-200 bg-blue-100 px-3 py-1 text-sm font-semibold text-blue-700">
               보조 필요
             </span>
           )}
           {item.painScore !== undefined && (
-            <span className="rounded-full border border-red-200 bg-red-50 px-2.5 py-1 text-sm font-semibold text-red-600">
+            <span className="rounded-full border border-red-200 bg-red-50 px-3 py-1 text-sm font-semibold text-red-600">
               통증 점수 {item.painScore}/10
             </span>
           )}
         </div>
       </div>
 
-      <div className="scrollbar-thin flex-1 space-y-5 overflow-y-auto px-6 py-4">
-        {item.priority === 'EMERGENCY' && !resolved ? (
-          <div>
-            <p className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-400">
-              호출 유형
+      <div className="scrollbar-thin flex-1 space-y-4 overflow-y-auto px-6 py-5">
+        {(showRequestText || item.reasonForStaff) && (
+          <section className="rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-sm">
+            <p className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-400">
+              요청 내용
             </p>
-            <div className="flex items-center gap-4 rounded-xl border border-red-200 bg-red-50 px-4 py-5">
-              <span className="text-3xl">🚨</span>
-              <div>
-                <p className="text-base font-semibold text-red-700">
-                  긴급 호출 버튼 신호
+            {showRequestText && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-4">
+                <p className="text-lg leading-relaxed text-slate-800">
+                  &ldquo;{item.requestedText}&rdquo;
                 </p>
-                <p className="mt-0.5 text-sm text-red-500">
-                  환자가 긴급 버튼을 눌렀습니다. 즉시 확인이 필요합니다.
-                </p>
-              </div>
-            </div>
-          </div>
-        ) : (
-          <>
-            {item.requestedText && (
-              <div>
-                <p className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-400">
-                  환자 요청 원문
-                </p>
-                <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
-                  <p className="text-base leading-relaxed text-slate-700">
-                    &ldquo;{item.requestedText}&rdquo;
-                  </p>
-                </div>
               </div>
             )}
             {item.reasonForStaff && (
-              <div>
-                <p className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-400">
+              <div className={`${showRequestText ? 'mt-3' : ''} rounded-xl border border-amber-200 bg-amber-50 px-4 py-3`}>
+                <p className="mb-1 text-sm font-semibold text-amber-700">
                   의료진 전달 사유
                 </p>
-                <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
-                  <p className="text-base text-amber-800">{item.reasonForStaff}</p>
-                </div>
+                <p className="text-base text-amber-800">{item.reasonForStaff}</p>
               </div>
             )}
-          </>
+          </section>
         )}
 
-        <div>
-          <p className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-400">
+        <section className="rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-sm">
+          <p className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-400">
             처리 현황
           </p>
-          <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
+          <div className="divide-y divide-slate-100 rounded-xl border border-slate-100 bg-slate-50">
             <InfoRow label="요청 시각">
               {formatTime(item.createdAt)} ({elapsed(item.createdAt)})
             </InfoRow>
             {item.assignedStaff && (
-              <InfoRow label="담당자">{item.assignedStaff}</InfoRow>
+              <InfoRow label="담당 간호사">{item.assignedStaff}</InfoRow>
             )}
             {item.responseStartedAt && (
               <InfoRow label="응답 시작">
@@ -246,15 +235,22 @@ export default function RequestDetail({
             )}
             {item.notes && <InfoRow label="처리 메모">{item.notes}</InfoRow>}
           </div>
-        </div>
+        </section>
 
-        <div>
-          <p className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-400">
-            회진 메모
-          </p>
+        <section className="rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-sm">
+          <div className="mb-3 flex items-center justify-between">
+            <p className="text-sm font-semibold uppercase tracking-wide text-slate-400">
+              회진 메모
+            </p>
+            <span className="text-sm text-slate-400">{relatedMemos.length}건</span>
+          </div>
+
           {relatedMemos.length === 0 ? (
-            <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
-              <p className="text-base text-slate-500">등록된 회진 메모가 없습니다.</p>
+            <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-4">
+              <span className="text-2xl">📝</span>
+              <p className="text-base text-slate-500">
+                등록된 회진 메모가 없습니다.
+              </p>
             </div>
           ) : (
             <div className="space-y-3">
@@ -263,7 +259,7 @@ export default function RequestDetail({
                   key={memo.id}
                   className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"
                 >
-                  <div className="mb-1 flex items-center justify-between gap-3">
+                  <div className="mb-2 flex items-center justify-between gap-3">
                     <p className="text-base font-semibold text-slate-700">
                       {memo.patientName}
                     </p>
@@ -283,12 +279,12 @@ export default function RequestDetail({
               ))}
             </div>
           )}
-        </div>
+        </section>
 
         {item.status === 'IN_PROGRESS' && (
-          <div>
-            <p className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-400">
-              처리 메모 (선택)
+          <section className="rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-sm">
+            <p className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-400">
+              처리 메모 작성
             </p>
             <textarea
               value={noteInput}
@@ -297,11 +293,11 @@ export default function RequestDetail({
               rows={3}
               className="w-full resize-none rounded-xl border border-slate-200 px-4 py-3 text-base text-slate-700 placeholder:text-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-400"
             />
-          </div>
+          </section>
         )}
       </div>
 
-      <div className="border-t border-slate-100 px-6 py-4">
+      <div className="border-t border-slate-200 bg-white px-6 py-4">
         {item.status === 'PENDING' && (
           <div className="flex gap-3">
             <button
@@ -309,7 +305,7 @@ export default function RequestDetail({
               disabled={isUpdatingStatus}
               className="flex-1 rounded-xl bg-emerald-600 py-3.5 text-base font-semibold text-white transition-colors hover:bg-emerald-700 active:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {isUpdatingStatus ? '처리 중...' : '처리 시작'}
+              {isUpdatingStatus ? '처리 중...' : '응답 시작'}
             </button>
             {canCancelMission && (
               <button
@@ -322,6 +318,7 @@ export default function RequestDetail({
             )}
           </div>
         )}
+
         {item.status === 'IN_PROGRESS' && (
           <div className="flex gap-3">
             {canCancelMission && (
@@ -350,11 +347,13 @@ export default function RequestDetail({
             </button>
           </div>
         )}
+
         {item.status === 'RESOLVED' && (
           <div className="w-full rounded-xl border border-emerald-200 bg-emerald-50 py-3.5 text-center text-base font-semibold text-emerald-700">
             처리가 완료된 요청입니다.
           </div>
         )}
+
         {item.status === 'CANCELED' && (
           <div className="w-full rounded-xl border border-slate-200 bg-slate-50 py-3.5 text-center text-base font-semibold text-slate-500">
             취소된 요청입니다.

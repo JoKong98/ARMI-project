@@ -113,14 +113,28 @@ export default function RequestList({
   const filtered = sortRequests(filterRequests(requests, activeFilter), sortMode);
 
   return (
-    <div className="flex flex-col h-full">
-      <div className="px-4 pt-4 pb-2 space-y-3 border-b border-slate-100">
-        <div className="grid grid-cols-[minmax(0,1fr)_220px_180px] gap-3">
+    <div className="flex h-full flex-col bg-slate-50/60">
+      <div className="border-b border-slate-200 bg-white px-4 pt-4 pb-3">
+        <div className="mb-3 flex items-center justify-between">
+          <div>
+            <p className="text-lg font-semibold text-slate-800">요청 필터</p>
+            <p className="text-sm text-slate-500">
+              환자 검색과 정렬 기준을 조정해 우선 대응 요청을 빠르게 확인합니다.
+            </p>
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-500">
+            {isPatientsLoading
+              ? '환자 목록을 불러오는 중입니다.'
+              : `${patients.length}명의 입원 환자`}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-[minmax(0,1fr)_240px_190px] gap-3">
           <input
             value={patientSearch}
             onChange={(event) => onPatientSearchChange(event.target.value)}
-            placeholder="환자 이름 검색"
-            className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-base text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-400"
+            placeholder="환자 이름으로 검색"
+            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3.5 text-base text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-400"
           />
           <select
             value={selectedPatientId ?? ''}
@@ -129,7 +143,7 @@ export default function RequestList({
                 event.target.value ? Number(event.target.value) : null,
               )
             }
-            className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-base text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-400"
+            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3.5 text-base text-slate-700 focus:outline-none focus:ring-2 focus:ring-sky-400"
           >
             <option value="">전체 환자</option>
             {patients.map((patient) => (
@@ -141,35 +155,25 @@ export default function RequestList({
           <select
             value={sortMode}
             onChange={(event) => onSortModeChange(event.target.value as SortMode)}
-            className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-base text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-400"
+            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3.5 text-base text-slate-700 focus:outline-none focus:ring-2 focus:ring-sky-400"
           >
             <option value="latest">최신순</option>
             <option value="oldest">오래된순</option>
             <option value="priority">위험도순</option>
           </select>
         </div>
-        <div className="flex items-center justify-between text-sm text-slate-500">
-          <span>
-            {isPatientsLoading
-              ? '환자 목록을 불러오는 중입니다.'
-              : `${patients.length}명의 입원 환자`}
-          </span>
-          <span>
-            정렬:{' '}
-            {sortMode === 'latest'
-              ? '최신순'
-              : sortMode === 'oldest'
-                ? '오래된순'
-                : '위험도순'}
-          </span>
-        </div>
       </div>
+
       <FilterTabs active={activeFilter} counts={counts} onChange={onFilterChange} />
-      <div className="flex-1 overflow-y-auto scrollbar-thin pt-1">
+
+      <div className="flex-1 overflow-y-auto scrollbar-thin px-1 pt-2">
         {filtered.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-40 text-slate-400">
-            <span className="text-3xl mb-2">📭</span>
-            <p className="text-lg">해당하는 요청이 없습니다</p>
+          <div className="mx-4 mt-3 flex h-44 flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-white text-slate-400">
+            <span className="mb-2 text-4xl">📭</span>
+            <p className="text-lg font-medium">해당하는 요청이 없습니다</p>
+            <p className="mt-1 text-sm text-slate-400">
+              필터 조건을 변경하거나 새로운 요청 수신을 기다려 주세요.
+            </p>
           </div>
         ) : (
           filtered.map((item) => (
