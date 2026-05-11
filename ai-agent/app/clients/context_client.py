@@ -75,7 +75,7 @@ class HttpContextClient:
     async def get_recent_context(self, payload: dict[str, Any]) -> dict[str, Any]:
         async with httpx.AsyncClient(
             timeout=self._timeout_seconds,
-            hooks=build_httpx_hooks(
+            event_hooks=build_httpx_hooks(
                 "spring.context",
                 request_body=False,
                 response_body=False,

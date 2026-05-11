@@ -218,7 +218,7 @@ class HttpObjectPolicyClient:
     async def get_object_policy(self, payload: dict[str, Any]) -> dict[str, Any]:
         async with httpx.AsyncClient(
             timeout=self._timeout_seconds,
-            hooks=build_httpx_hooks(
+            event_hooks=build_httpx_hooks(
                 "spring.object_policy",
                 request_body=False,
                 response_body=False,

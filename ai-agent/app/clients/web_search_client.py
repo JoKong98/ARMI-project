@@ -117,7 +117,7 @@ class TavilyWebSearchClient:
         async with httpx.AsyncClient(
             timeout=self._timeout_seconds,
             transport=self._transport,
-            hooks=build_httpx_hooks(
+            event_hooks=build_httpx_hooks(
                 "web_search.tavily",
                 request_body=False,
                 response_body=False,
