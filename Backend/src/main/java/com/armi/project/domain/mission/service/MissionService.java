@@ -124,4 +124,12 @@ public interface MissionService {
 
 	@Deprecated
 	boolean hasActiveMission(Long sessionId);
+
+	/**
+	 * 요청 ID 기준으로 가장 최근 갱신된 미션을 조회합니다.
+	 *
+	 * @param requestId 조회할 요청 ID
+	 * @return 가장 최근 갱신된 미션
+	 */
+	Optional<Mission> findLatestByRequestId(Long requestId);
 }

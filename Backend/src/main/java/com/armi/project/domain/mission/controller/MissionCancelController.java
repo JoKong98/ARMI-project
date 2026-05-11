@@ -8,6 +8,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import jakarta.validation.Valid;
+
 import com.armi.project.common.response.ApiResponse;
 import com.armi.project.common.response.ErrorResponse;
 import com.armi.project.common.security.jwt.JwtAuthenticationPrincipal;
@@ -78,7 +80,7 @@ public class MissionCancelController {
 	})
 	public ResponseEntity<ApiResponse<CancelMissionResponse>> cancelMission(
 		@PathVariable Long missionId,
-		@RequestBody(required = false) CancelMissionRequest request,
+		@Valid @RequestBody(required = false) CancelMissionRequest request,
 		@AuthenticationPrincipal JwtAuthenticationPrincipal principal
 	) {
 		return ResponseEntity.ok(ApiResponse.success(missionCancelFacade.cancel(missionId, request, principal)));

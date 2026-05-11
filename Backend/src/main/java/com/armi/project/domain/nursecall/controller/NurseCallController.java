@@ -9,6 +9,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import jakarta.validation.Valid;
+
 import com.armi.project.common.response.ApiResponse;
 import com.armi.project.common.security.jwt.JwtAuthenticationPrincipal;
 import com.armi.project.domain.nursecall.dto.request.CreateNurseCallRequest;
@@ -86,7 +88,7 @@ public class NurseCallController {
 	public ResponseEntity<ApiResponse<CreateNurseCallResponse>> createNurseCall(
 		@PathVariable String tabletId,
 		@AuthenticationPrincipal JwtAuthenticationPrincipal principal,
-		@RequestBody CreateNurseCallRequest request
+		@Valid @RequestBody CreateNurseCallRequest request
 	) {
 		CreateNurseCallResponse response = nurseCallFacade.createNurseCall(tabletId, request, principal);
 		return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.success(response));

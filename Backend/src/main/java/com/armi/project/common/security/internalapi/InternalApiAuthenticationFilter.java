@@ -6,6 +6,7 @@ import java.security.MessageDigest;
 import java.util.List;
 
 import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.InsufficientAuthenticationException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -47,7 +48,12 @@ public class InternalApiAuthenticationFilter extends OncePerRequestFilter {
 
 		String token = request.getHeader(InternalApiConstants.HEADER_NAME);
 		if (token == null) {
-			filterChain.doFilter(request, response);
+			SecurityContextHolder.clearContext();
+			authenticationEntryPoint.commence(
+				request,
+				response,
+				new InsufficientAuthenticationException("Missing " + InternalApiConstants.HEADER_NAME + " header")
+			);
 			return;
 		}
 
