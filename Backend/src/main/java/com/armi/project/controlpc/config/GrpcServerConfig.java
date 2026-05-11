@@ -12,6 +12,7 @@ import com.armi.project.controlpc.stream.GrpcControlBridgeService;
 
 import io.grpc.Server;
 import io.grpc.ServerBuilder;
+import io.grpc.ServerInterceptors;
 import lombok.extern.slf4j.Slf4j;
 
 @Configuration
@@ -23,9 +24,12 @@ public class GrpcServerConfig {
 	private int grpcServerPort;
 
 	@Bean(destroyMethod = "shutdown")
-	public Server grpcServer(GrpcControlBridgeService bridgeService) throws IOException {
+	public Server grpcServer(
+		GrpcControlBridgeService bridgeService,
+		ControlPcGrpcAuthServerInterceptor authInterceptor
+	) throws IOException {
 		Server server = ServerBuilder.forPort(grpcServerPort)
-			.addService(bridgeService)
+			.addService(ServerInterceptors.intercept(bridgeService, authInterceptor))
 			.keepAliveTime(30, TimeUnit.SECONDS)
 			.keepAliveTimeout(10, TimeUnit.SECONDS)
 			.permitKeepAliveWithoutCalls(true)

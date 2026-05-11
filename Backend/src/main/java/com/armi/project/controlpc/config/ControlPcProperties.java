@@ -8,6 +8,16 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public record ControlPcProperties(
 	String address,
 	Duration connectTimeout,
-	String robotId
+	String robotId,
+	Grpc grpc
 ) {
+
+	public record Grpc(Auth auth) {
+	}
+
+	public record Auth(
+		boolean enabled,
+		String token
+	) {
+	}
 }
