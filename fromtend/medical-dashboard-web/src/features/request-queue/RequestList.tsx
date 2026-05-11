@@ -29,61 +29,6 @@ interface Props {
   onRespond: (id: string) => void;
 }
 
-function filterRequests(requests: RequestItem[], filter: FilterType): RequestItem[] {
-  switch (filter) {
-    case 'EMERGENCY':
-      return requests.filter((request) => request.priority === 'EMERGENCY');
-    case 'PENDING':
-      return requests.filter((request) => request.status === 'PENDING');
-    case 'IN_PROGRESS':
-      return requests.filter((request) => request.status === 'IN_PROGRESS');
-    case 'RESOLVED':
-      return requests.filter((request) => request.status === 'RESOLVED');
-    default:
-      return requests;
-  }
-}
-
-const PRIORITY_ORDER: Record<string, number> = {
-  HIGH: 0,
-  NORMAL: 1,
-  EMERGENCY: 2,
-};
-
-function isPinnedEmergency(item: RequestItem): boolean {
-  return item.priority === 'EMERGENCY' && item.status !== 'RESOLVED';
-}
-
-function sortRequests(items: RequestItem[], sortMode: SortMode): RequestItem[] {
-  const pinnedEmergencyItems = items
-    .filter(isPinnedEmergency)
-    .sort(
-      (a, b) =>
-        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-    );
-
-  const otherItems = items
-    .filter((item) => !isPinnedEmergency(item))
-    .sort((a, b) => {
-      if (sortMode === 'oldest') {
-        return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
-      }
-
-      if (sortMode === 'priority') {
-        const rankA = PRIORITY_ORDER[a.priority] ?? 99;
-        const rankB = PRIORITY_ORDER[b.priority] ?? 99;
-
-        if (rankA !== rankB) {
-          return rankA - rankB;
-        }
-      }
-
-      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-    });
-
-  return [...pinnedEmergencyItems, ...otherItems];
-}
-
 function patientOptionLabel(patient: PatientItem): string {
   const bedLabel =
     patient.roomCode && patient.bedNumber
@@ -110,7 +55,7 @@ export default function RequestList({
   onSelect,
   onRespond,
 }: Props) {
-  const filtered = sortRequests(filterRequests(requests, activeFilter), sortMode);
+  const filtered = requests;
 
   return (
     <div className="flex h-full flex-col bg-slate-50/60">

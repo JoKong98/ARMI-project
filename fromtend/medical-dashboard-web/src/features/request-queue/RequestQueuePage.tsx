@@ -6,6 +6,7 @@ import RequestDetail from './RequestDetail';
 
 interface Props {
   requests: RequestItem[];
+  selectedRequest: RequestItem | null;
   counts: {
     all: number;
     emergency: number;
@@ -36,6 +37,7 @@ interface Props {
 
 export default function RequestQueuePage({
   requests,
+  selectedRequest,
   counts,
   activeFilter,
   selectedId,
@@ -57,10 +59,9 @@ export default function RequestQueuePage({
   cancelingRequestIds,
   updatingRequestIds,
 }: Props) {
-  const selectedItem = requests.find((request) => request.id === selectedId) ?? null;
-  const relatedMemos = selectedItem?.patientId
+  const relatedMemos = selectedRequest?.patientId
     ? memos
-        .filter((memo) => memo.patientId === selectedItem.patientId)
+        .filter((memo) => memo.patientId === selectedRequest.patientId)
         .sort(
           (a, b) =>
             new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
@@ -91,17 +92,17 @@ export default function RequestQueuePage({
 
       <div className="flex min-h-0 w-[44%] flex-col overflow-hidden">
         <RequestDetail
-          item={selectedItem}
+          item={selectedRequest}
           relatedMemos={relatedMemos}
           onRespond={onRespond}
           onComplete={onComplete}
           onEmergencyStopRobot={onEmergencyStopRobot}
           onCancelMission={onCancelMission}
           isCancelingMission={
-            selectedItem ? cancelingRequestIds.has(selectedItem.id) : false
+            selectedRequest ? cancelingRequestIds.has(selectedRequest.id) : false
           }
           isUpdatingStatus={
-            selectedItem ? updatingRequestIds.has(selectedItem.id) : false
+            selectedRequest ? updatingRequestIds.has(selectedRequest.id) : false
           }
         />
       </div>
