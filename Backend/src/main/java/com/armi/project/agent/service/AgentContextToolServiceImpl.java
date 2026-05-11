@@ -41,7 +41,9 @@ import com.armi.project.domain.session.exception.SessionErrorCode;
 import com.armi.project.domain.session.repository.SessionRepository;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
@@ -78,6 +80,8 @@ public class AgentContextToolServiceImpl implements AgentContextToolService {
 		if (!patientRepository.existsById(request.patientId())) {
 			throw new BusinessException(PatientErrorCode.PATIENT_NOT_FOUND);
 		}
+		log.info("Context tool request. requestId={}, sessionId={}, tabletId={}, patientId={}",
+			request.requestId(), request.sessionId(), request.tabletId(), request.patientId());
 
 		TabletRuntimeState tabletRuntimeState = getTabletRuntimeState(request.tabletId()).orElse(null);
 		List<ConversationMessage> conversationHistory = getConversationHistory(request);
@@ -85,6 +89,10 @@ public class AgentContextToolServiceImpl implements AgentContextToolService {
 		ActiveNurseCallContext activeNurseCall = getActiveNurseCallContext(request, tabletRuntimeState);
 		TabletRuntimeContext tabletRuntime = getTabletRuntimeContext(request, tabletRuntimeState);
 
+		log.info("Context tool result. requestId={}, conversationCount={}, hasActiveMission={}, hasActiveNurseCall={}",
+			request.requestId(), conversationHistory.size(),
+			activeMission != null && activeMission.hasActiveMission(),
+			activeNurseCall != null && activeNurseCall.hasActiveNurseCall());
 		return AgentContextToolResponse.success(new AgentContextToolData(
 			request.requestId(),
 			request.sessionId(),

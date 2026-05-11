@@ -13,10 +13,6 @@ from app.schemas.node_inputs import (
     RouterInput,
     ReflectionInput,
 )
-from app.schemas.node_outputs import (
-    SlotFillOutput,
-    SlotFillOutput as _UnusedSlotFillOutputForDoc,
-)
 
 
 def build_json_messages(

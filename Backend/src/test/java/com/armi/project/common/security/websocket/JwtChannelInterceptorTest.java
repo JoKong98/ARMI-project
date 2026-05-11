@@ -1,6 +1,7 @@
 package com.armi.project.common.security.websocket;
 
 import com.armi.project.common.exception.BusinessException;
+import com.armi.project.common.security.jwt.JwtAuthenticationPrincipal;
 import com.armi.project.common.security.jwt.JwtClaims;
 import com.armi.project.common.security.jwt.JwtProvider;
 import com.armi.project.common.security.jwt.TokenType;
@@ -72,14 +73,25 @@ class JwtChannelInterceptorTest {
 	}
 
 	@Test
-	@DisplayName("STAFF JWT로 CONNECT 시 MessageDeliveryException이 발생한다")
-	void connect_withStaffToken_throwsMessageDeliveryException() {
+	@DisplayName("유효한 STAFF JWT로 CONNECT 시 Principal이 설정된다")
+	void connect_withValidStaffToken_setsUserPrincipal() {
 		Message<byte[]> message = buildConnectMessage("Bearer staff-token");
 		given(jwtProvider.validateToken("staff-token")).willReturn(staffClaims);
 
-		assertThatThrownBy(() -> interceptor.preSend(message, channel))
-			.isInstanceOf(MessageDeliveryException.class)
-			.hasMessageContaining("태블릿 인증이 필요합니다.");
+		Message<?> result = interceptor.preSend(message, channel);
+
+		StompHeaderAccessor accessor = MessageHeaderAccessor.getAccessor(result, StompHeaderAccessor.class);
+		assertThat(accessor.getUser()).isInstanceOf(UsernamePasswordAuthenticationToken.class);
+		UsernamePasswordAuthenticationToken auth = (UsernamePasswordAuthenticationToken) accessor.getUser();
+		assertThat(auth.getAuthorities())
+			.extracting("authority")
+			.containsExactlyInAnyOrder("ROLE_STAFF", "ROLE_NURSE");
+			
+		JwtAuthenticationPrincipal principal = (JwtAuthenticationPrincipal) auth.getPrincipal();
+		assertThat(principal.tokenType()).isEqualTo(TokenType.STAFF);
+		assertThat(principal.staffId()).isEqualTo(1L);
+		assertThat(principal.loginId()).isEqualTo("nurse01");
+		assertThat(principal.staffRole()).isEqualTo("NURSE");
 	}
 
 	@Test
@@ -90,6 +102,36 @@ class JwtChannelInterceptorTest {
 		assertThatThrownBy(() -> interceptor.preSend(message, channel))
 			.isInstanceOf(MessageDeliveryException.class)
 			.hasMessageContaining("인증이 필요합니다.");
+	}
+
+	@Test
+	@DisplayName("Authorization 헤더가 Bearer로 시작하지 않으면 MessageDeliveryException이 발생한다")
+	void connect_withInvalidAuthorizationPrefix_throwsMessageDeliveryException() {
+		Message<byte[]> message = buildConnectMessage("Token some-token");
+
+		assertThatThrownBy(() -> interceptor.preSend(message, channel))
+			.isInstanceOf(MessageDeliveryException.class)
+			.hasMessageContaining("인증이 필요합니다.");
+	}
+
+	@Test
+	@DisplayName("staffRole이 없는 STAFF JWT로 CONNECT 시 ROLE_STAFF만 부여된다")
+	void connect_withStaffTokenWithoutRole_setsUserPrincipalWithOnlyRoleStaff() {
+		JwtClaims staffClaimsWithoutRole = new JwtClaims(
+			"nurse02",
+			TokenType.STAFF,
+			Map.of("tokenType", "STAFF", "staffId", 2L, "loginId", "nurse02")
+		);
+		Message<byte[]> message = buildConnectMessage("Bearer staff-token-no-role");
+		given(jwtProvider.validateToken("staff-token-no-role")).willReturn(staffClaimsWithoutRole);
+
+		Message<?> result = interceptor.preSend(message, channel);
+
+		StompHeaderAccessor accessor = MessageHeaderAccessor.getAccessor(result, StompHeaderAccessor.class);
+		UsernamePasswordAuthenticationToken auth = (UsernamePasswordAuthenticationToken) accessor.getUser();
+		assertThat(auth.getAuthorities())
+			.extracting("authority")
+			.containsExactly("ROLE_STAFF");
 	}
 
 	@Test

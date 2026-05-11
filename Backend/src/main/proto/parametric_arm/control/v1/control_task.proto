@@ -1,0 +1,78 @@
+syntax = "proto3";
+
+package parametric_arm.control.v1;
+
+option java_package = "com.armi.project.controlpc.grpc";
+option java_outer_classname = "ControlTaskProto";
+option java_multiple_files = true;
+
+service ControlBridgeService {
+	rpc OpenControlChannel(stream ControlPcMessage) returns (stream SpringMessage);
+}
+
+message ConnectMessage {
+	string robot_id = 1;
+}
+
+message ControlPcMessage {
+	oneof payload {
+		ConnectMessage connect = 1;
+		ControlTaskEvent task_event = 2;
+	}
+}
+
+message SpringMessage {
+	oneof payload {
+		SubmitTaskRequest submit_task = 1;
+	}
+}
+
+message Point {
+	double x = 1;
+	double y = 2;
+	double z = 3;
+}
+
+message SubmitTaskRequest {
+	string control_request_id = 1;
+	int64 mission_id = 2;
+	int64 request_id = 3;
+	int64 session_id = 4;
+	string tablet_id = 5;
+	int64 patient_id = 6;
+	int64 bed_station_id = 7;
+	string robot_id = 8;
+	string task_type = 9;
+	string target_item = 10;
+	string delivery_zone = 11;
+	Point delivery_position = 12;
+	bool delivery_z_is_surface = 13;
+	int32 timeout_sec = 14;
+	int32 max_retries = 15;
+	bool plan_only = 16;
+	string plan_mode = 17;
+}
+
+message ControlTaskEvent {
+	int64 timestamp_unix_ms = 1;
+	string control_request_id = 2;
+	int64 mission_id = 3;
+	string robot_id = 4;
+	string task_type = 5;
+	string task_status = 6;
+	string current_step = 7;
+	float progress_percent = 8;
+	string message = 9;
+	string error_code = 10;
+	string selected_label = 11;
+	float selected_score = 12;
+	Point selected_position = 13;
+	string selected_grasp_type = 14;
+	float selected_grasp_quality = 15;
+	string selected_grasp_source = 16;
+	string plan_mode = 17;
+	string snapshot_path = 18;
+	int32 retry_count = 19;
+	string result = 20;
+	int64 execution_time_ms = 21;
+}

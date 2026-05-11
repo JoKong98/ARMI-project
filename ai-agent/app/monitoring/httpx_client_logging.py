@@ -91,7 +91,7 @@ def log_httpx_error(
         "errorType": type(exc).__name__,
         "errorMessage": str(exc),
     }
-    logger.error("agent httpx error", extra=event)
+    logger.error("agent.httpx.error", extra=event)
 
 
 def _make_request_hook(service: str, request_body: bool | None):
@@ -118,7 +118,7 @@ def _make_request_hook(service: str, request_body: bool | None):
             "bodyBytes": len(request.content or b""),
             "bodySample": body_sample,
         }
-        logger.info("agent.httpx request", extra=event)
+        logger.info("agent.httpx.request", extra=event)
 
     return _hook
 
@@ -153,11 +153,11 @@ def _make_response_hook(service: str, response_body: bool | None):
         }
 
         if 200 <= response.status_code < 400:
-            logger.info("agent.httpx response", extra=event)
+            logger.info("agent.httpx.response", extra=event)
         elif 400 <= response.status_code < 500:
-            logger.warning("agent.httpx response", extra=event)
+            logger.warning("agent.httpx.warning", extra=event)
         else:
-            logger.error("agent.httpx response", extra=event)
+            logger.error("agent.httpx.error", extra=event)
 
     return _hook
 

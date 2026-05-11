@@ -1,6 +1,9 @@
 package com.armi.project.domain.patient.service;
 
+import java.util.List;
+
 import com.armi.project.domain.patient.dto.response.PatientHomeContext;
+import com.armi.project.domain.patient.dto.response.PatientListItemContext;
 
 public interface PatientService {
 
@@ -30,4 +33,12 @@ public interface PatientService {
 	 * @throws com.armi.project.common.exception.BusinessException when voice is already registered
 	 */
 	void completeVoiceRegistration(Long patientId);
+
+	/**
+	 * 스태프용 입원 환자 목록을 조회합니다.
+	 *
+	 * @param name 이름 검색어 (부분 일치, null이면 전체 조회)
+	 * @return 입원 중인 환자 목록
+	 */
+	List<PatientListItemContext> getPatientList(String name);
 }

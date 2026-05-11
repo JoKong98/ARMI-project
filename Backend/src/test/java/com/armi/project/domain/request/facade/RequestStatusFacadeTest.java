@@ -17,13 +17,13 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import com.armi.project.common.exception.BusinessException;
 import com.armi.project.common.exception.CommonErrorCode;
 import com.armi.project.domain.chatmessage.entity.ChatMessage;
-import com.armi.project.domain.chatmessage.repository.ChatMessageRepository;
+import com.armi.project.domain.chatmessage.service.ChatMessageService;
 import com.armi.project.domain.mission.entity.InputType;
 import com.armi.project.domain.mission.entity.Intent;
 import com.armi.project.domain.mission.entity.Mission;
 import com.armi.project.domain.mission.entity.MissionStatus;
 import com.armi.project.domain.mission.entity.TaskType;
-import com.armi.project.domain.mission.repository.MissionRepository;
+import com.armi.project.domain.mission.service.MissionService;
 import com.armi.project.domain.request.converter.RequestStatusConverter;
 import com.armi.project.domain.request.dto.response.RequestStatusResponse;
 import com.armi.project.domain.request.entity.Request;
@@ -37,10 +37,10 @@ class RequestStatusFacadeTest {
 	private RequestService requestService;
 
 	@Mock
-	private MissionRepository missionRepository;
+	private MissionService missionService;
 
 	@Mock
-	private ChatMessageRepository chatMessageRepository;
+	private ChatMessageService chatMessageService;
 
 	private RequestStatusConverter requestStatusConverter;
 
@@ -51,8 +51,8 @@ class RequestStatusFacadeTest {
 		requestStatusConverter = new RequestStatusConverter();
 		requestStatusFacade = new RequestStatusFacade(
 			requestService,
-			missionRepository,
-			chatMessageRepository,
+			missionService,
+			chatMessageService,
 			requestStatusConverter
 		);
 	}
@@ -65,8 +65,8 @@ class RequestStatusFacadeTest {
 		ChatMessage message = createChatMessage("물 가져다줘", "물을 가져다드릴게요.");
 
 		when(requestService.getRequest(7001L)).thenReturn(request);
-		when(missionRepository.findTopByRequestIdOrderByUpdatedAtDesc(7001L)).thenReturn(Optional.of(mission));
-		when(chatMessageRepository.findTopByRequestIdOrderByCreatedAtDesc(7001L)).thenReturn(Optional.of(message));
+		when(missionService.findLatestByRequestId(7001L)).thenReturn(Optional.of(mission));
+		when(chatMessageService.findLatestByRequestId(7001L)).thenReturn(Optional.of(message));
 
 		RequestStatusResponse response = requestStatusFacade.getRequestStatus(7001L);
 
@@ -90,8 +90,8 @@ class RequestStatusFacadeTest {
 		ChatMessage message = createChatMessage("물 가져다줘", null);
 
 		when(requestService.getRequest(7001L)).thenReturn(request);
-		when(missionRepository.findTopByRequestIdOrderByUpdatedAtDesc(7001L)).thenReturn(Optional.empty());
-		when(chatMessageRepository.findTopByRequestIdOrderByCreatedAtDesc(7001L)).thenReturn(Optional.of(message));
+		when(missionService.findLatestByRequestId(7001L)).thenReturn(Optional.empty());
+		when(chatMessageService.findLatestByRequestId(7001L)).thenReturn(Optional.of(message));
 
 		RequestStatusResponse response = requestStatusFacade.getRequestStatus(7001L);
 
@@ -107,8 +107,8 @@ class RequestStatusFacadeTest {
 		Mission mission = createMission(MissionStatus.FAILED, "robot unavailable");
 
 		when(requestService.getRequest(7001L)).thenReturn(request);
-		when(missionRepository.findTopByRequestIdOrderByUpdatedAtDesc(7001L)).thenReturn(Optional.of(mission));
-		when(chatMessageRepository.findTopByRequestIdOrderByCreatedAtDesc(7001L)).thenReturn(Optional.empty());
+		when(missionService.findLatestByRequestId(7001L)).thenReturn(Optional.of(mission));
+		when(chatMessageService.findLatestByRequestId(7001L)).thenReturn(Optional.empty());
 
 		RequestStatusResponse response = requestStatusFacade.getRequestStatus(7001L);
 

@@ -1,10 +1,9 @@
 package com.armi.project.domain.nursecall.repository;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -35,6 +34,8 @@ public interface NurseCallRepository extends JpaRepository<NurseCall, Long> {
 			n.missionId,
 			n.patientId,
 			p.name,
+			p.age,
+			p.sex,
 			b.bedStationId,
 			b.roomCode,
 			b.bedNumber,
@@ -48,12 +49,13 @@ public interface NurseCallRepository extends JpaRepository<NurseCall, Long> {
 		LEFT JOIN BedStation b ON b.patientId = n.patientId
 		WHERE (:status IS NULL OR n.nurseCallStatus = :status)
 			AND (:priority IS NULL OR n.priority = :priority)
+			AND (:patientId IS NULL OR n.patientId = :patientId)
 		ORDER BY n.createdAt DESC
 		""")
-	Page<NurseCallListItemContext> findNurseCallList(
+	List<NurseCallListItemContext> findNurseCallList(
 		@Param("status") NurseCallStatus status,
 		@Param("priority") NurseCallPriority priority,
-		Pageable pageable
+		@Param("patientId") Long patientId
 	);
 
 	@Query("""

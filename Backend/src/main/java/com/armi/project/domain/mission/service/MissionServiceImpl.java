@@ -122,4 +122,10 @@ public class MissionServiceImpl implements MissionService {
 			MissionActivePolicy.activeMissionStatuses()
 		);
 	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public Optional<Mission> findLatestByRequestId(Long requestId) {
+		return missionRepository.findTopByRequestIdOrderByUpdatedAtDesc(requestId);
+	}
 }

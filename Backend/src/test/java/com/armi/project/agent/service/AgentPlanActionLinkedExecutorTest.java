@@ -15,6 +15,7 @@ import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.beans.factory.ObjectProvider;
 
 import com.armi.project.agent.dto.response.AgentPlanResponse.ActionCategory;
 import com.armi.project.agent.dto.response.AgentPlanResponse.ActionType;
@@ -32,17 +33,19 @@ import com.armi.project.agent.dto.response.AgentPlanResponse.StaffPayload;
 import com.armi.project.agent.dto.response.AgentPlanResponse.SystemControlPayload;
 import com.armi.project.agent.dto.response.AgentPlanResponse.Urgency;
 import com.armi.project.agent.exception.AgentClientException;
+import com.armi.project.common.runtime.store.NurseCallRuntimeStateStore;
 import com.armi.project.controlpc.dto.EmergencyStopDispatchCommand;
 import com.armi.project.controlpc.dto.RobotControlDispatchResult;
 import com.armi.project.controlpc.dto.RobotTaskDispatchCommand;
 import com.armi.project.controlpc.service.RobotControlDispatchService;
+import com.armi.project.domain.bedstation.dto.response.BedStationHomeContext;
+import com.armi.project.domain.bedstation.service.BedStationService;
 import com.armi.project.domain.mission.entity.InputType;
 import com.armi.project.domain.mission.entity.Intent;
 import com.armi.project.domain.mission.entity.TaskType;
 import com.armi.project.domain.nursecall.entity.NurseCall;
 import com.armi.project.domain.nursecall.entity.NurseCallPriority;
 import com.armi.project.domain.nursecall.service.NurseCallService;
-import com.armi.project.domain.bedstation.service.BedStationService;
 import com.armi.project.domain.patientinquiry.entity.InquiryCategory;
 import com.armi.project.domain.patientinquiry.entity.PatientInquiry;
 import com.armi.project.domain.patientinquiry.service.PatientInquiryService;
@@ -56,12 +59,15 @@ class AgentPlanActionLinkedExecutorTest {
 
 	@Test
 	@DisplayName("Router routes robot control, nurse call, and staff message executors")
+	@SuppressWarnings("unchecked")
 	void router_routesLinkedActionExecutors() {
 		NurseCallService nurseCallService = mock(NurseCallService.class);
 		PatientInquiryService patientInquiryService = mock(PatientInquiryService.class);
 		SessionService sessionService = mock(SessionService.class);
 		RealtimePublisher realtimePublisher = mock(RealtimePublisher.class);
 		RobotControlDispatchService robotControlDispatchService = createFailingRobotControlDispatchService();
+		ObjectProvider<NurseCallRuntimeStateStore> nurseCallRuntimeStateStoreProvider = mock(ObjectProvider.class);
+
 		when(nurseCallService.hasActiveEmergencyNurseCall(101L)).thenReturn(false);
 		when(nurseCallService.createNurseCall(5008L, 101L, NurseCallPriority.NORMAL))
 			.thenReturn(createNurseCall());
@@ -73,14 +79,14 @@ class AgentPlanActionLinkedExecutorTest {
 			InquiryCategory.PATIENT_QUESTION
 		)).thenReturn(createPatientInquiry());
 		when(sessionService.getSession(3001L)).thenReturn(createSession());
-		
+
 		BedStationService bedStationService = mock(BedStationService.class);
-		when(bedStationService.getHomeContextByTabletId("TAB-05")).thenReturn(new com.armi.project.domain.bedstation.dto.response.BedStationHomeContext(10L, "R101", "1", 101L, "ROBOT-01"));
+		when(bedStationService.getHomeContextByTabletId("TAB-05")).thenReturn(new BedStationHomeContext(10L, "R101", "1", 101L, "ROBOT-01"));
 
 		AgentPlanActionRouter router = new AgentPlanActionRouter(List.of(
 			new RobotControlActionExecutor(robotControlDispatchService),
 			new StaffMessageActionExecutor(patientInquiryService, sessionService, bedStationService, realtimePublisher),
-			new NurseCallActionExecutor(nurseCallService)
+			new NurseCallActionExecutor(nurseCallService, sessionService, bedStationService, realtimePublisher, nurseCallRuntimeStateStoreProvider)
 		));
 
 		assertThat(router.route(
@@ -164,6 +170,8 @@ class AgentPlanActionLinkedExecutorTest {
 		assertThat(commandCaptor.getValue().intent()).isEqualTo(Intent.RETURN_HOME);
 		assertThat(commandCaptor.getValue().targetObject()).isNull();
 		assertThat(commandCaptor.getValue().deliveryZone()).isNull();
+		assertThat(commandCaptor.getValue().timeoutMs()).isEqualTo(3000);
+		assertThat(commandCaptor.getValue().maxRetry()).isEqualTo(1);
 	}
 
 	@Test
@@ -188,6 +196,8 @@ class AgentPlanActionLinkedExecutorTest {
 		assertThat(commandCaptor.getValue().tabletId()).isEqualTo("TAB-05");
 		assertThat(commandCaptor.getValue().sessionId()).isEqualTo(3001L);
 		assertThat(commandCaptor.getValue().patientId()).isEqualTo(101L);
+		assertThat(commandCaptor.getValue().timeoutMs()).isEqualTo(3000);
+		assertThat(commandCaptor.getValue().maxRetry()).isEqualTo(1);
 	}
 
 	@Test

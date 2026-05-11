@@ -1,6 +1,7 @@
 import { apiClient } from './client';
 import type { RequestItem, RequestStatus, Priority } from '../types/request';
 import type { RoundMemo, InquiryStatus } from '../types/roundMemo';
+import type { PatientItem } from '../types/patient';
 
 export type StaffNurseCallDto = {
   nurseCallId?: number;
@@ -62,6 +63,20 @@ export type CancelMissionResponse = {
   canceledAt?: string | null;
 };
 
+export type NurseCallPriority = 'NORMAL' | 'HIGH' | 'EMERGENCY';
+
+export interface NurseCallSummary {
+  all: number;
+  pending: number;
+  inProgress: number;
+  resolved: number;
+}
+
+export interface StaffNurseCallListResult {
+  items: StaffNurseCallDto[];
+  summary: NurseCallSummary;
+}
+
 type StaffNurseCallListResponse =
   | StaffNurseCallDto[]
   | {
@@ -98,6 +113,101 @@ type StaffInquiryListResponse =
       content?: StaffInquiryDto[];
     };
 
+type StaffPatientListResponse =
+  | PatientItem[]
+  | {
+      content?: PatientItem[];
+      patients?: PatientItem[];
+      data?: PatientItem[];
+    };
+
+function buildEmptySummary(): NurseCallSummary {
+  return {
+    all: 0,
+    pending: 0,
+    inProgress: 0,
+    resolved: 0,
+  };
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object'
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function readString(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value : undefined;
+}
+
+function readNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? value
+    : undefined;
+}
+
+function pickFirstString(...values: unknown[]): string | undefined {
+  for (const value of values) {
+    const next = readString(value);
+    if (next) {
+      return next;
+    }
+  }
+
+  return undefined;
+}
+
+function pickFirstNumber(...values: unknown[]): number | undefined {
+  for (const value of values) {
+    const next = readNumber(value);
+    if (next !== undefined) {
+      return next;
+    }
+  }
+
+  return undefined;
+}
+
+function extractPatientFields(dto: StaffNurseCallDto | StaffInquiryDto) {
+  const raw = dto as Record<string, unknown>;
+  const patient = asRecord(raw.patient);
+  const room = asRecord(raw.room);
+  const bed = asRecord(raw.bed);
+  const bedStation = asRecord(raw.bedStation);
+
+  return {
+    patientId: pickFirstNumber(dto.patientId, patient?.patientId, patient?.id),
+    patientName: pickFirstString(
+      dto.patientName,
+      raw.name,
+      patient?.patientName,
+      patient?.name,
+    ),
+    roomCode: pickFirstString(
+      dto.roomCode,
+      raw.roomNumber,
+      room?.roomCode,
+      room?.code,
+      room?.roomNumber,
+      patient?.roomCode,
+      bedStation?.roomCode,
+    ),
+    bedNumber: pickFirstString(
+      dto.bedNumber,
+      raw.bedNo,
+      bed?.bedNumber,
+      bed?.number,
+      patient?.bedNumber,
+      bedStation?.bedNumber,
+    ),
+    bedStationId: pickFirstNumber(
+      'bedStationId' in dto ? dto.bedStationId : undefined,
+      bedStation?.bedStationId,
+      bedStation?.id,
+    ),
+  };
+}
+
 function mapNurseCallStatus(status?: string): RequestStatus {
   switch ((status ?? '').toUpperCase()) {
     case 'IN_PROGRESS':
@@ -116,6 +226,8 @@ function mapPriority(priority?: string): Priority {
   switch ((priority ?? '').toUpperCase()) {
     case 'EMERGENCY':
       return 'EMERGENCY';
+    case 'HIGH':
+      return 'HIGH';
     case 'NORMAL':
     default:
       return 'NORMAL';
@@ -134,42 +246,58 @@ function mapInquiryStatus(status?: string): InquiryStatus {
   }
 }
 
+function mapSummaryFromItems(items: StaffNurseCallDto[]): NurseCallSummary {
+  return items.reduce<NurseCallSummary>((summary, item) => {
+    summary.all += 1;
+    const status = (item.nurseCallStatus ?? '').toUpperCase();
+
+    if (status === 'PENDING') {
+      summary.pending += 1;
+    } else if (status === 'IN_PROGRESS') {
+      summary.inProgress += 1;
+    } else if (status === 'RESOLVED') {
+      summary.resolved += 1;
+    }
+
+    return summary;
+  }, buildEmptySummary());
+}
+
 export function mapStaffNurseCallToRequest(
   dto: StaffNurseCallDto,
 ): RequestItem {
   const createdAt = dto.createdAt ?? new Date().toISOString();
-
+  const patient = extractPatientFields(dto);
   return {
     id: String(dto.nurseCallId ?? crypto.randomUUID()),
     robotId: dto.robotId,
     missionId: dto.missionId ?? null,
     missionStatus: dto.missionStatus ?? null,
-    patientId: dto.patientId,
-    patientName: dto.patientName ?? '환자 정보 없음',
-    roomCode: dto.roomCode ?? '-',
-    bedNumber: dto.bedNumber ?? '-',
+    patientId: patient.patientId,
+    patientName: patient.patientName ?? 'Unknown patient',
+    roomCode: patient.roomCode ?? '-',
+    bedNumber: patient.bedNumber ?? '-',
     priority: mapPriority(dto.priority),
     status: mapNurseCallStatus(dto.nurseCallStatus),
     createdAt,
-    requestedText: dto.requestText ?? '요청 내용 없음',
+    requestedText: dto.requestText ?? 'No request text',
   };
 }
-
 export function mapStaffInquiryToRoundMemo(dto: StaffInquiryDto): RoundMemo {
   const fallbackId =
     dto.patientInquiryId ??
     dto.inquiryId ??
     Date.now();
-
+  const patient = extractPatientFields(dto);
   return {
     id: String(fallbackId),
     missionId: dto.missionId,
-    patientId: dto.patientId,
-    patientName: dto.patientName ?? '환자 정보 없음',
-    bedStationId: dto.bedStationId,
-    roomCode: dto.roomCode ?? '-',
-    bedNumber: dto.bedNumber ?? '-',
-    content: dto.content ?? dto.requestText ?? '문의 내용 없음',
+    patientId: patient.patientId,
+    patientName: patient.patientName ?? 'Unknown patient',
+    bedStationId: patient.bedStationId,
+    roomCode: patient.roomCode ?? '-',
+    bedNumber: patient.bedNumber ?? '-',
+    content: dto.content ?? dto.requestText ?? 'No inquiry content',
     category: dto.category as RoundMemo['category'] | undefined,
     inquiryStatus: mapInquiryStatus(dto.inquiryStatus),
     createdAt: dto.createdAt ?? new Date().toISOString(),
@@ -178,34 +306,96 @@ export function mapStaffInquiryToRoundMemo(dto: StaffInquiryDto): RoundMemo {
     memoText: dto.memoText ?? dto.staffMemo ?? '',
   };
 }
-
 export async function getStaffNurseCalls(params?: {
   status?: string;
+  priority?: NurseCallPriority;
+  patientId?: number;
   signal?: AbortSignal;
-}): Promise<StaffNurseCallDto[]> {
+}): Promise<StaffNurseCallListResult> {
   const query = new URLSearchParams();
 
   if (params?.status) {
     query.set('status', params.status);
   }
 
+  if (params?.priority) {
+    query.set('priority', params.priority);
+  }
+
+  if (params?.patientId != null) {
+    query.set('patientId', String(params.patientId));
+  }
+
   const path = query.size
     ? `/api/v1/staff/nurse-calls?${query.toString()}`
     : '/api/v1/staff/nurse-calls';
 
-  const data = await apiClient.get<StaffNurseCallListResponse>(path, {
+  const data = await apiClient.get<
+    StaffNurseCallListResponse & {
+      nurseCalls?: StaffNurseCallDto[];
+      summary?: Partial<NurseCallSummary>;
+    }
+  >(path, {
     signal: params?.signal,
   });
 
   if (Array.isArray(data)) {
-    return data;
+    return {
+      items: data,
+      summary: mapSummaryFromItems(data),
+    };
   }
 
-  if (data && typeof data === 'object' && Array.isArray(data.content)) {
-    return data.content;
+  if (data && typeof data === 'object') {
+    const items = Array.isArray(data.content)
+      ? data.content
+      : Array.isArray(data.nurseCalls)
+        ? data.nurseCalls
+        : [];
+
+    return {
+      items,
+      summary: {
+        all: data.summary?.all ?? items.length,
+        pending: data.summary?.pending ?? 0,
+        inProgress: data.summary?.inProgress ?? 0,
+        resolved: data.summary?.resolved ?? 0,
+      },
+    };
   }
 
-  return [];
+  return {
+    items: [],
+    summary: buildEmptySummary(),
+  };
+}
+
+export async function getAdmittedPatients(
+  name?: string,
+): Promise<PatientItem[]> {
+  const query = new URLSearchParams();
+
+  if (name && name.trim()) {
+    query.set('name', name.trim());
+  }
+
+  const path = query.size
+    ? `/api/v1/staff/patients?${query.toString()}`
+    : '/api/v1/staff/patients';
+
+  const data = await apiClient.get<StaffPatientListResponse>(path);
+
+  const items = Array.isArray(data)
+    ? data
+    : Array.isArray(data.content)
+      ? data.content
+      : Array.isArray(data.patients)
+        ? data.patients
+        : Array.isArray(data.data)
+          ? data.data
+          : [];
+
+  return items.filter((item) => item.patientStatus === 'ADMITTED');
 }
 
 export async function loginStaff(

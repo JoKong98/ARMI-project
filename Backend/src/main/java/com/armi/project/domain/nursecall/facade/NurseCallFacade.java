@@ -3,6 +3,7 @@ package com.armi.project.domain.nursecall.facade;
 import java.time.OffsetDateTime;
 
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -36,7 +37,7 @@ import com.armi.project.domain.session.service.SessionService;
 import com.armi.project.domain.tablet.exception.TabletErrorCode;
 import com.armi.project.domain.tablet.service.TabletService;
 import com.armi.project.realtime.event.NurseCallEvent;
-import com.armi.project.realtime.publisher.RealtimePublisher;
+import com.armi.project.realtime.event.spring.NurseCallCreatedSpringEvent;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -55,7 +56,7 @@ public class NurseCallFacade {
 	private final NurseCallService nurseCallService;
 	private final ChatMessageService chatMessageService;
 	private final NurseCallConverter nurseCallConverter;
-	private final RealtimePublisher realtimePublisher;
+	private final ApplicationEventPublisher eventPublisher;
 	private final ObjectProvider<TabletRuntimeStateStore> tabletRuntimeStateStoreProvider;
 	private final ObjectProvider<NurseCallRuntimeStateStore> nurseCallRuntimeStateStoreProvider;
 
@@ -87,7 +88,7 @@ public class NurseCallFacade {
 		);
 		updateNurseCallRuntimeState(nurseCall, context.bedStationId());
 		updateTabletRuntimeState(tabletId, session, mission, nurseCall);
-		realtimePublisher.publishNurseCallEvent(new NurseCallEvent(
+		eventPublisher.publishEvent(new NurseCallCreatedSpringEvent(new NurseCallEvent(
 			WebSocketEventType.NURSE_CALL_CREATED.name(),
 			tabletId,
 			nurseCall.getNurseCallId(),
@@ -104,7 +105,7 @@ public class NurseCallFacade {
 			null,
 			nurseCall.isCancelable(),
 			"간호사 호출이 생성되었습니다."
-		));
+		)));
 
 		return nurseCallConverter.toCreateResponse(nurseCall, mission);
 	}

@@ -2,8 +2,6 @@ package com.armi.project.domain.patientinquiry.service;
 
 import java.util.List;
 
-import org.springframework.data.domain.Pageable;
-
 import com.armi.project.domain.patientinquiry.dto.response.PatientInquiryListItemContext;
 import com.armi.project.domain.patientinquiry.entity.InquiryCategory;
 import com.armi.project.domain.patientinquiry.entity.InquiryStatus;
@@ -34,13 +32,13 @@ public interface PatientInquiryService {
 	 *
 	 * @param status 문의 상태 필터
 	 * @param category 문의 분류 필터
-	 * @param pageable 페이지 정보
+	 * @param patientId 환자 ID 필터 (null이면 전체 조회)
 	 * @return 환자 문의 목록
 	 */
 	List<PatientInquiryListItemContext> getPatientInquiryList(
 		InquiryStatus status,
 		InquiryCategory category,
-		Pageable pageable
+		Long patientId
 	);
 
 	/**
