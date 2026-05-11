@@ -71,19 +71,21 @@ public class RobotControlDispatchService {
 	private final MissionService missionService;
 
 	public RobotControlDispatchResult dispatchRobotTask(RobotTaskDispatchCommand command) {
+		Mission mission = missionService.getMission(command.missionId());
 		if (isBlank(command.robotId())) {
+			missionService.failMission(mission, "로봇 ID가 없습니다.");
 			return RobotControlDispatchResult.failure(
-				command.missionId(),
+				mission.getMissionId(),
 				ROBOT_ID_NOT_FOUND_ERROR_CODE,
 				"로봇 ID가 없습니다."
 			);
 		}
 		Optional<RobotControlDispatchResult> blockedResult = validateRobotRuntime(command);
 		if (blockedResult.isPresent()) {
+			missionService.failMission(mission, blockedResult.get().message());
 			return blockedResult.get();
 		}
 
-		Mission mission = missionService.getMission(command.missionId());
 		if (mission.getMissionStatus().isTerminal()) {
 			return RobotControlDispatchResult.failure(
 				mission.getMissionId(),
@@ -507,12 +509,12 @@ public class RobotControlDispatchService {
 			command.tabletId(),
 			valueOrDefault(current == null ? null : current.patientId(), command.patientId()),
 			valueOrDefault(current == null ? null : current.bedStationId(), command.bedStationId()),
-			valueOrDefault(current == null ? null : current.robotId(), command.robotId()),
+			null,
 			valueOrDefault(current == null ? null : current.sessionId(), command.sessionId()),
-			mission.getMissionId(),
+			null,
 			current == null ? null : current.nurseCallId(),
 			current != null && current.hasActiveSession(),
-			true,
+			false,
 			current != null && current.hasActiveNurseCall(),
 			updatedAt
 		));

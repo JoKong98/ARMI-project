@@ -62,9 +62,9 @@ class MissionStatusTest {
 	}
 
 	@Test
-	@DisplayName("RECEIVED에서 COMPLETED로 단계를 건너뛰는 전이는 허용되지 않는다")
-	void receivedToCompleted_notAllowed() {
-		assertThat(MissionStatus.RECEIVED.canTransitionTo(MissionStatus.COMPLETED)).isFalse();
+	@DisplayName("RECEIVED에서 IN_PROGRESS로 단계를 건너뛰는 전이는 허용되지 않는다")
+	void receivedToInProgress_notAllowed() {
+		assertThat(MissionStatus.RECEIVED.canTransitionTo(MissionStatus.IN_PROGRESS)).isFalse();
 	}
 
 	@Test
