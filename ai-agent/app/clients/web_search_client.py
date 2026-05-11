@@ -88,7 +88,10 @@ class TavilyWebSearchClient:
 
         topic = _clean_text(payload.get("topic")) or self._topic
         country = _clean_text(payload.get("country")) or self._country
-        language = _clean_text(payload.get("language")) or self._language
+        language = _clean_text(payload.get("language"))
+        domain_category = _clean_text(
+            payload.get("domainCategory") or payload.get("domain_category")
+        )
         looks_like_news = _looks_like_news_query(query)
         if looks_like_news and topic == "general":
             topic = "news"
@@ -104,15 +107,12 @@ class TavilyWebSearchClient:
             "include_raw_content": False,
             "include_images": False,
         }
-        if (
-            topic == "general"
-            and country
-            and self._search_depth not in {"fast", "ultra-fast"}
-        ):
-            if country:
+        country_skipped_reason = None
+        if country:
+            if topic == "general":
                 request_body["country"] = country
-        if language:
-            request_body["language"] = language
+            else:
+                country_skipped_reason = "country is only supported when topic=general"
         if time_range:
             request_body["time_range"] = time_range
         include_domains = payload.get("includeDomains")
@@ -189,6 +189,12 @@ class TavilyWebSearchClient:
             "metadata": {
                 "responseTime": data.get("response_time"),
                 "requestId": data.get("request_id"),
+                "countrySkippedReason": country_skipped_reason,
+                "internalMetadata": {
+                    "country": country or None,
+                    "language": language or None,
+                    "domainCategory": domain_category or None,
+                },
             },
         }
 
@@ -226,13 +232,22 @@ class CachingWebSearchClient:
     @staticmethod
     def _cache_key(payload: dict[str, Any]) -> str:
         metadata = payload.get("metadata") if isinstance(payload.get("metadata"), dict) else {}
+        topic = _clean_text(payload.get("topic")).lower()
+        country = _clean_text(payload.get("country")).lower()
+        include_domains = ";".join(
+            sorted(_clean_text(item) for item in (payload.get("includeDomains") or []))
+        ).strip(";")
+        request_body_country = country if topic == "general" else ""
         key_parts = [
             _query_from_payload(payload).lower(),
-            _clean_text(payload.get("topic")).lower(),
-            _clean_text(payload.get("timeRange")).lower(),
-            _clean_text(payload.get("country")).lower(),
-            _clean_text(payload.get("language")).lower(),
-            ";".join(sorted(_clean_text(item) for item in (payload.get("includeDomains") or []))) .strip(";"),
+            topic,
+            f"requestTimeRange={_clean_text(payload.get('timeRange')).lower()}",
+            f"requestCountry={request_body_country}",
+            f"requestIncludeDomains={include_domains}",
+            f"metaCountry={country}",
+            f"metaLanguage={_clean_text(payload.get('language')).lower()}",
+            f"metaDomainCategory={_clean_text(payload.get('domainCategory') or payload.get('domain_category')).lower()}",
+            f"requestTopic={topic}",
             str(metadata.get("locale") or ""),
             str(metadata.get("roomId") or ""),
             str(metadata.get("bedId") or ""),

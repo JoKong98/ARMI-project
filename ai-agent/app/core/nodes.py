@@ -64,6 +64,7 @@ from app.prompts.router import (
     STAFF_MESSAGE_SLOT_PROMPT,
     SYSTEM_CONTROL_SLOT_PROMPT,
 )
+from app.schemas.search_plan import SearchPlan
 from app.schemas.enums import (
     ActionType,
     AgentStateStatus,
@@ -1498,6 +1499,16 @@ class GraphNodes:
                 "exact_terms",
                 "alias_terms",
                 "backup_queries",
+                "search_intent",
+                "domain_category",
+                "country",
+                "language",
+                "expected_answer_type",
+                "must_include_concepts",
+                "avoid_concepts",
+                "preferred_domains",
+                "absolute_date_hint",
+                "timezone",
             }
             compacted: dict[str, Any] = {}
             for key, value in entities.items():
@@ -2648,6 +2659,12 @@ class GraphNodes:
             entities=entities,
             base_payload=base_payload,
         )
+        if search_plan.get("country"):
+            base_payload["country"] = search_plan.get("country")
+        if search_plan.get("language"):
+            base_payload["language"] = search_plan.get("language")
+        if search_plan.get("domainCategory"):
+            base_payload["domainCategory"] = search_plan.get("domainCategory")
         update = {
             **update,
             **self._used_tool_update(state, RuntimeTool.WEB_SEARCH.value),
@@ -3255,6 +3272,40 @@ class GraphNodes:
         normalized["alias_terms"] = self._normalize_string_list(
             normalized.get("alias_terms") or normalized.get("aliasTerms")
         )
+        normalized["search_intent"] = self._coerce_optional_string(
+            normalized.get("search_intent") or normalized.get("searchIntent")
+        )
+        normalized["domain_category"] = self._coerce_optional_string(
+            normalized.get("domain_category") or normalized.get("domainCategory")
+        )
+        normalized["country"] = self._coerce_optional_string(
+            normalized.get("country")
+        )
+        normalized["language"] = self._coerce_optional_string(
+            normalized.get("language")
+        )
+        normalized["expected_answer_type"] = self._coerce_optional_string(
+            normalized.get("expected_answer_type") or normalized.get("expectedAnswerType")
+        )
+        normalized["must_include_concepts"] = self._normalize_concept_groups(
+            normalized.get("must_include_concepts")
+            or normalized.get("mustIncludeConcepts")
+        )
+        normalized["avoid_concepts"] = self._normalize_concept_groups(
+            normalized.get("avoid_concepts") or normalized.get("avoidConcepts")
+        )
+        normalized["preferred_domains"] = self._normalize_string_list(
+            normalized.get("preferred_domains") or normalized.get("preferredDomains")
+        )
+        normalized["absolute_date_hint"] = self._coerce_optional_string(
+            normalized.get("absolute_date_hint")
+            or normalized.get("absoluteDateHint")
+        )
+        normalized["timezone"] = self._coerce_optional_string(
+            normalized.get("timezone")
+            or normalized.get("timeZone")
+            or normalized.get("time_zone")
+        )
         search_topic = self._normalize_search_topic(
             normalized.get("search_topic") or normalized.get("searchTopic")
         )
@@ -3340,6 +3391,23 @@ class GraphNodes:
         return GraphNodes._dedupe_strings(normalized)
 
     @staticmethod
+    def _normalize_concept_groups(value: Any) -> list[list[str]]:
+        if not isinstance(value, list):
+            return []
+        normalized: list[list[str]] = []
+        for item in value:
+            if isinstance(item, (list, tuple)):
+                terms = GraphNodes._normalize_string_list(item)
+                if terms:
+                    normalized.append(terms)
+                continue
+            if isinstance(item, str):
+                text = item.strip()
+                if text:
+                    normalized.append([text])
+        return normalized
+
+    @staticmethod
     def _normalize_search_topic(value: Any) -> str | None:
         topic = str(value or "").strip().lower()
         if topic in {"general", "news"}:
@@ -3383,21 +3451,67 @@ class GraphNodes:
         alias_terms = self._normalize_string_list(
             entities.get("alias_terms") or entities.get("aliasTerms")
         )
+        for alias_term in alias_terms:
+            if alias_term:
+                backup_queries.append(alias_term)
         queries = self._candidate_search_queries(
             primary_query=primary_query,
             backup_queries=backup_queries,
             exact_terms=exact_terms,
             alias_terms=alias_terms,
         )
-        return {
-            "primaryQuery": primary_query,
-            "backupQueries": backup_queries,
-            "exactTerms": exact_terms,
-            "aliasTerms": alias_terms,
-            "queries": queries,
-            "topic": base_payload.get("topic"),
-            "timeRange": base_payload.get("timeRange"),
-        }
+        search_plan = SearchPlan(
+            primary_query=primary_query,
+            backup_queries=backup_queries,
+            exact_terms=exact_terms,
+            alias_terms=alias_terms,
+            queries=queries,
+            topic=base_payload.get("topic"),
+            time_range=base_payload.get("timeRange"),
+            search_intent=self._coerce_optional_string(
+                entities.get("search_intent") or entities.get("searchIntent")
+            ),
+            domain_category=self._coerce_optional_string(
+                entities.get("domain_category") or entities.get("domainCategory")
+            ),
+            country=self._coerce_optional_string(
+                entities.get("country")
+            ),
+            language=self._coerce_optional_string(
+                entities.get("language")
+            ),
+            expected_answer_type=self._coerce_optional_string(
+                entities.get("expected_answer_type")
+                or entities.get("expectedAnswerType")
+            ),
+            must_include_concepts=(
+                self._normalize_concept_groups(
+                    entities.get("must_include_concepts")
+                    or entities.get("mustIncludeConcepts")
+                )
+            ),
+            avoid_concepts=(
+                self._normalize_concept_groups(
+                    entities.get("avoid_concepts") or entities.get("avoidConcepts")
+                )
+            ),
+            preferred_domains=self._normalize_string_list(
+                entities.get("preferred_domains")
+                or entities.get("preferredDomains")
+            ),
+            absolute_date_hint=self._coerce_optional_string(
+                entities.get("absolute_date_hint")
+                or entities.get("absoluteDateHint")
+            ),
+            timezone=self._coerce_optional_string(
+                entities.get("timezone")
+                or entities.get("timeZone")
+                or entities.get("time_zone")
+            ),
+        )
+        return search_plan.model_dump(
+            by_alias=True,
+        )
 
     def _candidate_search_queries(
         self,

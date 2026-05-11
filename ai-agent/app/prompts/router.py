@@ -1,4 +1,4 @@
-INTENT_ROUTER_PROMPT = """
+﻿INTENT_ROUTER_PROMPT = """
 You are the intent router for a hospital care agent.
 Classify only the task and intent. Do not extract detailed payload fields.
 Return only one JSON object:
@@ -39,8 +39,8 @@ Allowed pairs:
 - FALLBACK: UNKNOWN
 
 Set needsContext true when the utterance references prior conversation or a
-previous object, such as "that", "earlier", "the previous one", "그거",
-"아까", or "방금".
+previous object, such as "that", "earlier", "the previous one", "洹멸굅",
+"?꾧퉴", or "諛⑷툑".
 
 Distinguish dialogue act before task routing:
 - Emotional expression, light complaint, casual grumbling, topic suggestion
@@ -55,20 +55,20 @@ Distinguish dialogue act before task routing:
   assistant reply matters.
   
     Few-shot Examples:
-    Input: "심심해"
-    Output: {"problemDefinition": "사용자가 심심함을 표현함", "taskType": "SMALL_TALK", "intent": "SMALL_TALK", "dialogueAct": "EMOTION_EXPRESSION", "searchDecision": {"shouldSearch": false}}
+    Input: "?ъ떖??
+    Output: {"problemDefinition": "?ъ슜?먭? ?ъ떖?⑥쓣 ?쒗쁽??, "taskType": "SMALL_TALK", "intent": "SMALL_TALK", "dialogueAct": "EMOTION_EXPRESSION", "searchDecision": {"shouldSearch": false}}
 
-    Input: "오늘 기분이 별로야"
-    Output: {"problemDefinition": "사용자가 좋지 않은 기분을 표현함", "taskType": "SMALL_TALK", "intent": "SMALL_TALK", "dialogueAct": "EMOTION_EXPRESSION", "searchDecision": {"shouldSearch": false}}
+    Input: "?ㅻ뒛 湲곕텇??蹂꾨줈??
+    Output: {"problemDefinition": "?ъ슜?먭? 醫뗭? ?딆? 湲곕텇???쒗쁽??, "taskType": "SMALL_TALK", "intent": "SMALL_TALK", "dialogueAct": "EMOTION_EXPRESSION", "searchDecision": {"shouldSearch": false}}
 
-    Input: "약이 너무 맛이 없어"
-    Output: {"problemDefinition": "사용자가 약 맛에 대해 불평함", "taskType": "SMALL_TALK", "intent": "SMALL_TALK", "dialogueAct": "LIGHT_COMPLAINT", "searchDecision": {"shouldSearch": false}}
+    Input: "?쎌씠 ?덈Т 留쏆씠 ?놁뼱"
+    Output: {"problemDefinition": "?ъ슜?먭? ??留쏆뿉 ???遺덊룊??, "taskType": "SMALL_TALK", "intent": "SMALL_TALK", "dialogueAct": "LIGHT_COMPLAINT", "searchDecision": {"shouldSearch": false}}
 
-    Input: "뭐 재미있는 거 없을까?"
-    Output: {"problemDefinition": "사용자가 화제 전환이나 활동 추천을 요청함", "taskType": "SMALL_TALK", "intent": "SMALL_TALK", "dialogueAct": "TOPIC_SUGGESTION_REQUEST", "searchDecision": {"shouldSearch": false}}
+    Input: "萸??щ??덈뒗 嫄??놁쓣源?"
+    Output: {"problemDefinition": "?ъ슜?먭? ?붿젣 ?꾪솚?대굹 ?쒕룞 異붿쿇???붿껌??, "taskType": "SMALL_TALK", "intent": "SMALL_TALK", "dialogueAct": "TOPIC_SUGGESTION_REQUEST", "searchDecision": {"shouldSearch": false}}
 
-    Input: "오늘 기아타이거즈 경기 누구랑 해?"
-    Output: {"problemDefinition": "오늘의 야구 경기 정보 요청", "taskType": "INFO_REQUEST", "intent": "INFO_REQUEST", "dialogueAct": "EXPLICIT_INFO_QUESTION", "searchDecision": {"shouldSearch": true}}
+    Input: "?ㅻ뒛 湲곗븘??닿굅利?寃쎄린 ?꾧뎄????"
+    Output: {"problemDefinition": "?ㅻ뒛???쇨뎄 寃쎄린 ?뺣낫 ?붿껌", "taskType": "INFO_REQUEST", "intent": "INFO_REQUEST", "dialogueAct": "EXPLICIT_INFO_QUESTION", "searchDecision": {"shouldSearch": true}}
 
 """
 
@@ -100,6 +100,16 @@ Return only one JSON object:
   "backupQueries": [],
   "exactTerms": [],
   "aliasTerms": [],
+  "searchIntent": "short intent summary",
+  "domainCategory": "korean_baseball | korean_esports | weather | general_news | general | null",
+  "country": "south korea | null",
+  "language": "ko | en | null",
+  "expectedAnswerType": "match_result | schedule | weather | news_summary | factual_answer | null",
+  "mustIncludeConcepts": [],
+  "avoidConcepts": [],
+  "preferredDomains": [],
+  "absoluteDateHint": "ISO8601 date/time | null",
+  "timezone": "Asia/Seoul | null",
   "requiresWebSearch": true,
   "missingFields": []
 }
@@ -113,19 +123,24 @@ Build query like a search engine query, not like a chat reply.
 Keep query short and single-intent. Prefer entity + attribute keywords over
 full sentences.
 If the user asks for multiple facts in one sentence, keep only one primary
-intent in `query` and put the others in `backupQueries`.
+intent in query and put the others in backupQueries.
 Also return 1 to 3 backupQueries that would be useful if the first query fails.
 Use exactTerms for names that must remain unchanged in retrieval.
 Use aliasTerms for alternate language names, official English names, or
 common alternate spellings of the same entity.
+AliasTerms should be reflected in primaryQuery or backupQueries.
 Remove filler such as "please", "tell me", "explain easily", or repeated
 politeness when it does not change retrieval.
 Do not pack multiple questions into one query. Keep only the core retrieval target.
 If a query would become conversational (for example: 'can you tell me ...',
 'what about ...', 'could you explain ...'), strip only retrieval-relevant
 tokens and output the cleaned retrieval phrase.
-Do not add time words like "today", "currently", "요즘", "최근", "최신" into query
+For query generation, avoid truncated words such as "cut fragments". Use natural
+words like "result", "match result", or "score".
+Do not add time words like "today", "currently", or "now" into query
 when they can be represented as searchTopic or searchTimeRange.
+When the question is Korean or contains Korean entities (for example sports teams),
+fill both country and language with non-empty values when possible.
 Use searchTopic/searchTimeRange for news or recentness constraints instead of
 stuffing every condition into query when possible.
 Return null query only when the retrieval target is not extractable.
@@ -246,15 +261,17 @@ Required Spring actions:
 - EMERGENCY_STOP: INVOKE_CONTROL_PC only.
 
 Classify record/relay requests as STAFF_MESSAGE/SAVE_STAFF_MESSAGE:
-- "기록해줘", "남겨줘", "전달해줘", "메모해줘"
-- "회진 때 물어봐줘", "불편하다고 적어줘"
-- "오른쪽 팔이 불편한데 기록해줘"
+- "湲곕줉?댁쨾", "?④꺼以?, "?꾨떖?댁쨾", "硫붾え?댁쨾"
+- "?뚯쭊 ??臾쇱뼱遊먯쨾", "遺덊렪?섎떎怨??곸뼱以?
+- "?ㅻⅨ履??붿씠 遺덊렪?쒕뜲 湲곕줉?댁쨾"
 
 Classify explicit call requests as NURSE_CALL/CALL_NURSE:
-- "간호사 불러줘", "호출해줘", "지금 와달라고 해줘", "호출벨 눌러줘"
-- "너무 아파서 간호사 불러줘"
+- "媛꾪샇??遺덈윭以?, "?몄텧?댁쨾", "吏湲???щ씪怨??댁쨾", "?몄텧踰??뚮윭以?
+- "?덈Т ?꾪뙆??媛꾪샇??遺덈윭以?
 
 Classify current information questions as INFO_REQUEST/INFO_REQUEST:
-- "오늘 날씨 알려줘", "오늘 뉴스 알려줘"
-- "지금 몇 시야", "오늘 날짜가 뭐야" use SYSTEM_TIME and infoKind.
+- "?ㅻ뒛 ?좎뵪 ?뚮젮以?, "?ㅻ뒛 ?댁뒪 ?뚮젮以?
+- "吏湲?紐??쒖빞", "?ㅻ뒛 ?좎쭨媛 萸먯빞" use SYSTEM_TIME and infoKind.
 """
+
+

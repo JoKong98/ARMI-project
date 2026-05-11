@@ -62,6 +62,132 @@ def test_tavily_web_search_client_maps_provider_response() -> None:
     assert result["metadata"]["requestId"] == "req-1"
 
 
+def test_tavily_web_search_client_ignores_domain_category_in_request_body() -> None:
+    seen_bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_bodies.append(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json={
+                "query": seen_bodies[-1]["query"],
+                "answer": "ok",
+                "results": [],
+            },
+        )
+
+    client = TavilyWebSearchClient(
+        api_key="tvly-test",
+        timeout_seconds=1,
+        transport=httpx.MockTransport(handler),
+    )
+
+    result = _run(
+        client.search(
+            {
+                "query": "kbo 경기 결과",
+                "topic": "general",
+                "country": "south korea",
+                "language": "en",
+                "domainCategory": "korean_baseball",
+            }
+        )
+    )
+
+    assert "domain_category" not in seen_bodies[0]
+    assert "domainCategory" not in seen_bodies[0]
+    assert result["metadata"]["internalMetadata"]["domainCategory"] == "korean_baseball"
+
+
+def test_tavily_web_search_client_ignores_language_in_request_body() -> None:
+    seen_bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_bodies.append(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json={
+                "query": seen_bodies[-1]["query"],
+                "answer": "ok",
+                "results": [],
+            },
+        )
+
+    client = TavilyWebSearchClient(
+        api_key="tvly-test",
+        timeout_seconds=1,
+        transport=httpx.MockTransport(handler),
+    )
+
+    _run(
+        client.search(
+            {
+                "query": "kbo 경기 결과",
+                "topic": "general",
+                "country": "south korea",
+                "language": "ko",
+                "domainCategory": "general",
+            }
+        )
+    )
+
+    assert "language" not in seen_bodies[0]
+
+
+def test_tavily_web_search_client_adds_country_only_for_general_topic() -> None:
+    seen_bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_bodies.append(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json={
+                "query": seen_bodies[-1]["query"],
+                "answer": "ok",
+                "results": [],
+            },
+        )
+
+    client = TavilyWebSearchClient(
+        api_key="tvly-test",
+        timeout_seconds=1,
+        transport=httpx.MockTransport(handler),
+    )
+
+    general_result = _run(
+        client.search(
+            {
+                "query": "lottestats",
+                "topic": "general",
+                "country": "south korea",
+                "timeRange": "day",
+                "language": "ko",
+            }
+        )
+    )
+
+    assert seen_bodies[0]["country"] == "south korea"
+    assert general_result["metadata"]["countrySkippedReason"] is None
+
+    seen_bodies.clear()
+    news_result = _run(
+        client.search(
+            {
+                "query": "today seoul news",
+                "topic": "news",
+                "country": "south korea",
+                "language": "ko",
+            }
+        )
+    )
+
+    assert "country" not in seen_bodies[0]
+    assert (
+        news_result["metadata"]["countrySkippedReason"]
+        == "country is only supported when topic=general"
+    )
+
+
 def test_tavily_web_search_client_uses_news_domains_only_for_news_query() -> None:
     seen_bodies: list[dict[str, Any]] = []
 
