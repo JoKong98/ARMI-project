@@ -2916,6 +2916,24 @@ class GraphNodes:
             }
 
         if anchor_terms and not matched_anchor_terms:
+            if self._looks_like_sports_query_text(query) and (
+                any(hint in content for hint in ("경기", "결과", "점수", "스코어", "승", "패", "무", "시즌"))
+                or re.search(r"\b\d+\s*[:\-]\s*\d+\b", content)
+            ):
+                return {
+                    "is_relevant": True,
+                    "is_answerable": True,
+                    "needs_clarification": False,
+                    "needs_context": False,
+                    "clarification_question": None,
+                    "rewrite_query": None,
+                    "reason": "sports result query has game/score signals in search content",
+                    "decisive": False,
+                    "anchor_terms": anchor_terms,
+                    "matched_anchor_terms": matched_anchor_terms,
+                    "weather_like_query": weather_like_query,
+                    "finance_quote_query": finance_quote_query,
+                }
             return {
                 "is_relevant": False,
                 "is_answerable": False,
@@ -3216,10 +3234,12 @@ class GraphNodes:
         if not text:
             return ""
         text = text.strip(" \"'")
+        text = GraphNodes._normalize_korean_attached_particles(text)
         for pattern in SEARCH_QUERY_PREFIX_PATTERNS:
             text = re.sub(pattern, "", text, flags=re.IGNORECASE).strip()
         for pattern in SEARCH_QUERY_SUFFIX_PATTERNS:
             text = re.sub(pattern, "", text, flags=re.IGNORECASE).strip()
+        text = GraphNodes._trim_korean_request_fillers(text)
         text = re.sub(r"\s+", " ", text).strip(" ,.")
         if info_kind in {"CURRENT_TIME", "CURRENT_DATE"}:
             return text
@@ -3241,6 +3261,27 @@ class GraphNodes:
             if normalized:
                 candidates.append(normalized)
         return self._dedupe_strings(candidates)
+
+    @staticmethod
+    def _normalize_korean_attached_particles(text: str) -> str:
+        text = re.sub(
+            r"([0-9A-Za-z가-힣]+)(?:이랑|랑|과|와|에서|에|으로|로|에게|한테)\b",
+            r"\1 ",
+            text,
+        )
+        text = re.sub(r"\s+", " ", text).strip()
+        return text
+
+    @staticmethod
+    def _trim_korean_request_fillers(text: str) -> str:
+        text = re.sub(
+            r"\b(?:좀\s+)?(?:알려\s*주\s*세요|알려\s*주\s*십시요|알려\s*주\s*면|알려\s*주|알려\s*줘|"
+            r"말해\s*주\s*세요|말해\s*주\s*거나|말해\s*줘)\b",
+            "",
+            text,
+        ).strip()
+        text = re.sub(r"\s+", " ", text).strip()
+        return text
 
     @staticmethod
     def _normalize_string_list(value: Any) -> list[str]:
@@ -3455,7 +3496,7 @@ class GraphNodes:
 
     @staticmethod
     def _info_request_anchor_terms(query: str) -> list[str]:
-        tokens = re.findall(r"[0-9A-Za-z가-힣]+", query.lower())
+        tokens = re.findall(r"[0-9A-Za-z-]+", query.lower())
         anchors: list[str] = []
         for token in tokens:
             if len(token) < 2:
@@ -3464,6 +3505,33 @@ class GraphNodes:
                 continue
             anchors.append(token)
         return anchors
+
+    @staticmethod
+    def _looks_like_sports_query_text(query: str) -> bool:
+        lowered = query.lower()
+        if any(
+            hint in lowered
+            for hint in (
+                "game",
+                "match",
+                "score",
+                "sports",
+                "baseball",
+                "soccer",
+                "basketball",
+                "kbo",
+                "mlb",
+                "lck",
+                "nba",
+            )
+        ):
+            return True
+        return bool(
+            re.search(
+                r"\b(?:t1|dk|kia|lotte|ssg|nc|lg|kt|doosan|hanwha|samsung|heroes|bears|tigers|duals|giants)\b",
+                lowered,
+            )
+        )
 
     @staticmethod
     def _looks_like_weather_query_text(query: str) -> bool:
