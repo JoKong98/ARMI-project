@@ -62,6 +62,7 @@ class TavilyWebSearchClient:
         topic: str = "general",
         time_range: str | None = None,
         country: str | None = None,
+        language: str | None = None,
         include_domains: list[str] | None = None,
         news_include_domains: list[str] | None = None,
         exclude_domains: list[str] | None = None,
@@ -74,6 +75,7 @@ class TavilyWebSearchClient:
         self._topic = topic
         self._time_range = time_range
         self._country = country
+        self._language = language
         self._include_domains = include_domains or []
         self._news_include_domains = news_include_domains or []
         self._exclude_domains = exclude_domains or []
@@ -85,6 +87,8 @@ class TavilyWebSearchClient:
             return _empty_query_result("tavily")
 
         topic = _clean_text(payload.get("topic")) or self._topic
+        country = _clean_text(payload.get("country")) or self._country
+        language = _clean_text(payload.get("language")) or self._language
         looks_like_news = _looks_like_news_query(query)
         if looks_like_news and topic == "general":
             topic = "news"
@@ -102,13 +106,20 @@ class TavilyWebSearchClient:
         }
         if (
             topic == "general"
-            and self._country
+            and country
             and self._search_depth not in {"fast", "ultra-fast"}
         ):
-            request_body["country"] = self._country
+            if country:
+                request_body["country"] = country
+        if language:
+            request_body["language"] = language
         if time_range:
             request_body["time_range"] = time_range
-        include_domains = self._news_include_domains if looks_like_news else self._include_domains
+        include_domains = payload.get("includeDomains")
+        if isinstance(include_domains, list) and include_domains:
+            include_domains = [str(item) for item in include_domains if str(item).strip()]
+        else:
+            include_domains = self._news_include_domains if looks_like_news else self._include_domains
         if include_domains:
             request_body["include_domains"] = include_domains
         if self._exclude_domains:
@@ -219,6 +230,9 @@ class CachingWebSearchClient:
             _query_from_payload(payload).lower(),
             _clean_text(payload.get("topic")).lower(),
             _clean_text(payload.get("timeRange")).lower(),
+            _clean_text(payload.get("country")).lower(),
+            _clean_text(payload.get("language")).lower(),
+            ";".join(sorted(_clean_text(item) for item in (payload.get("includeDomains") or []))) .strip(";"),
             str(metadata.get("locale") or ""),
             str(metadata.get("roomId") or ""),
             str(metadata.get("bedId") or ""),
