@@ -1119,6 +1119,22 @@ class _PatientTesseractHomeScreenState
     }
   }
 
+  /// 발화자 검증 실패 공통 처리.
+  ///
+  /// - 화면 문구 + TTS로 안내한다.
+  /// - wake word / 대화 루프 복구는 호출부의 finally 에서 처리한다.
+  Future<void> _handleSpeakerVerificationFailed() async {
+    await _switchState(
+      avatarState: ArmiAvatarState.confused,
+      title: '등록된 환자 목소리와 달라요.',
+      subtitle: '환자 본인의 목소리로 다시 말씀해 주세요.',
+      panelMode: _PanelMode.voice,
+    );
+    await _speakSystemOrMissionMessage(
+      '등록된 환자분의 목소리와 달라요. 환자 본인의 목소리로 다시 말씀해 주세요.',
+    );
+  }
+
   Future<void> _initializeWakeWord() async {
     try {
       await _wakeWordEngine.initialize();
@@ -1186,8 +1202,8 @@ class _PatientTesseractHomeScreenState
         // "아미야 + 명령어" 케이스: 웨이크워드 발화 오디오로 검증
         final verified = await _verifySpeaker(wakeWordBytes);
         if (!verified) {
-          debugPrint('[ARMI WakeWord] 발화자 검증 실패 → 무시');
-          await _speakSystemOrMissionMessage('죄송합니다. 등록된 환자만 이용할 수 있습니다.');
+          debugPrint('[ARMI WakeWord] 발화자 검증 실패 → 거부');
+          await _handleSpeakerVerificationFailed();
           return;
         }
         debugPrint('[ARMI WakeWord] command text consumed; skip command STT');
@@ -1288,8 +1304,8 @@ class _PatientTesseractHomeScreenState
         final verified = await _verifySpeaker(sttBytes);
         if (!verified) {
           debugPrint('[SpeakerVerify] _startVoiceFlow: 검증 실패 → 거부');
-          await _speakSystemOrMissionMessage('죄송합니다. 등록된 환자만 이용할 수 있습니다.');
-          sttFailed = true;
+          await _handleSpeakerVerificationFailed();
+          // sttFailed 를 세우지 않아야 대화 루프 재시작이 트리거되지 않는다.
           return;
         }
       }
