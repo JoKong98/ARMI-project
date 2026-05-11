@@ -8,6 +8,7 @@ from langgraph.graph import END, START, StateGraph
 
 from app.config import AgentDependencies, build_dependencies
 from app.core.nodes import GraphNodes
+from app.monitoring.loop_logger import log_node_exit, log_node_input, is_enabled
 from app.core.router import (
     route_after_action_selection,
     route_after_object_policy,
@@ -162,26 +163,33 @@ def compile_graph(
 
 def _with_node_progress(node_name: str, func: Any) -> Any:
     def _wrapped(state: dict[str, Any]) -> dict[str, Any]:
-        if not _node_progress_enabled():
-            return func(state)
-
         request_id = state.get("request_id")
         started = time.perf_counter()
-        _print_node_progress(request_id, node_name, "ENTER")
+        monitoring_enabled = is_enabled()
+        if monitoring_enabled:
+            log_node_input(node_name=node_name, state=state)
+        if _node_progress_enabled():
+            _print_node_progress(request_id, node_name, "ENTER")
         try:
             result = func(state)
         except Exception as exc:
             elapsed_ms = int((time.perf_counter() - started) * 1000)
-            _print_node_progress(
-                request_id,
-                node_name,
-                "ERROR",
-                elapsed_ms=elapsed_ms,
-                detail=str(exc),
-            )
+            if _node_progress_enabled():
+                _print_node_progress(
+                    request_id,
+                    node_name,
+                    "ERROR",
+                    elapsed_ms=elapsed_ms,
+                    detail=str(exc),
+                )
+            if monitoring_enabled:
+                log_node_exit(node_name=node_name, state=state, elapsed_ms=elapsed_ms)
             raise
         elapsed_ms = int((time.perf_counter() - started) * 1000)
-        _print_node_progress(request_id, node_name, "EXIT", elapsed_ms=elapsed_ms)
+        if _node_progress_enabled():
+            _print_node_progress(request_id, node_name, "EXIT", elapsed_ms=elapsed_ms)
+        if monitoring_enabled:
+            log_node_exit(node_name=node_name, state=result, elapsed_ms=elapsed_ms)
         return result
 
     return _wrapped

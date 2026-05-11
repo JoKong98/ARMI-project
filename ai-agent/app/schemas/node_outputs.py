@@ -31,6 +31,10 @@ class RouterOutput(CamelModel):
     intent: Intent = Intent.UNKNOWN
     intent_confidence: float = Field(default=0.0, ge=0.0, le=1.0)
     urgency: str = "NORMAL"
+    dialogue_act: str | None = None
+    user_goal: str | None = None
+    response_strategy: list[str] = Field(default_factory=list)
+    search_decision: dict[str, Any] | None = None
     entities: RouterEntities = Field(default_factory=RouterEntities)
     required_tools: list[RuntimeTool] = Field(default_factory=list)
     required_actions: list[ActionType] = Field(default_factory=list)
@@ -71,6 +75,14 @@ def router_output_from_raw(raw: dict[str, Any]) -> RouterOutput:
         data["requiredTools"] = data["required_tools"]
     if "requiredActions" not in data and "required_actions" in data:
         data["requiredActions"] = data["required_actions"]
+    if "dialogueAct" not in data and "dialogue_act" in data:
+        data["dialogueAct"] = data["dialogue_act"]
+    if "userGoal" not in data and "user_goal" in data:
+        data["userGoal"] = data["user_goal"]
+    if "responseStrategy" not in data and "response_strategy" in data:
+        data["responseStrategy"] = data["response_strategy"]
+    if "searchDecision" not in data and "search_decision" in data:
+        data["searchDecision"] = data["search_decision"]
     if "requiresSpringAction" not in data and "requires_spring_action" in data:
         data["requiresSpringAction"] = data["requires_spring_action"]
     if "requiresConfirmation" not in data and "requires_confirmation" in data:
@@ -86,6 +98,10 @@ def router_output_from_raw(raw: dict[str, Any]) -> RouterOutput:
         "intent_confidence",
         "required_tools",
         "required_actions",
+        "dialogue_act",
+        "user_goal",
+        "response_strategy",
+        "search_decision",
         "requires_spring_action",
         "requires_confirmation",
         "confirmation_question",

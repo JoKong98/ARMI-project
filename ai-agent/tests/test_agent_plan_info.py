@@ -42,3 +42,19 @@ def test_current_time_request_uses_deterministic_system_time() -> None:
     assert data["loopMeta"]["responseGenerationMode"] == "DETERMINISTIC"
     assert data["loopMeta"]["responseModelUsed"] is None
     assert data["responseText"]
+
+
+def test_current_time_request_interprets_requested_timestamp_in_kst() -> None:
+    payload = base_request("지금 몇 시야")
+    payload["metadata"]["timestamp"] = "2026-04-24T15:30:00+00:00"
+
+    response = client.post(AGENT_PLAN_PATH, json=payload)
+    assert response.status_code == 200
+    body = response.json()
+    AgentPlanResponse.model_validate(body)
+    data = body["data"]
+
+    assert data["agentState"] == "SUCCESS"
+    assert data["taskType"] == "INFO_REQUEST"
+    assert data["intent"] == "INFO_REQUEST"
+    assert data["responseText"] == "지금은 0시 30분이에요."

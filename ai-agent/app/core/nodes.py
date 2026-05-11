@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 import threading
 import time
@@ -30,6 +31,8 @@ from app.builders.response_builder import (
 )
 from app.clients.llm_client import LLMJsonParseError
 from app.config import AgentDependencies
+from app.core.state import KST_LOCALE, KST_TIMEZONE, KST_TIMEZONE_NAME
+from app.monitoring.loop_logger import log_llm_call
 from app.prompting.input_builders import (
     build_final_answer_input,
     build_reference_resolution_input,
@@ -90,9 +93,11 @@ from app.validators.route_guard import (
     is_context_reference_delivery_text,
     is_current_date_request,
     is_current_time_request,
+    is_current_web_info_request,
     is_finance_quote_request,
     is_info_request_text,
     is_object_delivery_text,
+    is_service_complaint_text,
     is_small_talk_text,
     is_symptom_report_text,
     needs_recent_context,
@@ -122,6 +127,29 @@ LATENCY_KEYS = (
     "smallTalkFinalAnswerLlmMs",
     "responseModelElapsedMs",
     "finalizationMs",
+)
+SLOT_FILL_UTTERANCE_MAX_CHARS = 240
+SLOT_FILL_NORMALIZED_TEXT_MAX_CHARS = 180
+SLOT_FILL_CONTEXT_SUMMARY_MAX_CHARS = 260
+SLOT_FILL_ENTITY_TEXT_MAX_CHARS = 120
+SLOT_FILL_ENTITY_LIST_MAX = 8
+SLOT_FILL_ENTITY_LIST_ITEM_MAX_CHARS = 160
+FINAL_ANSWER_INPUT_PREVIEW_MAX_CHARS = 2200
+FINAL_ANSWER_PROMPT_PREVIEW_MAX_CHARS = 2600
+FINAL_ANSWER_OUTPUT_PREVIEW_MAX_CHARS = 1400
+SLOT_FILL_ACTIVE_STATE_KEYS = (
+    "hasActiveMission",
+    "missionId",
+    "taskType",
+    "intent",
+    "missionStatus",
+    "requestedTarget",
+)
+SLOT_FILL_ACTIVE_NURSE_CALL_KEYS = (
+    "hasActiveNurseCall",
+    "nurseCallId",
+    "nurseCallStatus",
+    "priority",
 )
 LIGHT_PATH_CLEAR_INFO_REQUEST = "CLEAR_INFO_REQUEST"
 LIGHT_PATH_CLEAR_SMALL_TALK = "CLEAR_SMALL_TALK"
@@ -165,6 +193,12 @@ INFO_REQUEST_SEARCH_STOPWORDS = {
     "현재가",
     "시세",
     "얼마",
+    "누구랑",
+    "누구와",
+    "해",
+    "하나",
+    "하니",
+    "하냐",
 }
 INFO_REQUEST_ANSWERABILITY_HINTS = (
     "맑음",
@@ -223,6 +257,28 @@ SEARCH_QUERY_RECENCY_HINTS = (
     "최신",
     "최근",
     "지금",
+)
+SEARCH_QUERY_CURRENT_TIME_HINTS = (
+    "today",
+    "latest",
+    "recent",
+    "currently",
+    "current",
+    "오늘",
+    "최신",
+    "최근",
+    "지금",
+    "요즘",
+)
+CURRENT_INFO_SEARCH_TOPIC_HINTS = (
+    "경기",
+    "일정",
+    "뉴스",
+    "날씨",
+    "주가",
+    "환율",
+    "시세",
+    "현재가",
 )
 SEARCH_PLAN_MAX_CANDIDATES = 4
 PROGRESS_STATE_SEARCHING = "SEARCHING"
@@ -324,7 +380,11 @@ class GraphNodes:
                 node_start,
             )
         router_input = build_router_input(state)
-        router_messages = build_json_messages(INTENT_ROUTER_PROMPT, router_input)
+        router_messages = build_json_messages(
+            INTENT_ROUTER_PROMPT,
+            router_input,
+            node_name="router",
+        )
         raw_result, trace_entry, llm_error = self._call_llm_json_with_trace(
             state,
             node_name="router",
@@ -401,6 +461,7 @@ class GraphNodes:
                 **self._router_state_update(
                     state,
                     router_output,
+                    raw_result=raw_result,
                     needs_context=needs_context,
                 ),
                 "latency": {"problemDefinitionLlmMs": llm_latency},
@@ -452,7 +513,11 @@ class GraphNodes:
             node_name="slot_fill",
             schema_name=schema_name,
             client=self._reasoning_client(),
-            messages=build_json_messages(prompt, slot_payload),
+            messages=build_json_messages(
+                prompt,
+                slot_payload,
+                node_name="slot_fill",
+            ),
         )
         llm_trace_update = self._llm_trace_update(state, trace_entry)
         llm_latency = int(trace_entry.get("elapsedMs", 0) or 0)
@@ -751,6 +816,7 @@ class GraphNodes:
         resolution_messages = build_json_messages(
             REFERENCE_RESOLUTION_PROMPT,
             build_reference_resolution_input({**state, **update}),
+            node_name="reference_resolution",
         )
         resolution, trace_entry, llm_error = self._call_llm_json_with_trace(
             state,
@@ -948,6 +1014,7 @@ class GraphNodes:
             PLANNING_PROMPT,
             state,
             {"deterministic_plan": deterministic_plan},
+            node_name="planning",
         )
         planning, trace_entry, llm_error = self._call_llm_json_with_trace(
             state,
@@ -1093,6 +1160,7 @@ class GraphNodes:
         state: dict[str, Any],
         router_output: RouterOutput,
         *,
+        raw_result: dict[str, Any] | None = None,
         needs_context: bool = False,
     ) -> dict[str, Any]:
         entities = router_output.entities.model_dump(mode="json", exclude_none=True)
@@ -1103,6 +1171,25 @@ class GraphNodes:
         problem_definition = router_output.problem_definition
         required_outcome = self._required_outcome_for_slot(intent, task_type)
         urgency = router_output.urgency
+        dialogue_act = self._dialogue_act_for_router_result(
+            state,
+            raw_result=raw_result,
+            task_type=task_type,
+            intent=intent,
+        )
+        user_goal = self._user_goal_for_router_result(
+            state,
+            raw_result=raw_result,
+            dialogue_act=dialogue_act,
+            task_type=task_type,
+            intent=intent,
+        )
+        response_strategy = self._response_strategy_for_router_result(
+            state,
+            raw_result=raw_result,
+            dialogue_act=dialogue_act,
+            task_type=task_type,
+        )
         route_override_applied = False
         route_override_reason = None
 
@@ -1146,52 +1233,6 @@ class GraphNodes:
             problem_definition = "환자가 의료진에게 전달하거나 확인받고 싶은 내용을 요청했다."
             required_outcome = self._required_outcome_for_slot(intent, task_type)
             urgency = str(normalized_entities.get("urgency") or "NORMAL")
-        elif (
-            intent == Intent.SMALL_TALK.value
-            and task_type == TaskType.SMALL_TALK.value
-            and requires_external_knowledge(state.get("utterance", ""))
-        ):
-            route_override_applied = True
-            route_override_reason = "post_router_guard:external_knowledge_required"
-            intent = Intent.INFO_REQUEST.value
-            task_type = TaskType.INFO_REQUEST.value
-            normalized_entities = {
-                **normalized_entities,
-                "query": state.get("utterance", ""),
-                "info_kind": (
-                    "CURRENT_TIME"
-                    if is_current_time_request(state.get("utterance", ""))
-                    else (
-                        "CURRENT_DATE"
-                        if is_current_date_request(state.get("utterance", ""))
-                        else (
-                            "FINANCE_QUOTE"
-                            if is_finance_quote_request(state.get("utterance", ""))
-                            else normalized_entities.get("info_kind") or "GENERAL"
-                        )
-                    )
-                ),
-                "finance_symbol": (
-                    extract_finance_symbol(state.get("utterance", ""))
-                    if is_finance_quote_request(state.get("utterance", ""))
-                    else normalized_entities.get("finance_symbol")
-                ),
-                "finance_metric": (
-                    "CURRENT_PRICE"
-                    if is_finance_quote_request(state.get("utterance", ""))
-                    else normalized_entities.get("finance_metric")
-                ),
-            }
-            required_tools = self._required_tools_for_router_result(
-                state,
-                {
-                    "intent": intent,
-                    "taskType": task_type,
-                },
-            )
-            problem_definition = "환자가 외부 지식이나 사실 확인이 필요한 정보를 물었다."
-            required_outcome = self._required_outcome_for_slot(intent, task_type)
-
         pair_guard = guard_task_intent_pair(task_type, intent)
         pair_fallback_update: dict[str, Any] = {}
         if pair_guard.fallback_required:
@@ -1215,8 +1256,22 @@ class GraphNodes:
             and needs_context
         ):
             required_tools.append(RuntimeTool.GET_RECENT_CONTEXT.value)
+        search_decision = self._search_decision_for_router_result(
+            state,
+            raw_result=raw_result,
+            dialogue_act=dialogue_act,
+            task_type=task_type,
+            intent=intent,
+            needs_context=needs_context,
+        )
+        if search_decision.get("needs_recent_context") and (
+            RuntimeTool.GET_RECENT_CONTEXT.value not in required_tools
+        ):
+            required_tools.append(RuntimeTool.GET_RECENT_CONTEXT.value)
         required_tools = [
-            tool for tool in required_tools if tool == RuntimeTool.GET_RECENT_CONTEXT.value
+            tool
+            for tool in required_tools
+            if tool in {RuntimeTool.GET_RECENT_CONTEXT.value, RuntimeTool.SYSTEM_TIME.value}
         ]
 
         update: dict[str, Any] = {
@@ -1236,6 +1291,10 @@ class GraphNodes:
             "required_outcome": required_outcome,
             "constraints": ["Agent is planner; Spring executes actionPlan."],
             "detected_intent": intent,
+            "dialogue_act": dialogue_act,
+            "user_goal": user_goal,
+            "response_strategy": response_strategy,
+            "search_decision": search_decision,
             "context_required": RuntimeTool.GET_RECENT_CONTEXT.value in required_tools,
             "route_override_applied": route_override_applied,
             "route_override_reason": route_override_reason,
@@ -1295,8 +1354,28 @@ class GraphNodes:
             task_type = pair_guard.task_type
             intent = pair_guard.intent
         required_tools = [
-            tool for tool in required_tools if tool == RuntimeTool.GET_RECENT_CONTEXT.value
+            tool
+            for tool in required_tools
+            if tool in {RuntimeTool.GET_RECENT_CONTEXT.value, RuntimeTool.SYSTEM_TIME.value}
         ]
+        dialogue_act = self._dialogue_act_for_router_result(
+            state,
+            raw_result=None,
+            task_type=task_type,
+            intent=intent,
+        )
+        search_decision = self._search_decision_for_router_result(
+            state,
+            raw_result=None,
+            dialogue_act=dialogue_act,
+            task_type=task_type,
+            intent=intent,
+            needs_context=RuntimeTool.GET_RECENT_CONTEXT.value in required_tools,
+        )
+        if search_decision.get("needs_recent_context") and (
+            RuntimeTool.GET_RECENT_CONTEXT.value not in required_tools
+        ):
+            required_tools.append(RuntimeTool.GET_RECENT_CONTEXT.value)
 
         update = {
             "problem_type": task_type,
@@ -1315,6 +1394,21 @@ class GraphNodes:
             "required_outcome": self._required_outcome_for_slot(intent, task_type),
             "constraints": ["Agent is planner; Spring executes actionPlan."],
             "detected_intent": intent,
+            "dialogue_act": dialogue_act,
+            "user_goal": self._user_goal_for_router_result(
+                state,
+                raw_result=None,
+                dialogue_act=dialogue_act,
+                task_type=task_type,
+                intent=intent,
+            ),
+            "response_strategy": self._response_strategy_for_router_result(
+                state,
+                raw_result=None,
+                dialogue_act=dialogue_act,
+                task_type=task_type,
+            ),
+            "search_decision": search_decision,
             "context_required": RuntimeTool.GET_RECENT_CONTEXT.value in required_tools,
             "route_override_applied": True,
             "route_override_reason": decision.reason,
@@ -1375,17 +1469,107 @@ class GraphNodes:
 
     @staticmethod
     def _slot_fill_payload(state: dict[str, Any]) -> dict[str, Any]:
+        def _compact_entities(entities: Any) -> dict[str, Any]:
+            if not isinstance(entities, dict):
+                return {}
+            allow_keys = {
+                "target_object",
+                "target_object_id",
+                "target_object_alias",
+                "target_object_aliases",
+                "target_location_hint",
+                "handover_target_location",
+                "call_reason",
+                "query",
+                "info_kind",
+                "message",
+                "message_type",
+                "body_part",
+                "target_role",
+                "urgency",
+                "info_topic",
+                "system_command",
+                "finance_symbol",
+                "finance_metric",
+                "exact_terms",
+                "alias_terms",
+                "backup_queries",
+            }
+            compacted: dict[str, Any] = {}
+            for key, value in entities.items():
+                if key not in allow_keys or value in (None, "", []):
+                    continue
+                compacted_value = GraphNodes._compact_slot_entity_value(value)
+                if compacted_value in (None, "", []):
+                    continue
+                compacted[key] = compacted_value
+            return compacted
+
+        context_summary = state.get("context_summary")
+        if isinstance(context_summary, str):
+            context_summary = truncate_text(context_summary, max_chars=SLOT_FILL_CONTEXT_SUMMARY_MAX_CHARS)
+
         return {
-            "utterance": state.get("utterance"),
-            "normalizedText": state.get("normalized_text"),
+            "utterance": truncate_text(state.get("utterance"), max_chars=SLOT_FILL_UTTERANCE_MAX_CHARS),
+            "normalizedText": truncate_text(
+                state.get("normalized_text"),
+                max_chars=SLOT_FILL_NORMALIZED_TEXT_MAX_CHARS,
+            ),
             "taskType": state.get("task_type"),
             "intent": state.get("intent"),
             "intentConfidence": state.get("intent_confidence"),
-            "contextSummary": state.get("context_summary"),
-            "existingEntities": state.get("entities", {}),
-            "activeMissionSummary": state.get("active_mission"),
-            "activeNurseCallSummary": state.get("active_nurse_call"),
+            "contextSummary": context_summary,
+            "existingEntities": _compact_entities(state.get("entities", {})),
+            "activeMissionSummary": GraphNodes._compact_slot_payload_summary(
+                state.get("active_mission"),
+                SLOT_FILL_ACTIVE_STATE_KEYS,
+            ),
+            "activeNurseCallSummary": GraphNodes._compact_slot_payload_summary(
+                state.get("active_nurse_call"),
+                SLOT_FILL_ACTIVE_NURSE_CALL_KEYS,
+            ),
         }
+
+    @staticmethod
+    def _compact_slot_payload_summary(value: Any, keys: tuple[str, ...]) -> dict[str, Any] | None:
+        if not isinstance(value, dict) or not value:
+            return None
+        summary: dict[str, Any] = {}
+        for key in keys:
+            if key in value:
+                summary[key] = truncate_text(value.get(key), max_chars=SLOT_FILL_ENTITY_TEXT_MAX_CHARS)
+        if not summary:
+            for key in list(value.keys())[:SLOT_FILL_ENTITY_LIST_MAX]:
+                summary[key] = truncate_text(value[key], max_chars=SLOT_FILL_ENTITY_TEXT_MAX_CHARS)
+        return summary or None
+
+    @staticmethod
+    def _compact_slot_entity_value(value: Any) -> Any:
+        if isinstance(value, str):
+            return truncate_text(value, max_chars=SLOT_FILL_ENTITY_TEXT_MAX_CHARS)
+        if isinstance(value, bool):
+            return value
+        if value is None or isinstance(value, (int, float)):
+            return value
+        if isinstance(value, list):
+            compacted = [
+                GraphNodes._compact_slot_entity_value(item)
+                for item in value[:SLOT_FILL_ENTITY_LIST_MAX]
+            ]
+            compacted = [item for item in compacted if item not in (None, "", [])]
+            if len(value) > SLOT_FILL_ENTITY_LIST_MAX:
+                compacted.append(f"...truncatedItems:{len(value) - SLOT_FILL_ENTITY_LIST_MAX}")
+            return compacted
+        if isinstance(value, dict):
+            compacted: dict[str, Any] = {}
+            for key, item in list(value.items())[:SLOT_FILL_ENTITY_LIST_MAX]:
+                compacted_value = GraphNodes._compact_slot_entity_value(item)
+                if compacted_value not in (None, "", []):
+                    compacted[str(key)] = compacted_value
+            if len(value) > SLOT_FILL_ENTITY_LIST_MAX:
+                compacted["...truncatedKeys"] = len(value) - SLOT_FILL_ENTITY_LIST_MAX
+            return compacted
+        return truncate_text(str(value), max_chars=SLOT_FILL_ENTITY_LIST_ITEM_MAX_CHARS)
 
     def _slot_state_update(
         self,
@@ -1406,6 +1590,7 @@ class GraphNodes:
         required_tools = list(state.get("required_tools", []))
         required_actions = self._required_actions_for_intent(intent)
         urgency = self._slot_urgency(intent, raw_slots, state.get("urgency", "NORMAL"))
+        search_decision = state.get("search_decision")
 
         if intent == Intent.DELIVER_OBJECT.value:
             required_tools = self._append_unique(
@@ -1413,6 +1598,11 @@ class GraphNodes:
                 RuntimeTool.GET_OBJECT_POLICY.value,
             )
         elif intent == Intent.INFO_REQUEST.value:
+            required_tools = [
+                tool
+                for tool in required_tools
+                if tool not in {RuntimeTool.WEB_SEARCH.value, RuntimeTool.SYSTEM_TIME.value}
+            ]
             info_kind = str(
                 entities.get("info_kind")
                 or raw_slots.get("infoKind")
@@ -1432,13 +1622,18 @@ class GraphNodes:
             deterministic_current_info = self._is_deterministic_current_info_request(
                 {**state, "entities": entities}
             ) or info_kind in {"CURRENT_TIME", "CURRENT_DATE"}
-            requires_web_search = not deterministic_current_info
-            tool = (
-                RuntimeTool.WEB_SEARCH.value
-                if requires_web_search
-                else RuntimeTool.SYSTEM_TIME.value
+            search_decision = self._slot_search_decision(
+                state,
+                entities=entities,
+                raw_slots=raw_slots,
+                deterministic_current_info=deterministic_current_info,
             )
-            required_tools = self._append_unique(required_tools, tool)
+            if deterministic_current_info:
+                required_tools = self._append_unique(required_tools, RuntimeTool.SYSTEM_TIME.value)
+            elif search_decision.get("should_search"):
+                required_tools = self._append_unique(required_tools, RuntimeTool.WEB_SEARCH.value)
+        else:
+            search_decision = state.get("search_decision")
 
         update = {
             "entities": entities,
@@ -1447,6 +1642,7 @@ class GraphNodes:
             "required_actions": required_actions,
             "requires_spring_action": bool(required_actions),
             "required_outcome": self._required_outcome_for_slot(intent, task_type),
+            "search_decision": search_decision,
             "replace_active_robot_mission": self._slot_replace_active_mission(
                 state,
                 raw_slots,
@@ -1544,6 +1740,12 @@ class GraphNodes:
         entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
         planning_required = bool(state.get("planning_required"))
         required_tools = set(state.get("required_tools", []))
+        search_decision = (
+            state.get("search_decision") if isinstance(state.get("search_decision"), dict) else {}
+        )
+        should_search = bool(
+            search_decision.get("should_search", task_type == TaskType.INFO_REQUEST.value)
+        )
 
         if task_type == TaskType.INFO_REQUEST.value:
             if (
@@ -1552,6 +1754,8 @@ class GraphNodes:
             ):
                 return [NextAction.GENERATE_ANSWER.value]
             if state.get("search_results"):
+                return [NextAction.GENERATE_ANSWER.value]
+            if not should_search:
                 return [NextAction.GENERATE_ANSWER.value]
             if planning_required:
                 return [NextAction.WEB_SEARCH.value, NextAction.FALLBACK.value]
@@ -1583,16 +1787,239 @@ class GraphNodes:
         intent = data.get("intent")
         task_type = data.get("task_type") or data.get("taskType")
         tools: list[str] = []
+        raw_search_decision = data.get("searchDecision")
+        if not isinstance(raw_search_decision, dict):
+            raw_search_decision = data.get("search_decision")
         if has_context_reference(state.get("normalized_text", state.get("utterance", ""))):
             tools.append(RuntimeTool.GET_RECENT_CONTEXT.value)
+        if isinstance(raw_search_decision, dict):
+            needs_recent_context = bool(
+                raw_search_decision.get("needsRecentContext")
+                if "needsRecentContext" in raw_search_decision
+                else raw_search_decision.get("needs_recent_context")
+            )
+            if needs_recent_context and RuntimeTool.GET_RECENT_CONTEXT.value not in tools:
+                tools.append(RuntimeTool.GET_RECENT_CONTEXT.value)
         if intent == Intent.DELIVER_OBJECT.value:
             tools.append(RuntimeTool.GET_OBJECT_POLICY.value)
         if task_type == TaskType.INFO_REQUEST.value or intent == Intent.INFO_REQUEST.value:
             if GraphNodes._is_deterministic_current_info_request(state):
                 tools.append(RuntimeTool.SYSTEM_TIME.value)
-                return tools
-            tools.append(RuntimeTool.WEB_SEARCH.value)
         return tools
+
+    def _dialogue_act_for_router_result(
+        self,
+        state: dict[str, Any],
+        *,
+        raw_result: dict[str, Any] | None,
+        task_type: str,
+        intent: str,
+    ) -> str:
+        if isinstance(raw_result, dict):
+            value = self._coerce_optional_string(
+                raw_result.get("dialogueAct") or raw_result.get("dialogue_act")
+            )
+            if value:
+                return value
+        utterance = str(state.get("utterance") or "")
+        if intent == Intent.INFO_REQUEST.value:
+            return "EXPLICIT_INFO_QUESTION"
+        if intent == Intent.SAVE_STAFF_MESSAGE.value:
+            return "STAFF_RELAY_REQUEST"
+        if intent in {
+            Intent.DELIVER_OBJECT.value,
+            Intent.RETURN_HOME.value,
+            Intent.CALL_NURSE.value,
+            Intent.EMERGENCY_STOP.value,
+        }:
+            return "ACTION_REQUEST"
+        if needs_recent_context(utterance):
+            return "CONVERSATION_REPAIR"
+        if is_service_complaint_text(utterance):
+            return "LIGHT_COMPLAINT"
+        if task_type == TaskType.SMALL_TALK.value:
+            return "GENERAL_SMALL_TALK"
+        return "GENERAL_SMALL_TALK"
+
+    def _user_goal_for_router_result(
+        self,
+        state: dict[str, Any],
+        *,
+        raw_result: dict[str, Any] | None,
+        dialogue_act: str,
+        task_type: str,
+        intent: str,
+    ) -> str:
+        if isinstance(raw_result, dict):
+            value = self._coerce_optional_string(
+                raw_result.get("userGoal") or raw_result.get("user_goal")
+            )
+            if value:
+                return value
+        utterance = str(state.get("utterance") or "").strip()
+        if dialogue_act == "CONVERSATION_REPAIR":
+            return "Repair the flow after the previous reply felt off."
+        if dialogue_act == "TOPIC_SUGGESTION_REQUEST":
+            return "Get a natural topic suggestion that fits the current conversation."
+        if dialogue_act in {"LIGHT_COMPLAINT", "EMOTION_EXPRESSION"}:
+            return "Be understood and receive a brief empathetic response."
+        if intent == Intent.INFO_REQUEST.value:
+            return "Get a direct factual answer."
+        if task_type == TaskType.SMALL_TALK.value:
+            return "Continue the conversation naturally."
+        return utterance or "Handle the current request safely."
+
+    def _response_strategy_for_router_result(
+        self,
+        state: dict[str, Any],
+        *,
+        raw_result: dict[str, Any] | None,
+        dialogue_act: str,
+        task_type: str,
+    ) -> list[str]:
+        default_by_act = {
+            "LIGHT_COMPLAINT": [
+                "Acknowledge the complaint first.",
+                "Stay on the same topic and avoid unsolicited explanations.",
+            ],
+            "EMOTION_EXPRESSION": [
+                "Reflect the user's feeling briefly.",
+                "Keep the response short and calm.",
+            ],
+            "TOPIC_SUGGESTION_REQUEST": [
+                "Suggest one or two conversation directions tied to recent context.",
+                "If context is weak, ask a brief preference question instead of inventing a random topic.",
+            ],
+            "CONVERSATION_REPAIR": [
+                "Acknowledge that the previous reply missed the point.",
+                "Realign naturally without defending the system or changing the topic.",
+            ],
+            "EXPLICIT_INFO_QUESTION": [
+                "Answer directly and only with requested facts.",
+            ],
+            "GENERAL_SMALL_TALK": [
+                "Keep the tone natural and connected to the latest turn.",
+            ],
+        }
+        default_strategy = default_by_act.get(dialogue_act, [])
+        if task_type == TaskType.SMALL_TALK.value and not default_strategy:
+            default_strategy = default_by_act["GENERAL_SMALL_TALK"]
+        if isinstance(raw_result, dict):
+            value = raw_result.get("responseStrategy") or raw_result.get("response_strategy")
+            strategy = self._coerce_string_list(value, default_strategy)
+            return strategy or default_strategy
+        return default_strategy
+
+    def _search_decision_for_router_result(
+        self,
+        state: dict[str, Any],
+        *,
+        raw_result: dict[str, Any] | None,
+        dialogue_act: str,
+        task_type: str,
+        intent: str,
+        needs_context: bool,
+    ) -> dict[str, Any]:
+        raw_decision = {}
+        if isinstance(raw_result, dict):
+            raw_decision = raw_result.get("searchDecision") or raw_result.get("search_decision") or {}
+        if not isinstance(raw_decision, dict):
+            raw_decision = {}
+        deterministic_time = self._is_deterministic_current_info_request(state)
+        current_web_info = self._is_current_web_search_request(state)
+        default_should_search = intent == Intent.INFO_REQUEST.value and not deterministic_time
+        if dialogue_act in {
+            "EMOTION_EXPRESSION",
+            "LIGHT_COMPLAINT",
+            "TOPIC_SUGGESTION_REQUEST",
+            "CONVERSATION_REPAIR",
+            "GENERAL_SMALL_TALK",
+        }:
+            default_should_search = False
+        elif current_web_info:
+            default_should_search = True
+        needs_recent_context_default = needs_context or dialogue_act == "CONVERSATION_REPAIR"
+        should_search = self._coerce_bool(
+            raw_decision.get("shouldSearch")
+            if "shouldSearch" in raw_decision
+            else raw_decision.get("should_search"),
+            default_should_search,
+        )
+        if deterministic_time:
+            should_search = False
+        elif current_web_info:
+            should_search = True
+        needs_recent_context_value = self._coerce_bool(
+            raw_decision.get("needsRecentContext")
+            if "needsRecentContext" in raw_decision
+            else raw_decision.get("needs_recent_context"),
+            needs_recent_context_default,
+        )
+        reason = self._coerce_optional_string(raw_decision.get("reason"))
+        if reason is None:
+            if deterministic_time:
+                reason = "Current time/date can be answered deterministically."
+            elif should_search:
+                reason = "User is explicitly asking for factual information."
+            elif dialogue_act == "CONVERSATION_REPAIR":
+                reason = "This is a repair of the previous reply, not a retrieval request."
+            else:
+                reason = "A conversational reply is more appropriate than external search."
+        return {
+            "should_search": should_search,
+            "needs_recent_context": needs_recent_context_value,
+            "reason": reason,
+        }
+
+    def _slot_search_decision(
+        self,
+        state: dict[str, Any],
+        *,
+        entities: dict[str, Any],
+        raw_slots: dict[str, Any],
+        deterministic_current_info: bool,
+    ) -> dict[str, Any]:
+        current = (
+            dict(state.get("search_decision"))
+            if isinstance(state.get("search_decision"), dict)
+            else {}
+        )
+        if deterministic_current_info:
+            return {
+                **current,
+                "should_search": False,
+                "needs_recent_context": False,
+                "reason": "Current time/date can be answered deterministically.",
+            }
+        requires_web_search = self._coerce_bool(
+            raw_slots.get("requiresWebSearch")
+            if "requiresWebSearch" in raw_slots
+            else raw_slots.get("requires_web_search"),
+            current.get("should_search", True),
+        )
+        if state.get("dialogue_act") == "EXPLICIT_INFO_QUESTION":
+            requires_web_search = True
+        if state.get("dialogue_act") in {
+            "EMOTION_EXPRESSION",
+            "LIGHT_COMPLAINT",
+            "TOPIC_SUGGESTION_REQUEST",
+            "CONVERSATION_REPAIR",
+            "GENERAL_SMALL_TALK",
+        }:
+            requires_web_search = False
+        elif self._is_current_web_search_request({**state, "entities": entities}):
+            requires_web_search = True
+        return {
+            **current,
+            "should_search": requires_web_search,
+            "needs_recent_context": bool(current.get("needs_recent_context", False)),
+            "reason": current.get("reason")
+            or (
+                "User is explicitly asking for factual information."
+                if requires_web_search
+                else "A conversational reply is more appropriate than web search."
+            ),
+        }
 
     @staticmethod
     def _required_actions_for_intent(intent: Any) -> list[str]:
@@ -1603,9 +2030,15 @@ class GraphNodes:
         if intent == Intent.EMERGENCY_STOP.value:
             return [ActionType.INVOKE_CONTROL_PC.value]
         if intent == Intent.SAVE_STAFF_MESSAGE.value:
-            return [ActionType.SAVE_STAFF_MESSAGE.value]
+            return [
+                ActionType.SAVE_REQUEST_MISSION.value,
+                ActionType.SAVE_STAFF_MESSAGE.value,
+            ]
         if intent == Intent.CALL_NURSE.value:
-            return [ActionType.TRIGGER_NURSE_CALL.value]
+            return [
+                ActionType.SAVE_REQUEST_MISSION.value,
+                ActionType.TRIGGER_NURSE_CALL.value,
+            ]
         return []
 
     @staticmethod
@@ -1742,7 +2175,11 @@ class GraphNodes:
             resolution = self._call_async_with_timeout(
                 self._reference_resolution_client().complete_json,
                 self.dependencies.settings.reference_model_timeout_seconds,
-                self._llm_messages(REFERENCE_RESOLUTION_PROMPT, state),
+                self._llm_messages(
+                    REFERENCE_RESOLUTION_PROMPT,
+                    state,
+                    node_name="reference_resolution",
+                ),
                 schema_name="reference_resolution",
             )
         except Exception:
@@ -1861,6 +2298,7 @@ class GraphNodes:
                 "preferred_next_action": preferred_next_action,
                 "candidate_next_actions": candidate_next_actions,
             },
+            node_name="action_selection",
         )
         selection, trace_entry, llm_error = self._call_llm_json_with_trace(
             state,
@@ -2183,7 +2621,7 @@ class GraphNodes:
             "sessionId": state["session_id"],
             "patientId": state["patient_id"],
             "query": normalized_query or state.get("utterance"),
-            "metadata": state.get("metadata", {}),
+            "metadata": self._search_metadata(state),
         }
         search_topic = self._coerce_optional_string(
             entities.get("search_topic") or entities.get("searchTopic")
@@ -2360,7 +2798,11 @@ class GraphNodes:
             node_name="info_search_validation",
             schema_name="info_search_validation",
             client=self._reasoning_client(),
-            messages=build_json_messages(INFO_SEARCH_VALIDATION_PROMPT, payload),
+            messages=build_json_messages(
+                INFO_SEARCH_VALIDATION_PROMPT,
+                payload,
+                node_name="info_search_validation",
+            ),
         )
         normalized = self._normalize_info_search_validation(
             raw_result or {},
@@ -2831,6 +3273,14 @@ class GraphNodes:
             entities.get("backup_queries") or entities.get("backupQueries"),
             info_kind=info_kind,
         )
+        backup_queries = self._dedupe_strings(
+            backup_queries
+            + self._heuristic_backup_queries(
+                state,
+                primary_query=primary_query,
+                info_kind=info_kind,
+            )
+        )
         exact_terms = self._normalize_string_list(
             entities.get("exact_terms") or entities.get("exactTerms")
         )
@@ -2891,6 +3341,52 @@ class GraphNodes:
 
         deduped = self._dedupe_strings(queries)
         return deduped[:SEARCH_PLAN_MAX_CANDIDATES]
+
+    def _heuristic_backup_queries(
+        self,
+        state: dict[str, Any],
+        *,
+        primary_query: str,
+        info_kind: str,
+    ) -> list[str]:
+        if not primary_query or info_kind in {"CURRENT_TIME", "CURRENT_DATE"}:
+            return []
+        normalized = self._normalize_info_request_query(primary_query, info_kind=info_kind)
+        if not normalized:
+            return []
+
+        backups: list[str] = []
+        if self._is_current_web_search_request({**state, "entities": {"query": normalized}}):
+            anchor_terms = self._info_request_anchor_terms(normalized)
+            simplified = " ".join(anchor_terms).strip()
+            lowered = normalized.lower()
+            if simplified and simplified != normalized:
+                backups.append(simplified)
+            dated_query = self._dated_current_query(normalized, state=state)
+            if dated_query:
+                backups.append(dated_query)
+            if "경기" in lowered or "일정" in lowered:
+                team_terms = [
+                    term for term in anchor_terms if term not in {"경기", "일정"}
+                ]
+                if team_terms:
+                    team_phrase = " ".join(team_terms[:2]).strip()
+                    backups.append(f"{team_phrase} 경기 일정")
+                    backups.append(f"{team_phrase} 오늘 경기")
+        return self._dedupe_strings(backups)
+
+    def _dated_current_query(self, query: str, *, state: dict[str, Any]) -> str:
+        lowered = query.lower()
+        if not any(hint in lowered for hint in SEARCH_QUERY_CURRENT_TIME_HINTS):
+            return ""
+        requested = self._requested_datetime(state)
+        core = query
+        for hint in SEARCH_QUERY_CURRENT_TIME_HINTS:
+            core = re.sub(re.escape(hint), " ", core, flags=re.IGNORECASE)
+        core = re.sub(r"\s+", " ", core).strip()
+        if not core:
+            core = query
+        return f"{requested:%Y-%m-%d} {core}".strip()
 
     @staticmethod
     def _merge_search_term_with_facet(term: str, facet_text: str, *, quoted: bool) -> str:
@@ -2996,6 +3492,31 @@ class GraphNodes:
             keyword in lowered
             for keyword in ("주가", "현재가", "stock", "share", "quote", "price", "원", "달러", "usd", "krw")
         )
+
+    @staticmethod
+    def _is_current_web_search_request(state: dict[str, Any]) -> bool:
+        if GraphNodes._is_deterministic_current_info_request(state):
+            return False
+        entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+        query = str(entities.get("query") or state.get("normalized_text") or state.get("utterance") or "")
+        normalized = query.lower()
+        if is_current_web_info_request(query):
+            return True
+        if not any(keyword in normalized for keyword in CURRENT_INFO_SEARCH_TOPIC_HINTS):
+            return False
+        if needs_recent_context(query):
+            return False
+        return bool(re.search(r"\?|누구|누구랑|누구와|얼마|어때|일정|경기", normalized))
+
+    @staticmethod
+    def _search_metadata(state: dict[str, Any]) -> dict[str, Any]:
+        metadata = dict(state.get("metadata") or {}) if isinstance(state.get("metadata"), dict) else {}
+        metadata["timeZone"] = str(metadata.get("timeZone") or metadata.get("timezone") or KST_TIMEZONE_NAME)
+        metadata["locale"] = str(metadata.get("locale") or KST_LOCALE)
+        requested = GraphNodes._requested_datetime({**state, "metadata": metadata})
+        metadata["requestedAt"] = requested.isoformat()
+        metadata["timestamp"] = requested.isoformat()
+        return metadata
 
     def payload_build(self, state: dict[str, Any]) -> dict[str, Any]:
         node_start = time.perf_counter()
@@ -3104,6 +3625,7 @@ class GraphNodes:
                 {**state, **update, "loop_count": loop_count},
                 max_loop_count=max_loop_count,
             ),
+            node_name="reflection",
         )
         raw_reflection, trace_entry, llm_error = self._call_llm_json_with_trace(
             state,
@@ -3218,6 +3740,7 @@ class GraphNodes:
                         "loop_count": loop_count,
                         "max_loop_count": max_loop_count,
                     },
+                    node_name="reflection_legacy",
                 ),
                 schema_name="reflection",
             )
@@ -3430,7 +3953,7 @@ class GraphNodes:
                     "response_model_elapsed_ms": 0,
                     "response_timeout_fallback_used": False,
                     "response_fallback_reason": None,
-                    "final_answer_input": prompt_payload,
+                    "final_answer_input": self._compact_debug_text(prompt_payload),
                     "final_answer_prompt": None,
                     "final_answer_raw_output": None,
                     "post_processed_response_text": response_text,
@@ -3449,7 +3972,11 @@ class GraphNodes:
         timeout_fallback_used = False
         fallback_reason: str | None = None
         raw_response_text: str | None = None
-        prompt_messages = build_json_messages(FINAL_ANSWER_PROMPT, prompt_payload)
+        prompt_messages = build_json_messages(
+            FINAL_ANSWER_PROMPT,
+            prompt_payload,
+            node_name="final_answer",
+        )
 
         generated_text, trace_entry, llm_error = self._call_llm_text_with_trace(
             state,
@@ -3495,9 +4022,15 @@ class GraphNodes:
                 "response_model_elapsed_ms": llm_latency,
                 "response_timeout_fallback_used": timeout_fallback_used,
                 "response_fallback_reason": fallback_reason,
-                "final_answer_input": prompt_payload,
-                "final_answer_prompt": self._prompt_debug_text(prompt_messages),
-                "final_answer_raw_output": raw_response_text,
+                "final_answer_input": self._compact_debug_text(prompt_payload),
+                "final_answer_prompt": self._compact_debug_text(
+                    self._prompt_debug_text(prompt_messages),
+                    max_chars=FINAL_ANSWER_PROMPT_PREVIEW_MAX_CHARS,
+                ),
+                "final_answer_raw_output": self._compact_debug_text(
+                    raw_response_text,
+                    max_chars=FINAL_ANSWER_OUTPUT_PREVIEW_MAX_CHARS,
+                ),
                 "post_processed_response_text": response_text,
                 "latency": latency_update,
             },
@@ -3520,17 +4053,21 @@ class GraphNodes:
         timeout_fallback_used = False
         llm_latency = 0
         llm_update: dict[str, int] = {}
+        raw_response_text: str | None = None
+        final_answer_input = build_final_answer_input(state)
+        final_answer_payload = {
+            **final_answer_input.model_dump(
+                mode="json",
+                by_alias=True,
+                exclude_none=True,
+            ),
+            "fallbackResponseText": fallback_response_text,
+        }
 
         prompt_messages = build_json_messages(
             SMALL_TALK_RESPONSE_PROMPT,
-            {
-                **build_final_answer_input(state).model_dump(
-                    mode="json",
-                    by_alias=True,
-                    exclude_none=True,
-                ),
-                "fallbackResponseText": fallback_response_text,
-            },
+            final_answer_payload,
+            node_name="small_talk_final_answer",
         )
         generated_text, trace_entry, llm_error = self._call_llm_text_with_trace(
             state,
@@ -3545,6 +4082,7 @@ class GraphNodes:
         llm_latency = int(trace_entry.get("elapsedMs", 0) or 0)
         if llm_error is None and generated_text is not None:
             response_text = generated_text
+            raw_response_text = generated_text
         else:
             response_text = fallback_response_text
             response_mode = RESPONSE_MODE_FALLBACK_TEMPLATE
@@ -3571,6 +4109,16 @@ class GraphNodes:
                 "response_generation_mode": response_mode,
                 "response_model_elapsed_ms": llm_latency,
                 "response_timeout_fallback_used": timeout_fallback_used,
+                "final_answer_input": self._compact_debug_text(final_answer_payload),
+                "final_answer_prompt": self._compact_debug_text(
+                    self._prompt_debug_text(prompt_messages),
+                    max_chars=FINAL_ANSWER_PROMPT_PREVIEW_MAX_CHARS,
+                ),
+                "final_answer_raw_output": self._compact_debug_text(
+                    raw_response_text,
+                    max_chars=FINAL_ANSWER_OUTPUT_PREVIEW_MAX_CHARS,
+                ),
+                "post_processed_response_text": response_text,
                 "latency": latency_update,
             },
             "finalAnswerLlmMs",
@@ -3587,6 +4135,11 @@ class GraphNodes:
     ) -> dict[str, Any]:
         if self._is_deterministic_current_info_request(state):
             response_text = self._current_info_response_text(state)
+            info_prompt_input = self._compact_debug_text(
+                build_final_answer_input(
+                    {**state, "response_text": response_text}
+                ).model_dump(mode="json", by_alias=True, exclude_none=True)
+            )
             used_tools_update = (
                 self._used_tool_update(state, RuntimeTool.SYSTEM_TIME.value)
                 if RuntimeTool.SYSTEM_TIME.value not in state.get("used_tools", [])
@@ -3603,6 +4156,12 @@ class GraphNodes:
                     "response_generation_mode": RESPONSE_MODE_DETERMINISTIC,
                     "response_model_elapsed_ms": 0,
                     "response_timeout_fallback_used": False,
+                    "final_answer_input": info_prompt_input,
+                    "final_answer_prompt": None,
+                    "final_answer_raw_output": self._compact_debug_text(
+                        response_text,
+                        max_chars=FINAL_ANSWER_OUTPUT_PREVIEW_MAX_CHARS,
+                    ),
                     "latency": {
                         "finalAnswerLlmMs": 0,
                         "infoFinalAnswerLlmMs": 0,
@@ -3611,6 +4170,18 @@ class GraphNodes:
                 },
                 "finalAnswerLlmMs",
                 node_start,
+            )
+
+        search_decision = (
+            state.get("search_decision") if isinstance(state.get("search_decision"), dict) else {}
+        )
+        if not bool(search_decision.get("should_search", True)):
+            return self._small_talk_final_answer(
+                state,
+                update,
+                node_start,
+                fallback_response_text,
+                agent_state,
             )
 
         if not self._search_result_has_content(state.get("search_results")):
@@ -3650,6 +4221,16 @@ class GraphNodes:
                     "response_generation_mode": RESPONSE_MODE_FALLBACK_TEMPLATE,
                     "response_model_elapsed_ms": 0,
                     "response_timeout_fallback_used": True,
+                    "final_answer_input": self._compact_debug_text(
+                        build_final_answer_input(
+                            {**state, "response_text": fallback_response_text}
+                        ).model_dump(mode="json", by_alias=True, exclude_none=True),
+                    ),
+                    "final_answer_prompt": None,
+                    "final_answer_raw_output": self._compact_debug_text(
+                        fallback_response_text,
+                        max_chars=FINAL_ANSWER_OUTPUT_PREVIEW_MAX_CHARS,
+                    ),
                     "latency": {
                         "finalAnswerLlmMs": 0,
                         "infoFinalAnswerLlmMs": 0,
@@ -3685,6 +4266,15 @@ class GraphNodes:
                 ),
                 max_sentences=2,
             )
+            info_prompt_input = self._compact_debug_text(
+                {
+                    **build_final_answer_input(
+                        {**state, "response_text": response_text}
+                    ).model_dump(mode="json", by_alias=True, exclude_none=True),
+                    "deterministicAnswerDraft": response_text,
+                    "fallbackResponseText": response_text,
+                }
+            )
             return self._with_latency(
                 state,
                 {
@@ -3695,6 +4285,12 @@ class GraphNodes:
                     "response_generation_mode": RESPONSE_MODE_DETERMINISTIC,
                     "response_model_elapsed_ms": 0,
                     "response_timeout_fallback_used": False,
+                    "final_answer_input": info_prompt_input,
+                    "final_answer_prompt": None,
+                    "final_answer_raw_output": self._compact_debug_text(
+                        response_text,
+                        max_chars=FINAL_ANSWER_OUTPUT_PREVIEW_MAX_CHARS,
+                    ),
                     "latency": {
                         "finalAnswerLlmMs": 0,
                         "infoFinalAnswerLlmMs": 0,
@@ -3705,15 +4301,17 @@ class GraphNodes:
                 node_start,
             )
 
+        info_prompt_input = {
+            **build_final_answer_input(
+                {**state, "response_text": response_text}
+            ).model_dump(mode="json", by_alias=True, exclude_none=True),
+            "deterministicAnswerDraft": response_text,
+            "fallbackResponseText": response_text,
+        }
         prompt_messages = build_json_messages(
             INFO_ANSWER_POLISH_PROMPT,
-            {
-                **build_final_answer_input(
-                    {**state, "response_text": response_text}
-                ).model_dump(mode="json", by_alias=True, exclude_none=True),
-                "deterministicAnswerDraft": response_text,
-                "fallbackResponseText": response_text,
-            },
+            info_prompt_input,
+            node_name="info_final_answer",
         )
         polished_text, trace_entry, llm_error = self._call_llm_text_with_trace(
             state,
@@ -3763,6 +4361,15 @@ class GraphNodes:
                 "response_model_elapsed_ms": llm_latency,
                 "response_timeout_fallback_used": timeout_fallback_used,
                 "response_fallback_reason": fallback_reason,
+                "final_answer_input": self._compact_debug_text(info_prompt_input),
+                "final_answer_prompt": self._compact_debug_text(
+                    self._prompt_debug_text(prompt_messages),
+                    max_chars=FINAL_ANSWER_PROMPT_PREVIEW_MAX_CHARS,
+                ),
+                "final_answer_raw_output": self._compact_debug_text(
+                    polished_text if polished_text is not None else response_text,
+                    max_chars=FINAL_ANSWER_OUTPUT_PREVIEW_MAX_CHARS,
+                ),
                 "latency": latency_update,
             },
             "finalAnswerLlmMs",
@@ -3935,6 +4542,7 @@ class GraphNodes:
         prompt: str,
         state: dict[str, Any],
         extra: dict[str, Any] | None = None,
+        node_name: str | None = None,
     ) -> list[dict[str, str]]:
         """Deprecated compatibility wrapper; prefer node input builders."""
         payload = {
@@ -3956,7 +4564,7 @@ class GraphNodes:
         }
         if extra:
             payload.update(extra)
-        return build_json_messages(prompt, payload)
+        return build_json_messages(prompt, payload, node_name=node_name)
 
     def _call_async(
         self,
@@ -4012,6 +4620,13 @@ class GraphNodes:
                 messages=messages,
                 output=result,
             )
+            log_llm_call(
+                node_name=node_name,
+                schema_name=schema_name,
+                state=state,
+                messages=messages,
+                trace=trace,
+            )
             return result, trace, None
         except Exception as exc:
             trace = self._llm_trace_entry(
@@ -4023,6 +4638,13 @@ class GraphNodes:
                 success=False,
                 messages=messages,
                 error=exc,
+            )
+            log_llm_call(
+                node_name=node_name,
+                schema_name=schema_name,
+                state=state,
+                messages=messages,
+                trace=trace,
             )
             return None, trace, exc
 
@@ -4056,6 +4678,13 @@ class GraphNodes:
                 messages=messages,
                 output=result,
             )
+            log_llm_call(
+                node_name=node_name,
+                schema_name=schema_name,
+                state=state,
+                messages=messages,
+                trace=trace,
+            )
             return result, trace, None
         except Exception as exc:
             trace = self._llm_trace_entry(
@@ -4067,6 +4696,13 @@ class GraphNodes:
                 success=False,
                 messages=messages,
                 error=exc,
+            )
+            log_llm_call(
+                node_name=node_name,
+                schema_name=schema_name,
+                state=state,
+                messages=messages,
+                trace=trace,
             )
             return None, trace, exc
 
@@ -4239,10 +4875,12 @@ class GraphNodes:
         raw_value = metadata.get("requestedAt") or metadata.get("timestamp")
         if isinstance(raw_value, str) and raw_value.strip():
             try:
-                return datetime.fromisoformat(raw_value.strip().replace("Z", "+00:00"))
+                return datetime.fromisoformat(raw_value.strip().replace("Z", "+00:00")).astimezone(
+                    KST_TIMEZONE
+                )
             except ValueError:
                 pass
-        return datetime.now().astimezone()
+        return datetime.now(KST_TIMEZONE)
 
     def _post_process_response_model_output(
         self,
@@ -4269,6 +4907,22 @@ class GraphNodes:
             f"{message.get('role', 'unknown')}:\n{message.get('content', '')}"
             for message in messages
         )
+
+    def _compact_debug_text(
+        self,
+        value: Any,
+        *,
+        max_chars: int = FINAL_ANSWER_INPUT_PREVIEW_MAX_CHARS,
+    ) -> str | None:
+        if value is None:
+            return None
+        if isinstance(value, str):
+            return truncate_text(value, max_chars=max_chars)
+        try:
+            serialized = json.dumps(value, ensure_ascii=False, default=str)
+        except TypeError:
+            serialized = str(value)
+        return truncate_text(serialized, max_chars=max_chars)
 
     @staticmethod
     def _client_model_name(client: Any) -> str | None:

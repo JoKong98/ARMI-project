@@ -202,6 +202,45 @@ def test_weather_query_still_uses_web_search_when_slot_fill_disables_it() -> Non
     assert data["loopMeta"]["latency"]["infoFinalAnswerLlmMs"] >= 1
 
 
+def test_current_sports_schedule_query_uses_web_search_without_context_dependency() -> None:
+    state = _invoke_state(
+        "오늘 기아타이거즈 경기 누구랑 해",
+        reasoning_client=MockLLMClient(),
+        web_search_client=StaticSearchClient(
+            {
+                "success": True,
+                "provider": "test",
+                "query": "오늘 기아타이거즈 경기 누구랑 해",
+                "answer": "기아타이거즈는 오늘 두산 베어스와 경기합니다.",
+                "results": [
+                    {
+                        "title": "기아타이거즈 오늘 경기 일정",
+                        "snippet": "기아타이거즈는 오늘 두산 베어스와 경기합니다.",
+                    }
+                ],
+                "error": None,
+            }
+        ),
+        context_client=EmptyContextClient(),
+    )
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert data["agentState"] == "SUCCESS"
+    assert data["taskType"] == "INFO_REQUEST"
+    assert data["intent"] == "INFO_REQUEST"
+    assert data["actionPlan"] == []
+    assert all(value is None for value in data["payload"].values())
+    assert "WEB_SEARCH" in data["loopMeta"]["usedTools"]
+    assert state["search_plan"] is not None
+    assert any(query.startswith("2026-04-24 ") for query in state["search_plan"]["backupQueries"])
+    assert state["search_payload"] is not None
+    assert state["search_payload"]["metadata"]["timeZone"] == "Asia/Seoul"
+    assert state["search_payload"]["metadata"]["locale"] == "ko-KR"
+    assert state["search_payload"]["metadata"]["requestedAt"].endswith("+09:00")
+    assert state["search_queries_tried"]
+    assert data["responseText"]
+
+
 def test_compound_term_query_is_preserved_for_search() -> None:
     search_client = StaticSearchClient(
         {

@@ -134,6 +134,13 @@ Legacy `SPRING_API_KEY` and `SPRING_API_KEY_HEADER` are not used by the internal
 | `AGENT_SESSION_MEMORY_MAX_MESSAGES` | 세션별 저장할 최대 발화 수 | `20` |
 | `LLM_TIMEOUT_SECONDS` | 일반 LLM timeout | `5` |
 | `MAX_LOOP_COUNT` | LangGraph loop max count | `3` |
+| `AGENT_LOOP_MONITORING` | 노드/plan/llm 로그를 남길지 여부 (`loop_logger`) | `false` |
+| `AGENT_GCP_LOGGING_ENABLED` | GCP Cloud Logging 출력 연결 시도 여부 | `false` |
+| `GCP_LOGGING_PROJECT` | Cloud Logging 프로젝트 ID (선택) | (비워둠) |
+| `HTTPX_LOGGING_ENABLED` | `httpx` request/response 로그 활성화 여부 | `false` |
+| `HTTPX_LOG_REQUEST_BODY` | httpx request body 샘플 로그 여부 | `false` |
+| `HTTPX_LOG_RESPONSE_BODY` | httpx response body 샘플 로그 여부 | `false` |
+| `HTTPX_LOG_MAX_BODY_BYTES` | body 샘플 문자열 최대 길이 | `2048` |
 
 ## Web Search
 
