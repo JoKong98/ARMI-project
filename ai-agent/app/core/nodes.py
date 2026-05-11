@@ -2660,6 +2660,7 @@ class GraphNodes:
         search_queries_tried: list[str] = []
         llm_trace = state.get("llm_trace", [])
         llm_call_count = state.get("llm_call_count", 0)
+        search_debug: list[dict[str, Any]] = []
         last_validation: dict[str, Any] | None = None
         last_payload = dict(base_payload)
         last_result: dict[str, Any] = {
@@ -2680,23 +2681,62 @@ class GraphNodes:
                 payload = {**base_payload, "query": current_query}
                 last_payload = payload
                 search_queries_tried.append(current_query)
+                search_started_at = time.perf_counter()
                 result = self._call_async_with_timeout(
                     self.dependencies.web_search_client.search,
                     self.dependencies.settings.web_search_timeout_seconds,
                     payload,
                 )
                 last_result = result
+                search_elapsed_ms = GraphNodes._elapsed_ms(search_started_at)
+                validation_started_at = time.perf_counter()
                 validation, trace_entry, llm_error = self._assess_info_search_result(
                     state,
                     query=current_query,
                     search_results=result,
                 )
+                validation_elapsed_ms = GraphNodes._elapsed_ms(validation_started_at)
                 if trace_entry:
                     llm_trace = [*llm_trace, trace_entry]
                     llm_call_count += 1
                 if llm_error is not None:
                     self._ignore_llm_error(llm_error)
                 last_validation = validation
+                results = result.get("results") if isinstance(result, dict) else []
+                result_count = len(results) if isinstance(results, list) else 0
+                result_preview = []
+                if isinstance(results, list):
+                    for item in results[:2]:
+                        if not isinstance(item, dict):
+                            continue
+                        result_preview.append(
+                            {
+                                "title": truncate_text(item.get("title"), max_chars=140),
+                                "snippet": truncate_text(item.get("snippet"), max_chars=180),
+                                "url": truncate_text(item.get("url"), max_chars=160),
+                            }
+                        )
+                search_debug.append(
+                    {
+                        "attempt": search_attempt_count,
+                        "query": current_query,
+                        "search_elapsed_ms": search_elapsed_ms,
+                        "validation_elapsed_ms": validation_elapsed_ms,
+                        "result_count": result_count,
+                        "provider": result.get("provider") if isinstance(result, dict) else None,
+                        "search_summary": summarize_search_results(result),
+                        "top_results": result_preview,
+                        "validation": {
+                            "is_relevant": bool(validation.get("is_relevant")),
+                            "is_answerable": bool(validation.get("is_answerable")),
+                            "needs_context": bool(validation.get("needs_context")),
+                            "needs_clarification": bool(validation.get("needs_clarification")),
+                            "decisive": bool(validation.get("decisive")),
+                            "reason": validation.get("reason"),
+                            "rewrite_query": self._coerce_optional_string(validation.get("rewrite_query")),
+                        },
+                    }
+                )
 
                 if self._info_search_result_is_usable(validation):
                     return {
@@ -2708,6 +2748,7 @@ class GraphNodes:
                         "rewritten_search_query": rewritten_search_query,
                         "search_queries_tried": search_queries_tried,
                         "search_validation": validation,
+                        "search_debug": search_debug,
                         "llm_trace": llm_trace,
                         "llm_call_count": llm_call_count,
                         "tool_results": self._tool_result_update(
@@ -2736,6 +2777,7 @@ class GraphNodes:
                 rewritten_search_query=rewritten_search_query,
                 search_queries_tried=search_queries_tried,
                 validation=last_validation or {},
+                search_debug=search_debug,
                 llm_trace=llm_trace,
                 llm_call_count=llm_call_count,
             )
@@ -2766,6 +2808,7 @@ class GraphNodes:
                 "rewritten_search_query": rewritten_search_query,
                 "search_queries_tried": search_queries_tried,
                 "search_validation": last_validation,
+                "search_debug": search_debug,
                 "llm_trace": llm_trace,
                 "llm_call_count": llm_call_count,
                 "tool_results": self._tool_result_update(
@@ -3118,6 +3161,7 @@ class GraphNodes:
         rewritten_search_query: str | None,
         search_queries_tried: list[str],
         validation: dict[str, Any],
+        search_debug: list[dict[str, Any]],
         llm_trace: list[dict[str, Any]],
         llm_call_count: int,
     ) -> dict[str, Any]:
@@ -3142,6 +3186,7 @@ class GraphNodes:
             "search_attempt_count": search_attempt_count,
             "rewritten_search_query": rewritten_search_query,
             "search_queries_tried": search_queries_tried,
+            "search_debug": search_debug,
             "search_validation": validation,
             "llm_trace": llm_trace,
             "llm_call_count": llm_call_count,
@@ -3496,7 +3541,7 @@ class GraphNodes:
 
     @staticmethod
     def _info_request_anchor_terms(query: str) -> list[str]:
-        tokens = re.findall(r"[0-9A-Za-z-]+", query.lower())
+        tokens = re.findall(r"[0-9a-z가-힣]+", query.lower())
         anchors: list[str] = []
         for token in tokens:
             if len(token) < 2:
@@ -3512,6 +3557,9 @@ class GraphNodes:
         if any(
             hint in lowered
             for hint in (
+                "경기",
+                "결과",
+                "야구",
                 "game",
                 "match",
                 "score",

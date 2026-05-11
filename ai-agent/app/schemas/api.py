@@ -88,6 +88,7 @@ class LoopMeta(CamelModel):
     target_object_validation: str | None = None
     policy_decision: str | None = None
     reflections: list[dict[str, Any]] = Field(default_factory=list)
+    search_debug: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class ErrorDetail(CamelModel):
@@ -198,6 +199,7 @@ def response_from_state(state: dict[str, Any]) -> AgentPlanResponse:
                 "target_object_validation": state.get("target_object_validation"),
                 "policy_decision": _policy_decision(state),
                 "reflections": state.get("reflections", []),
+                "search_debug": state.get("search_debug", []),
             },
             "error": error,
         }
