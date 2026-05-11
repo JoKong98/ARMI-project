@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Optional;
 
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
 
 import com.armi.project.agent.client.AgentHealthClient;
@@ -38,6 +39,7 @@ import com.armi.project.domain.request.entity.Request;
 import com.armi.project.domain.request.entity.RequestStatus;
 import com.armi.project.domain.request.service.RequestService;
 import com.armi.project.domain.session.entity.Session;
+import com.armi.project.domain.session.exception.SessionErrorCode;
 import com.armi.project.domain.session.service.SessionService;
 import com.armi.project.domain.tablet.converter.TabletRequestConverter;
 import com.armi.project.domain.tablet.dto.request.PatientRequestCreateRequest;
@@ -83,7 +85,7 @@ public class TabletRequestFacade {
 
 		patientService.validateAdmittedStatus(ctx.patientId());
 
-		Session session = sessionService.getOrCreateSession(ctx.patientId(), tabletId, ctx.bedStationId());
+		Session session = resolveSession(ctx.patientId(), tabletId, ctx.bedStationId());
 
 		if (requestService.hasActiveConversationRequest(session.getSessionId())) {
 			throw new BusinessException(RequestErrorCode.ACTIVE_CONVERSATION_CONFLICT);
@@ -425,6 +427,15 @@ public class TabletRequestFacade {
 				OffsetDateTime.now()
 			)
 		);
+	}
+
+	private Session resolveSession(Long patientId, String tabletId, Long bedStationId) {
+		try {
+			return sessionService.getOrCreateSession(patientId, tabletId, bedStationId);
+		} catch (DataIntegrityViolationException e) {
+			return sessionService.findActiveSession(tabletId)
+				.orElseThrow(() -> new BusinessException(SessionErrorCode.SESSION_NOT_FOUND));
+		}
 	}
 
 	private void validateTabletAccess(String tabletId, JwtAuthenticationPrincipal principal) {

@@ -231,15 +231,15 @@ class SecurityConfigTest {
 	}
 
 	@Test
-	@DisplayName("Agent Tool API는 JWT 인증만으로 호출 시 403 응답을 반환한다")
-	void agentToolPathWithJwtOnlyReturnsForbiddenJson() throws Exception {
+	@DisplayName("Agent Tool API는 JWT 인증만으로 호출 시 401 응답을 반환한다")
+	void agentToolPathWithJwtOnlyReturnsUnauthorizedJson() throws Exception {
 		String token = jwtProvider.issueStaffToken(1L, "staff01", "NURSE");
 
 		mockMvc.perform(get("/internal/api/v1/agent-tools/test")
 				.header("Authorization", "Bearer " + token))
-			.andExpect(status().isForbidden())
-			.andExpect(jsonPath("$.status").value(403))
-			.andExpect(jsonPath("$.code").value("AUTH_002"));
+			.andExpect(status().isUnauthorized())
+			.andExpect(jsonPath("$.status").value(401))
+			.andExpect(jsonPath("$.code").value("AUTH_001"));
 	}
 
 	@Test
