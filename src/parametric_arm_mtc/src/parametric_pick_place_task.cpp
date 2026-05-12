@@ -1008,7 +1008,29 @@ TaskParams paramsFromRequest(const TaskParams& defaults,
                              const parametric_arm_interfaces::srv::PickPlaceToPose::Request& request)
 {
   TaskParams params = defaults;
+
+  RCLCPP_WARN(
+    kLogger,
+    "PickPlace request place=(%.3f, %.3f, %.3f), place_z_is_surface=%s",
+    request.place_position.x,
+    request.place_position.y,
+    request.place_position.z,
+    request.place_z_is_surface ? "true" : "false"
+  );
+
   setPosePosition(params.place_pose, request.place_position, request.place_z_is_surface, params);
+
+  RCLCPP_WARN(
+    kLogger,
+    "Resolved params.place_pose=(%.3f, %.3f, %.3f, %.3f, %.3f, %.3f)",
+    params.place_pose[0],
+    params.place_pose[1],
+    params.place_pose[2],
+    params.place_pose[3],
+    params.place_pose[4],
+    params.place_pose[5]
+  );
+
   if (request.override_object_position)
   {
     setPosePosition(params.object_pose, request.object_position, request.object_z_is_surface, params);

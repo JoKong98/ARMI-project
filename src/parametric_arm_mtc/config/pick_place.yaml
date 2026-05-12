@@ -8,9 +8,9 @@ parametric_pick_place_task:
     # Real-hardware trials should fail fast instead of spending a long time
     # exploring many MTC branches after the first usable plan is found or lost.
     max_solutions: 1
-    planning_timeout: 1.2
-    connect_timeout: 1.0
-    ik_timeout: 0.3
+    planning_timeout: 3.0
+    connect_timeout: 3.0
+    ik_timeout: 0.5
 
     arm_group_name: arm
     eef_name: gripper
@@ -43,7 +43,7 @@ parametric_pick_place_task:
     # Object/place poses are object-center poses. With workspace_table_z=-0.021
     # and thickness 0.040, the tabletop is about z=-0.001, so 0.035 gives the
     # 70 mm tall sample cylinder about 1 mm of clearance above the tabletop.
-    object_pose: [0.010, -0.350, 0.035, 0.0, 0.0, 0.0]
+    object_pose: [0.001, -0.350, 0.17, 0.0, 0.0, 0.0]
 
     table_name: sample_table
     spawn_table: true
@@ -52,7 +52,7 @@ parametric_pick_place_task:
     table_dimensions: [1.000, 1.000, 0.020]
     table_pose: [0.000, 0.000, -0.010, 0.0, 0.0, 0.0]
 
-    place_pose: [0.320, 0.300, 0.035, 0.0, 0.0, 0.0]
+    place_pose: [-0.320, 0.300, 0.120, 0.0, 0.0, 0.0]
     place_surface_offset: 0.0
 
     # Transform from gripper_tcp_link to the generated object grasp frame.
@@ -74,7 +74,7 @@ parametric_pick_place_task:
     # Optional yaw sampling step used only when grasp_mode is front. Set <= 0 to
     # reuse angle_delta.
     front_angle_delta: 0.523599
-    max_ik_solutions: 2
+    max_ik_solutions: 4
     ignore_grasp_ik_collisions: false
     ignore_place_ik_collisions: false
     # Used by non-exact grasps, or by exact grasps only when
@@ -83,7 +83,7 @@ parametric_pick_place_task:
     approach_object_max_dist: 0.110
     lift_object_min_dist: 0.120
     lift_object_max_dist: 0.180
-    lower_object_min_dist: 0.0
-    lower_object_max_dist: 0.0
+    lower_object_min_dist: 0.10
+    lower_object_max_dist: 0.30
     retreat_min_dist: 0.0
     retreat_max_dist: 0.0

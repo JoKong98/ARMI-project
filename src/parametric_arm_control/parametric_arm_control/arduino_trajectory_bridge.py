@@ -1331,8 +1331,16 @@ class ArduinoTrajectoryBridge(Node):
         if not samples:
             return False, "No trajectory samples selected for execution."
 
-        if not self._trajectory_lock.acquire(blocking=False):
-            return False, "Another trajectory is already executing."
+        warned_wait = False
+        while not self._trajectory_lock.acquire(timeout=0.05):
+            if not warned_wait:
+                self.get_logger().info(
+                    "Waiting for active trajectory to finish before arm trajectory..."
+                )
+                warned_wait = True
+            if goal_handle and goal_handle.is_cancel_requested:
+                return False, "Trajectory canceled while waiting for active trajectory."
+            
 
         try:
             if wait_for_feedback is None:
@@ -1420,8 +1428,15 @@ class ArduinoTrajectoryBridge(Node):
         source: str,
         goal_handle=None,
     ) -> Tuple[bool, str]:
-        if not self._trajectory_lock.acquire(blocking=False):
-            return False, "Another trajectory is already executing."
+        warned_wait = False
+        while not self._trajectory_lock.acquire(timeout=0.05):
+            if not warned_wait:
+                self.get_logger().info(
+                    "Waiting for active trajectory to finish before gripper-only command..."
+                )
+                warned_wait = True
+            if goal_handle and goal_handle.is_cancel_requested:
+                return False, "Trajectory canceled while waiting for active trajectory."
 
         try:
             joint_names = list(trajectory.joint_names)
@@ -1727,19 +1742,59 @@ class ArduinoTrajectoryBridge(Node):
         self, joint_names: Sequence[str], desired_positions: Sequence[float]
     ) -> bool:
         deadline = time.monotonic() + self.goal_completion_timeout_sec
+        last_report = 0.0
+        last_errors = []
+        last_ready = False
+
         while time.monotonic() < deadline:
             with self._state_lock:
                 ready = self._ready
+                last_ready = ready
                 if ready:
                     max_error = 0.0
+                    errors = []
                     for name, desired in zip(joint_names, desired_positions):
                         if name in self.goal_feedback_ignored_joints:
                             continue
                         actual = self.current_positions.get(name, 0.0)
-                        max_error = max(max_error, abs(desired - actual))
+                        error = abs(desired - actual)
+                        errors.append((name, desired, actual, error))
+                        max_error = max(max_error, error)
+
+                    last_errors = errors
+
+                    now = time.monotonic()
+                    if now - last_report > 1.0:
+                        worst = sorted(errors, key=lambda x: x[3], reverse=True)[:3]
+                        self.get_logger().warn(
+                            "Waiting for goal feedback: max_error=%.3f rad, worst=%s"
+                            % (
+                                max_error,
+                                ", ".join(
+                                    f"{name}: desired={desired:.3f}, actual={actual:.3f}, err={err:.3f}"
+                                    for name, desired, actual, err in worst
+                                ),
+                            )
+                        )
+                        last_report = now
+
                     if max_error <= self.goal_position_tolerance_rad:
                         return True
+
             time.sleep(0.02)
+
+        worst = sorted(last_errors, key=lambda x: x[3], reverse=True)[:8]
+        self.get_logger().error(
+            "Timed out waiting for goal feedback. ready=%s, tolerance=%.3f rad, worst=%s"
+            % (
+                last_ready,
+                self.goal_position_tolerance_rad,
+                ", ".join(
+                    f"{name}: desired={desired:.3f}, actual={actual:.3f}, err={err:.3f}"
+                    for name, desired, actual, err in worst
+                ),
+            )
+        )
         return False
 
     def _sleep_until(self, target_time: float, goal_handle=None):

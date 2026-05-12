@@ -212,7 +212,10 @@ class TaskManager(Node):
             "grasp_dataset_dir", "/home/ascroid/robot_ws/task_logs/grasp_dataset"
         ).value
         self.default_delivery_position = self._point_from_params(
-            "default_delivery", 0.32, 0.30, -0.001
+            "default_delivery", 0.32, 0.30, 0.035
+        )
+        self.pick_object_offset = self._point_from_params(
+            "pick_object_offset", 0.0, 0.0, 0.0
         )
 
         self.latest_detections: Optional[DetectedObjectArray] = None
@@ -737,7 +740,7 @@ class TaskManager(Node):
                 return ErrorCode.INVALID_REQUEST, "targetItem is required."
             if not context.delivery_zone and self._is_zero_point(context.delivery_position):
                 context.delivery_position = self._copy_point(self.default_delivery_position)
-                context.delivery_z_is_surface = True
+                context.delivery_z_is_surface = False
         return None
 
     def _resolve_delivery_position(self, context: TaskContext) -> Point:
@@ -748,10 +751,10 @@ class TaskManager(Node):
     def _delivery_zone_position(self, zone: str) -> Point:
         normalized = zone.strip().casefold()
         presets = {
-            "patient_hand_zone": self._make_point(0.32, 0.30, -0.001),
-            "bed_left_side": self._make_point(0.30, 0.38, -0.001),
-            "bed_right_side": self._make_point(0.30, -0.38, -0.001),
-            "tray_zone": self._make_point(0.35, 0.00, -0.001),
+            "patient_hand_zone": self._make_point(-0.320, -0.100, 0.100),
+            "bed_left_side": self._make_point(0.30, 0.38, 0.100),
+            "bed_right_side": self._make_point(0.30, -0.38, 0.100),
+            "tray_zone": self._make_point(0.35, 0.00, 0.035),
         }
         return self._copy_point(presets.get(normalized, self.default_delivery_position))
 
@@ -960,9 +963,32 @@ class TaskManager(Node):
         request = PickPlaceToPose.Request()
         request.place_position = delivery_position
         request.place_z_is_surface = context.delivery_z_is_surface
+
+        self.get_logger().info(
+            f"PickPlace request place=({request.place_position.x:.3f}, "
+            f"{request.place_position.y:.3f}, {request.place_position.z:.3f}), "
+            f"place_z_is_surface={request.place_z_is_surface}"
+        )
         request.override_object_position = True
-        request.object_position = context.selected_target.pose.pose.position
+        request.object_position = self._copy_point(context.selected_target.pose.pose.position)
+
+        request.object_position.x += self.pick_object_offset.x
+        request.object_position.y += self.pick_object_offset.y
+        request.object_position.z += self.pick_object_offset.z
+
         request.object_z_is_surface = False
+
+        self.get_logger().info(
+            f"Pick target object raw=({context.selected_target.pose.pose.position.x:.3f}, "
+            f"{context.selected_target.pose.pose.position.y:.3f}, "
+            f"{context.selected_target.pose.pose.position.z:.3f}), "
+            f"offset=({self.pick_object_offset.x:.3f}, "
+            f"{self.pick_object_offset.y:.3f}, "
+            f"{self.pick_object_offset.z:.3f}), "
+            f"corrected=({request.object_position.x:.3f}, "
+            f"{request.object_position.y:.3f}, "
+            f"{request.object_position.z:.3f})"
+        )
         request.execute = context.execute
         request.execute_delay = self.execute_delay
         request.publish_solution = self.publish_solution

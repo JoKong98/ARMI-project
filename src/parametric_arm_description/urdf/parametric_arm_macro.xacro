@@ -245,7 +245,7 @@
       <child link="elbow_link" />
       <origin xyz="-0.01455 0.037 -0.03975" rpy="0 0 0" />
       <axis xyz="0 -1 0" />
-      <limit lower="-3.14159" upper="3.14159" effort="12.0" velocity="2.0" />
+      <limit lower="-1.57079" upper="1.57079" effort="12.0" velocity="2.0" />
     </joint>
 
     <link name="elbow_link">
@@ -282,7 +282,7 @@
       <child link="forearm_motor_link" />
       <origin xyz="-0.019 -0.04 0.0525" rpy="0 0 0" />
       <axis xyz="0 1 0" />
-      <limit lower="-3.14159" upper="3.14159" effort="10.0" velocity="2.0" />
+      <limit lower="-1.57079" upper="1.57079" effort="10.0" velocity="2.0" />
     </joint>
 
     <link name="forearm_motor_link">
@@ -331,7 +331,7 @@
       <child link="tool_roll_link" />
       <origin xyz="${tool_roll_joint_x} ${tool_roll_joint_y} ${tool_roll_joint_z}" rpy="0 0 0" />
       <axis xyz="0 1 0" />
-      <limit lower="-3.14159" upper="3.14159" effort="8.0" velocity="2.0" />
+      <limit lower="-1.57079" upper="1.57079" effort="8.0" velocity="2.0" />
     </joint>
 
     <link name="tool_roll_link">
@@ -516,12 +516,12 @@
       </hardware>
       <xacro:controlled_revolute_joint name="base_yaw_joint" motor_id="1" motor_model="XM430-W350-T" initial_value="${initial_base_yaw}" min_position="-3.14159" max_position="3.14159" />
       <xacro:controlled_revolute_joint name="shoulder_pitch_joint" motor_id="2" motor_model="XM540-W270-R" initial_value="${initial_shoulder_pitch}" min_position="0" max_position="3.14159" />
-      <xacro:controlled_revolute_joint name="upper_arm_roll_joint" motor_id="3" motor_model="XH430-W350-T" initial_value="${initial_upper_arm_roll}" min_position="-3.14159" max_position="3.14159" />
+      <xacro:controlled_revolute_joint name="upper_arm_roll_joint" motor_id="3" motor_model="XH430-W350-T" initial_value="${initial_upper_arm_roll}" min_position="-1.57079" max_position="1.57079" />
       <xacro:controlled_revolute_joint name="elbow_pitch_joint" motor_id="4" motor_model="XH430-W350-T" initial_value="${initial_elbow_pitch}" min_position="0" max_position="3.14159" />
-      <xacro:controlled_revolute_joint name="forearm_roll_joint" motor_id="5" motor_model="XH430-W350-T" initial_value="${initial_forearm_roll}" min_position="-3.14159" max_position="3.14159" />
+      <xacro:controlled_revolute_joint name="forearm_roll_joint" motor_id="5" motor_model="XH430-W350-T" initial_value="${initial_forearm_roll}" min_position="-1.57079" max_position="1.57079" />
       <xacro:controlled_revolute_joint name="wrist_pitch_joint" motor_id="6" motor_model="2XC430-W250-T axis 1" initial_value="${initial_wrist_pitch}" min_position="-1.39626" max_position="1.39626" />
       <xacro:controlled_revolute_joint name="wrist_yaw_joint" motor_id="7" motor_model="2XC430-W250-T dummy axis" initial_value="${initial_wrist_yaw}" min_position="-1.57079" max_position="1.57079" />
-      <xacro:controlled_revolute_joint name="tool_roll_joint" motor_id="8" motor_model="2XC430-W250-T dummy/tool axis" initial_value="${initial_tool_roll}" min_position="-3.14159" max_position="3.14159" />
+      <xacro:controlled_revolute_joint name="tool_roll_joint" motor_id="8" motor_model="2XC430-W250-T dummy/tool axis" initial_value="${initial_tool_roll}" min_position="-1.57079" max_position="1.57079" />
       <xacro:if value="${include_gripper}">
         <xacro:controlled_revolute_joint name="gripper_finger_joint" motor_id="9" motor_model="2XC430-W250-T gripper axis" initial_value="${initial_gripper_finger}" min_position="${gripper_min_position}" max_position="${gripper_max_position}" />
       </xacro:if>

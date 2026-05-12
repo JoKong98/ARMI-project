@@ -72,6 +72,10 @@ control_task_manager:
     snapshot_image_topic: /recognized_objects/annotated_image
     snapshot_dir: /home/ascroid/robot_ws/task_logs/snapshots
 
-    default_delivery_x: 0.32
+    default_delivery_x: -0.32
     default_delivery_y: 0.30
-    default_delivery_z: -0.001
+    default_delivery_z: 0.035
+
+    pick_object_offset_x: 0.0
+    pick_object_offset_y: -0.08
+    pick_object_offset_z: 0.0
