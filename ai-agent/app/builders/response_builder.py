@@ -14,10 +14,11 @@ BANNED_COMPLETION_CLAIMS: tuple[str, ...] = (
     "호출 완료",
     "전달 완료",
     "처리가 완료",
-    "가져왔",
-    "가져다",
-    "실행했",
-    "오고 있",
+    "가져왔어요",
+    "가져왔습니다",
+    "전달했습니다",
+    "실행했습니다",
+    "호출했습니다",
 )
 
 _SUPPORTED_ANSWER_TYPES = {
@@ -84,7 +85,45 @@ def build_response_text(state: dict[str, Any]) -> str:
         return unwrap_response_text(existing_response)
 
     if state.get("intent") == Intent.INFO_REQUEST.value:
-        answer = build_info_answer_draft(state.get("search_results"))
+        search_validation = (
+            state.get("search_validation") if isinstance(state.get("search_validation"), dict) else {}
+        )
+        search_plan = state.get("search_plan") if isinstance(state.get("search_plan"), dict) else {}
+        search_payload = (
+            state.get("search_payload") if isinstance(state.get("search_payload"), dict) else {}
+        )
+        entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+        answer = build_info_answer_draft(
+            state.get("search_results"),
+            expected_answer_type=_first_text(
+                state.get("expected_answer_type"),
+                search_validation.get("expected_answer_type"),
+                search_validation.get("expectedAnswerType"),
+                search_plan.get("expectedAnswerType"),
+                search_plan.get("expected_answer_type"),
+                search_payload.get("expectedAnswerType"),
+            ),
+            query=_first_text(
+                state.get("query"),
+                entities.get("query"),
+                search_payload.get("query"),
+                state.get("utterance"),
+            ),
+            domain_category=_first_text(
+                state.get("domain_category"),
+                search_validation.get("domain_category"),
+                search_validation.get("domainCategory"),
+                search_plan.get("domainCategory"),
+                search_plan.get("domain_category"),
+                search_payload.get("domainCategory"),
+            ),
+            target=_first_text(
+                state.get("target"),
+                entities.get("target"),
+                search_payload.get("target"),
+            ),
+            metadata=search_payload.get("metadata") if isinstance(search_payload.get("metadata"), dict) else None,
+        )
         if answer:
             return answer
 
@@ -110,14 +149,35 @@ def build_info_answer_draft(
     search_results: Any,
     *,
     expected_answer_type: str | None = None,
+    query: str | None = None,
+    domain_category: str | None = None,
+    target: str | None = None,
+    metadata: dict[str, Any] | None = None,
 ) -> str | None:
     evidence = None
-    if _should_use_structured_evidence(search_results, expected_answer_type):
-        evidence = build_info_evidence(search_results, expected_answer_type=expected_answer_type)
+    normalized_answer_type = normalize_expected_answer_type(expected_answer_type)
+    if _should_use_structured_evidence(
+        search_results,
+        normalized_answer_type,
+        domain_category=domain_category,
+        query=query,
+        target=target,
+        metadata=metadata,
+    ):
+        evidence = build_info_evidence(
+            search_results,
+            query=query,
+            domain_category=domain_category,
+            expected_answer_type=normalized_answer_type,
+            target=target,
+            metadata=metadata,
+        )
         evidence_answer = _answer_from_evidence(evidence)
         if evidence_answer:
             return _ensure_info_sentence_ending(evidence_answer)
         if _evidence_requires_fact_only_answer(evidence):
+            return None
+        if _answer_type_requires_fact_only(normalized_answer_type):
             return None
 
     answer = _search_answer(search_results)
@@ -225,12 +285,21 @@ def validate_info_answer_matches_expected_type(
     *,
     expected_answer_type: str | None = None,
     direct_answer: str | None = None,
+    evidence: dict[str, Any] | None = None,
 ) -> tuple[bool, str | None]:
-    del expected_answer_type
+    normalized_answer_type = normalize_expected_answer_type(expected_answer_type)
     direct = _normalize_guard_text(direct_answer)
     text = _normalize_guard_text(response_text)
     if direct and direct not in text:
         return False, "missing_direct_answer"
+    if evidence is not None:
+        evidence_valid, evidence_reason = _response_uses_only_evidence_facts(text, evidence)
+        if not evidence_valid:
+            return False, evidence_reason
+    if normalized_answer_type == "numeric_value" and not _has_required_numeric_answer(text):
+        return False, "missing_numeric_value"
+    if normalized_answer_type in {"schedule", "sports_opponent"} and not _has_required_schedule_answer(text):
+        return False, "missing_schedule_evidence"
     return True, None
 
 
@@ -240,8 +309,16 @@ def safe_info_answer_fallback(
     grounded_summary: str | None = None,
     draft_text: str | None = None,
     expected_answer_type: str | None = None,
+    evidence: dict[str, Any] | None = None,
 ) -> str:
-    del expected_answer_type
+    normalized_answer_type = normalize_expected_answer_type(expected_answer_type)
+    evidence_answer = _answer_from_evidence(evidence)
+    if evidence_answer:
+        return _ensure_info_sentence_ending(_limit_info_answer(evidence_answer))
+    if _evidence_requires_fact_only_answer(evidence):
+        return ""
+    if _answer_type_requires_fact_only(normalized_answer_type):
+        return ""
     for candidate in (grounded_summary, direct_answer, draft_text):
         text = _string_or_none(candidate)
         if text:
@@ -760,12 +837,121 @@ def _evidence_requires_fact_only_answer(evidence: dict[str, Any] | None) -> bool
     return (domain, answer_type) in _DOMAIN_REQUIRED_FIELDS
 
 
-def _should_use_structured_evidence(search_results: Any, expected_answer_type: str | None) -> bool:
+def _answer_type_requires_fact_only(expected_answer_type: str | None) -> bool:
+    return expected_answer_type in {"numeric_value", "schedule", "sports_opponent", "result", "forecast"}
+
+
+def _response_uses_only_evidence_facts(
+    response_text: str,
+    evidence: dict[str, Any],
+) -> tuple[bool, str | None]:
+    if not isinstance(evidence, dict):
+        return True, None
+    facts = evidence.get("facts")
+    if not isinstance(facts, list) or not facts:
+        if _evidence_requires_fact_only_answer(evidence):
+            return False, "missing_evidence_facts"
+        return True, None
+
+    fact_tokens = _evidence_fact_tokens(evidence)
+    text = _normalize_guard_text(response_text)
+    response_numbers = _extract_numbers(text)
+    extra_numbers = response_numbers - fact_tokens["numbers"]
+    if extra_numbers:
+        return False, f"new_response_number:{sorted(extra_numbers)[0]}"
+
+    response_dates = _extract_dates(text)
+    extra_dates = response_dates - fact_tokens["dates"]
+    if extra_dates:
+        return False, f"new_response_date:{sorted(extra_dates)[0]}"
+
+    response_terms = _extract_core_fact_terms(text)
+    extra_terms = response_terms - fact_tokens["terms"]
+    if extra_terms:
+        return False, f"new_response_entity:{sorted(extra_terms)[0]}"
+
+    return True, None
+
+
+def _has_required_numeric_answer(response_text: str) -> bool:
+    text = _normalize_guard_text(response_text)
+    return bool(
+        re.search(
+            r"(?<![\d.])[+-]?\d+(?:,\d{3})*(?:\.\d+)?\s*(?:원|달러|포인트|pt|p|usd|krw|%|\$|℃|도)",
+            text,
+            flags=re.IGNORECASE,
+        )
+    )
+
+
+def _has_required_schedule_answer(response_text: str) -> bool:
+    text = _normalize_guard_text(response_text)
+    has_date_or_time = bool(_extract_dates(text)) or bool(
+        re.search(r"\b\d{1,2}\s*(?::|시)\s*\d{0,2}\b", text)
+    )
+    has_match_marker = bool(
+        re.search(r"\bvs\.?\b|대|상대|경기|match|game|opponent|against", text, flags=re.IGNORECASE)
+    )
+    return has_date_or_time and has_match_marker
+
+
+def _evidence_fact_tokens(evidence: dict[str, Any]) -> dict[str, set[str]]:
+    facts = evidence.get("facts") if isinstance(evidence.get("facts"), list) else []
+    texts: list[str] = []
+    terms: set[str] = set()
+    for value in (evidence.get("target"), evidence.get("query")):
+        if isinstance(value, str) and value.strip():
+            texts.append(value)
+    for fact in facts:
+        if not isinstance(fact, dict):
+            continue
+        for key, value in fact.items():
+            if isinstance(value, (str, int, float)):
+                text_value = str(value)
+                texts.append(text_value)
+                terms.update(_extract_core_fact_terms(text_value))
+            elif isinstance(value, list):
+                texts.extend(str(item) for item in value if isinstance(item, (str, int, float)))
+    joined = " ".join(texts)
+    return {
+        "numbers": _extract_numbers(joined),
+        "dates": _extract_dates(joined),
+        "terms": terms,
+    }
+
+
+def _extract_core_fact_terms(text: str) -> set[str]:
+    terms: set[str] = set()
+    normalized = _normalize_guard_text(text)
+    for match in re.finditer(r"\b[A-Z][A-Za-z0-9]*(?:\s+[A-Z][A-Za-z0-9]*){0,3}\b", normalized):
+        token = match.group(0).strip()
+        if " " in token and token.lower() not in {"vs", "usd", "krw"}:
+            terms.add(token.lower())
+    for match in re.finditer(r"\b[A-Z]{2,6}\b", normalized):
+        token = match.group(0).strip()
+        if token.lower() not in {"usd", "krw"}:
+            terms.add(token.lower())
+    return terms
+
+
+def _should_use_structured_evidence(
+    search_results: Any,
+    expected_answer_type: str | None,
+    *,
+    domain_category: str | None = None,
+    query: str | None = None,
+    target: str | None = None,
+    metadata: dict[str, Any] | None = None,
+) -> bool:
     if not isinstance(search_results, dict):
         return False
     if isinstance(search_results.get("evidence"), dict):
         return True
     if expected_answer_type:
+        return True
+    if any(_string_or_none(value) for value in (domain_category, query, target)):
+        return True
+    if metadata:
         return True
     return any(
         search_results.get(key)
@@ -1260,6 +1446,7 @@ def _extract_dates(text: str) -> set[str]:
     patterns = (
         r"\d{4}[./-]\d{1,2}[./-]\d{1,2}",
         r"\d{1,2}\s*[\./-]\s*\d{1,2}",
+        r"\d{1,2}\s*월\s*\d{1,2}\s*일",
     )
     for pattern in patterns:
         for match in re.finditer(pattern, text):

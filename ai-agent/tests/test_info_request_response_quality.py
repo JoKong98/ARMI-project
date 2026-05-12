@@ -36,6 +36,8 @@ def test_banned_completion_claims_are_readable_korean() -> None:
     assert "저장 완료" in BANNED_COMPLETION_CLAIMS
     assert "호출 완료" in BANNED_COMPLETION_CLAIMS
     assert "전달 완료" in BANNED_COMPLETION_CLAIMS
+    assert "가져왔습니다" in BANNED_COMPLETION_CLAIMS
+    assert "가져다" not in BANNED_COMPLETION_CLAIMS
 
 
 def test_unwrap_response_text_accepts_plain_json_and_fenced_json() -> None:
@@ -157,6 +159,51 @@ def test_direct_answer_guard_requires_direct_answer_to_survive() -> None:
         "서울 날씨를 확인했습니다.",
         direct_answer="서울은 현재 23도입니다.",
     ) == (False, "missing_direct_answer")
+
+
+def test_evidence_guard_rejects_new_numbers_dates_and_entities() -> None:
+    evidence = {
+        "domain": "finance",
+        "answerType": "numeric_value",
+        "target": "Samsung Electronics",
+        "facts": [
+            {
+                "target": "Samsung Electronics",
+                "value": "276,000",
+                "unit": "원",
+                "asOf": "2026-05-12 10:33",
+                "sourceTitle": "Samsung Electronics stock price",
+            }
+        ],
+        "validation": {"hasRequiredFacts": True},
+    }
+
+    assert validate_info_answer_matches_expected_type(
+        "Samsung Electronics 276,000원 2026-05-12 10:33.",
+        expected_answer_type="numeric_value",
+        evidence=evidence,
+    ) == (True, None)
+    assert validate_info_answer_matches_expected_type(
+        "Samsung Electronics 999,999원 2026-05-12 10:33.",
+        expected_answer_type="numeric_value",
+        evidence=evidence,
+    )[0] is False
+    assert validate_info_answer_matches_expected_type(
+        "Samsung Electronics Preferred 276,000원 2026-05-12 10:33.",
+        expected_answer_type="numeric_value",
+        evidence=evidence,
+    )[0] is False
+
+
+def test_safe_info_answer_fallback_blocks_strict_provider_answer_without_facts() -> None:
+    assert (
+        safe_info_answer_fallback(
+            direct_answer="Samsung Electronics 276,000원.",
+            grounded_summary="Samsung Electronics stock was 276,000원.",
+            expected_answer_type="numeric_value",
+        )
+        == ""
+    )
 
 
 def test_expected_answer_type_aliases_are_normalized_without_domain_logic() -> None:

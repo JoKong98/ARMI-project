@@ -5630,15 +5630,21 @@ class GraphNodes:
             )
 
         search_results = state.get("search_results") if isinstance(state.get("search_results"), dict) else {}
+        search_validation = (
+            state.get("search_validation") if isinstance(state.get("search_validation"), dict) else {}
+        )
+        search_plan = state.get("search_plan") if isinstance(state.get("search_plan"), dict) else {}
+        search_payload = state.get("search_payload") if isinstance(state.get("search_payload"), dict) else {}
         expected_answer_type = normalize_expected_answer_type(
             self._coerce_optional_string(
-                search_results.get("expectedAnswerType")
+                state.get("expected_answer_type")
+                or search_results.get("expectedAnswerType")
                 or search_results.get("expected_answer_type")
-                or (
-                    state.get("search_plan", {}).get("expectedAnswerType")
-                    if isinstance(state.get("search_plan"), dict)
-                    else None
-                )
+                or search_validation.get("expected_answer_type")
+                or search_validation.get("expectedAnswerType")
+                or search_plan.get("expectedAnswerType")
+                or search_plan.get("expected_answer_type")
+                or search_payload.get("expectedAnswerType")
             )
         )
         direct_answer = self._coerce_optional_string(
@@ -5650,8 +5656,43 @@ class GraphNodes:
         deterministic_draft = build_info_answer_draft(
             state.get("search_results"),
             expected_answer_type=expected_answer_type,
+            query=self._coerce_optional_string(search_payload.get("query"))
+            or self._info_request_query_text(state),
+            domain_category=self._coerce_optional_string(
+                search_results.get("domainCategory")
+                or search_results.get("domain_category")
+                or search_validation.get("domain_category")
+                or search_validation.get("domainCategory")
+                or search_plan.get("domainCategory")
+                or search_plan.get("domain_category")
+                or search_payload.get("domainCategory")
+            ),
+            target=self._evidence_target_from_payload(search_payload)
+            if search_payload
+            else None,
+            metadata=search_payload.get("metadata") if isinstance(search_payload.get("metadata"), dict) else None,
         )
         evidence = search_results.get("evidence") if isinstance(search_results, dict) else None
+        if evidence is None and isinstance(search_results, dict) and search_results.get("success"):
+            evidence = build_info_evidence(
+                search_results,
+                query=self._coerce_optional_string(search_payload.get("query"))
+                or self._info_request_query_text(state),
+                domain_category=self._coerce_optional_string(
+                    search_results.get("domainCategory")
+                    or search_results.get("domain_category")
+                    or search_validation.get("domain_category")
+                    or search_validation.get("domainCategory")
+                    or search_plan.get("domainCategory")
+                    or search_plan.get("domain_category")
+                    or search_payload.get("domainCategory")
+                ),
+                expected_answer_type=expected_answer_type,
+                target=self._evidence_target_from_payload(search_payload)
+                if search_payload
+                else None,
+                metadata=search_payload.get("metadata") if isinstance(search_payload.get("metadata"), dict) else None,
+            )
         evidence_validation = (
             evidence.get("validation")
             if isinstance(evidence, dict) and isinstance(evidence.get("validation"), dict)
@@ -5760,6 +5801,7 @@ class GraphNodes:
                 response_text,
                 expected_answer_type=expected_answer_type,
                 direct_answer=direct_answer,
+                evidence=evidence,
             )
             if not draft_valid:
                 response_text = safe_info_answer_fallback(
@@ -5767,7 +5809,12 @@ class GraphNodes:
                     grounded_summary=grounded_summary,
                     draft_text=deterministic_draft,
                     expected_answer_type=expected_answer_type,
+                    evidence=evidence,
                 )
+                if not response_text:
+                    response_text = build_info_request_fallback_text(
+                        SearchFallbackReason.ANSWER_UNSUPPORTED_BY_RESULTS.value
+                    )
             info_prompt_input = self._compact_debug_text(
                 {
                     **build_final_answer_input(
@@ -5855,6 +5902,7 @@ class GraphNodes:
                     polished_response_text,
                     expected_answer_type=expected_answer_type,
                     direct_answer=direct_answer,
+                    evidence=evidence,
                 )
             if polish_valid:
                 response_text = polished_response_text
@@ -5866,7 +5914,12 @@ class GraphNodes:
                     grounded_summary=grounded_summary,
                     draft_text=draft_response_text,
                     expected_answer_type=expected_answer_type,
+                    evidence=evidence,
                 )
+                if not response_text:
+                    response_text = build_info_request_fallback_text(
+                        SearchFallbackReason.ANSWER_UNSUPPORTED_BY_RESULTS.value
+                    )
                 response_mode = RESPONSE_MODE_DETERMINISTIC
                 info_polish_discarded = True
                 info_polish_discard_reason = polish_discard_reason
@@ -5888,6 +5941,7 @@ class GraphNodes:
             response_text,
             expected_answer_type=expected_answer_type,
             direct_answer=direct_answer,
+            evidence=evidence,
         )
         if not final_valid:
             response_text = safe_info_answer_fallback(
@@ -5895,7 +5949,12 @@ class GraphNodes:
                 grounded_summary=grounded_summary,
                 draft_text=draft_response_text,
                 expected_answer_type=expected_answer_type,
+                evidence=evidence,
             )
+            if not response_text:
+                response_text = build_info_request_fallback_text(
+                    SearchFallbackReason.ANSWER_UNSUPPORTED_BY_RESULTS.value
+                )
             info_polish_discarded = True
             info_polish_discard_reason = final_discard_reason
             fallback_to_draft_used = True
