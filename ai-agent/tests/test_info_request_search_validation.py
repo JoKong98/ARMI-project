@@ -7,10 +7,34 @@ from app.clients.llm_client import MockLLMClient
 from app.clients.object_policy_client import MockObjectPolicyClient
 from app.config import AgentDependencies, Settings
 from app.core.graph import compile_graph
+from app.core.nodes import GraphNodes
 from app.core.state import initial_agent_state
 from app.schemas.api import AgentPlanRequest, response_from_state
 from app.schemas.enums import SearchFallbackReason
 from tests.test_agent_plan_delivery import base_request
+
+
+def test_info_query_normalization_preserves_korean_result_keyword() -> None:
+    query = GraphNodes._normalize_info_request_query(
+        "T1이랑 DK 최근 경기 결과 알려줘",
+        info_kind="GENERAL",
+    )
+
+    assert query == "T1 DK 최근 경기 결과"
+    assert not query.endswith("경기 결")
+
+
+def test_info_query_normalization_does_not_strip_protected_final_gwa_words() -> None:
+    for utterance in ("결과 알려줘", "효과 알려줘", "성과 알려줘", "인과 설명해줘"):
+        query = GraphNodes._normalize_info_request_query(utterance, info_kind="GENERAL")
+
+        assert utterance.split()[0] in query
+
+
+def test_info_query_normalization_restores_missing_protected_keyword() -> None:
+    restored = GraphNodes._restore_protected_search_keywords("최근 경기 결과 알려줘", "최근 경기 결")
+
+    assert restored == "최근 경기 결과"
 
 
 def test_unrelated_search_result_is_not_returned_as_success() -> None:

@@ -209,6 +209,23 @@ INFO_REQUEST_SEARCH_STOPWORDS = {
     "하니",
     "하냐",
 }
+INFO_SEARCH_PROTECTED_KEYWORDS = (
+    "결과",
+    "일정",
+    "상대",
+    "상대팀",
+    "스코어",
+    "순위",
+    "경기",
+    "날짜",
+    "시간",
+    "장소",
+    "선발",
+    "라인업",
+    "효과",
+    "성과",
+    "인과",
+)
 INFO_REQUEST_ANSWERABILITY_HINTS = (
     "맑음",
     "흐림",
@@ -4112,7 +4129,8 @@ class GraphNodes:
 
     @staticmethod
     def _normalize_info_request_query(query: str, *, info_kind: str = "") -> str:
-        text = re.sub(r"\s+", " ", str(query or "")).strip()
+        original_text = re.sub(r"\s+", " ", str(query or "")).strip()
+        text = original_text
         if not text:
             return ""
         text = text.strip(" \"'")
@@ -4124,7 +4142,7 @@ class GraphNodes:
         text = GraphNodes._trim_korean_request_fillers(text)
         text = re.sub(r"\s+", " ", text).strip(" ,.")
         if info_kind in {"CURRENT_TIME", "CURRENT_DATE"}:
-            return text
+            return GraphNodes._restore_protected_search_keywords(original_text, text)
         text = re.sub(r"[!?]+$", "", text).strip()
         if len(text) > SEARCH_QUERY_MAX_CHARS:
             shortened = text[:SEARCH_QUERY_MAX_CHARS].rstrip()
@@ -4132,7 +4150,7 @@ class GraphNodes:
             if last_space >= int(SEARCH_QUERY_MAX_CHARS * 0.6):
                 shortened = shortened[:last_space]
             text = shortened.strip()
-        return text
+        return GraphNodes._restore_protected_search_keywords(original_text, text)
 
     def _normalize_query_candidates(self, value: Any, *, info_kind: str) -> list[str]:
         if not isinstance(value, list):
@@ -4146,13 +4164,39 @@ class GraphNodes:
 
     @staticmethod
     def _normalize_korean_attached_particles(text: str) -> str:
+        def replace_particle(match: re.Match[str]) -> str:
+            stem = match.group(1)
+            particle = match.group(2)
+            full = f"{stem}{particle}"
+            if any(full.endswith(keyword) for keyword in INFO_SEARCH_PROTECTED_KEYWORDS):
+                return full
+            return f"{stem} "
+
         text = re.sub(
-            r"([0-9A-Za-z가-힣]+)(?:이랑|랑|과|와|에서|에|으로|로|에게|한테)\b",
-            r"\1 ",
+            r"([0-9A-Za-z가-힣]+?)(이랑|랑|과|와|에서|에|으로|로|에게|한테)\b",
+            replace_particle,
             text,
         )
         text = re.sub(r"\s+", " ", text).strip()
         return text
+
+    @staticmethod
+    def _restore_protected_search_keywords(original_text: str, normalized_text: str) -> str:
+        restored = normalized_text
+        for keyword in INFO_SEARCH_PROTECTED_KEYWORDS:
+            if keyword not in original_text or keyword in restored:
+                continue
+            stem = keyword[:-1]
+            if len(stem) < 1:
+                continue
+            restored = re.sub(
+                rf"(?<![0-9A-Za-z가-힣]){re.escape(stem)}(?![0-9A-Za-z가-힣])",
+                keyword,
+                restored,
+            )
+            if keyword not in restored:
+                restored = f"{restored} {keyword}".strip()
+        return re.sub(r"\s+", " ", restored).strip()
 
     @staticmethod
     def _trim_korean_request_fillers(text: str) -> str:
