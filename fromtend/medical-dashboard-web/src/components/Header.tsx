@@ -251,7 +251,9 @@ function SummaryCard({
     >
       <div className="flex w-full items-center justify-between gap-4">
         <div className="flex min-h-[68px] flex-col justify-center">
-          <span className="text-base font-semibold tracking-tight">{label}</span>
+          <span className="text-base font-semibold tracking-tight whitespace-nowrap">
+            {label}
+          </span>
           <p className="mt-3 text-5xl font-bold leading-none tabular-nums">
             {value}
           </p>
