@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 import threading
 import time
@@ -112,6 +113,7 @@ from app.validators.schema_validator import validate_payload_schema
 from app.validators.task_intent_validator import guard_task_intent_pair
 
 T = TypeVar("T")
+logger = logging.getLogger(__name__)
 LATENCY_KEYS = (
     "totalElapsedMs",
     "stateInitMs",
@@ -2729,14 +2731,44 @@ class GraphNodes:
                 )
                 last_payload = payload
                 search_queries_tried.append(current_query)
-                search_started_at = time.perf_counter()
-                result = self._call_async_with_timeout(
-                    self.dependencies.web_search_client.search,
-                    self.dependencies.settings.web_search_timeout_seconds,
-                    payload,
+                timeout_budget = self._timeout_budget_snapshot(state)
+                logger.info(
+                    "Agent timeout budgets before web search: agent_total_timeout=%s web_search_timeout=%s validation_timeout=%s agent_elapsed_ms=%s agent_remaining_ms=%s attempt=%s query=%s",
+                    timeout_budget["agent_total_timeout_seconds"],
+                    timeout_budget["web_search_timeout_seconds"],
+                    timeout_budget["validation_timeout_seconds"],
+                    timeout_budget["agent_elapsed_ms"],
+                    timeout_budget["agent_remaining_ms"],
+                    search_attempt_count,
+                    current_query,
                 )
+                search_started_at = time.perf_counter()
+                try:
+                    result = self._call_async_with_timeout(
+                        self.dependencies.web_search_client.search,
+                        self.dependencies.settings.web_search_timeout_seconds,
+                        payload,
+                    )
+                except TimeoutError:
+                    logger.warning(
+                        "Web search timeout: elapsed_ms=%s web_search_timeout=%s agent_remaining_ms_before_search=%s attempt=%s query=%s",
+                        GraphNodes._elapsed_ms(search_started_at),
+                        timeout_budget["web_search_timeout_seconds"],
+                        timeout_budget["agent_remaining_ms"],
+                        search_attempt_count,
+                        current_query,
+                    )
+                    raise
                 last_result = result
                 search_elapsed_ms = GraphNodes._elapsed_ms(search_started_at)
+                logger.info(
+                    "Web search completed: elapsed_ms=%s web_search_timeout=%s agent_remaining_ms_before_search=%s attempt=%s query=%s",
+                    search_elapsed_ms,
+                    timeout_budget["web_search_timeout_seconds"],
+                    timeout_budget["agent_remaining_ms"],
+                    search_attempt_count,
+                    current_query,
+                )
                 validation_started_at = time.perf_counter()
                 validation, trace_entry, llm_error = self._assess_info_search_result(
                     state,
@@ -2744,10 +2776,25 @@ class GraphNodes:
                     search_results=result,
                 )
                 validation_elapsed_ms = GraphNodes._elapsed_ms(validation_started_at)
+                logger.info(
+                    "Search validation completed: elapsed_ms=%s validation_timeout=%s attempt=%s query=%s",
+                    validation_elapsed_ms,
+                    timeout_budget["validation_timeout_seconds"],
+                    search_attempt_count,
+                    current_query,
+                )
                 if trace_entry:
                     llm_trace = [*llm_trace, trace_entry]
                     llm_call_count += 1
                 if llm_error is not None:
+                    if self._is_search_timeout_error(llm_error):
+                        logger.warning(
+                            "Search validation timeout: elapsed_ms=%s validation_timeout=%s attempt=%s query=%s",
+                            validation_elapsed_ms,
+                            timeout_budget["validation_timeout_seconds"],
+                            search_attempt_count,
+                            current_query,
+                        )
                     self._ignore_llm_error(llm_error)
                 last_validation = validation
                 results = result.get("results") if isinstance(result, dict) else []
@@ -2777,6 +2824,7 @@ class GraphNodes:
                         "query": current_query,
                         "search_elapsed_ms": search_elapsed_ms,
                         "validation_elapsed_ms": validation_elapsed_ms,
+                        "timeout_budget": timeout_budget,
                         "result_count": result_count,
                         "provider": result.get("provider") if isinstance(result, dict) else None,
                         "search_summary": summarize_search_results(result),
@@ -2966,6 +3014,7 @@ class GraphNodes:
                 payload,
                 node_name="info_search_validation",
             ),
+            timeout_seconds=self.dependencies.settings.validation_timeout_seconds,
         )
         normalized = self._normalize_info_search_validation(
             raw_result or {},
@@ -5567,6 +5616,34 @@ class GraphNodes:
         raise RuntimeError(
             "Synchronous graph.invoke cannot call async clients inside an event loop."
         )
+
+    def _timeout_budget_snapshot(self, state: dict[str, Any]) -> dict[str, Any]:
+        agent_total_timeout_seconds = self.dependencies.settings.agent_total_timeout_seconds
+        web_search_timeout_seconds = self.dependencies.settings.web_search_timeout_seconds
+        validation_timeout_seconds = self.dependencies.settings.validation_timeout_seconds
+        started_at = state.get("_started_monotonic")
+        agent_elapsed_ms = (
+            int((time.perf_counter() - started_at) * 1000)
+            if isinstance(started_at, (int, float))
+            else None
+        )
+        agent_total_timeout_ms = (
+            int(agent_total_timeout_seconds * 1000)
+            if agent_total_timeout_seconds and agent_total_timeout_seconds > 0
+            else None
+        )
+        agent_remaining_ms = (
+            max(0, agent_total_timeout_ms - agent_elapsed_ms)
+            if agent_total_timeout_ms is not None and agent_elapsed_ms is not None
+            else None
+        )
+        return {
+            "agent_total_timeout_seconds": agent_total_timeout_seconds,
+            "web_search_timeout_seconds": web_search_timeout_seconds,
+            "validation_timeout_seconds": validation_timeout_seconds,
+            "agent_elapsed_ms": agent_elapsed_ms,
+            "agent_remaining_ms": agent_remaining_ms,
+        }
 
     def _get_or_create_event_loop(self) -> asyncio.AbstractEventLoop:
         loop = getattr(self._thread_local, "event_loop", None)

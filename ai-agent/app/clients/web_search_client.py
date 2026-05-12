@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import re
 import time
 from typing import Any, Protocol
@@ -9,6 +10,21 @@ import httpx
 from app.monitoring.httpx_client_logging import build_httpx_hooks, log_httpx_error
 
 TAVILY_SEARCH_URL = "https://api.tavily.com/search"
+TAVILY_REQUEST_ALLOWED_FIELDS = {
+    "query",
+    "max_results",
+    "search_depth",
+    "topic",
+    "include_answer",
+    "include_raw_content",
+    "include_images",
+    "time_range",
+    "country",
+    "include_domains",
+    "exclude_domains",
+}
+
+logger = logging.getLogger(__name__)
 
 
 class WebSearchClient(Protocol):
@@ -93,8 +109,12 @@ class TavilyWebSearchClient:
         expected_answer_type = _clean_text(
             payload.get("expectedAnswerType") or payload.get("expected_answer_type")
         )
+        timezone = _clean_text(payload.get("timezone"))
         domain_category = _clean_text(
             payload.get("domainCategory") or payload.get("domain_category")
+        )
+        must_include_concepts = payload.get("mustIncludeConcepts") or payload.get(
+            "must_include_concepts"
         )
         looks_like_news = _looks_like_news_query(query)
         if looks_like_news and topic == "general":
@@ -138,6 +158,9 @@ class TavilyWebSearchClient:
             request_body["include_domains"] = include_domains
         if self._exclude_domains:
             request_body["exclude_domains"] = self._exclude_domains
+        request_body = _allowed_tavily_request_body(request_body)
+        sanitized_body = dict(request_body)
+        logger.info("Tavily request body=%s", sanitized_body)
 
         async with httpx.AsyncClient(
             timeout=self._timeout_seconds,
@@ -159,6 +182,26 @@ class TavilyWebSearchClient:
                 )
                 response.raise_for_status()
                 data = response.json()
+            except httpx.HTTPStatusError as exc:
+                logger.exception(
+                    "Tavily HTTP error status=%s body=%s",
+                    exc.response.status_code,
+                    exc.response.text,
+                )
+                log_httpx_error(
+                    "web_search.tavily",
+                    exc,
+                    request=client.build_request(
+                        "POST",
+                        TAVILY_SEARCH_URL,
+                        json=request_body,
+                        headers={
+                            "Authorization": "Bearer ***",
+                            "Content-Type": "application/json",
+                        },
+                    ),
+                )
+                raise
             except Exception as exc:
                 log_httpx_error(
                     "web_search.tavily",
@@ -212,7 +255,10 @@ class TavilyWebSearchClient:
                     "originalTopic": original_topic,
                     "executedTopic": topic,
                     "language": language or None,
+                    "timezone": timezone or None,
                     "domainCategory": domain_category or None,
+                    "expectedAnswerType": expected_answer_type or None,
+                    "mustIncludeConcepts": must_include_concepts or None,
                     "topicOverrideReason": topic_override_reason,
                     "countrySkippedReason": country_skipped_reason,
                 },
@@ -278,6 +324,14 @@ class CachingWebSearchClient:
 
 def _query_from_payload(payload: dict[str, Any]) -> str:
     return _clean_text(payload.get("query"))
+
+
+def _allowed_tavily_request_body(body: dict[str, Any]) -> dict[str, Any]:
+    return {
+        key: value
+        for key, value in body.items()
+        if key in TAVILY_REQUEST_ALLOWED_FIELDS and value is not None
+    }
 
 
 def _empty_query_result(provider: str) -> dict[str, Any]:

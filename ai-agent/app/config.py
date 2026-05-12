@@ -81,8 +81,17 @@ class Settings:
     spring_tool_timeout_seconds: float = field(
         default_factory=lambda: _env_float("SPRING_TOOL_TIMEOUT_SECONDS", 3.0)
     )
+    agent_total_timeout_seconds: float = field(
+        default_factory=lambda: _env_float("AGENT_TOTAL_TIMEOUT_SECONDS", 60.0)
+    )
     web_search_timeout_seconds: float = field(
         default_factory=lambda: _env_float("WEB_SEARCH_TIMEOUT_SECONDS", 3.0)
+    )
+    validation_timeout_seconds: float = field(
+        default_factory=lambda: _env_float(
+            "VALIDATION_TIMEOUT_SECONDS",
+            _env_float("INFO_MODEL_TIMEOUT_SECONDS", 30.0),
+        )
     )
     web_search_provider: str = field(
         default_factory=lambda: os.getenv("WEB_SEARCH_PROVIDER", "auto")
@@ -206,11 +215,14 @@ def build_dependencies(settings: Settings | None = None) -> AgentDependencies:
     )
     web_search_client = _build_web_search_client(settings)
     logger.info(
-        "Agent dependencies initialized: use_mock_clients=%s, requested_web_search_provider=%s, selected_web_search_client=%s, tavily_key_present=%s",
+        "Agent dependencies initialized: use_mock_clients=%s, requested_web_search_provider=%s, selected_web_search_client=%s, tavily_key_present=%s, agent_total_timeout_seconds=%s, web_search_timeout_seconds=%s, validation_timeout_seconds=%s",
         settings.use_mock_clients,
         settings.web_search_provider,
         type(web_search_client).__name__,
         bool(settings.tavily_api_key),
+        settings.agent_total_timeout_seconds,
+        settings.web_search_timeout_seconds,
+        settings.validation_timeout_seconds,
     )
 
     if settings.use_mock_clients or not settings.spring_base_url:

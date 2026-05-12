@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from typing import Any
 
 import httpx
@@ -132,6 +133,102 @@ def test_tavily_web_search_client_ignores_language_in_request_body() -> None:
     )
 
     assert "language" not in seen_bodies[0]
+
+
+def test_tavily_web_search_client_sends_only_allowed_request_body_fields() -> None:
+    seen_bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_bodies.append(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json={
+                "query": seen_bodies[-1]["query"],
+                "answer": "ok",
+                "results": [],
+            },
+        )
+
+    client = TavilyWebSearchClient(
+        api_key="tvly-test",
+        timeout_seconds=1,
+        transport=httpx.MockTransport(handler),
+    )
+
+    result = _run(
+        client.search(
+            {
+                "query": "KBO Giants score",
+                "topic": "general",
+                "country": "south korea",
+                "language": "ko",
+                "timezone": "Asia/Seoul",
+                "domainCategory": "sports",
+                "expectedAnswerType": "match_result",
+                "mustIncludeConcepts": [["KBO"], ["Lotte Giants"]],
+            }
+        )
+    )
+
+    assert set(seen_bodies[0]).issubset(
+        {
+            "query",
+            "max_results",
+            "search_depth",
+            "topic",
+            "include_answer",
+            "include_raw_content",
+            "include_images",
+            "time_range",
+            "country",
+            "include_domains",
+            "exclude_domains",
+        }
+    )
+    assert "language" not in seen_bodies[0]
+    assert "timezone" not in seen_bodies[0]
+    assert "domainCategory" not in seen_bodies[0]
+    assert "expectedAnswerType" not in seen_bodies[0]
+    assert "mustIncludeConcepts" not in seen_bodies[0]
+    internal_metadata = result["metadata"]["internalMetadata"]
+    assert internal_metadata["language"] == "ko"
+    assert internal_metadata["timezone"] == "Asia/Seoul"
+    assert internal_metadata["domainCategory"] == "sports"
+    assert internal_metadata["expectedAnswerType"] == "match_result"
+    assert internal_metadata["mustIncludeConcepts"] == [["KBO"], ["Lotte Giants"]]
+
+
+def test_tavily_web_search_client_logs_request_body_and_http_error_body(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, json={"error": "invalid field"}, request=request)
+
+    client = TavilyWebSearchClient(
+        api_key="tvly-test",
+        timeout_seconds=1,
+        transport=httpx.MockTransport(handler),
+    )
+
+    caplog.set_level(logging.INFO, logger="app.clients.web_search_client")
+
+    with pytest.raises(httpx.HTTPStatusError):
+        _run(
+            client.search(
+                {
+                    "query": "KBO Giants score",
+                    "topic": "general",
+                    "language": "ko",
+                    "expectedAnswerType": "match_result",
+                }
+            )
+        )
+
+    assert "Tavily request body=" in caplog.text
+    assert "language" not in caplog.text
+    assert "expectedAnswerType" not in caplog.text
+    assert "Tavily HTTP error status=400 body=" in caplog.text
+    assert "invalid field" in caplog.text
 
 
 def test_tavily_web_search_client_adds_country_only_for_general_topic() -> None:

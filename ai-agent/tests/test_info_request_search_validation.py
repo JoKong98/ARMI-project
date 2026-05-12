@@ -361,6 +361,62 @@ def test_web_search_recovery_search_plan_preserves_metadata_into_payload_and_deb
     assert state["search_debug"][1]["internalMetadata"]["domainCategory"] == "sports"
 
 
+def test_web_search_debug_separates_agent_search_and_validation_timeouts() -> None:
+    reasoning_client = ValidationSequenceReasoningClient(
+        router_response=INFO_REQUEST_ROUTER_RESPONSE,
+        validation_results=[
+            {
+                "isRelevant": True,
+                "isAnswerable": True,
+                "needsClarification": False,
+                "needsContext": False,
+                "clarificationQuestion": None,
+                "rewriteQuery": None,
+                "reason": "search results are relevant",
+            }
+        ],
+        info_slots={
+            "query": "KBO schedule for Giants",
+            "infoKind": "SPORTS",
+            "searchTopic": "sports",
+            "searchTimeRange": "day",
+            "country": "south korea",
+            "language": "ko",
+            "domainCategory": "sports",
+            "expectedAnswerType": "match_result",
+            "requiresWebSearch": True,
+            "missingFields": [],
+        },
+    )
+    state = _invoke_state(
+        "KBO schedule for Giants",
+        reasoning_client=reasoning_client,
+        web_search_client=StaticSearchClient(
+            {
+                "success": True,
+                "provider": "test",
+                "query": "",
+                "answer": "KBO Giants beat Lotte 4-3.",
+                "results": [{"title": "KBO recap", "snippet": "KBO Giants beat Lotte 4-3."}],
+                "error": None,
+            }
+        ),
+        settings=Settings(
+            llm_provider="mock",
+            agent_total_timeout_seconds=42,
+            web_search_timeout_seconds=7,
+            validation_timeout_seconds=11,
+        ),
+    )
+
+    timeout_budget = state["search_debug"][0]["timeout_budget"]
+    assert timeout_budget["agent_total_timeout_seconds"] == 42
+    assert timeout_budget["web_search_timeout_seconds"] == 7
+    assert timeout_budget["validation_timeout_seconds"] == 11
+    assert isinstance(timeout_budget["agent_elapsed_ms"], int)
+    assert isinstance(timeout_budget["agent_remaining_ms"], int)
+
+
 def test_web_search_skips_recovery_primary_if_already_executed_query() -> None:
     reasoning_client = ValidationSequenceReasoningClient(
         router_response=INFO_REQUEST_ROUTER_RESPONSE,
@@ -1270,10 +1326,12 @@ def _invoke_state(
     context_client: Any | None = None,
     response_client: Any | None = None,
     info_answer_client: Any | None = None,
+    settings: Settings | None = None,
 ) -> dict[str, Any]:
+    settings = settings or Settings(llm_provider="mock")
     graph = compile_graph(
         AgentDependencies(
-            settings=Settings(llm_provider="mock"),
+            settings=settings,
             llm_client=reasoning_client,
             reasoning_client=reasoning_client,
             response_client=response_client or reasoning_client,
