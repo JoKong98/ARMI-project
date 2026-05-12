@@ -40,3 +40,4 @@ __pycache__/
 /Backend/**/bin/*
 /Backend/**/build/*
 /Backend/**/.gradle/*
+.env.controlpc
