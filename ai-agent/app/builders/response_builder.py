@@ -290,7 +290,13 @@ def validate_info_answer_matches_expected_type(
     normalized_answer_type = normalize_expected_answer_type(expected_answer_type)
     direct = _normalize_guard_text(direct_answer)
     text = _normalize_guard_text(response_text)
-    if direct and direct not in text:
+    evidence_domain = str(evidence.get("domain") or "") if isinstance(evidence, dict) else ""
+    broad_summary = normalized_answer_type == "summary" and evidence_domain not in {
+        "finance",
+        "sports",
+        "weather",
+    }
+    if direct and not broad_summary and direct not in text:
         return False, "missing_direct_answer"
     if evidence is not None:
         evidence_valid, evidence_reason = _response_uses_only_evidence_facts(text, evidence)
@@ -319,7 +325,12 @@ def safe_info_answer_fallback(
         return ""
     if _answer_type_requires_fact_only(normalized_answer_type):
         return ""
-    for candidate in (grounded_summary, direct_answer, draft_text):
+    candidates = (
+        (draft_text, grounded_summary, direct_answer)
+        if normalized_answer_type == "summary"
+        else (grounded_summary, direct_answer, draft_text)
+    )
+    for candidate in candidates:
         text = _string_or_none(candidate)
         if text:
             return _ensure_info_sentence_ending(_limit_info_answer(text))
@@ -368,7 +379,15 @@ def unwrap_response_text(response_text: str) -> str:
 
 
 def build_info_request_fallback_text(reason: str | None) -> str:
-    return str(reason or "").strip()
+    normalized = str(reason or "").strip()
+    messages = {
+        "SEARCH_NO_RELEVANT_RESULTS": "I found search results, but not enough reliable information to answer that clearly.",
+        "SEARCH_PROVIDER_ERROR": "I could not complete the web search because the search provider returned an error.",
+        "SEARCH_TIMEOUT": "The web search took too long, so I could not confirm the answer in time.",
+        "USER_QUERY_UNCLEAR": "I need a little more detail to answer that accurately.",
+        "ANSWER_UNSUPPORTED_BY_RESULTS": "I found search results, but they do not support a reliable answer yet.",
+    }
+    return messages.get(normalized, normalized)
 
 
 def normalize_expected_answer_type(value: str | None) -> str | None:

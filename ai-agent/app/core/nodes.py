@@ -2853,7 +2853,7 @@ class GraphNodes:
                 )
                 validation_started_at = time.perf_counter()
                 validation, trace_entry, llm_error = self._assess_info_search_result(
-                    state,
+                    {**state, "search_plan": search_plan},
                     query=current_query,
                     search_results=result,
                 )
@@ -3066,7 +3066,7 @@ class GraphNodes:
                 info_fallback_reason = None
             return {
                 **update,
-                **self._fallback_update(state, "WEB_SEARCH_FAILED", str(exc), validation="ERROR"),
+                **self._fallback_update(state, "WEB_SEARCH_FAILED", str(exc)),
                 "task_type": fallback_task_type,
                 "intent": fallback_intent,
                 "search_results": result,
@@ -3125,6 +3125,7 @@ class GraphNodes:
             deterministic=deterministic,
             query=query,
             state=state,
+            search_results=search_results,
         )
         return normalized, trace_entry, llm_error
 
@@ -3410,6 +3411,7 @@ class GraphNodes:
         deterministic: dict[str, Any],
         query: str,
         state: dict[str, Any],
+        search_results: dict[str, Any],
     ) -> dict[str, Any]:
         raw_result = raw_result or {}
         is_relevant = self._coerce_bool(
@@ -3498,6 +3500,21 @@ class GraphNodes:
                     plan.get("expectedAnswerType") or plan.get("expected_answer_type")
                 )
             )
+        if expected_answer_type is None and isinstance(search_results, dict):
+            metadata = search_results.get("metadata") if isinstance(search_results.get("metadata"), dict) else {}
+            internal_metadata = (
+                metadata.get("internalMetadata")
+                if isinstance(metadata.get("internalMetadata"), dict)
+                else {}
+            )
+            expected_answer_type = normalize_expected_answer_type(
+                self._coerce_optional_string(
+                    internal_metadata.get("expectedAnswerType")
+                    or internal_metadata.get("expected_answer_type")
+                    or metadata.get("expectedAnswerType")
+                    or metadata.get("expected_answer_type")
+                )
+            )
         direct_answer = self._coerce_optional_string(
             raw_result.get("directAnswer")
             if "directAnswer" in raw_result
@@ -3518,6 +3535,42 @@ class GraphNodes:
 
         if needs_context and not clarification_question:
             clarification_question = self._info_request_clarification_text(state, None)
+
+        plan = state.get("search_plan") if isinstance(state.get("search_plan"), dict) else {}
+        domain_category = self._coerce_optional_string(
+            plan.get("domainCategory")
+            or plan.get("domain_category")
+            or (
+                search_results.get("domainCategory")
+                if isinstance(search_results, dict)
+                else None
+            )
+            or (
+                search_results.get("domain_category")
+                if isinstance(search_results, dict)
+                else None
+            )
+        )
+        if (
+            expected_answer_type == "summary"
+            and not needs_context
+            and final_fallback_reason in {None, SearchFallbackReason.SEARCH_NO_RELEVANT_RESULTS.value}
+            and domain_category not in {"finance", "sports", "weather"}
+            and not plan.get("exactTerms")
+            and not plan.get("exact_terms")
+            and not plan.get("aliasTerms")
+            and not plan.get("alias_terms")
+            and not plan.get("mustIncludeConcepts")
+            and not plan.get("must_include_concepts")
+            and self._summary_search_has_answer_evidence(search_results)
+        ):
+            is_relevant = True
+            is_answerable = True
+            needs_clarification = False
+            if failure_type in {"NO_RESULTS", "TOO_BROAD_QUERY", "WRONG_DOMAIN"}:
+                failure_type = None
+            if final_fallback_reason == SearchFallbackReason.SEARCH_NO_RELEVANT_RESULTS.value:
+                final_fallback_reason = None
 
         recovery_search_plan = self._build_recovery_search_plan(
             state=state,
@@ -3635,6 +3688,34 @@ class GraphNodes:
         if search_attempt_count > 0 and not is_relevant:
             return SearchFallbackReason.SEARCH_NO_RELEVANT_RESULTS.value
         return None
+
+    @staticmethod
+    def _summary_search_has_answer_evidence(search_results: Any) -> bool:
+        if not isinstance(search_results, dict) or not search_results.get("success"):
+            return False
+        for key in (
+            "search_summary",
+            "searchSummary",
+            "answer",
+            "groundedSummary",
+            "grounded_summary",
+            "directAnswer",
+            "direct_answer",
+        ):
+            value = search_results.get(key)
+            if isinstance(value, str) and value.strip():
+                return True
+        results = search_results.get("results")
+        if isinstance(results, list):
+            return any(
+                isinstance(item, dict)
+                and (
+                    str(item.get("snippet") or "").strip()
+                    or str(item.get("title") or "").strip()
+                )
+                for item in results
+            )
+        return False
 
     @staticmethod
     def _is_search_timeout_error(value: Any) -> bool:
@@ -4137,7 +4218,6 @@ class GraphNodes:
                 state,
                 error_code,
                 validation.get("reason") or "Search results were not sufficient to answer the request.",
-                validation="ERROR",
             ),
             "task_type": TaskType.INFO_REQUEST.value,
             "intent": Intent.INFO_REQUEST.value,
@@ -5648,7 +5728,9 @@ class GraphNodes:
             )
         )
         direct_answer = self._coerce_optional_string(
-            search_results.get("directAnswer") or search_results.get("direct_answer")
+            search_results.get("directAnswer")
+            or search_results.get("direct_answer")
+            or search_results.get("answer")
         )
         grounded_summary = self._coerce_optional_string(
             search_results.get("groundedSummary") or search_results.get("grounded_summary")

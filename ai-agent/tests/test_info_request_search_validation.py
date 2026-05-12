@@ -708,7 +708,8 @@ def test_info_request_preserves_validation_final_fallback_reason_in_state_and_lo
         data["loopMeta"]["searchDebug"][-1]["validation"]["final_fallback_reason"]
         == SearchFallbackReason.SEARCH_NO_RELEVANT_RESULTS.value
     )
-    assert data["responseText"] == SearchFallbackReason.SEARCH_NO_RELEVANT_RESULTS.value
+    assert data["responseText"] != SearchFallbackReason.SEARCH_NO_RELEVANT_RESULTS.value
+    assert "SEARCH_NO_RELEVANT_RESULTS" not in data["responseText"]
 
 
 def test_info_request_uses_answer_unsupported_fallback_text_when_reason_is_explicit() -> None:
@@ -764,7 +765,8 @@ def test_info_request_uses_answer_unsupported_fallback_text_when_reason_is_expli
         data["loopMeta"]["infoFallbackReason"]
         == SearchFallbackReason.ANSWER_UNSUPPORTED_BY_RESULTS.value
     )
-    assert data["responseText"] == SearchFallbackReason.ANSWER_UNSUPPORTED_BY_RESULTS.value
+    assert data["responseText"] != SearchFallbackReason.ANSWER_UNSUPPORTED_BY_RESULTS.value
+    assert "ANSWER_UNSUPPORTED_BY_RESULTS" not in data["responseText"]
 
 
 def test_info_request_keeps_clarification_text_when_reason_is_user_query_unclear() -> None:
@@ -808,7 +810,8 @@ def test_info_request_keeps_clarification_text_when_reason_is_user_query_unclear
 
     assert state["info_fallback_reason"] == SearchFallbackReason.USER_QUERY_UNCLEAR.value
     assert data["loopMeta"]["infoFallbackReason"] == SearchFallbackReason.USER_QUERY_UNCLEAR.value
-    assert data["responseText"] == SearchFallbackReason.USER_QUERY_UNCLEAR.value
+    assert data["responseText"] != SearchFallbackReason.USER_QUERY_UNCLEAR.value
+    assert "USER_QUERY_UNCLEAR" not in data["responseText"]
 
 
 def test_info_request_records_no_relevant_results_when_answerable_false_without_final_reason() -> None:
@@ -863,7 +866,8 @@ def test_info_request_records_no_relevant_results_when_answerable_false_without_
         data["loopMeta"]["infoFallbackReason"]
         == SearchFallbackReason.SEARCH_NO_RELEVANT_RESULTS.value
     )
-    assert data["responseText"] == SearchFallbackReason.SEARCH_NO_RELEVANT_RESULTS.value
+    assert data["responseText"] != SearchFallbackReason.SEARCH_NO_RELEVANT_RESULTS.value
+    assert "SEARCH_NO_RELEVANT_RESULTS" not in data["responseText"]
 
 
 def test_web_search_success_does_not_emit_raw_snippet_as_response() -> None:
@@ -1859,6 +1863,82 @@ def test_broad_issue_summary_query_infers_summary() -> None:
     )
 
     assert state["search_plan"]["expectedAnswerType"] == "summary"
+
+
+def test_summary_info_request_uses_search_evidence_when_validator_marks_irrelevant() -> None:
+    utterance = "오늘 뉴스 요약해줘"
+    reasoning_client = ValidationSequenceReasoningClient(
+        router_response={
+            "problemDefinition": "current news summary request",
+            "taskType": "INFO_REQUEST",
+            "intent": "INFO_REQUEST",
+            "intentConfidence": 0.95,
+            "needsContext": False,
+            "reason": "explicit information request",
+        },
+        info_slots={
+            "query": utterance,
+            "infoKind": "GENERAL",
+            "searchTopic": "news",
+            "expectedAnswerType": "summary",
+            "requiresWebSearch": True,
+            "missingFields": [],
+        },
+        validation_results=[
+            {
+                "isRelevant": False,
+                "isAnswerable": False,
+                "needsClarification": False,
+                "needsContext": False,
+                "shouldRetry": False,
+                "reason": "validator missed broad summary intent",
+            }
+        ],
+    )
+    state = _invoke_state(
+        utterance,
+        reasoning_client=reasoning_client,
+        info_answer_client=FailingTextClient(),
+        web_search_client=StaticSearchClient(
+            {
+                "success": True,
+                "provider": "test",
+                "search_summary": "오늘 주요 뉴스는 경제, 사회, 국제 이슈가 중심입니다.",
+                "directAnswer": "오늘 주요 뉴스는 경제, 사회, 국제 이슈가 중심입니다.",
+                "groundedSummary": "경제 지표, 사회 현안, 국제 정세 관련 보도가 이어지고 있습니다.",
+                "results": [
+                    {
+                        "title": "경제 지표 발표",
+                        "snippet": "오늘 경제 지표 발표와 시장 반응이 주요 뉴스로 다뤄졌습니다.",
+                        "url": "https://news.example.com/economy",
+                        "publishedAt": "2026-05-12",
+                    },
+                    {
+                        "title": "사회 현안 점검",
+                        "snippet": "사회 현안과 정책 대응에 대한 보도가 이어졌습니다.",
+                        "url": "https://news.example.com/society",
+                        "publishedAt": "2026-05-12",
+                    },
+                    {
+                        "title": "국제 정세 업데이트",
+                        "snippet": "국제 정세 변화와 외교 일정이 주요 기사로 보도됐습니다.",
+                        "url": "https://news.example.com/world",
+                        "publishedAt": "2026-05-12",
+                    },
+                ],
+                "error": None,
+            }
+        ),
+    )
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert state["search_validation"]["expected_answer_type"] == "summary"
+    assert data["responseText"] != SearchFallbackReason.SEARCH_NO_RELEVANT_RESULTS.value
+    assert "SEARCH_NO_RELEVANT_RESULTS" not in data["responseText"]
+    assert data["agentState"] in {"SUCCESS", "PARTIAL_SUCCESS"}
+    assert data["actionPlan"] == []
+    assert data["loopMeta"]["targetObjectValidation"] is None
+    assert data["loopMeta"]["policyDecision"] is None
 
 
 class CapturingSequentialSearchClient:

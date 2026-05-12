@@ -163,6 +163,7 @@ def response_from_state(state: dict[str, Any]) -> AgentPlanResponse:
             "message": state.get("error_message") or state["error_code"],
         }
 
+    is_info_request = state.get("intent") == Intent.INFO_REQUEST.value
     data = AgentPlanResponseData.model_validate(
         {
             "request_id": state["request_id"],
@@ -212,8 +213,10 @@ def response_from_state(state: dict[str, Any]) -> AgentPlanResponse:
                     state.get("fallback_to_draft_used", False)
                 ),
                 "detected_intent": state.get("detected_intent"),
-                "target_object_validation": state.get("target_object_validation"),
-                "policy_decision": _policy_decision(state),
+                "target_object_validation": None
+                if is_info_request
+                else state.get("target_object_validation"),
+                "policy_decision": None if is_info_request else _policy_decision(state),
                 "reflections": state.get("reflections", []),
                 "search_plan": state.get("search_plan"),
                 "search_debug": state.get("search_debug", []),
@@ -268,6 +271,8 @@ def _object_policy_result(state: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def _policy_decision(state: dict[str, Any]) -> str | None:
+    if state.get("intent") == Intent.INFO_REQUEST.value:
+        return None
     validation = state.get("target_object_validation")
     object_policy = state.get("object_policy")
     if isinstance(object_policy, dict):
