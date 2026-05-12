@@ -4399,6 +4399,8 @@ class GraphNodes:
             or base_payload.get("domain_category")
         )
         explicit = self._normalize_domain_category(explicit)
+        if explicit == "esports":
+            return explicit
         normalized_text = str(text or "")
         for domain, terms in INFO_DOMAIN_RULES:
             if any(term in normalized_text for term in terms):
@@ -4415,13 +4417,14 @@ class GraphNodes:
         normalized = str(value or "").strip().lower()
         aliases = {
             "korean_baseball": "sports",
-            "korean_esports": "sports",
+            "korean_esports": "esports",
             "general_news": "social_issue",
             "news": "social_issue",
         }
         normalized = aliases.get(normalized, normalized)
         allowed = {
             "sports",
+            "esports",
             "finance",
             "politics",
             "weather",

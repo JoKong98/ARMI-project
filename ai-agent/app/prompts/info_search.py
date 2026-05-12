@@ -65,8 +65,11 @@ Rules:
   `current_status`, `schedule`, `result`, `numeric_value`, `summary`, `reason`,
   `forecast`, `list`, `definition`, or `how_to`.
 - Keep `domainCategory` separate from answer type. Valid broad domains are:
-  `sports`, `finance`, `politics`, `weather`, `datetime`, `social_issue`,
-  `entertainment`, or `general`.
+  `sports`, `esports`, `finance`, `politics`, `weather`, `datetime`,
+  `social_issue`, `entertainment`, or `general`.
+- Use `sports` for ordinary sports such as football, baseball, and basketball.
+- Use `esports` for esports match, team, league, or game questions such as
+  LoL, LCK, T1, DK, Gen.G, or Hanwha Life.
 - If the user asks a schedule/opponent/time/place question, use `schedule` and do
   not validate old scores or results as the answer. If the user asks a result/score
   question, use `result` and do not validate future schedule snippets as the answer.

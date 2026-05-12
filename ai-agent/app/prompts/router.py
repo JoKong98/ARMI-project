@@ -101,7 +101,7 @@ Return only one JSON object:
   "exactTerms": [],
   "aliasTerms": [],
   "searchIntent": "short intent summary",
-  "domainCategory": "sports | finance | politics | weather | datetime | social_issue | entertainment | general | null",
+  "domainCategory": "sports | esports | finance | politics | weather | datetime | social_issue | entertainment | general | null",
   "country": "south korea | null",
   "language": "ko | en | null",
   "expectedAnswerType": "current_status | schedule | result | numeric_value | summary | reason | forecast | list | definition | how_to | null",
@@ -145,6 +145,10 @@ Do not add time words like "today", "currently", or "now" into query
 when they can be represented as searchTopic or searchTimeRange.
 When the question is Korean or contains Korean entities (for example sports teams),
 fill both country and language with non-empty values when possible.
+Use domainCategory="sports" for ordinary sports such as football, baseball,
+and basketball.
+Use domainCategory="esports" for esports match, team, league, or game
+questions such as LoL, LCK, T1, DK, Gen.G, or Hanwha Life.
 Use searchTopic/searchTimeRange for news or recentness constraints instead of
 stuffing every condition into query when possible.
 Return null query only when the retrieval target is not extractable.

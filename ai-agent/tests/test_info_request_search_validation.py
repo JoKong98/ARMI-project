@@ -1625,6 +1625,108 @@ def test_today_seoul_weather_query_infers_weather_current_status() -> None:
     assert state["search_plan"]["expectedAnswerType"] in {"current_status", "forecast"}
 
 
+def test_esports_recent_match_result_uses_esports_domain_and_preserves_query_terms() -> None:
+    utterance = "티원이랑 디케이 가장 최근 경기 결과 알려줘"
+    search_client = CapturingSearchClient(
+        {
+            "success": True,
+            "provider": "test",
+            "answer": "T1과 DK의 최근 경기 결과 요약",
+            "results": [
+                {
+                    "title": "T1 DK match result",
+                    "snippet": "T1 and DK recent match result",
+                }
+            ],
+            "error": None,
+        }
+    )
+    state = _invoke_state(
+        utterance,
+        reasoning_client=ValidationSequenceReasoningClient(
+            router_response=INFO_REQUEST_ROUTER_RESPONSE,
+            info_slots={
+                "query": utterance,
+                "infoKind": "GENERAL",
+                "searchTopic": "general",
+                "searchTimeRange": "day",
+                "backupQueries": ["T1 DK latest match result"],
+                "exactTerms": ["티원", "디케이"],
+                "aliasTerms": ["T1", "DK"],
+                "country": "south korea",
+                "language": "ko",
+                "domainCategory": "esports",
+                "expectedAnswerType": "result",
+                "requiresWebSearch": True,
+                "missingFields": [],
+            },
+            validation_results=[
+                {
+                    "isRelevant": True,
+                    "isAnswerable": True,
+                    "needsClarification": False,
+                    "needsContext": False,
+                    "shouldRetry": False,
+                    "expectedAnswerType": "result",
+                    "reason": "esports match result is supported",
+                }
+            ],
+        ),
+        web_search_client=search_client,
+    )
+
+    assert state["search_plan"]["domainCategory"] == "esports"
+    assert state["search_plan"]["exactTerms"] == ["티원", "디케이"]
+    assert state["search_plan"]["aliasTerms"] == ["T1", "DK"]
+    assert "티원" in state["search_plan"]["primaryQuery"]
+    assert "디케이" in state["search_plan"]["primaryQuery"]
+    assert search_client.payloads[0]["domainCategory"] == "esports"
+    assert search_client.payloads[0]["query"] == state["search_plan"]["primaryQuery"]
+    assert state["search_debug"][0]["internalMetadata"]["domainCategory"] == "esports"
+
+
+def test_general_sports_query_keeps_sports_domain_category() -> None:
+    utterance = "오늘 야구 경기 결과 알려줘"
+    state = _invoke_state(
+        utterance,
+        reasoning_client=ValidationSequenceReasoningClient(
+            router_response=INFO_REQUEST_ROUTER_RESPONSE,
+            info_slots={
+                "query": utterance,
+                "infoKind": "GENERAL",
+                "searchTopic": "general",
+                "searchTimeRange": "day",
+                "domainCategory": "sports",
+                "expectedAnswerType": "result",
+                "requiresWebSearch": True,
+                "missingFields": [],
+            },
+            validation_results=[
+                {
+                    "isRelevant": True,
+                    "isAnswerable": True,
+                    "needsClarification": False,
+                    "needsContext": False,
+                    "shouldRetry": False,
+                    "expectedAnswerType": "result",
+                    "reason": "sports match result is supported",
+                }
+            ],
+        ),
+        web_search_client=StaticSearchClient(
+            {
+                "success": True,
+                "provider": "test",
+                "answer": "오늘 야구 경기 결과 요약",
+                "results": [{"title": "야구 경기 결과", "snippet": "오늘 야구 경기 결과"}],
+                "error": None,
+            }
+        ),
+    )
+
+    assert state["search_plan"]["domainCategory"] == "sports"
+
+
 def test_broad_issue_summary_query_infers_summary() -> None:
     query = "요즘 이슈 요약해줘"
     state = _invoke_state(

@@ -80,6 +80,17 @@ def test_search_plan_schema_backward_compatible_with_old_output() -> None:
     assert plan.preferred_domains == []
 
 
+def test_search_plan_schema_accepts_esports_domain_category() -> None:
+    plan = SearchPlan.model_validate(
+        {
+            "primaryQuery": "T1 DK latest match result",
+            "domainCategory": "esports",
+        }
+    )
+
+    assert plan.domain_category == "esports"
+
+
 def test_search_validation_schema_parses_existing_output() -> None:
     raw = {
         "isRelevant": True,
