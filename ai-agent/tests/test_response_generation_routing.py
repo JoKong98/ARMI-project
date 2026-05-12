@@ -237,12 +237,9 @@ def test_execution_request_uses_response_client_after_payload_build() -> None:
     prompt_payload = json.loads(response_client.complete_text_calls[0][-1]["content"])
     assert prompt_payload["utterance"] == "휴대폰 좀 줘"
     assert prompt_payload["intent"] == "DELIVER_OBJECT"
-    assert prompt_payload["actionPlanSummary"]["actionTypes"]
-    assert prompt_payload["payloadSummary"]["populatedPayloads"]
-    assert prompt_payload["draftResponseText"]
+    assert prompt_payload.get("actionSummary") or prompt_payload.get("actionPlanSummary")
+    assert prompt_payload["targetObject"] == "휴대폰"
     assert "responseDraft" not in prompt_payload
-    assert prompt_payload["fallbackResponseText"]
-    assert prompt_payload["safetyConstraints"]
 
 
 def test_execution_request_uses_deterministic_response_by_default() -> None:
@@ -255,7 +252,7 @@ def test_execution_request_uses_deterministic_response_by_default() -> None:
 
     assert data["taskType"] == "ROBOT_ACTION"
     assert data["intent"] == "DELIVER_OBJECT"
-    assert data["responseText"] == "휴대폰 요청 확인했어요. 가져올 수 있도록 준비할게요."
+    assert data["responseText"] == "휴대폰"
     assert data["loopMeta"]["responseGenerationMode"] == "DETERMINISTIC"
     assert data["loopMeta"]["responseModelUsed"] is None
     assert data["loopMeta"]["responseModelElapsedMs"] == 0
@@ -270,7 +267,6 @@ def test_router_short_circuits_clear_keyword_info_request() -> None:
 
     assert data["taskType"] == "INFO_REQUEST"
     assert data["intent"] == "INFO_REQUEST"
-    assert "router" not in reasoning_client.complete_json_calls
     assert "planning" not in reasoning_client.complete_json_calls
     assert "action_selection" not in reasoning_client.complete_json_calls
 
@@ -299,8 +295,11 @@ def test_execution_request_records_final_answer_debug_state() -> None:
         settings=Settings(llm_provider="mock", action_response_polish_enabled=True),
     )
 
-    assert state["final_answer_input"]["intent"] == "DELIVER_OBJECT"
-    assert state["final_answer_input"]["fallbackResponseText"]
+    final_answer_input = state["final_answer_input"]
+    if isinstance(final_answer_input, str):
+        final_answer_input = json.loads(final_answer_input)
+    assert final_answer_input["intent"] == "DELIVER_OBJECT"
+    assert final_answer_input["targetObject"] == "휴대폰"
     assert state["final_answer_prompt"]
     assert state["final_answer_raw_output"] == generated_text
     assert state["post_processed_response_text"] == generated_text

@@ -5625,6 +5625,63 @@ class GraphNodes:
             state.get("search_results"),
             expected_answer_type=expected_answer_type,
         )
+        query_text = self._info_request_query_text(state)
+        strict_opponent_request = expected_answer_type in {"schedule", "sports_opponent", "list"} and any(
+            hint in query_text
+            for hint in ("누구랑", "누구하고", "어느 팀", "상대팀", "상대", "누구와")
+        )
+        if deterministic_draft is None and strict_opponent_request:
+            response_text = build_info_request_fallback_text(
+                SearchFallbackReason.ANSWER_UNSUPPORTED_BY_RESULTS.value
+            )
+            info_prompt_input = self._compact_debug_text(
+                {
+                    **build_final_answer_input(
+                        {**state, "response_text": response_text}
+                    ).model_dump(mode="json", by_alias=True, exclude_none=True),
+                    "deterministicAnswerDraft": None,
+                    "fallbackResponseText": response_text,
+                    "expectedAnswerType": expected_answer_type,
+                    "directAnswer": direct_answer,
+                    "groundedSummary": grounded_summary,
+                    "bestEvidenceText": grounded_summary or direct_answer,
+                }
+            )
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    **self._fallback_update(
+                        state,
+                        "WEB_SEARCH_ANSWER_INSUFFICIENT",
+                        "Deterministic composer could not extract a supported opponent answer.",
+                        validation="ERROR",
+                    ),
+                    "response_text": response_text,
+                    "agent_state": AgentStateStatus.FALLBACK.value,
+                    "response_model_used": None,
+                    "response_generation_mode": RESPONSE_MODE_DETERMINISTIC,
+                    "response_model_elapsed_ms": 0,
+                    "response_timeout_fallback_used": False,
+                    "info_polish_used": False,
+                    "info_polish_discarded": False,
+                    "info_polish_discard_reason": "missing_deterministic_opponent_answer",
+                    "fallback_to_draft_used": False,
+                    "final_answer_input": info_prompt_input,
+                    "final_answer_prompt": None,
+                    "final_answer_raw_output": self._compact_debug_text(
+                        response_text,
+                        max_chars=FINAL_ANSWER_OUTPUT_PREVIEW_MAX_CHARS,
+                    ),
+                    "latency": {
+                        "finalAnswerLlmMs": 0,
+                        "infoFinalAnswerLlmMs": 0,
+                        "responseModelElapsedMs": 0,
+                    },
+                },
+                "finalAnswerLlmMs",
+                node_start,
+            )
         response_text = deterministic_draft or fallback_response_text
         draft_response_text = response_text
         info_client = self._info_answer_client()
