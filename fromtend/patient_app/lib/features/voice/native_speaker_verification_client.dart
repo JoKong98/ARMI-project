@@ -32,6 +32,42 @@ class NativeVerificationResultDto {
       'threshold=$threshold, reason=$reason)';
 }
 
+/// 오디오 캡처 결과 메타데이터 DTO (samples는 Native 내부용 — Flutter로 전달 안 됨).
+class NativeAudioCaptureResultDto {
+  final bool success;
+  final int sampleRate;
+  final int durationMs;
+  final int sampleCount;
+  final double rms;
+  final String? error;
+
+  const NativeAudioCaptureResultDto({
+    required this.success,
+    required this.sampleRate,
+    required this.durationMs,
+    required this.sampleCount,
+    required this.rms,
+    this.error,
+  });
+
+  factory NativeAudioCaptureResultDto.fromMap(Map<Object?, Object?> map) {
+    return NativeAudioCaptureResultDto(
+      success: map['success'] as bool? ?? false,
+      sampleRate: (map['sampleRate'] as num?)?.toInt() ?? 0,
+      durationMs: (map['durationMs'] as num?)?.toInt() ?? 0,
+      sampleCount: (map['sampleCount'] as num?)?.toInt() ?? 0,
+      rms: (map['rms'] as num?)?.toDouble() ?? 0.0,
+      error: map['error'] as String?,
+    );
+  }
+
+  @override
+  String toString() =>
+      'NativeAudioCaptureResultDto(success=$success, sampleRate=$sampleRate, '
+      'durationMs=${durationMs}ms, sampleCount=$sampleCount, '
+      'rms=${rms.toStringAsFixed(4)}, error=$error)';
+}
+
 /// Android 네이티브 발화자 검증 MethodChannel 클라이언트.
 ///
 /// Channel: armi/native_speaker_verification
@@ -119,5 +155,47 @@ class NativeSpeakerVerificationClient {
       {'patientId': patientId},
     );
     return NativeVerificationResultDto.fromMap(raw ?? {});
+  }
+
+  /// 오디오 캡처를 시작한다.
+  /// @return true: 시작 성공 / false: 권한 없음 또는 초기화 실패
+  Future<bool> startNativeAudioCapture() async {
+    if (!Platform.isAndroid) {
+      debugPrint('[NativeSpeakerVerClient] non-Android: startNativeAudioCapture skipped');
+      return false;
+    }
+    final result = await _channel.invokeMethod<bool>('startNativeAudioCapture');
+    debugPrint('[NativeSpeakerVerClient] startNativeAudioCapture result=$result');
+    return result ?? false;
+  }
+
+  /// 오디오 캡처를 중지하고 메타데이터를 반환한다.
+  /// Native에서 join(2000) 대기 포함 — 백그라운드 처리 후 반환된다.
+  Future<NativeAudioCaptureResultDto> stopNativeAudioCapture() async {
+    if (!Platform.isAndroid) {
+      return const NativeAudioCaptureResultDto(
+        success: false,
+        sampleRate: 0,
+        durationMs: 0,
+        sampleCount: 0,
+        rms: 0.0,
+        error: 'non_android',
+      );
+    }
+    final raw = await _channel.invokeMethod<Map<Object?, Object?>>(
+      'stopNativeAudioCapture',
+    );
+    final dto = NativeAudioCaptureResultDto.fromMap(raw ?? {});
+    debugPrint('[NativeSpeakerVerClient] stopNativeAudioCapture $dto');
+    return dto;
+  }
+
+  /// 현재 오디오 캡처 상태를 조회한다.
+  Future<Map<Object?, Object?>> getNativeAudioCaptureStatus() async {
+    if (!Platform.isAndroid) return {};
+    final raw = await _channel.invokeMethod<Map<Object?, Object?>>(
+      'getNativeAudioCaptureStatus',
+    );
+    return raw ?? {};
   }
 }

@@ -281,6 +281,26 @@ class _ArmiSpeakerEnrollmentScreenState
       final hasAfterClear = await _nativeSpeakerVerClient.hasVoiceProfile(patientId);
       debugPrint('$tag hasProfile afterClear=$hasAfterClear');
 
+      // 9~11. 오디오 캡처 테스트 (runNativeAudioCaptureDebugTest 플래그 활성 시)
+      if (VoiceFeatureFlags.runNativeAudioCaptureDebugTest) {
+        // 9. startNativeAudioCapture
+        final captureStarted = await _nativeSpeakerVerClient.startNativeAudioCapture();
+        debugPrint('$tag startAudioCapture=$captureStarted');
+
+        if (captureStarted) {
+          // 10. 2초 녹음 대기
+          await Future<void>.delayed(const Duration(seconds: 2));
+
+          // 11. stopNativeAudioCapture
+          final captureResult = await _nativeSpeakerVerClient.stopNativeAudioCapture();
+          debugPrint('$tag stopAudioCapture $captureResult');
+
+          // 캡처 상태 확인
+          final captureStatus = await _nativeSpeakerVerClient.getNativeAudioCaptureStatus();
+          debugPrint('$tag audioCaptureStatus=$captureStatus');
+        }
+      }
+
       debugPrint('$tag ──── bridge test complete ────');
     } catch (e) {
       debugPrint('$tag ERROR: $e');

@@ -1,6 +1,8 @@
 package com.example.armi_tablet_ui.voice.speaker
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
@@ -17,6 +19,9 @@ import io.flutter.plugin.common.MethodChannel
  *   - clearVoiceProfile(patientId: String)
  *   - enrollVoiceProfileStub(patientId: String) → Map
  *   - verifyVoiceProfileStub(patientId: String) → Map
+ *   - startNativeAudioCapture() → Boolean
+ *   - stopNativeAudioCapture() → Map (메타데이터; samples 제외)
+ *   - getNativeAudioCaptureStatus() → Map
  */
 class NativeSpeakerVerificationBridge(
     private val context: Context,
@@ -28,6 +33,8 @@ class NativeSpeakerVerificationBridge(
     }
 
     private val service = NativeSpeakerVerificationService(context)
+    private val audioCapture = NativeAudioCaptureService(context)
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     fun register() {
         MethodChannel(binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
@@ -69,6 +76,40 @@ class NativeSpeakerVerificationBridge(
                         service.initialize(patientId)
                         val r = service.verifyStub()
                         result.success(r.toMap())
+                    }
+
+                    "startNativeAudioCapture" -> {
+                        val started = audioCapture.startCapture()
+                        if (started) {
+                            result.success(true)
+                        } else {
+                            // 권한 없음과 초기화 실패를 구분하기 위해 isCapturing 상태로 판별
+                            val code = if (audioCapture.isCapturing()) {
+                                "AUDIO_CAPTURE_START_FAILED"
+                            } else {
+                                "AUDIO_PERMISSION_DENIED"
+                            }
+                            result.error(code, "startCapture returned false", null)
+                        }
+                    }
+
+                    "stopNativeAudioCapture" -> {
+                        // stopCapture()는 join(2000) 포함 → 백그라운드 스레드에서 실행 후 메인 스레드로 복귀
+                        Thread(Thread.currentThread().threadGroup, {
+                            try {
+                                val captureResult = audioCapture.stopCapture()
+                                mainHandler.post { result.success(captureResult.toMetadataMap()) }
+                            } catch (e: Exception) {
+                                Log.e(TAG, "stopNativeAudioCapture error: $e")
+                                mainHandler.post {
+                                    result.error("AUDIO_CAPTURE_STOP_FAILED", e.message, null)
+                                }
+                            }
+                        }, "armi-audio-stop").apply { isDaemon = true }.start()
+                    }
+
+                    "getNativeAudioCaptureStatus" -> {
+                        result.success(audioCapture.getStatus())
                     }
 
                     else -> result.notImplemented()
