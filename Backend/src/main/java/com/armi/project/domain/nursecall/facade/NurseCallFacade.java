@@ -20,6 +20,7 @@ import com.armi.project.domain.chatmessage.service.ChatMessageService;
 import com.armi.project.domain.mission.entity.InputType;
 import com.armi.project.domain.mission.entity.Intent;
 import com.armi.project.domain.mission.entity.Mission;
+import com.armi.project.domain.mission.entity.MissionStatus;
 import com.armi.project.domain.mission.entity.TaskType;
 import com.armi.project.domain.mission.service.MissionService;
 import com.armi.project.domain.nursecall.converter.NurseCallConverter;
@@ -31,6 +32,7 @@ import com.armi.project.domain.nursecall.exception.NurseCallErrorCode;
 import com.armi.project.domain.nursecall.service.NurseCallService;
 import com.armi.project.domain.patient.service.PatientService;
 import com.armi.project.domain.request.entity.Request;
+import com.armi.project.domain.request.entity.RequestStatus;
 import com.armi.project.domain.request.service.RequestService;
 import com.armi.project.domain.session.entity.Session;
 import com.armi.project.domain.session.service.SessionService;
@@ -75,10 +77,11 @@ public class NurseCallFacade {
 		Session session = sessionService.findActiveSession(tabletId)
 			.orElseThrow(() -> new BusinessException(NurseCallErrorCode.SESSION_NOT_FOUND));
 
-		if (nurseCallService.hasActiveEmergencyNurseCall(context.patientId())) {
+		if (priority == NurseCallPriority.EMERGENCY && nurseCallService.hasActiveEmergencyNurseCall(context.patientId())) {
 			throw new BusinessException(NurseCallErrorCode.ACTIVE_EMERGENCY_NURSE_CALL_CONFLICT);
 		}
 
+		boolean isDirectCall = (request.missionId() == null);
 		Mission mission = prepareMission(request, session, context.patientId());
 		createUserMessageIfNeeded(request, mission, session, context.patientId());
 		NurseCall nurseCall = nurseCallService.createNurseCall(
@@ -86,8 +89,14 @@ public class NurseCallFacade {
 			context.patientId(),
 			priority
 		);
+		if (isDirectCall) {
+			Request newRequest = requestService.getRequest(mission.getRequestId());
+			requestService.changeStatus(newRequest, RequestStatus.COMPLETED);
+			missionService.changeStatus(mission, MissionStatus.COMPLETED);
+		}
+
 		updateNurseCallRuntimeState(nurseCall, context.bedStationId());
-		updateTabletRuntimeState(tabletId, session, mission, nurseCall);
+		updateTabletRuntimeState(tabletId, session, mission, nurseCall, isDirectCall);
 		eventPublisher.publishEvent(new NurseCallCreatedSpringEvent(new NurseCallEvent(
 			WebSocketEventType.NURSE_CALL_CREATED.name(),
 			tabletId,
@@ -187,7 +196,9 @@ public class NurseCallFacade {
 		)));
 	}
 
-	private void updateTabletRuntimeState(String tabletId, Session session, Mission mission, NurseCall nurseCall) {
+	private void updateTabletRuntimeState(
+		String tabletId, Session session, Mission mission, NurseCall nurseCall, boolean isDirectCall
+	) {
 		TabletRuntimeStateStore store = tabletRuntimeStateStoreProvider.getIfAvailable();
 		if (store == null) {
 			return;
@@ -198,10 +209,10 @@ public class NurseCallFacade {
 			session.getBedStationId(),
 			null,
 			session.getSessionId(),
-			mission.getMissionId(),
+			isDirectCall ? null : mission.getMissionId(),
 			nurseCall.getNurseCallId(),
 			true,
-			true,
+			!isDirectCall,
 			true,
 			OffsetDateTime.now()
 		)));

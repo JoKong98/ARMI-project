@@ -132,4 +132,12 @@ public interface MissionService {
 	 * @return 가장 최근 갱신된 미션
 	 */
 	Optional<Mission> findLatestByRequestId(Long requestId);
+
+	/**
+	 * 세션 ID 기준으로 가장 최근 활성 미션을 조회합니다.
+	 *
+	 * @param sessionId 조회할 세션 ID
+	 * @return 활성 상태(RECEIVED, AI_PROCESSING, READY, IN_PROGRESS) 미션 조회 결과
+	 */
+	Optional<Mission> findLatestActiveMission(Long sessionId);
 }

@@ -42,7 +42,10 @@ import com.armi.project.domain.bedstation.dto.response.BedStationHomeContext;
 import com.armi.project.domain.bedstation.service.BedStationService;
 import com.armi.project.domain.mission.entity.InputType;
 import com.armi.project.domain.mission.entity.Intent;
+import com.armi.project.domain.mission.entity.Mission;
+import com.armi.project.domain.mission.entity.MissionStatus;
 import com.armi.project.domain.mission.entity.TaskType;
+import com.armi.project.domain.mission.service.MissionService;
 import com.armi.project.domain.nursecall.entity.NurseCall;
 import com.armi.project.domain.nursecall.entity.NurseCallPriority;
 import com.armi.project.domain.nursecall.service.NurseCallService;
@@ -62,12 +65,14 @@ class AgentPlanActionLinkedExecutorTest {
 	@SuppressWarnings("unchecked")
 	void router_routesLinkedActionExecutors() {
 		NurseCallService nurseCallService = mock(NurseCallService.class);
+		MissionService missionService = mock(MissionService.class);
 		PatientInquiryService patientInquiryService = mock(PatientInquiryService.class);
 		SessionService sessionService = mock(SessionService.class);
 		RealtimePublisher realtimePublisher = mock(RealtimePublisher.class);
 		RobotControlDispatchService robotControlDispatchService = createFailingRobotControlDispatchService();
 		ObjectProvider<NurseCallRuntimeStateStore> nurseCallRuntimeStateStoreProvider = mock(ObjectProvider.class);
 
+		Mission mission = createMission(5008L);
 		when(nurseCallService.hasActiveEmergencyNurseCall(101L)).thenReturn(false);
 		when(nurseCallService.createNurseCall(5008L, 101L, NurseCallPriority.NORMAL))
 			.thenReturn(createNurseCall());
@@ -79,14 +84,16 @@ class AgentPlanActionLinkedExecutorTest {
 			InquiryCategory.PATIENT_QUESTION
 		)).thenReturn(createPatientInquiry());
 		when(sessionService.getSession(3001L)).thenReturn(createSession());
+		lenient().when(missionService.getMission(5008L)).thenReturn(mission);
+		lenient().when(missionService.changeStatus(mission, MissionStatus.COMPLETED)).thenReturn(mission);
 
 		BedStationService bedStationService = mock(BedStationService.class);
 		when(bedStationService.getHomeContextByTabletId("TAB-05")).thenReturn(new BedStationHomeContext(10L, "R101", "1", 101L, "ROBOT-01"));
 
 		AgentPlanActionRouter router = new AgentPlanActionRouter(List.of(
 			new RobotControlActionExecutor(robotControlDispatchService),
-			new StaffMessageActionExecutor(patientInquiryService, sessionService, bedStationService, realtimePublisher),
-			new NurseCallActionExecutor(nurseCallService, sessionService, bedStationService, realtimePublisher, nurseCallRuntimeStateStoreProvider)
+			new StaffMessageActionExecutor(patientInquiryService, missionService, sessionService, bedStationService, realtimePublisher),
+			new NurseCallActionExecutor(nurseCallService, missionService, sessionService, bedStationService, realtimePublisher, nurseCallRuntimeStateStoreProvider)
 		));
 
 		assertThat(router.route(
@@ -399,5 +406,11 @@ class AgentPlanActionLinkedExecutorTest {
 		Session session = Session.create(101L, "TAB-05", 12L);
 		setField(session, "sessionId", 3001L);
 		return session;
+	}
+
+	private Mission createMission(Long missionId) {
+		Mission mission = Mission.create(7001L, 3001L, TaskType.NURSE_CALL, Intent.CALL_NURSE, InputType.VOICE);
+		setField(mission, "missionId", missionId);
+		return mission;
 	}
 }

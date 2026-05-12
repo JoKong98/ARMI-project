@@ -1,6 +1,7 @@
 package com.armi.project.domain.nursecall.service;
 
 import java.util.List;
+import java.util.Optional;
 
 import com.armi.project.domain.nursecall.dto.response.NurseCallListItemContext;
 import com.armi.project.domain.nursecall.entity.NurseCall;
@@ -70,4 +71,12 @@ public interface NurseCallService {
 
 	@Deprecated
 	boolean hasActiveNurseCall(Long patientId);
+
+	/**
+	 * 환자 ID 기준으로 가장 최근 활성 간호사 호출을 조회합니다.
+	 *
+	 * @param patientId 조회할 환자 ID
+	 * @return 활성 상태(PENDING, IN_PROGRESS) 간호사 호출 조회 결과
+	 */
+	Optional<NurseCall> findLatestActiveNurseCall(Long patientId);
 }

@@ -18,6 +18,9 @@ import com.armi.project.common.runtime.store.NurseCallRuntimeStateStore;
 import com.armi.project.common.websocket.enums.WebSocketEventType;
 import com.armi.project.domain.bedstation.dto.response.BedStationHomeContext;
 import com.armi.project.domain.bedstation.service.BedStationService;
+import com.armi.project.domain.mission.entity.Mission;
+import com.armi.project.domain.mission.entity.MissionStatus;
+import com.armi.project.domain.mission.service.MissionService;
 import com.armi.project.domain.nursecall.entity.NurseCall;
 import com.armi.project.domain.nursecall.entity.NurseCallPriority;
 import com.armi.project.domain.nursecall.service.NurseCallService;
@@ -35,6 +38,7 @@ import lombok.extern.slf4j.Slf4j;
 public class NurseCallActionExecutor implements AgentPlanActionExecutor {
 
 	private final NurseCallService nurseCallService;
+	private final MissionService missionService;
 	private final SessionService sessionService;
 	private final BedStationService bedStationService;
 	private final RealtimePublisher realtimePublisher;
@@ -96,6 +100,9 @@ public class NurseCallActionExecutor implements AgentPlanActionExecutor {
 			nurseCall.isCancelable(),
 			"간호사 호출이 생성되었습니다."
 		));
+
+		Mission mission = missionService.getMission(missionId);
+		missionService.changeStatus(mission, MissionStatus.COMPLETED);
 
 		return AgentPlanActionExecutionResult.success(
 			action.actionId(),

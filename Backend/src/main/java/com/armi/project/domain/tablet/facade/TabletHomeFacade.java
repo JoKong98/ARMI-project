@@ -2,9 +2,12 @@ package com.armi.project.domain.tablet.facade;
 
 import java.util.Optional;
 
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
 import com.armi.project.common.exception.BusinessException;
+import com.armi.project.common.runtime.model.TabletRuntimeState;
+import com.armi.project.common.runtime.store.TabletRuntimeStateStore;
 import com.armi.project.common.security.jwt.JwtAuthenticationPrincipal;
 import com.armi.project.domain.bedstation.dto.response.BedStationHomeContext;
 import com.armi.project.domain.bedstation.service.BedStationService;
@@ -36,6 +39,7 @@ public class TabletHomeFacade {
 	private final MissionService missionService;
 	private final NurseCallService nurseCallService;
 	private final TabletHomeConverter tabletHomeConverter;
+	private final ObjectProvider<TabletRuntimeStateStore> tabletRuntimeStateStoreProvider;
 
 	public TabletHomeResponse getHomeSnapshot(String tabletId, JwtAuthenticationPrincipal principal) {
 		validateTabletAccess(tabletId, principal);
@@ -48,10 +52,20 @@ public class TabletHomeFacade {
 
 		Optional<Session> activeSession = sessionService.findActiveSession(tabletId);
 		boolean hasActiveSession = activeSession.isPresent();
-		boolean hasActiveMission = activeSession
-			.map(session -> missionService.hasActiveMission(session.getSessionId()))
-			.orElse(false);
-		boolean hasActiveNurseCall = nurseCallService.hasActiveNurseCall(context.patientId());
+
+		TabletRuntimeStateStore runtimeStore = tabletRuntimeStateStoreProvider.getIfAvailable();
+		boolean hasActiveMission;
+		boolean hasActiveNurseCall;
+		if (runtimeStore != null) {
+			Optional<TabletRuntimeState> runtimeState = runtimeStore.findByTabletId(tabletId);
+			hasActiveMission = runtimeState.map(TabletRuntimeState::hasActiveMission).orElse(false);
+			hasActiveNurseCall = runtimeState.map(TabletRuntimeState::hasActiveNurseCall).orElse(false);
+		} else {
+			hasActiveMission = activeSession
+				.map(session -> missionService.hasActiveMission(session.getSessionId()))
+				.orElse(false);
+			hasActiveNurseCall = nurseCallService.hasActiveNurseCall(context.patientId());
+		}
 
 		return tabletHomeConverter.toResponse(
 			context.patientId(),
