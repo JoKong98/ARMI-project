@@ -29,11 +29,37 @@ internal class NativeSpeakerVerificationService(private val context: Context) {
 
         // ── 임베딩 검증 임계값 ────────────────────────────────────────
         private const val THRESHOLD = 0.60
+
+        /**
+         * 사용 가능한 extractor를 선택하여 반환한다.
+         *
+         * 현재: [SherpaOnnxSpeakerEmbeddingExtractor] 는 구현 불가 상태이므로
+         * [StubSpeakerEmbeddingExtractor] 를 반환한다.
+         *
+         * 실제 extractor 사용 조건:
+         *   - sherpa-onnx Android AAR, ai.onnxruntime:onnxruntime-android,
+         *     또는 커스텀 JNI 브리지 중 하나가 build.gradle.kts 에 추가된 경우
+         *     [SherpaOnnxSpeakerEmbeddingExtractor] 로 교체한다.
+         */
+        private fun createExtractor(): NativeSpeakerEmbeddingExtractor {
+            // TODO: 실제 의존성 추가 후 SherpaOnnxSpeakerEmbeddingExtractor() 로 교체.
+            return StubSpeakerEmbeddingExtractor()
+        }
     }
 
     private val store = VoiceProfileStore(context)
     private val modelManager = NativeModelAssetManager(context)
-    private val extractor: NativeSpeakerEmbeddingExtractor = StubSpeakerEmbeddingExtractor()
+    private val extractor: NativeSpeakerEmbeddingExtractor = createExtractor()
+
+    /**
+     * extractor 종류를 Flutter status Map 에 노출하기 위한 모드 문자열.
+     * createExtractor() 결과에 따라 자동으로 결정된다.
+     */
+    private val extractorMode: String = when (extractor) {
+        is StubSpeakerEmbeddingExtractor -> "stub"
+        is SherpaOnnxSpeakerEmbeddingExtractor -> "real_sherpa"
+        else -> "unknown"
+    }
 
     private var initialized = false
     private var currentPatientId: String? = null
@@ -86,6 +112,11 @@ internal class NativeSpeakerVerificationService(private val context: Context) {
         } else {
             "native_stub"
         }
+        val embeddingDim: Int = when (extractor) {
+            is StubSpeakerEmbeddingExtractor -> StubSpeakerEmbeddingExtractor.EMBEDDING_DIM
+            is SherpaOnnxSpeakerEmbeddingExtractor -> SherpaOnnxSpeakerEmbeddingExtractor.EMBEDDING_DIM
+            else -> -1
+        }
         val base: Map<String, Any?> = mapOf(
             "initialized" to initialized,
             "patientId" to currentPatientId,
@@ -94,6 +125,12 @@ internal class NativeSpeakerVerificationService(private val context: Context) {
             "threshold" to 0.60,
             "modelCopyState" to modelCopyState.name.lowercase(),
             "modelCopyError" to modelCopyError,
+            // ── extractor 메타데이터 ─────────────────────────────────
+            "extractorMode" to extractorMode,
+            "extractorInitialized" to extractor.isInitialized(),
+            "embeddingDim" to embeddingDim,
+            "realExtractorAvailable" to false,
+            "realExtractorUnavailableReason" to "sherpa_onnx_dart_ffi_only",
         )
         return base + modelManager.getModelStatus()
     }

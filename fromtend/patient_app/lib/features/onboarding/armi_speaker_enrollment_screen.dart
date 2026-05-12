@@ -256,6 +256,7 @@ class _ArmiSpeakerEnrollmentScreenState
       // 2. getStatus
       final status = await _nativeSpeakerVerClient.getStatus();
       debugPrint('$tag status=$status');
+      debugPrint('$tag status extractorMode=${status['extractorMode']} realExtractorAvailable=${status['realExtractorAvailable']}');
 
       // 3. hasVoiceProfile (before enroll)
       final hasBefore = await _nativeSpeakerVerClient.hasVoiceProfile(patientId);
