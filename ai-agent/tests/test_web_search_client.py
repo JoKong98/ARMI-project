@@ -534,6 +534,53 @@ def test_build_tavily_request_maps_domestic_news_to_general_and_finance_without_
     assert "country" not in finance_body
 
 
+def test_build_tavily_request_routes_finance_numeric_values_to_general_with_country() -> None:
+    body, debug = build_tavily_request(
+        {
+            "query": "엔비디아 주가 알려줘",
+            "topic": "finance",
+            "domainCategory": "finance",
+            "expectedAnswerType": "numeric_value",
+        }
+    )
+
+    assert debug["searchPlanDomainCategory"] == "finance"
+    assert debug["providerTopic"] == "general"
+    assert body["topic"] == "general"
+    assert body["country"] == "south korea"
+
+
+def test_build_tavily_request_keeps_finance_topic_for_market_news() -> None:
+    body, debug = build_tavily_request(
+        {
+            "query": "오늘 주요 경제 뉴스 알려줘",
+            "topic": "finance",
+            "domainCategory": "finance",
+            "expectedAnswerType": "summary",
+            "searchIntent": "경제 뉴스",
+            "country": "KR",
+        }
+    )
+
+    assert debug["providerTopic"] == "finance"
+    assert body["topic"] == "finance"
+    assert "country" not in body
+
+
+def test_build_tavily_request_routes_kospi_numeric_value_to_general_with_country() -> None:
+    body, debug = build_tavily_request(
+        {
+            "query": "코스피 지수 알려줘",
+            "domainCategory": "finance",
+            "expectedAnswerType": "numeric_value",
+        }
+    )
+
+    assert debug["providerTopic"] == "general"
+    assert body["topic"] == "general"
+    assert body["country"] == "south korea"
+
+
 def test_build_tavily_request_maps_global_news_to_news_without_country() -> None:
     body, debug = build_tavily_request(
         {

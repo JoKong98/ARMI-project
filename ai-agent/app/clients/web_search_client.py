@@ -417,10 +417,18 @@ def build_tavily_request(search_plan: dict[str, Any]) -> tuple[dict[str, Any], d
     domain_category = _clean_text(
         search_plan.get("domainCategory") or search_plan.get("domain_category")
     ).lower()
+    expected_answer_type = _clean_text(
+        search_plan.get("expectedAnswerType") or search_plan.get("expected_answer_type")
+    ).lower()
+    search_intent = _clean_text(
+        search_plan.get("searchIntent") or search_plan.get("search_intent")
+    ).lower()
     provider_topic, topic_override_reason = _normalize_tavily_topic(
         query,
         search_plan_topic,
         domain_category,
+        expected_answer_type,
+        search_intent,
     )
     raw_time_range = _clean_text(search_plan.get("timeRange") or search_plan.get("time_range"))
     time_range = _normalize_tavily_time_range(raw_time_range)
@@ -498,11 +506,16 @@ def _normalize_tavily_topic(
     query: str,
     topic: str,
     domain_category: str,
+    expected_answer_type: str = "",
+    search_intent: str = "",
 ) -> tuple[str, str | None]:
-    if _looks_like_finance_request(query, topic, domain_category):
-        return "finance", None if topic == "finance" else "finance query mapped to Tavily topic"
     if _looks_like_global_news_request(query):
         return "news", None if topic == "news" else "global news query mapped to Tavily topic"
+    if _is_numeric_finance_request(query, domain_category, expected_answer_type):
+        reason = None if topic == "general" else "numeric finance value mapped to Tavily general topic"
+        return "general", reason
+    if _looks_like_finance_news_request(query, topic, domain_category, search_intent):
+        return "finance", None if topic == "finance" else "finance news/analysis mapped to Tavily topic"
     if domain_category in TAVILY_DOMAIN_TOPIC_MAP:
         provider_topic = TAVILY_DOMAIN_TOPIC_MAP[domain_category]
         reason = None if provider_topic == topic else "domainCategory mapped to Tavily topic"
@@ -521,6 +534,62 @@ def _looks_like_finance_request(query: str, topic: str, domain_category: str) ->
         return True
     lowered = query.lower()
     return any(hint in lowered for hint in TAVILY_FINANCE_HINTS)
+
+
+def _is_numeric_finance_request(
+    query: str,
+    domain_category: str,
+    expected_answer_type: str,
+) -> bool:
+    if expected_answer_type != "numeric_value":
+        return False
+    if domain_category == "finance":
+        return True
+    lowered = query.lower()
+    numeric_hints = {
+        "stock price",
+        "share price",
+        "quote",
+        "current price",
+        "exchange rate",
+        "kospi",
+        "kosdaq",
+        "주가",
+        "현재가",
+        "시세",
+        "코스피",
+        "코스닥",
+        "환율",
+        "지수",
+    }
+    return any(hint in lowered for hint in numeric_hints)
+
+
+def _looks_like_finance_news_request(
+    query: str,
+    topic: str,
+    domain_category: str,
+    search_intent: str,
+) -> bool:
+    if not _looks_like_finance_request(query, topic, domain_category):
+        return False
+    lowered = " ".join(part for part in (query.lower(), search_intent) if part)
+    news_or_analysis_hints = {
+        "news",
+        "headline",
+        "trend",
+        "trends",
+        "analysis",
+        "market analysis",
+        "earnings",
+        "issue",
+        "뉴스",
+        "동향",
+        "이슈",
+        "시장 분석",
+        "실적",
+    }
+    return any(hint in lowered for hint in news_or_analysis_hints)
 
 
 def _looks_like_global_news_request(query: str) -> bool:

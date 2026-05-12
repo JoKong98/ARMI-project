@@ -1599,6 +1599,124 @@ def test_samsung_current_stock_query_infers_numeric_value() -> None:
     assert state["search_plan"]["expectedAnswerType"] == "numeric_value"
 
 
+def test_nvidia_stock_price_query_uses_finance_domain_numeric_type_and_answerable_price() -> None:
+    query = "엔비디아 주가 알려줘"
+    search_client = CapturingSearchClient(
+        {
+            "success": True,
+            "provider": "test",
+            "answer": None,
+            "results": [
+                {
+                    "title": "NVIDIA Corp NVDA Stock Price",
+                    "snippet": "NVDA current price is 913.45 USD.",
+                    "url": "https://finance.example.com/quote/NVDA",
+                }
+            ],
+            "error": None,
+        }
+    )
+    state = _invoke_state(
+        query,
+        reasoning_client=ValidationSequenceReasoningClient(
+            router_response=INFO_REQUEST_ROUTER_RESPONSE,
+            info_slots={
+                "query": query,
+                "infoKind": "GENERAL",
+                "domainCategory": "finance",
+                "expectedAnswerType": "numeric_value",
+                "requiresWebSearch": True,
+                "missingFields": [],
+            },
+            validation_results=[
+                {
+                    "isRelevant": True,
+                    "isAnswerable": True,
+                    "needsClarification": False,
+                    "needsContext": False,
+                    "shouldRetry": False,
+                    "expectedAnswerType": "numeric_value",
+                    "directAnswer": "913.45 USD",
+                    "groundedSummary": "NVDA current price is 913.45 USD.",
+                }
+            ],
+        ),
+        web_search_client=search_client,
+    )
+
+    assert state["search_plan"]["domainCategory"] == "finance"
+    assert state["search_plan"]["expectedAnswerType"] == "numeric_value"
+    assert state["search_plan"]["country"] == "south korea"
+    assert search_client.payloads[0]["domainCategory"] == "finance"
+    assert search_client.payloads[0]["expectedAnswerType"] == "numeric_value"
+    assert state["search_validation"]["is_answerable"] is True
+
+
+def test_finance_numeric_missing_price_retries_once_with_raw_content_without_query_bloat() -> None:
+    query = "엔비디아 NVDA 주가 현재가 실시간 가격"
+    search_client = CapturingSequentialSearchClient(
+        [
+            {
+                "success": True,
+                "provider": "test",
+                "answer": None,
+                "results": [
+                    {
+                        "title": "NVIDIA Corp NVDA Stock Price",
+                        "snippet": "NVIDIA market page for NVDA.",
+                        "url": "https://finance.example.com/quote/NVDA",
+                    }
+                ],
+                "error": None,
+            },
+            {
+                "success": True,
+                "provider": "test",
+                "answer": None,
+                "results": [
+                    {
+                        "title": "NVIDIA Corp NVDA Stock Price",
+                        "snippet": "NVDA current price is 913.45 USD.",
+                        "url": "https://finance.example.com/quote/NVDA",
+                    }
+                ],
+                "error": None,
+            },
+        ]
+    )
+    state = _invoke_state(
+        query,
+        reasoning_client=ValidationSequenceReasoningClient(
+            router_response=INFO_REQUEST_ROUTER_RESPONSE,
+            info_slots={
+                "query": query,
+                "infoKind": "GENERAL",
+                "domainCategory": "finance",
+                "expectedAnswerType": "numeric_value",
+                "requiresWebSearch": True,
+                "missingFields": [],
+            },
+            validation_results=[
+                {
+                    "isRelevant": True,
+                    "isAnswerable": True,
+                    "needsClarification": False,
+                    "needsContext": False,
+                    "shouldRetry": False,
+                    "expectedAnswerType": "numeric_value",
+                }
+            ],
+        ),
+        web_search_client=search_client,
+    )
+
+    assert state["search_attempt_count"] == 2
+    assert search_client.payloads[1]["searchDepth"] == "advanced"
+    assert search_client.payloads[1]["includeRawContent"] is True
+    assert state["search_queries_tried"][1] == "엔비디아 NVDA 주가"
+    assert "실시간 가격" not in state["search_queries_tried"][1]
+
+
 def test_today_seoul_weather_query_infers_weather_current_status() -> None:
     query = "오늘 서울 날씨 어때"
     state = _invoke_state(

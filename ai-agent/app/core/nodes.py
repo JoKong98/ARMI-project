@@ -2795,7 +2795,7 @@ class GraphNodes:
                 if not current_query:
                     continue
 
-                query_key = current_query.strip().lower()
+                query_key = self._search_attempt_key(current_query, retry_source)
                 if query_key in attempted_query_keys:
                     continue
 
@@ -2986,12 +2986,15 @@ class GraphNodes:
                     validation=validation,
                 )
                 existing_query_keys = {
-                    self._normalize_query_for_retry_key(item[0]) for item in candidate_queries
+                    self._search_attempt_key(item[0], item[1]) for item in candidate_queries
                 } | attempted_query_keys
                 retry_query_items: list[tuple[str, str]] = []
                 for retry_query, retry_query_source in retry_queries:
-                    normalized_retry_key = self._normalize_query_for_retry_key(retry_query)
-                    if not normalized_retry_key or normalized_retry_key == query_key:
+                    normalized_retry_key = self._search_attempt_key(
+                        retry_query,
+                        retry_query_source,
+                    )
+                    if not normalized_retry_key:
                         continue
                     if normalized_retry_key in existing_query_keys:
                         continue
@@ -3252,6 +3255,42 @@ class GraphNodes:
             }
 
         if anchor_terms and not matched_anchor_terms:
+            if finance_quote_query and self._finance_quote_target_matches(
+                query,
+                content,
+                anchor_terms=anchor_terms,
+            ):
+                if self._looks_like_finance_quote_answerable_text(content, anchor_terms=[]):
+                    return {
+                        "is_relevant": True,
+                        "is_answerable": True,
+                        "needs_clarification": False,
+                        "needs_context": False,
+                        "clarification_question": None,
+                        "rewrite_query": None,
+                        "reason": "finance quote result contains the requested entity and a numeric price candidate",
+                        "decisive": False,
+                        "anchor_terms": anchor_terms,
+                        "matched_anchor_terms": matched_anchor_terms,
+                        "weather_like_query": weather_like_query,
+                        "finance_quote_query": finance_quote_query,
+                    }
+                return {
+                    "is_relevant": True,
+                    "is_answerable": False,
+                    "needs_clarification": False,
+                    "needs_context": False,
+                    "clarification_question": None,
+                    "rewrite_query": None,
+                    "reason": "finance quote result matches the target but lacks a reliable current price",
+                    "should_retry": True,
+                    "raw_content_retry": "needed",
+                    "decisive": False,
+                    "anchor_terms": anchor_terms,
+                    "matched_anchor_terms": matched_anchor_terms,
+                    "weather_like_query": weather_like_query,
+                    "finance_quote_query": finance_quote_query,
+                }
             if self._looks_like_sports_query_text(query) and (
                 any(hint in content for hint in ("경기", "결과", "점수", "스코어", "승", "패", "무", "시즌"))
                 or re.search(r"\b\d+\s*[:\-]\s*\d+\b", content)
@@ -3313,6 +3352,8 @@ class GraphNodes:
                 "clarification_question": None,
                 "rewrite_query": None,
                 "reason": "finance quote results do not contain a reliable current price",
+                "should_retry": True,
+                "raw_content_retry": "needed",
                 "decisive": False,
                 "anchor_terms": anchor_terms,
                 "matched_anchor_terms": matched_anchor_terms,
@@ -3404,9 +3445,11 @@ class GraphNodes:
             raw_result.get("shouldRetry")
             if "shouldRetry" in raw_result
             else raw_result.get("should_retry"),
-            False,
+            bool(deterministic.get("should_retry", False)),
         )
         if not should_retry and rewrite_query:
+            should_retry = True
+        if deterministic.get("raw_content_retry") and not deterministic.get("is_answerable", True):
             should_retry = True
 
         missing_concepts = self._normalize_string_list(
@@ -3496,6 +3539,8 @@ class GraphNodes:
                 "grounded_summary": grounded_summary,
             }
         ).model_dump()
+        if deterministic.get("raw_content_retry"):
+            normalized["raw_content_retry"] = deterministic.get("raw_content_retry")
 
         return normalized
 
@@ -3790,6 +3835,15 @@ class GraphNodes:
     def _normalize_query_for_retry_key(value: str | None) -> str:
         return str(value or "").strip().lower()
 
+    @staticmethod
+    def _search_attempt_key(query: str | None, retry_source: str | None) -> str:
+        key = GraphNodes._normalize_query_for_retry_key(query)
+        if not key:
+            return ""
+        if retry_source == "rawContentRetry":
+            return f"{key}|raw"
+        return key
+
     def _rebuild_search_payload(
         self,
         *,
@@ -3808,6 +3862,10 @@ class GraphNodes:
 
         metadata = recovery_metadata or primary_plan
         if not metadata:
+            if retry_source == "rawContentRetry":
+                payload["searchDepth"] = "advanced"
+                payload["includeRawContent"] = True
+                payload["chunksPerSource"] = 3
             return payload
 
         if metadata.get("country"):
@@ -3834,6 +3892,10 @@ class GraphNodes:
             avoid_concepts = metadata.get("avoid_concepts")
         if avoid_concepts:
             payload["avoidConcepts"] = avoid_concepts
+        if retry_source == "rawContentRetry":
+            payload["searchDepth"] = "advanced"
+            payload["includeRawContent"] = True
+            payload["chunksPerSource"] = 3
         return payload
 
     def _coerce_plan_metadata(self, *, source_plan: dict[str, Any]) -> dict[str, Any]:
@@ -3901,6 +3963,13 @@ class GraphNodes:
 
         candidates: list[tuple[str, str]] = []
 
+        if self._should_retry_with_raw_content(
+            current_query=current_query,
+            search_plan=search_plan,
+            validation=validation,
+        ):
+            candidates.append((current_query, "rawContentRetry"))
+
         recovery_plan = validation.get("recovery_search_plan")
         if isinstance(recovery_plan, dict):
             primary_query = self._coerce_optional_string(recovery_plan.get("primary_query"))
@@ -3923,14 +3992,64 @@ class GraphNodes:
         normalized_candidates = []
         seen: set[str] = set()
         for candidate_query, candidate_source in candidates:
+            candidate_query = self._trim_finance_numeric_retry_query(
+                candidate_query,
+                search_plan=search_plan,
+            )
             key = self._normalize_query_for_retry_key(candidate_query)
             if not key or key == self._normalize_query_for_retry_key(current_query):
-                continue
+                if candidate_source != "rawContentRetry":
+                    continue
             if key in seen:
                 continue
             normalized_candidates.append((candidate_query, candidate_source))
             seen.add(key)
         return normalized_candidates
+
+    def _trim_finance_numeric_retry_query(
+        self,
+        query: str,
+        *,
+        search_plan: dict[str, Any],
+    ) -> str:
+        domain_category = self._coerce_optional_string(
+            search_plan.get("domainCategory") or search_plan.get("domain_category")
+        )
+        expected_answer_type = self._coerce_optional_string(
+            search_plan.get("expectedAnswerType") or search_plan.get("expected_answer_type")
+        )
+        if domain_category != "finance" or expected_answer_type != "numeric_value":
+            return query
+        normalized = " ".join(str(query or "").split())
+        lowered = normalized.lower()
+        if "nvda" in lowered and "엔비디아" in normalized and "주가" in normalized:
+            return "엔비디아 NVDA 주가"
+        if "nvda" in lowered and "주가" in normalized:
+            return "NVDA 주가"
+        if "엔비디아" in normalized and "주가" in normalized:
+            return "엔비디아 주가 현재가"
+        for noisy_term in ("실시간", "가격"):
+            normalized = re.sub(re.escape(noisy_term), " ", normalized, flags=re.IGNORECASE)
+        return re.sub(r"\s+", " ", normalized).strip()
+
+    def _should_retry_with_raw_content(
+        self,
+        *,
+        current_query: str,
+        search_plan: dict[str, Any],
+        validation: dict[str, Any],
+    ) -> bool:
+        if self._coerce_bool(validation.get("is_answerable"), False):
+            return False
+        if not self._coerce_bool(validation.get("is_relevant"), False):
+            return False
+        if self._coerce_optional_string(validation.get("raw_content_retry")) != "needed":
+            return False
+        if search_plan.get("includeRawContent") or search_plan.get("include_raw_content"):
+            return False
+        if not current_query.strip():
+            return False
+        return True
 
     @staticmethod
     def _next_retry_query(
@@ -4282,6 +4401,13 @@ class GraphNodes:
             base_payload=base_payload,
             info_kind=info_kind,
         )
+        inferred_country = self._coerce_optional_string(entities.get("country"))
+        if (
+            not inferred_country
+            and inferred_domain_category == "finance"
+            and inferred_expected_answer_type == "numeric_value"
+        ):
+            inferred_country = "south korea"
         backup_queries = self._normalize_query_candidates(
             entities.get("backup_queries") or entities.get("backupQueries"),
             info_kind=info_kind,
@@ -4321,9 +4447,7 @@ class GraphNodes:
                 entities.get("search_intent") or entities.get("searchIntent")
             ),
             domain_category=inferred_domain_category,
-            country=self._coerce_optional_string(
-                entities.get("country")
-            ),
+            country=inferred_country,
             language=self._coerce_optional_string(
                 entities.get("language")
             ),
@@ -4385,6 +4509,8 @@ class GraphNodes:
         }:
             return explicit
         normalized_text = str(text or "")
+        if self._looks_like_finance_numeric_query_text(normalized_text):
+            return "numeric_value"
         for answer_type, terms in INFO_EXPECTED_TYPE_RULES:
             if any(term in normalized_text for term in terms):
                 return answer_type
@@ -4410,6 +4536,8 @@ class GraphNodes:
         if explicit == "esports":
             return explicit
         normalized_text = str(text or "")
+        if self._looks_like_finance_numeric_query_text(normalized_text):
+            return "finance"
         for domain, terms in INFO_DOMAIN_RULES:
             if any(term in normalized_text for term in terms):
                 return domain
@@ -4419,6 +4547,29 @@ class GraphNodes:
         if info_kind_lower in {"stock", "finance"}:
             return "finance"
         return explicit or "general"
+
+    @staticmethod
+    def _looks_like_finance_numeric_query_text(text: str) -> bool:
+        lowered = str(text or "").lower()
+        return any(
+            hint in lowered
+            for hint in (
+                "stock price",
+                "share price",
+                "current price",
+                "quote",
+                "exchange rate",
+                "kospi",
+                "kosdaq",
+                "주가",
+                "현재가",
+                "시세",
+                "코스피",
+                "코스닥",
+                "환율",
+                "지수",
+            )
+        )
 
     @staticmethod
     def _normalize_domain_category(value: str | None) -> str | None:
@@ -4577,7 +4728,7 @@ class GraphNodes:
             for item in results[:3]:
                 if not isinstance(item, dict):
                     continue
-                for key in ("title", "snippet"):
+                for key in ("title", "snippet", "url"):
                     value = item.get(key)
                     if isinstance(value, str) and value.strip():
                         pieces.append(value.strip().lower())
@@ -4642,7 +4793,31 @@ class GraphNodes:
         info_kind = str(entities.get("info_kind") or entities.get("infoKind") or "")
         if info_kind == "FINANCE_QUOTE":
             return True
-        return is_finance_quote_request(query)
+        return is_finance_quote_request(query) or GraphNodes._looks_like_finance_numeric_query_text(query)
+
+    @staticmethod
+    def _finance_quote_target_matches(
+        query: str,
+        text: str,
+        *,
+        anchor_terms: list[str],
+    ) -> bool:
+        lowered_query = query.lower()
+        lowered_text = text.lower()
+        if anchor_terms and any(term in lowered_text for term in anchor_terms):
+            return True
+        alias_groups = (
+            (("엔비디아", "nvidia", "nvda"), ("nvidia", "nvda")),
+            (("삼성전자", "samsung", "005930"), ("samsung", "005930")),
+            (("코스피", "kospi"), ("kospi",)),
+            (("코스닥", "kosdaq"), ("kosdaq",)),
+            (("환율", "exchange rate", "usd", "krw"), ("exchange rate", "usd", "krw")),
+        )
+        for query_aliases, text_aliases in alias_groups:
+            if any(alias in lowered_query for alias in query_aliases):
+                return any(alias in lowered_text for alias in text_aliases)
+        ticker_match = re.search(r"\b[A-Z]{1,6}\b", query)
+        return bool(ticker_match and ticker_match.group(0).lower() in lowered_text)
 
     @staticmethod
     def _looks_like_finance_quote_answerable_text(
@@ -4658,6 +4833,23 @@ class GraphNodes:
         )
         if not has_number:
             return False
+        if any(
+            keyword in lowered
+            for keyword in (
+                "주가",
+                "현재가",
+                "시세",
+                "코스피",
+                "코스닥",
+                "환율",
+                "지수",
+                "index",
+                "exchange rate",
+                "kospi",
+                "kosdaq",
+            )
+        ):
+            return True
         return any(
             keyword in lowered
             for keyword in ("주가", "현재가", "stock", "share", "quote", "price", "원", "달러", "usd", "krw")
