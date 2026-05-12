@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 
 from app.builders.response_builder import (
+    build_info_request_fallback_text,
     build_info_answer_draft,
     build_response_text,
     sanitize_info_response_text,
@@ -14,6 +15,7 @@ from app.config import AgentDependencies, Settings
 from app.core.graph import compile_graph
 from app.core.state import initial_agent_state
 from app.schemas.api import AgentPlanRequest, response_from_state
+from app.schemas.enums import SearchFallbackReason
 from tests.test_agent_plan_delivery import base_request
 
 
@@ -58,6 +60,32 @@ def test_build_response_text_uses_query_aware_info_fallback() -> None:
     )
 
     assert response_text == "날씨 정보를 바로 확인하지 못했어요. 잠시 후 다시 물어봐주세요."
+
+
+def test_build_info_request_fallback_text_by_reason() -> None:
+    assert build_info_request_fallback_text(SearchFallbackReason.USER_QUERY_UNCLEAR.value) == (
+        "원하시는 정보를 바로 답하기엔 내용이 조금 부족해요. 무엇을 알고 싶은지 조금만 더 구체적으로 말씀해주시겠어요?"
+    )
+    assert build_info_request_fallback_text(SearchFallbackReason.SEARCH_NO_RELEVANT_RESULTS.value) == (
+        "검색 결과에서 해당 정보를 확인하지 못했어요. 팀명이나 날짜가 맞는지 확인해주시면 다시 찾아볼게요."
+    )
+    assert build_info_request_fallback_text(
+        SearchFallbackReason.ANSWER_UNSUPPORTED_BY_RESULTS.value
+    ) == "관련 자료는 찾았지만, 정확히 답할 만큼 충분한 근거를 확인하지 못했어요."
+    assert build_info_request_fallback_text(SearchFallbackReason.SEARCH_PROVIDER_ERROR.value) == (
+        "지금은 검색 서비스 연결이 원활하지 않아 정보를 확인하지 못했어요."
+    )
+    assert build_info_request_fallback_text(SearchFallbackReason.SEARCH_TIMEOUT.value) == (
+        "검색 응답이 지연되어 지금은 정보를 확인하지 못했어요."
+    )
+
+
+def test_build_info_request_fallback_text_uses_existing_default_for_none_or_unknown() -> None:
+    default_text = "지금은 필요한 정보를 바로 확인하지 못했어요. 다시 한 번 질문해주시겠어요?"
+
+    assert build_info_request_fallback_text(None) == default_text
+    assert build_info_request_fallback_text(SearchFallbackReason.UNKNOWN_ERROR.value) == default_text
+    assert build_info_request_fallback_text("SOMETHING_ELSE") == default_text
 
 
 def test_failed_web_search_keeps_info_request_intent() -> None:

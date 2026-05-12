@@ -92,6 +92,7 @@ class LoopMeta(CamelModel):
     search_debug: list[dict[str, Any]] = Field(default_factory=list)
     search_attempt_count: int = 0
     search_validation: dict[str, Any] | None = None
+    info_fallback_reason: str | None = None
 
 
 class ErrorDetail(CamelModel):
@@ -206,6 +207,7 @@ def response_from_state(state: dict[str, Any]) -> AgentPlanResponse:
                 "search_debug": state.get("search_debug", []),
                 "search_attempt_count": state.get("search_attempt_count", 0),
                 "search_validation": state.get("search_validation"),
+                "info_fallback_reason": state.get("info_fallback_reason"),
             },
             "error": error,
         }

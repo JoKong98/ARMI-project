@@ -22,6 +22,7 @@ from app.builders.payload_builder import build_payloads
 from app.builders.response_builder import (
     BANNED_COMPLETION_CLAIMS,
     build_info_answer_draft,
+    build_info_request_fallback_text,
     build_response_text,
     info_answer_needs_polish,
     safe_response_text,
@@ -72,6 +73,7 @@ from app.schemas.enums import (
     Intent,
     NextAction,
     RuntimeTool,
+    SearchFallbackReason,
     TaskType,
 )
 from app.schemas.node_outputs import (
@@ -2872,6 +2874,20 @@ class GraphNodes:
                 "query": last_payload.get("query", ""),
                 "error": str(exc),
             }
+            last_validation = self._preserve_info_search_fallback_reason(
+                validation=last_validation,
+                search_results=result,
+                search_attempt_count=search_attempt_count,
+                error=exc,
+            )
+            search_debug = self._search_debug_with_fallback_reason(
+                search_debug,
+                self._coerce_optional_string(
+                    last_validation.get("final_fallback_reason")
+                    if isinstance(last_validation, dict)
+                    else None
+                ),
+            )
             fallback_task_type = (
                 TaskType.INFO_REQUEST.value
                 if state.get("intent") == Intent.INFO_REQUEST.value
@@ -2882,6 +2898,20 @@ class GraphNodes:
                 if state.get("intent") == Intent.INFO_REQUEST.value
                 else Intent.UNKNOWN.value
             )
+            response_text, info_fallback_reason = self._info_request_fallback_response_text(
+                state,
+                validation=last_validation,
+                search_attempt_count=search_attempt_count,
+            )
+            if fallback_intent != Intent.INFO_REQUEST.value:
+                response_text = build_response_text(
+                    {
+                        **state,
+                        "agent_state": AgentStateStatus.FALLBACK.value,
+                        "error_code": "WEB_SEARCH_FAILED",
+                    }
+                )
+                info_fallback_reason = None
             return {
                 **update,
                 **self._fallback_update(state, "WEB_SEARCH_FAILED", str(exc), validation="ERROR"),
@@ -2893,6 +2923,7 @@ class GraphNodes:
                 "rewritten_search_query": rewritten_search_query,
                 "search_queries_tried": search_queries_tried,
                 "search_validation": last_validation,
+                "info_fallback_reason": info_fallback_reason,
                 "search_debug": search_debug,
                 "llm_trace": llm_trace,
                 "llm_call_count": llm_call_count,
@@ -2901,13 +2932,7 @@ class GraphNodes:
                     RuntimeTool.WEB_SEARCH.value,
                     result,
                 ),
-                "response_text": build_response_text(
-                    {
-                        **state,
-                        "agent_state": AgentStateStatus.FALLBACK.value,
-                        "error_code": "WEB_SEARCH_FAILED",
-                    }
-                ),
+                "response_text": response_text,
             }
 
     def _assess_info_search_result(
@@ -3233,14 +3258,6 @@ class GraphNodes:
         if needs_context and not clarification_question:
             clarification_question = self._info_request_clarification_text(state, None)
 
-        final_fallback_reason = final_fallback_reason or self._derive_final_fallback_reason(
-            failure_type=failure_type,
-            is_relevant=is_relevant,
-            is_answerable=is_answerable,
-            should_retry=should_retry,
-            needs_clarification=needs_clarification,
-            needs_context=needs_context,
-        )
         recovery_search_plan = self._build_recovery_search_plan(
             state=state,
             should_retry=should_retry,
@@ -3272,29 +3289,190 @@ class GraphNodes:
 
         return normalized
 
-    @staticmethod
-    def _derive_final_fallback_reason(
+    def _infer_info_search_fallback_reason(
+        self,
         *,
-        failure_type: str | None,
-        is_relevant: bool,
-        is_answerable: bool,
-        should_retry: bool,
-        needs_clarification: bool,
-        needs_context: bool,
+        validation: dict[str, Any] | None,
+        search_results: dict[str, Any] | None,
+        search_attempt_count: int,
+        error: Exception | None = None,
     ) -> str | None:
+        validation = validation if isinstance(validation, dict) else {}
+        explicit_reason = self._coerce_optional_string(
+            validation.get("final_fallback_reason") or validation.get("finalFallbackReason")
+        )
+        if explicit_reason:
+            return explicit_reason
+
+        failure_type = self._coerce_optional_string(
+            validation.get("failure_type") or validation.get("failureType")
+        )
         if failure_type == "PROVIDER_ERROR":
-            return "SEARCH_PROVIDER_ERROR"
-        if failure_type in {"NO_RESULTS", "TOO_BROAD_QUERY", "WRONG_DOMAIN"}:
-            return "SEARCH_NO_RELEVANT_RESULTS"
-        if not is_relevant:
-            return "SEARCH_NO_RELEVANT_RESULTS"
-        if not is_answerable:
-            return "ANSWER_UNSUPPORTED_BY_RESULTS"
+            return SearchFallbackReason.SEARCH_PROVIDER_ERROR.value
+        if failure_type == "TIMEOUT":
+            return SearchFallbackReason.SEARCH_TIMEOUT.value
+
+        if self._is_search_timeout_error(error):
+            return SearchFallbackReason.SEARCH_TIMEOUT.value
+        if error is not None:
+            return SearchFallbackReason.SEARCH_PROVIDER_ERROR.value
+
+        search_error = self._coerce_optional_string(
+            search_results.get("error") if isinstance(search_results, dict) else None
+        )
+        if self._is_search_timeout_error(search_error):
+            return SearchFallbackReason.SEARCH_TIMEOUT.value
+        if search_error and search_error not in {"EMPTY_QUERY", "NO_QUERY_ATTEMPTED"}:
+            return SearchFallbackReason.SEARCH_PROVIDER_ERROR.value
+
+        needs_context = self._coerce_bool(
+            validation.get("needs_context")
+            if "needs_context" in validation
+            else validation.get("needsContext"),
+            False,
+        )
+        needs_clarification = self._coerce_bool(
+            validation.get("needs_clarification")
+            if "needs_clarification" in validation
+            else validation.get("needsClarification"),
+            False,
+        )
+        should_retry = self._coerce_bool(
+            validation.get("should_retry")
+            if "should_retry" in validation
+            else validation.get("shouldRetry"),
+            False,
+        )
         if needs_context or needs_clarification:
             if should_retry:
-                return "SEARCH_NO_RELEVANT_RESULTS"
-            return "USER_QUERY_UNCLEAR"
+                return SearchFallbackReason.SEARCH_NO_RELEVANT_RESULTS.value
+            return SearchFallbackReason.USER_QUERY_UNCLEAR.value
+
+        if failure_type in {"NO_RESULTS", "TOO_BROAD_QUERY", "WRONG_DOMAIN"}:
+            return SearchFallbackReason.SEARCH_NO_RELEVANT_RESULTS.value
+
+        is_answerable = self._coerce_bool(
+            validation.get("is_answerable")
+            if "is_answerable" in validation
+            else validation.get("isAnswerable"),
+            True,
+        )
+        if search_attempt_count > 0 and not is_answerable:
+            return SearchFallbackReason.SEARCH_NO_RELEVANT_RESULTS.value
+
+        is_relevant = self._coerce_bool(
+            validation.get("is_relevant")
+            if "is_relevant" in validation
+            else validation.get("isRelevant"),
+            True,
+        )
+        if search_attempt_count > 0 and not is_relevant:
+            return SearchFallbackReason.SEARCH_NO_RELEVANT_RESULTS.value
         return None
+
+    @staticmethod
+    def _is_search_timeout_error(value: Any) -> bool:
+        if value is None:
+            return False
+        if isinstance(value, TimeoutError):
+            return True
+        text = f"{type(value).__name__} {value}".lower()
+        return "timeout" in text or "timed out" in text
+
+    def _preserve_info_search_fallback_reason(
+        self,
+        *,
+        validation: dict[str, Any] | None,
+        search_results: dict[str, Any] | None,
+        search_attempt_count: int,
+        error: Exception | None = None,
+    ) -> dict[str, Any] | None:
+        updated = dict(validation) if isinstance(validation, dict) else {}
+        fallback_reason = self._infer_info_search_fallback_reason(
+            validation=updated,
+            search_results=search_results,
+            search_attempt_count=search_attempt_count,
+            error=error,
+        )
+        if fallback_reason:
+            updated["final_fallback_reason"] = fallback_reason
+        return updated or None
+
+    @staticmethod
+    def _search_debug_with_fallback_reason(
+        search_debug: list[dict[str, Any]],
+        fallback_reason: str | None,
+    ) -> list[dict[str, Any]]:
+        if not fallback_reason or not search_debug:
+            return search_debug
+        updated_debug = [*search_debug]
+        last_item = dict(updated_debug[-1])
+        validation = (
+            dict(last_item.get("validation"))
+            if isinstance(last_item.get("validation"), dict)
+            else {}
+        )
+        validation["final_fallback_reason"] = fallback_reason
+        last_item["validation"] = validation
+        updated_debug[-1] = last_item
+        return updated_debug
+
+    def _select_info_request_fallback_reason(
+        self,
+        state: dict[str, Any],
+        *,
+        validation: dict[str, Any] | None,
+        search_attempt_count: int,
+    ) -> str | None:
+        validation = validation if isinstance(validation, dict) else {}
+
+        reason = self._coerce_optional_string(
+            validation.get("final_fallback_reason") or validation.get("finalFallbackReason")
+        )
+        if reason:
+            return reason
+
+        state_validation = (
+            state.get("search_validation") if isinstance(state.get("search_validation"), dict) else {}
+        )
+        reason = self._coerce_optional_string(
+            state_validation.get("final_fallback_reason")
+            or state_validation.get("finalFallbackReason")
+            or state.get("info_fallback_reason")
+        )
+        if reason:
+            return reason
+
+        is_answerable = self._coerce_bool(
+            validation.get("is_answerable")
+            if "is_answerable" in validation
+            else validation.get("isAnswerable"),
+            True,
+        )
+        if search_attempt_count > 0 and not is_answerable:
+            return SearchFallbackReason.SEARCH_NO_RELEVANT_RESULTS.value
+
+        return None
+
+    def _info_request_fallback_response_text(
+        self,
+        state: dict[str, Any],
+        *,
+        validation: dict[str, Any] | None,
+        search_attempt_count: int,
+    ) -> tuple[str, str | None]:
+        if search_attempt_count <= 0:
+            return self._info_request_clarification_text(state, validation), None
+
+        reason = self._select_info_request_fallback_reason(
+            state,
+            validation=validation,
+            search_attempt_count=search_attempt_count,
+        )
+        if not reason:
+            return self._info_request_clarification_text(state, validation), None
+
+        return build_info_request_fallback_text(reason), reason
 
     def _build_recovery_search_plan(
         self,
@@ -3554,6 +3732,20 @@ class GraphNodes:
         llm_trace: list[dict[str, Any]],
         llm_call_count: int,
     ) -> dict[str, Any]:
+        validation = self._preserve_info_search_fallback_reason(
+            validation=validation,
+            search_results=search_results,
+            search_attempt_count=search_attempt_count,
+        ) or {}
+        response_text, info_fallback_reason = self._info_request_fallback_response_text(
+            state,
+            validation=validation,
+            search_attempt_count=search_attempt_count,
+        )
+        search_debug = self._search_debug_with_fallback_reason(
+            search_debug,
+            self._coerce_optional_string(validation.get("final_fallback_reason")),
+        )
         error_code = (
             "INFO_REQUEST_CLARIFICATION_REQUIRED"
             if validation.get("needs_clarification") or validation.get("needs_context")
@@ -3577,6 +3769,7 @@ class GraphNodes:
             "search_queries_tried": search_queries_tried,
             "search_debug": search_debug,
             "search_validation": validation,
+            "info_fallback_reason": info_fallback_reason,
             "llm_trace": llm_trace,
             "llm_call_count": llm_call_count,
             "tool_results": self._tool_result_update(
@@ -3584,7 +3777,7 @@ class GraphNodes:
                 RuntimeTool.WEB_SEARCH.value,
                 search_results,
             ),
-            "response_text": self._info_request_clarification_text(state, validation),
+            "response_text": response_text,
         }
 
     def _info_request_clarification_text(

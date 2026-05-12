@@ -4,7 +4,7 @@ import json
 import re
 from typing import Any
 
-from app.schemas.enums import AgentStateStatus, Intent
+from app.schemas.enums import AgentStateStatus, Intent, SearchFallbackReason
 from app.validators.route_guard import is_service_complaint_text
 
 BANNED_COMPLETION_CLAIMS = (
@@ -365,6 +365,24 @@ def _info_response_unavailable_text() -> str:
     return "확인된 내용이 충분하지 않아 정확히 답하기 어려워요. 다시 말씀해주시면 한 번 더 확인해볼게요."
 
 
+def _default_info_request_error_text() -> str:
+    return "지금은 필요한 정보를 바로 확인하지 못했어요. 다시 한 번 질문해주시겠어요?"
+
+
+def build_info_request_fallback_text(reason: str | None) -> str:
+    if reason == SearchFallbackReason.USER_QUERY_UNCLEAR.value:
+        return "원하시는 정보를 바로 답하기엔 내용이 조금 부족해요. 무엇을 알고 싶은지 조금만 더 구체적으로 말씀해주시겠어요?"
+    if reason == SearchFallbackReason.SEARCH_NO_RELEVANT_RESULTS.value:
+        return "검색 결과에서 해당 정보를 확인하지 못했어요. 팀명이나 날짜가 맞는지 확인해주시면 다시 찾아볼게요."
+    if reason == SearchFallbackReason.ANSWER_UNSUPPORTED_BY_RESULTS.value:
+        return "관련 자료는 찾았지만, 정확히 답할 만큼 충분한 근거를 확인하지 못했어요."
+    if reason == SearchFallbackReason.SEARCH_PROVIDER_ERROR.value:
+        return "지금은 검색 서비스 연결이 원활하지 않아 정보를 확인하지 못했어요."
+    if reason == SearchFallbackReason.SEARCH_TIMEOUT.value:
+        return "검색 응답이 지연되어 지금은 정보를 확인하지 못했어요."
+    return _default_info_request_error_text()
+
+
 def _ensure_info_sentence_ending(text: str) -> str:
     normalized = text.strip()
     if not normalized:
@@ -380,7 +398,7 @@ def _info_request_error_response(state: dict[str, Any]) -> str:
         return "날씨 정보를 바로 확인하지 못했어요. 잠시 후 다시 물어봐주세요."
     if any(keyword in query for keyword in ("주식", "주가", "현재가", "시세")):
         return "지금은 해당 종목의 현재가를 정확히 확인하지 못했어요. 종목명을 다시 말씀해주시거나 잠시 후 다시 물어봐주세요."
-    return "지금은 필요한 정보를 바로 확인하지 못했어요. 다시 한 번 질문해주시겠어요?"
+    return _default_info_request_error_text()
 
 
 def _best_snippet_answer(results: list[dict[str, Any]], *, query: str) -> str | None:

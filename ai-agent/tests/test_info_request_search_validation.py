@@ -9,6 +9,7 @@ from app.config import AgentDependencies, Settings
 from app.core.graph import compile_graph
 from app.core.state import initial_agent_state
 from app.schemas.api import AgentPlanRequest, response_from_state
+from app.schemas.enums import SearchFallbackReason
 from tests.test_agent_plan_delivery import base_request
 
 
@@ -83,6 +84,7 @@ def test_follow_up_info_question_without_context_asks_for_clarification() -> Non
     assert data["intent"] == "INFO_REQUEST"
     assert "GET_RECENT_CONTEXT" in data["loopMeta"]["usedTools"]
     assert "WEB_SEARCH" not in data["loopMeta"]["usedTools"]
+    assert data["loopMeta"]["infoFallbackReason"] is None
     assert "조금 더 구체적으로" in data["responseText"]
 
 
@@ -566,6 +568,234 @@ def test_web_search_does_not_retry_when_should_retry_is_false_even_with_recovery
     assert state["search_attempt_count"] == 1
     assert state["search_queries_tried"] == ["KBO schedule for Giants"]
     assert len(search_client.payloads) == 1
+
+
+def test_info_request_preserves_validation_final_fallback_reason_in_state_and_loop_meta() -> None:
+    reasoning_client = ValidationSequenceReasoningClient(
+        router_response=INFO_REQUEST_ROUTER_RESPONSE,
+        validation_results=[
+            {
+                "isRelevant": False,
+                "isAnswerable": False,
+                "needsClarification": False,
+                "needsContext": False,
+                "clarificationQuestion": None,
+                "shouldRetry": False,
+                "finalFallbackReason": SearchFallbackReason.SEARCH_NO_RELEVANT_RESULTS.value,
+                "failureType": "NO_RESULTS",
+                "reason": "no answerable result",
+            },
+        ],
+        info_slots={
+            "query": "KBO schedule for Giants",
+            "infoKind": "SPORTS",
+            "searchTopic": "sports",
+            "searchTimeRange": "day",
+            "requiresWebSearch": True,
+            "missingFields": [],
+        },
+    )
+    state = _invoke_state(
+        "KBO schedule for Giants",
+        reasoning_client=reasoning_client,
+        web_search_client=StaticSearchClient(
+            {
+                "success": True,
+                "provider": "test",
+                "query": "",
+                "answer": "This is MLB highlights.",
+                "results": [{"title": "MLB", "snippet": "MLB highlights and scores"}],
+                "error": None,
+            }
+        ),
+    )
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert (
+        state["search_validation"]["final_fallback_reason"]
+        == SearchFallbackReason.SEARCH_NO_RELEVANT_RESULTS.value
+    )
+    assert state["info_fallback_reason"] == SearchFallbackReason.SEARCH_NO_RELEVANT_RESULTS.value
+    assert (
+        data["loopMeta"]["searchValidation"]["final_fallback_reason"]
+        == SearchFallbackReason.SEARCH_NO_RELEVANT_RESULTS.value
+    )
+    assert (
+        data["loopMeta"]["infoFallbackReason"]
+        == SearchFallbackReason.SEARCH_NO_RELEVANT_RESULTS.value
+    )
+    assert (
+        data["loopMeta"]["searchDebug"][-1]["validation"]["final_fallback_reason"]
+        == SearchFallbackReason.SEARCH_NO_RELEVANT_RESULTS.value
+    )
+    assert (
+        data["responseText"]
+        == "검색 결과에서 해당 정보를 확인하지 못했어요. 팀명이나 날짜가 맞는지 확인해주시면 다시 찾아볼게요."
+    )
+
+
+def test_info_request_uses_answer_unsupported_fallback_text_when_reason_is_explicit() -> None:
+    reasoning_client = ValidationSequenceReasoningClient(
+        router_response=INFO_REQUEST_ROUTER_RESPONSE,
+        validation_results=[
+            {
+                "isRelevant": True,
+                "isAnswerable": False,
+                "needsClarification": False,
+                "needsContext": False,
+                "clarificationQuestion": None,
+                "shouldRetry": False,
+                "finalFallbackReason": SearchFallbackReason.ANSWER_UNSUPPORTED_BY_RESULTS.value,
+                "reason": "results are related but not grounded enough",
+            },
+        ],
+        info_slots={
+            "query": "OpenAI pricing changes",
+            "infoKind": "GENERAL",
+            "searchTopic": "news",
+            "searchTimeRange": "day",
+            "requiresWebSearch": True,
+            "missingFields": [],
+        },
+    )
+    state = _invoke_state(
+        "OpenAI pricing changes",
+        reasoning_client=reasoning_client,
+        web_search_client=StaticSearchClient(
+            {
+                "success": True,
+                "provider": "test",
+                "query": "",
+                "answer": "OpenAI pricing changes were mentioned in several reports.",
+                "results": [
+                    {
+                        "title": "OpenAI pricing changes",
+                        "snippet": "OpenAI pricing changes were mentioned in several reports.",
+                    }
+                ],
+                "error": None,
+            }
+        ),
+    )
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert (
+        state["search_validation"]["final_fallback_reason"]
+        == SearchFallbackReason.ANSWER_UNSUPPORTED_BY_RESULTS.value
+    )
+    assert (
+        data["loopMeta"]["infoFallbackReason"]
+        == SearchFallbackReason.ANSWER_UNSUPPORTED_BY_RESULTS.value
+    )
+    assert (
+        data["responseText"]
+        == "관련 자료는 찾았지만, 정확히 답할 만큼 충분한 근거를 확인하지 못했어요."
+    )
+
+
+def test_info_request_keeps_clarification_text_when_reason_is_user_query_unclear() -> None:
+    reasoning_client = ValidationSequenceReasoningClient(
+        router_response=INFO_REQUEST_ROUTER_RESPONSE,
+        validation_results=[
+            {
+                "isRelevant": False,
+                "isAnswerable": False,
+                "needsClarification": True,
+                "needsContext": False,
+                "clarificationQuestion": None,
+                "shouldRetry": False,
+                "finalFallbackReason": SearchFallbackReason.USER_QUERY_UNCLEAR.value,
+                "reason": "query is too ambiguous",
+            },
+        ],
+        info_slots={
+            "query": "경기 결과 알려줘",
+            "infoKind": "GENERAL",
+            "searchTopic": "general",
+            "requiresWebSearch": True,
+            "missingFields": [],
+        },
+    )
+    state = _invoke_state(
+        "경기 결과 알려줘",
+        reasoning_client=reasoning_client,
+        web_search_client=StaticSearchClient(
+            {
+                "success": True,
+                "provider": "test",
+                "query": "",
+                "answer": "generic search result",
+                "results": [{"title": "generic", "snippet": "generic search result"}],
+                "error": None,
+            }
+        ),
+    )
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert state["info_fallback_reason"] == SearchFallbackReason.USER_QUERY_UNCLEAR.value
+    assert data["loopMeta"]["infoFallbackReason"] == SearchFallbackReason.USER_QUERY_UNCLEAR.value
+    assert (
+        data["responseText"]
+        == "원하시는 정보를 바로 답하기엔 내용이 조금 부족해요. 무엇을 알고 싶은지 조금만 더 구체적으로 말씀해주시겠어요?"
+    )
+
+
+def test_info_request_records_no_relevant_results_when_answerable_false_without_final_reason() -> None:
+    reasoning_client = ValidationSequenceReasoningClient(
+        router_response=INFO_REQUEST_ROUTER_RESPONSE,
+        validation_results=[
+            {
+                "isRelevant": True,
+                "isAnswerable": False,
+                "needsClarification": False,
+                "needsContext": False,
+                "clarificationQuestion": None,
+                "shouldRetry": False,
+                "reason": "results are too weak to answer confidently",
+            },
+        ],
+        info_slots={
+            "query": "오늘 서울 날씨",
+            "infoKind": "WEATHER",
+            "searchTopic": "general",
+            "searchTimeRange": "day",
+            "requiresWebSearch": True,
+            "missingFields": [],
+        },
+    )
+    state = _invoke_state(
+        "오늘 서울 날씨",
+        reasoning_client=reasoning_client,
+        web_search_client=StaticSearchClient(
+            {
+                "success": True,
+                "provider": "test",
+                "query": "",
+                "answer": "날씨",
+                "results": [{"title": "서울 날씨", "snippet": "날씨"}],
+                "error": None,
+            }
+        ),
+    )
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert (
+        state["search_validation"]["final_fallback_reason"]
+        == SearchFallbackReason.SEARCH_NO_RELEVANT_RESULTS.value
+    )
+    assert state["info_fallback_reason"] == SearchFallbackReason.SEARCH_NO_RELEVANT_RESULTS.value
+    assert (
+        data["loopMeta"]["searchValidation"]["final_fallback_reason"]
+        == SearchFallbackReason.SEARCH_NO_RELEVANT_RESULTS.value
+    )
+    assert (
+        data["loopMeta"]["infoFallbackReason"]
+        == SearchFallbackReason.SEARCH_NO_RELEVANT_RESULTS.value
+    )
+    assert (
+        data["responseText"]
+        == "검색 결과에서 해당 정보를 확인하지 못했어요. 팀명이나 날짜가 맞는지 확인해주시면 다시 찾아볼게요."
+    )
 
 
 def test_web_search_success_does_not_emit_raw_snippet_as_response() -> None:
