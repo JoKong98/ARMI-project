@@ -88,6 +88,62 @@ WEATHER_ANSWER_KEYWORDS = (
     "체감",
 )
 
+BROAD_EXPECTED_ANSWER_TYPES = {
+    "current_status",
+    "schedule",
+    "result",
+    "numeric_value",
+    "summary",
+    "reason",
+    "forecast",
+    "list",
+    "definition",
+    "how_to",
+}
+
+ANSWER_TYPE_ALIASES = {
+    "match_result": "result",
+    "weather": "current_status",
+    "news_summary": "summary",
+    "factual_answer": "summary",
+    "price": "numeric_value",
+    "stock_price": "numeric_value",
+    "finance_quote": "numeric_value",
+}
+
+ANSWER_TYPE_TERMS: dict[str, dict[str, tuple[str, ...]]] = {
+    "schedule": {
+        "prefer": ("일정", "다음 경기", "오늘", "내일", "vs", "상대", "시간", "장소", "방송", "예정", "누구랑", "어느 팀"),
+        "avoid": ("경기 결과", "스코어", "득점", "실점", "선수기록", "몇 대 몇"),
+    },
+    "result": {
+        "prefer": ("결과", "승", "패", "스코어", "몇 대 몇", "당선", "수상", "통과", "발표"),
+        "avoid": ("예정", "일정", "다음 경기", "방송 예정"),
+    },
+    "numeric_value": {
+        "prefer": ("현재", "지금", "가격", "주가", "환율", "금리", "기온", "%", "원", "달러"),
+        "avoid": ("전망", "의견", "커뮤니티", "예상"),
+    },
+    "forecast": {
+        "prefer": ("전망", "예보", "예상", "내일", "이번 주"),
+        "avoid": ("결과", "확정", "현재가"),
+    },
+    "summary": {
+        "prefer": ("요약", "이슈", "논란", "상황", "무슨 일"),
+        "avoid": (),
+    },
+    "reason": {
+        "prefer": ("왜", "이유", "원인", "배경"),
+        "avoid": (),
+    },
+    "list": {
+        "prefer": ("명단", "후보", "출연진", "라인업", "목록"),
+        "avoid": (),
+    },
+}
+
+SCORE_PATTERN_RE = re.compile(r"\b\d+\s*[:\-]\s*\d+\b")
+
 
 def build_response_text(state: dict[str, Any]) -> str:
     if state.get("agent_state") == AgentStateStatus.POLICY_BLOCKED.value:
@@ -196,8 +252,12 @@ def _nurse_call_response_text(state: dict[str, Any]) -> str:
     return variants[len(reason) % len(variants)]
 
 
-def build_info_answer_draft(search_results: Any) -> str | None:
-    answer = _search_answer(search_results)
+def build_info_answer_draft(
+    search_results: Any,
+    *,
+    expected_answer_type: str | None = None,
+) -> str | None:
+    answer = _search_answer(search_results, expected_answer_type=expected_answer_type)
     if not answer:
         return None
     return _format_info_answer_for_speech(answer, query=_search_query(search_results))
@@ -234,6 +294,48 @@ def validate_polish_preserves_draft_facts(
         return False, f"new_polished_kbo_team:{sorted(extra_teams)[0]}"
 
     return True, None
+
+
+def validate_info_answer_matches_expected_type(
+    response_text: str,
+    *,
+    expected_answer_type: str | None = None,
+    direct_answer: str | None = None,
+) -> tuple[bool, str | None]:
+    answer_type = normalize_expected_answer_type(expected_answer_type)
+    text = _normalize_fact_guard_text(response_text)
+    if direct_answer and direct_answer.strip() and direct_answer.strip() not in text:
+        return False, "missing_direct_answer"
+    if answer_type == "schedule":
+        if _looks_like_result_text(text):
+            return False, "schedule_answer_contains_result_signal"
+    if answer_type == "result":
+        if _looks_like_schedule_text(text) and not _looks_like_result_text(text):
+            return False, "result_answer_contains_schedule_signal"
+    return True, None
+
+
+def safe_info_answer_fallback(
+    *,
+    direct_answer: str | None = None,
+    grounded_summary: str | None = None,
+    draft_text: str | None = None,
+    expected_answer_type: str | None = None,
+) -> str:
+    for candidate in (grounded_summary, direct_answer, draft_text):
+        if not isinstance(candidate, str) or not candidate.strip():
+            continue
+        text = _ensure_info_sentence_ending(_limit_info_answer(candidate.strip()))
+        valid, _ = validate_info_answer_matches_expected_type(
+            text,
+            expected_answer_type=expected_answer_type,
+            direct_answer=direct_answer,
+        )
+        if valid:
+            return text
+    if direct_answer:
+        return _ensure_info_sentence_ending(direct_answer.strip())
+    return _info_response_unavailable_text()
 
 
 def _extract_polish_guard_facts(text: str) -> dict[str, set[str]]:
@@ -280,11 +382,23 @@ def _extract_kbo_teams(text: str) -> set[str]:
     return teams
 
 
-def _search_answer(search_results: Any) -> str | None:
+def _search_answer(
+    search_results: Any,
+    *,
+    expected_answer_type: str | None = None,
+) -> str | None:
     if not isinstance(search_results, dict) or not search_results.get("success"):
         return None
     query = _search_query(search_results)
     candidates: list[tuple[str, str]] = []
+
+    direct_answer = _normalize_search_text(search_results.get("directAnswer"), query=query)
+    if direct_answer:
+        candidates.append(("direct", direct_answer))
+
+    grounded_summary = _normalize_search_text(search_results.get("groundedSummary"), query=query)
+    if grounded_summary:
+        candidates.append(("grounded", grounded_summary))
 
     answer = _normalize_search_text(search_results.get("answer"), query=query)
     if answer:
@@ -292,7 +406,11 @@ def _search_answer(search_results: Any) -> str | None:
 
     results = search_results.get("results")
     if isinstance(results, list):
-        snippet_answer = _best_snippet_answer(results, query=query)
+        snippet_answer = _best_snippet_answer(
+            results,
+            query=query,
+            expected_answer_type=expected_answer_type,
+        )
         if snippet_answer:
             candidates.append(("snippet", snippet_answer))
 
@@ -301,7 +419,12 @@ def _search_answer(search_results: Any) -> str | None:
 
     best_source, best_text = max(
         candidates,
-        key=lambda item: _search_answer_score(item[1], query=query, source=item[0]),
+        key=lambda item: _search_answer_score(
+            item[1],
+            query=query,
+            source=item[0],
+            expected_answer_type=expected_answer_type,
+        ),
     )
     del best_source
     return _limit_info_answer(best_text)
@@ -494,7 +617,12 @@ def _info_request_error_response(state: dict[str, Any]) -> str:
     return _default_info_request_error_text()
 
 
-def _best_snippet_answer(results: list[dict[str, Any]], *, query: str) -> str | None:
+def _best_snippet_answer(
+    results: list[dict[str, Any]],
+    *,
+    query: str,
+    expected_answer_type: str | None = None,
+) -> str | None:
     snippet_candidates = [
         _normalize_search_text(item.get("snippet"), query=query)
         for item in results
@@ -502,7 +630,12 @@ def _best_snippet_answer(results: list[dict[str, Any]], *, query: str) -> str | 
     ]
     ranked = sorted(
         [text for text in snippet_candidates if text],
-        key=lambda text: _search_answer_score(text, query=query, source="snippet"),
+        key=lambda text: _search_answer_score(
+            text,
+            query=query,
+            source="snippet",
+            expected_answer_type=expected_answer_type,
+        ),
         reverse=True,
     )
     if not ranked:
@@ -574,8 +707,18 @@ def _is_generic_search_placeholder(text: str) -> bool:
     return lowered in {"날씨", "날씨.", "weather", "weather.", "검색 결과"}
 
 
-def _search_answer_score(text: str, *, query: str, source: str) -> int:
+def _search_answer_score(
+    text: str,
+    *,
+    query: str,
+    source: str,
+    expected_answer_type: str | None = None,
+) -> int:
     score = min(len(text), 240)
+    if source == "direct":
+        score += 1000
+    if source == "grounded":
+        score += 900
     if source == "answer":
         score += 5
     if re.search(r"\d", text):
@@ -587,7 +730,41 @@ def _search_answer_score(text: str, *, query: str, source: str) -> int:
             score += 20
         if re.search(r"\d+\s*(?:도|°|%)", text):
             score += 10
+    answer_type = normalize_expected_answer_type(expected_answer_type)
+    if answer_type:
+        terms = ANSWER_TYPE_TERMS.get(answer_type, {})
+        for term in terms.get("prefer", ()):
+            if term and term in text:
+                score += 18
+        for term in terms.get("avoid", ()):
+            if term and term in text:
+                score -= 35
+    if answer_type == "schedule" and _looks_like_result_text(text):
+        score -= 120
+    if answer_type == "result" and _looks_like_schedule_text(text):
+        score -= 80
     return score
+
+
+def normalize_expected_answer_type(value: str | None) -> str | None:
+    normalized = str(value or "").strip().lower()
+    if not normalized:
+        return None
+    normalized = ANSWER_TYPE_ALIASES.get(normalized, normalized)
+    return normalized if normalized in BROAD_EXPECTED_ANSWER_TYPES else None
+
+
+def _looks_like_result_text(text: str) -> bool:
+    return (
+        "경기 결과" in text
+        or "스코어" in text
+        or "몇 대 몇" in text
+        or bool(SCORE_PATTERN_RE.search(text))
+    )
+
+
+def _looks_like_schedule_text(text: str) -> bool:
+    return any(term in text for term in ("다음 경기", "예정", "일정", "방송 예정"))
 
 
 def _limit_info_answer(text: str) -> str:

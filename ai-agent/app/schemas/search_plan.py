@@ -68,3 +68,6 @@ class SearchValidation(CamelModel):
     should_retry: bool = False
     recovery_search_plan: SearchPlan | None = None
     final_fallback_reason: str | None = None
+    expected_answer_type: str | None = None
+    direct_answer: str | None = None
+    grounded_summary: str | None = None

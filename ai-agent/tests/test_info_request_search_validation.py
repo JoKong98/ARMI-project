@@ -1356,6 +1356,65 @@ class StaticSearchClient:
         return result
 
 
+class TypedInfoReasoningClient(MockLLMClient):
+    def __init__(
+        self,
+        *,
+        query: str,
+        domain_category: str,
+        expected_answer_type: str,
+        direct_answer: str | None = None,
+        grounded_summary: str | None = None,
+    ) -> None:
+        super().__init__()
+        self.query = query
+        self.domain_category = domain_category
+        self.expected_answer_type = expected_answer_type
+        self.direct_answer = direct_answer
+        self.grounded_summary = grounded_summary
+
+    async def complete_json(
+        self,
+        messages: list[dict[str, str]],
+        schema_name: str | None = None,
+    ) -> dict[str, Any]:
+        if schema_name == "router":
+            return {
+                "problemDefinition": "current information request",
+                "taskType": "INFO_REQUEST",
+                "intent": "INFO_REQUEST",
+                "intentConfidence": 0.95,
+                "needsContext": False,
+                "reason": "explicit information question",
+            }
+        if schema_name == "info_slots":
+            return {
+                "query": self.query,
+                "infoKind": "GENERAL",
+                "domainCategory": self.domain_category,
+                "expectedAnswerType": self.expected_answer_type,
+                "requiresWebSearch": True,
+                "missingFields": [],
+            }
+        if schema_name == "info_search_validation":
+            return {
+                "isRelevant": True,
+                "isAnswerable": True,
+                "needsClarification": False,
+                "needsContext": False,
+                "shouldRetry": False,
+                "expectedAnswerType": self.expected_answer_type,
+                "directAnswer": self.direct_answer,
+                "groundedSummary": self.grounded_summary,
+                "reason": "answer is supported by the search result",
+            }
+        return await super().complete_json(messages, schema_name=schema_name)
+
+    async def complete_text(self, messages: list[dict[str, str]]) -> str:
+        del messages
+        return self.grounded_summary or self.direct_answer or ""
+
+
 class CapturingSearchClient:
     def __init__(self, result: dict[str, Any]) -> None:
         self._result = result
@@ -1379,6 +1438,191 @@ class SequentialSearchClient:
         result = dict(self._results[index])
         result["query"] = payload.get("query")
         return result
+
+
+def test_lotte_opponent_schedule_answer_uses_direct_answer_without_result_noise() -> None:
+    query = "오늘 롯데 자이언츠 경기 누구랑 해"
+    state = _invoke_state(
+        query,
+        reasoning_client=TypedInfoReasoningClient(
+            query=query,
+            domain_category="sports",
+            expected_answer_type="schedule",
+            direct_answer="NC 다이노스",
+            grounded_summary="오늘 롯데 자이언츠는 NC 다이노스와 경기합니다.",
+        ),
+        web_search_client=StaticSearchClient(
+            {
+                "success": True,
+                "provider": "test",
+                "answer": "오늘 롯데 자이언츠는 NC 다이노스와 경기합니다.",
+                "results": [
+                    {
+                        "title": "롯데 자이언츠 오늘 경기 일정",
+                        "snippet": "오늘 롯데 자이언츠는 NC 다이노스와 경기합니다.",
+                    },
+                    {
+                        "title": "주요 경기장 간 거리",
+                        "snippet": "롯데 자이언츠. 주요 경기장 간 거리예요. KIA 타이거즈 정보도 함께 표시됩니다.",
+                    },
+                ],
+                "error": None,
+            }
+        ),
+    )
+
+    assert state["search_plan"]["expectedAnswerType"] == "schedule"
+    assert state["search_validation"]["direct_answer"] == "NC 다이노스"
+    assert "NC 다이노스" in state["response_text"]
+    assert "주요 경기장 간 거리" not in state["response_text"]
+    assert "KIA 타이거즈" not in state["response_text"]
+
+
+def test_kia_opponent_schedule_answer_does_not_use_old_score_result() -> None:
+    query = "오늘 기아타이거즈 야구 경기 어느 팀이랑 해"
+    state = _invoke_state(
+        query,
+        reasoning_client=TypedInfoReasoningClient(
+            query=query,
+            domain_category="sports",
+            expected_answer_type="schedule",
+            direct_answer="두산베어스",
+            grounded_summary="오늘 기아타이거즈는 두산베어스와 경기합니다.",
+        ),
+        web_search_client=StaticSearchClient(
+            {
+                "success": True,
+                "provider": "test",
+                "answer": "오늘 기아타이거즈는 두산베어스와 경기합니다.",
+                "results": [
+                    {
+                        "title": "기아타이거즈 오늘 경기 일정",
+                        "snippet": "기아타이거즈는 오늘 두산베어스와 경기합니다.",
+                    },
+                    {
+                        "title": "KIA 경기 결과",
+                        "snippet": "과거 경기 결과: KIA 3 : 7 롯데.",
+                    },
+                ],
+                "error": None,
+            }
+        ),
+    )
+
+    assert state["search_plan"]["expectedAnswerType"] == "schedule"
+    assert "두산베어스" in state["response_text"]
+    assert "KIA 3 : 7 롯데" not in state["response_text"]
+
+
+def test_kia_yesterday_result_keeps_result_expected_type_and_score() -> None:
+    query = "기아 어제 경기 결과 어때"
+    state = _invoke_state(
+        query,
+        reasoning_client=TypedInfoReasoningClient(
+            query=query,
+            domain_category="sports",
+            expected_answer_type="result",
+            direct_answer="KIA 3 : 7 롯데",
+            grounded_summary="어제 기아 경기는 KIA가 롯데에 3 : 7로 졌습니다.",
+        ),
+        web_search_client=StaticSearchClient(
+            {
+                "success": True,
+                "provider": "test",
+                "answer": "어제 기아 경기는 KIA가 롯데에 3 : 7로 졌습니다.",
+                "results": [
+                    {
+                        "title": "KIA 경기 결과",
+                        "snippet": "KIA 3 : 7 롯데 경기 결과입니다.",
+                    },
+                    {
+                        "title": "KIA 다음 경기 일정",
+                        "snippet": "다음 경기 일정은 추후 예정입니다.",
+                    },
+                ],
+                "error": None,
+            }
+        ),
+    )
+
+    assert state["search_plan"]["expectedAnswerType"] == "result"
+    assert "3 : 7" in state["response_text"]
+    assert "다음 경기" not in state["response_text"]
+
+
+def test_samsung_current_stock_query_infers_numeric_value() -> None:
+    query = "삼성전자 지금 주가 얼마야"
+    state = _invoke_state(
+        query,
+        reasoning_client=TypedInfoReasoningClient(
+            query=query,
+            domain_category="finance",
+            expected_answer_type="numeric_value",
+            direct_answer="85,000원",
+            grounded_summary="삼성전자 현재 주가는 85,000원입니다.",
+        ),
+        web_search_client=StaticSearchClient(
+            {
+                "success": True,
+                "provider": "test",
+                "answer": "삼성전자 현재 주가는 85,000원입니다.",
+                "results": [{"title": "삼성전자 주가", "snippet": "현재가 85,000원"}],
+                "error": None,
+            }
+        ),
+    )
+
+    assert state["search_plan"]["expectedAnswerType"] == "numeric_value"
+
+
+def test_today_seoul_weather_query_infers_weather_current_status() -> None:
+    query = "오늘 서울 날씨 어때"
+    state = _invoke_state(
+        query,
+        reasoning_client=TypedInfoReasoningClient(
+            query=query,
+            domain_category="weather",
+            expected_answer_type="current_status",
+            direct_answer="맑음, 18도",
+            grounded_summary="오늘 서울 날씨는 맑고 현재 기온은 18도입니다.",
+        ),
+        web_search_client=StaticSearchClient(
+            {
+                "success": True,
+                "provider": "test",
+                "answer": "오늘 서울 날씨는 맑고 현재 기온은 18도입니다.",
+                "results": [{"title": "서울 날씨", "snippet": "맑음, 현재 18도"}],
+                "error": None,
+            }
+        ),
+    )
+
+    assert state["search_plan"]["domainCategory"] == "weather"
+    assert state["search_plan"]["expectedAnswerType"] in {"current_status", "forecast"}
+
+
+def test_broad_issue_summary_query_infers_summary() -> None:
+    query = "요즘 이슈 요약해줘"
+    state = _invoke_state(
+        query,
+        reasoning_client=TypedInfoReasoningClient(
+            query=query,
+            domain_category="social_issue",
+            expected_answer_type="summary",
+            grounded_summary="요즘 주요 이슈는 여러 현안을 중심으로 보도되고 있습니다.",
+        ),
+        web_search_client=StaticSearchClient(
+            {
+                "success": True,
+                "provider": "test",
+                "answer": "요즘 주요 이슈는 여러 현안을 중심으로 보도되고 있습니다.",
+                "results": [{"title": "주요 이슈", "snippet": "요즘 주요 이슈 요약"}],
+                "error": None,
+            }
+        ),
+    )
+
+    assert state["search_plan"]["expectedAnswerType"] == "summary"
 
 
 class CapturingSequentialSearchClient:

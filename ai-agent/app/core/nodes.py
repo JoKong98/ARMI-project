@@ -26,10 +26,13 @@ from app.builders.response_builder import (
     build_info_request_fallback_text,
     build_response_text,
     info_answer_needs_polish,
+    normalize_expected_answer_type,
     safe_response_text,
+    safe_info_answer_fallback,
     sanitize_info_response_text,
     search_results_need_polish,
     unwrap_response_text,
+    validate_info_answer_matches_expected_type,
     validate_polish_preserves_draft_facts,
 )
 from app.clients.llm_client import LLMJsonParseError
@@ -227,6 +230,28 @@ INFO_REQUEST_ANSWERABILITY_HINTS = (
     "시간",
     "날짜",
     "뉴스",
+)
+
+INFO_EXPECTED_TYPE_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("schedule", ("누구랑 해", "어느 팀이랑 해", "상대팀", "상대", "몇 시", "어디서", "일정", "오늘 경기 있어", "방송")),
+    ("result", ("결과", "몇 대 몇", "스코어", "이겼어", "졌어", "당선", "수상", "통과")),
+    ("numeric_value", ("얼마야", "몇 퍼센트", "현재가", "주가", "환율", "금리", "기온")),
+    ("current_status", ("현재", "지금", "현황", "상태", "어때")),
+    ("reason", ("왜", "이유", "원인", "배경")),
+    ("summary", ("요약", "무슨 일이야", "논란", "이슈", "상황")),
+    ("forecast", ("전망", "예보", "예상", "내일", "이번 주")),
+    ("list", ("누구 있어", "명단", "후보", "출연진", "라인업")),
+    ("definition", ("뜻", "개념", "설명")),
+    ("how_to", ("방법", "절차", "이용법", "어떻게")),
+)
+
+INFO_DOMAIN_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("weather", ("날씨", "기온", "비", "눈", "미세먼지", "예보")),
+    ("finance", ("주가", "환율", "금리", "현재가", "삼성전자", "코스피", "코스닥")),
+    ("sports", ("야구", "축구", "농구", "경기", "롯데 자이언츠", "기아타이거즈", "기아 타이거즈", "KBO")),
+    ("politics", ("대통령", "국회", "선거", "지지율", "정당", "정부")),
+    ("entertainment", ("드라마", "영화", "가수", "배우", "출연진")),
+    ("social_issue", ("논란", "사건", "사고", "이슈")),
 )
 
 
@@ -2836,6 +2861,9 @@ class GraphNodes:
                         )
                     self._ignore_llm_error(llm_error)
                 last_validation = validation
+                if isinstance(result, dict):
+                    result = self._search_results_with_validation_answer_fields(result, validation, payload)
+                    last_result = result
                 results = result.get("results") if isinstance(result, dict) else []
                 result_count = len(results) if isinstance(results, list) else 0
                 result_preview = []
@@ -2892,6 +2920,7 @@ class GraphNodes:
                             "country": payload.get("country"),
                             "language": payload.get("language"),
                             "domainCategory": payload.get("domainCategory"),
+                            "expectedAnswerType": payload.get("expectedAnswerType"),
                         },
                     }
                 )
@@ -3100,6 +3129,16 @@ class GraphNodes:
                 else None
             ),
             "searchPlan": state.get("search_plan"),
+            "expectedAnswerType": (
+                state.get("search_plan", {}).get("expectedAnswerType")
+                if isinstance(state.get("search_plan"), dict)
+                else None
+            ),
+            "domainCategory": (
+                state.get("search_plan", {}).get("domainCategory")
+                if isinstance(state.get("search_plan"), dict)
+                else None
+            ),
             "recentContextSummary": state.get("context_summary"),
             "recentContextAvailable": bool(state.get("recent_context")),
             "searchSummary": summarize_search_results(search_results),
@@ -3112,6 +3151,30 @@ class GraphNodes:
                 "preliminaryReason": deterministic.get("reason"),
             },
         }
+
+    def _search_results_with_validation_answer_fields(
+        self,
+        search_results: dict[str, Any],
+        validation: dict[str, Any],
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        enriched = dict(search_results)
+        for source_key, target_key in (
+            ("direct_answer", "directAnswer"),
+            ("directAnswer", "directAnswer"),
+            ("grounded_summary", "groundedSummary"),
+            ("groundedSummary", "groundedSummary"),
+            ("expected_answer_type", "expectedAnswerType"),
+            ("expectedAnswerType", "expectedAnswerType"),
+        ):
+            value = validation.get(source_key)
+            if isinstance(value, str) and value.strip():
+                enriched[target_key] = value.strip()
+        if payload.get("expectedAnswerType") and not enriched.get("expectedAnswerType"):
+            enriched["expectedAnswerType"] = payload.get("expectedAnswerType")
+        if payload.get("domainCategory") and not enriched.get("domainCategory"):
+            enriched["domainCategory"] = payload.get("domainCategory")
+        return enriched
 
     def _deterministic_info_search_assessment(
         self,
@@ -3342,6 +3405,30 @@ class GraphNodes:
             if "finalFallbackReason" in raw_result
             else raw_result.get("final_fallback_reason")
         )
+        expected_answer_type = normalize_expected_answer_type(
+            self._coerce_optional_string(
+                raw_result.get("expectedAnswerType")
+                if "expectedAnswerType" in raw_result
+                else raw_result.get("expected_answer_type")
+            )
+        )
+        if expected_answer_type is None:
+            plan = state.get("search_plan") if isinstance(state.get("search_plan"), dict) else {}
+            expected_answer_type = normalize_expected_answer_type(
+                self._coerce_optional_string(
+                    plan.get("expectedAnswerType") or plan.get("expected_answer_type")
+                )
+            )
+        direct_answer = self._coerce_optional_string(
+            raw_result.get("directAnswer")
+            if "directAnswer" in raw_result
+            else raw_result.get("direct_answer")
+        )
+        grounded_summary = self._coerce_optional_string(
+            raw_result.get("groundedSummary")
+            if "groundedSummary" in raw_result
+            else raw_result.get("grounded_summary")
+        )
 
         is_relevant = bool(deterministic.get("is_relevant", True) and is_relevant)
         is_answerable = bool(deterministic.get("is_answerable", True) and is_answerable)
@@ -3379,6 +3466,9 @@ class GraphNodes:
                 "should_retry": should_retry,
                 "recovery_search_plan": recovery_search_plan,
                 "final_fallback_reason": final_fallback_reason,
+                "expected_answer_type": expected_answer_type,
+                "direct_answer": direct_answer,
+                "grounded_summary": grounded_summary,
             }
         ).model_dump()
 
@@ -4129,6 +4219,17 @@ class GraphNodes:
             str(base_payload.get("query") or state.get("utterance") or ""),
             info_kind=info_kind,
         )
+        inferred_expected_answer_type = self._infer_expected_answer_type(
+            primary_query,
+            entities=entities,
+            base_payload=base_payload,
+        )
+        inferred_domain_category = self._infer_domain_category(
+            primary_query,
+            entities=entities,
+            base_payload=base_payload,
+            info_kind=info_kind,
+        )
         backup_queries = self._normalize_query_candidates(
             entities.get("backup_queries") or entities.get("backupQueries"),
             info_kind=info_kind,
@@ -4167,19 +4268,14 @@ class GraphNodes:
             search_intent=self._coerce_optional_string(
                 entities.get("search_intent") or entities.get("searchIntent")
             ),
-            domain_category=self._coerce_optional_string(
-                entities.get("domain_category") or entities.get("domainCategory")
-            ),
+            domain_category=inferred_domain_category,
             country=self._coerce_optional_string(
                 entities.get("country")
             ),
             language=self._coerce_optional_string(
                 entities.get("language")
             ),
-            expected_answer_type=self._coerce_optional_string(
-                entities.get("expected_answer_type")
-                or entities.get("expectedAnswerType")
-            ),
+            expected_answer_type=inferred_expected_answer_type,
             must_include_concepts=(
                 self._normalize_concept_groups(
                     entities.get("must_include_concepts")
@@ -4208,6 +4304,89 @@ class GraphNodes:
         return search_plan.model_dump(
             by_alias=True,
         )
+
+    def _infer_expected_answer_type(
+        self,
+        text: str,
+        *,
+        entities: dict[str, Any],
+        base_payload: dict[str, Any],
+    ) -> str | None:
+        raw_explicit = self._coerce_optional_string(
+            entities.get("expected_answer_type")
+            or entities.get("expectedAnswerType")
+            or base_payload.get("expectedAnswerType")
+            or base_payload.get("expected_answer_type")
+        )
+        explicit = normalize_expected_answer_type(raw_explicit)
+        if raw_explicit and raw_explicit.strip().lower() in {
+            "current_status",
+            "schedule",
+            "result",
+            "numeric_value",
+            "summary",
+            "reason",
+            "forecast",
+            "list",
+            "definition",
+            "how_to",
+        }:
+            return explicit
+        normalized_text = str(text or "")
+        for answer_type, terms in INFO_EXPECTED_TYPE_RULES:
+            if any(term in normalized_text for term in terms):
+                return answer_type
+        if explicit:
+            return explicit
+        return "summary" if normalized_text else None
+
+    def _infer_domain_category(
+        self,
+        text: str,
+        *,
+        entities: dict[str, Any],
+        base_payload: dict[str, Any],
+        info_kind: str,
+    ) -> str | None:
+        explicit = self._coerce_optional_string(
+            entities.get("domain_category")
+            or entities.get("domainCategory")
+            or base_payload.get("domainCategory")
+            or base_payload.get("domain_category")
+        )
+        explicit = self._normalize_domain_category(explicit)
+        normalized_text = str(text or "")
+        for domain, terms in INFO_DOMAIN_RULES:
+            if any(term in normalized_text for term in terms):
+                return domain
+        info_kind_lower = info_kind.lower()
+        if info_kind_lower == "weather":
+            return "weather"
+        if info_kind_lower in {"stock", "finance"}:
+            return "finance"
+        return explicit or "general"
+
+    @staticmethod
+    def _normalize_domain_category(value: str | None) -> str | None:
+        normalized = str(value or "").strip().lower()
+        aliases = {
+            "korean_baseball": "sports",
+            "korean_esports": "sports",
+            "general_news": "social_issue",
+            "news": "social_issue",
+        }
+        normalized = aliases.get(normalized, normalized)
+        allowed = {
+            "sports",
+            "finance",
+            "politics",
+            "weather",
+            "datetime",
+            "social_issue",
+            "entertainment",
+            "general",
+        }
+        return normalized if normalized in allowed else None
 
     def _candidate_search_queries(
         self,
@@ -5177,7 +5356,28 @@ class GraphNodes:
                 node_start,
             )
 
-        deterministic_draft = build_info_answer_draft(state.get("search_results"))
+        search_results = state.get("search_results") if isinstance(state.get("search_results"), dict) else {}
+        expected_answer_type = normalize_expected_answer_type(
+            self._coerce_optional_string(
+                search_results.get("expectedAnswerType")
+                or search_results.get("expected_answer_type")
+                or (
+                    state.get("search_plan", {}).get("expectedAnswerType")
+                    if isinstance(state.get("search_plan"), dict)
+                    else None
+                )
+            )
+        )
+        direct_answer = self._coerce_optional_string(
+            search_results.get("directAnswer") or search_results.get("direct_answer")
+        )
+        grounded_summary = self._coerce_optional_string(
+            search_results.get("groundedSummary") or search_results.get("grounded_summary")
+        )
+        deterministic_draft = build_info_answer_draft(
+            state.get("search_results"),
+            expected_answer_type=expected_answer_type,
+        )
         response_text = deterministic_draft or fallback_response_text
         draft_response_text = response_text
         info_client = self._info_answer_client()
@@ -5207,6 +5407,18 @@ class GraphNodes:
                 ),
                 max_sentences=2,
             )
+            draft_valid, draft_discard_reason = validate_info_answer_matches_expected_type(
+                response_text,
+                expected_answer_type=expected_answer_type,
+                direct_answer=direct_answer,
+            )
+            if not draft_valid:
+                response_text = safe_info_answer_fallback(
+                    direct_answer=direct_answer,
+                    grounded_summary=grounded_summary,
+                    draft_text=deterministic_draft,
+                    expected_answer_type=expected_answer_type,
+                )
             info_prompt_input = self._compact_debug_text(
                 {
                     **build_final_answer_input(
@@ -5214,6 +5426,10 @@ class GraphNodes:
                     ).model_dump(mode="json", by_alias=True, exclude_none=True),
                     "deterministicAnswerDraft": response_text,
                     "fallbackResponseText": response_text,
+                    "expectedAnswerType": expected_answer_type,
+                    "directAnswer": direct_answer,
+                    "groundedSummary": grounded_summary,
+                    "bestEvidenceText": grounded_summary or direct_answer or deterministic_draft,
                 }
             )
             return self._with_latency(
@@ -5228,7 +5444,7 @@ class GraphNodes:
                     "response_timeout_fallback_used": False,
                     "info_polish_used": False,
                     "info_polish_discarded": False,
-                    "info_polish_discard_reason": None,
+                    "info_polish_discard_reason": None if draft_valid else draft_discard_reason,
                     "fallback_to_draft_used": False,
                     "final_answer_input": info_prompt_input,
                     "final_answer_prompt": None,
@@ -5252,6 +5468,10 @@ class GraphNodes:
             ).model_dump(mode="json", by_alias=True, exclude_none=True),
             "deterministicAnswerDraft": response_text,
             "fallbackResponseText": response_text,
+            "expectedAnswerType": expected_answer_type,
+            "directAnswer": direct_answer,
+            "groundedSummary": grounded_summary,
+            "bestEvidenceText": grounded_summary or direct_answer or deterministic_draft,
         }
         prompt_messages = build_json_messages(
             INFO_ANSWER_POLISH_PROMPT,
@@ -5280,11 +5500,22 @@ class GraphNodes:
                 polished_response_text,
             )
             if polish_valid:
+                polish_valid, polish_discard_reason = validate_info_answer_matches_expected_type(
+                    polished_response_text,
+                    expected_answer_type=expected_answer_type,
+                    direct_answer=direct_answer,
+                )
+            if polish_valid:
                 response_text = polished_response_text
                 response_mode = RESPONSE_MODE_RESPONSE_MODEL
                 info_polish_used = True
             else:
-                response_text = draft_response_text
+                response_text = safe_info_answer_fallback(
+                    direct_answer=direct_answer,
+                    grounded_summary=grounded_summary,
+                    draft_text=draft_response_text,
+                    expected_answer_type=expected_answer_type,
+                )
                 response_mode = RESPONSE_MODE_DETERMINISTIC
                 info_polish_discarded = True
                 info_polish_discard_reason = polish_discard_reason
@@ -5302,6 +5533,21 @@ class GraphNodes:
             ),
             max_sentences=2,
         )
+        final_valid, final_discard_reason = validate_info_answer_matches_expected_type(
+            response_text,
+            expected_answer_type=expected_answer_type,
+            direct_answer=direct_answer,
+        )
+        if not final_valid:
+            response_text = safe_info_answer_fallback(
+                direct_answer=direct_answer,
+                grounded_summary=grounded_summary,
+                draft_text=draft_response_text,
+                expected_answer_type=expected_answer_type,
+            )
+            info_polish_discarded = True
+            info_polish_discard_reason = final_discard_reason
+            fallback_to_draft_used = True
         latency_update = {
             "finalAnswerLlmMs": llm_latency,
             "infoFinalAnswerLlmMs": llm_latency,

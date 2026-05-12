@@ -14,6 +14,9 @@ Return only one JSON object:
   "shouldRetry": false,
   "recoverySearchPlan": null,
   "finalFallbackReason": null,
+  "expectedAnswerType": null,
+  "directAnswer": null,
+  "groundedSummary": null,
   "reason": "short Korean reason"
 }
 
@@ -58,5 +61,16 @@ Rules:
 - `missingConcepts` should list required concepts missing from results that are needed
   for the requested answer.
 - `badMatches` should list concepts in results that indicate wrong domain or mismatch.
+- `expectedAnswerType` must use a broad common type when clear:
+  `current_status`, `schedule`, `result`, `numeric_value`, `summary`, `reason`,
+  `forecast`, `list`, `definition`, or `how_to`.
+- Keep `domainCategory` separate from answer type. Valid broad domains are:
+  `sports`, `finance`, `politics`, `weather`, `datetime`, `social_issue`,
+  `entertainment`, or `general`.
+- If the user asks a schedule/opponent/time/place question, use `schedule` and do
+  not validate old scores or results as the answer. If the user asks a result/score
+  question, use `result` and do not validate future schedule snippets as the answer.
+- When the result clearly contains the short answer, fill `directAnswer`.
+- When the result clearly supports a one-sentence answer, fill `groundedSummary`.
 - Do not answer the question itself. Only judge answerability and retrieval quality.
 """
