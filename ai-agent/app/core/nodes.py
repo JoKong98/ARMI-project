@@ -439,11 +439,28 @@ class GraphNodes:
             schema_name="router",
             client=self._reasoning_client(),
             messages=router_messages,
+            timeout_seconds=self.dependencies.settings.llm_timeout_seconds,
         )
         llm_trace_update = self._llm_trace_update(state, trace_entry)
         llm_latency = int(trace_entry.get("elapsedMs", 0) or 0)
         if llm_error is not None:
             exc = llm_error
+            recovered_update = self._router_failure_recovery_update(
+                state,
+                error=exc,
+                llm_trace_update=llm_trace_update,
+                llm_latency=llm_latency,
+            )
+            if recovered_update is not None:
+                return self._with_latency(
+                    state,
+                    {
+                        **update,
+                        **recovered_update,
+                    },
+                    "problemDefinitionLlmMs",
+                    node_start,
+                )
             if isinstance(exc, LLMJsonParseError):
                 return self._with_latency(
                     state,
@@ -517,6 +534,36 @@ class GraphNodes:
             "problemDefinitionLlmMs",
             node_start,
         )
+
+    def _router_failure_recovery_update(
+        self,
+        state: dict[str, Any],
+        *,
+        error: Exception,
+        llm_trace_update: dict[str, list[dict[str, Any]]],
+        llm_latency: int,
+    ) -> dict[str, Any] | None:
+        normalized_text = str(state.get("normalized_text") or state.get("utterance") or "")
+        entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+        decision = route_override_for_text(normalized_text, entities)
+        if decision is None:
+            return None
+        if self._should_defer_for_context_reference(normalized_text, entities, decision):
+            return None
+
+        update = self._route_decision_router_update(
+            state,
+            decision,
+            route_override_reason=f"router_llm_failure:{decision.reason}",
+        )
+        return {
+            **update,
+            **self._llm_count_update(state),
+            **llm_trace_update,
+            "router_recovery_reason": "LLM_REQUEST_FAILED",
+            "router_recovery_error": str(error),
+            "latency": {"problemDefinitionLlmMs": llm_latency},
+        }
 
     def slot_fill(self, state: dict[str, Any]) -> dict[str, Any]:
         node_start = time.perf_counter()
@@ -1378,6 +1425,19 @@ class GraphNodes:
         if decision.task_type != TaskType.INFO_REQUEST.value:
             return None
 
+        return self._route_decision_router_update(
+            state,
+            decision,
+            route_override_reason=decision.reason,
+        )
+
+    def _route_decision_router_update(
+        self,
+        state: dict[str, Any],
+        decision: Any,
+        *,
+        route_override_reason: str,
+    ) -> dict[str, Any]:
         task_type = decision.task_type
         intent = decision.intent
         entities = dict(decision.entities)
@@ -1465,7 +1525,7 @@ class GraphNodes:
             "search_decision": search_decision,
             "context_required": RuntimeTool.GET_RECENT_CONTEXT.value in required_tools,
             "route_override_applied": True,
-            "route_override_reason": decision.reason,
+            "route_override_reason": route_override_reason,
             "task_intent_pair_repaired": pair_guard.repaired,
             "task_intent_pair_error": pair_guard.reason if pair_guard.fallback_required else None,
         }
