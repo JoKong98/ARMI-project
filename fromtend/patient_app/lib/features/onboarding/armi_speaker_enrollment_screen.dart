@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:math' show min, sqrt;
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 
@@ -105,7 +104,6 @@ class _ArmiSpeakerEnrollmentScreenState
   final SpeakerVerificationService _verificationService =
       SpeakerVerificationService();
   final AudioCaptureService _audioCaptureService = AudioCaptureService();
-  // ignore: unused_field  — 피처 플래그(useNativeSpeakerVerification) 활성 시 사용 예정
   final NativeSpeakerVerificationClient _nativeSpeakerVerClient =
       NativeSpeakerVerificationClient();
 
@@ -164,11 +162,6 @@ class _ArmiSpeakerEnrollmentScreenState
         vsync: this, duration: const Duration(milliseconds: 1300));
 
     unawaited(_initialize());
-
-    // Native 발화자 검증 초기화 — 피처 플래그가 활성화될 때까지 no-op
-    if (VoiceFeatureFlags.useNativeSpeakerVerification) {
-      debugPrint('[SpeakerEnroll] native speaker verification enabled (patientId resolved in _initialize)');
-    }
   }
 
   @override
@@ -211,156 +204,50 @@ class _ArmiSpeakerEnrollmentScreenState
 
     debugPrint('[SpeakerEnroll] patientId=$_patientId');
 
-    // 기존 등록 프로필 확인
-    final hasProfile =
-        await _verificationService.hasVoiceProfile(_patientId!);
-    debugPrint('[SpeakerEnroll] hasVoiceProfile=$hasProfile');
+    // 기존 등록 프로필 확인 — native / Flutter 분기
+    if (VoiceFeatureFlags.useNativeSpeakerVerification) {
+      final initialized =
+          await _nativeSpeakerVerClient.initialize(_patientId!);
+      debugPrint('[SpeakerEnroll] native initialize=$initialized');
 
-    if (hasProfile) {
-      final loaded = await _verificationService.loadProfile(_patientId!);
-      debugPrint(
-          '[SpeakerEnroll] loadProfile result=$loaded  isEnrolled=${_verificationService.isEnrolled}');
-    }
+      final hasEmbedding =
+          await _nativeSpeakerVerClient.hasEmbeddingVoiceProfile(_patientId!);
+      debugPrint('[SpeakerEnroll] native hasEmbeddingProfile=$hasEmbedding');
 
-    if (!mounted) return;
+      if (!mounted) return;
 
-    if (_verificationService.isEnrolled) {
-      debugPrint('[SpeakerEnroll] 기존 등록 프로필 발견 → success로 바로 이동');
-      _verificationPassed = true;
-      setState(() => _step = _EnrollmentStep.success);
-      await _avatarKey.currentState?.setAvatarState(ArmiAvatarState.confirm);
-      return;
+      if (hasEmbedding) {
+        debugPrint('[SpeakerEnroll] native 임베딩 프로파일 발견 → success로 바로 이동');
+        _verificationPassed = true;
+        setState(() => _step = _EnrollmentStep.success);
+        await _avatarKey.currentState?.setAvatarState(ArmiAvatarState.confirm);
+        return;
+      }
+    } else {
+      final hasProfile =
+          await _verificationService.hasVoiceProfile(_patientId!);
+      debugPrint('[SpeakerEnroll] flutter hasVoiceProfile=$hasProfile');
+
+      if (hasProfile) {
+        final loaded = await _verificationService.loadProfile(_patientId!);
+        debugPrint(
+            '[SpeakerEnroll] loadProfile result=$loaded  isEnrolled=${_verificationService.isEnrolled}');
+      }
+
+      if (!mounted) return;
+
+      if (_verificationService.isEnrolled) {
+        debugPrint('[SpeakerEnroll] 기존 등록 프로필 발견 → success로 바로 이동');
+        _verificationPassed = true;
+        setState(() => _step = _EnrollmentStep.success);
+        await _avatarKey.currentState?.setAvatarState(ArmiAvatarState.confirm);
+        return;
+      }
     }
 
     debugPrint('[SpeakerEnroll] 등록 프로필 없음 → 1/3 준비 시작');
 
-    // Debug 전용: native bridge 연결 확인 (release 빌드에서는 완전 제거됨)
-    if (kDebugMode) {
-      unawaited(_runNativeBridgeTest(_patientId!));
-    }
-
     _goToPreRecording();
-  }
-
-  /// [DEBUG 전용] Native Speaker Verification MethodChannel 연결 확인.
-  ///
-  /// 실제 모델 연결 전에 채널이 정상 동작하는지 순서대로 검증한다.
-  /// kDebugMode 블록 내에서만 호출되므로 release 빌드에 영향 없음.
-  Future<void> _runNativeBridgeTest(String patientId) async {
-    const tag = '[NativeSpeakerTest]';
-    try {
-      // 1. initialize
-      final initialized = await _nativeSpeakerVerClient.initialize(patientId);
-      debugPrint('$tag initialize=$initialized');
-
-      // 2. getStatus
-      final status = await _nativeSpeakerVerClient.getStatus();
-      debugPrint('$tag status=$status');
-      debugPrint('$tag status extractorMode=${status['extractorMode']} realExtractorAvailable=${status['realExtractorAvailable']}');
-
-      // 3. hasVoiceProfile (before enroll)
-      final hasBefore = await _nativeSpeakerVerClient.hasVoiceProfile(patientId);
-      debugPrint('$tag hasProfile before=$hasBefore');
-
-      // 4. enrollVoiceProfileStub
-      final enroll = await _nativeSpeakerVerClient.enrollVoiceProfileStub(patientId);
-      debugPrint('$tag enrollStub accepted=${enroll.accepted} score=${enroll.score}');
-
-      // 5. hasVoiceProfile (after enroll)
-      final hasAfterEnroll = await _nativeSpeakerVerClient.hasVoiceProfile(patientId);
-      debugPrint('$tag hasProfile afterEnroll=$hasAfterEnroll');
-
-      // 6. verifyVoiceProfileStub
-      final verify = await _nativeSpeakerVerClient.verifyVoiceProfileStub(patientId);
-      debugPrint('$tag verify accepted=${verify.accepted} score=${verify.score} threshold=${verify.threshold}');
-
-      // 7. clearVoiceProfile
-      await _nativeSpeakerVerClient.clearVoiceProfile(patientId);
-      debugPrint('$tag clear done');
-
-      // 8. hasVoiceProfile (after clear)
-      final hasAfterClear = await _nativeSpeakerVerClient.hasVoiceProfile(patientId);
-      debugPrint('$tag hasProfile afterClear=$hasAfterClear');
-
-      // 9~14. 오디오 캡처 + 캡처 기반 등록/검증 테스트 (runNativeAudioCaptureDebugTest 플래그 활성 시)
-      if (VoiceFeatureFlags.runNativeAudioCaptureDebugTest) {
-        // 9. startNativeAudioCapture
-        final captureStarted = await _nativeSpeakerVerClient.startNativeAudioCapture();
-        debugPrint('$tag capture start=$captureStarted');
-
-        if (captureStarted) {
-          // 10. 2초 녹음 대기
-          await Future<void>.delayed(const Duration(seconds: 2));
-
-          // 11. stopNativeAudioCapture
-          final captureResult = await _nativeSpeakerVerClient.stopNativeAudioCapture();
-          debugPrint('$tag capture result success=${captureResult.success} durationMs=${captureResult.durationMs} sampleCount=${captureResult.sampleCount} rms=${captureResult.rms.toStringAsFixed(4)}');
-
-          // 12. enrollCapturedVoiceProfileStub
-          final enrollResult = await _nativeSpeakerVerClient.enrollCapturedVoiceProfileStub(patientId);
-          debugPrint('$tag enrollCaptured success=${enrollResult.success} sampleCount=${enrollResult.sampleCount} rms=${enrollResult.rms.toStringAsFixed(4)}');
-
-          // 13. verifyCapturedVoiceProfileStub
-          final verifyResult = await _nativeSpeakerVerClient.verifyCapturedVoiceProfileStub(patientId);
-          debugPrint('$tag verifyCaptured accepted=${verifyResult.accepted} score=${verifyResult.score} reason=${verifyResult.reason}');
-
-          // 14. clearVoiceProfile (capture 테스트 프로파일 정리)
-          await _nativeSpeakerVerClient.clearVoiceProfile(patientId);
-          debugPrint('$tag captureTest clear done');
-        }
-      }
-
-      // 15~23. 실제 임베딩 기반 등록/검증 테스트 (runNativeEmbeddingDebugTest 플래그 활성 시)
-      if (VoiceFeatureFlags.runNativeEmbeddingDebugTest) {
-        // 15. 잔여 프로파일 정리
-        await _nativeSpeakerVerClient.clearVoiceProfile(patientId);
-        debugPrint('$tag [embedding] clear before test');
-
-        // 16. 1차 캡처 (등록용)
-        final enroll1Started = await _nativeSpeakerVerClient.startNativeAudioCapture();
-        debugPrint('$tag [embedding] enroll capture start=$enroll1Started');
-
-        if (enroll1Started) {
-          // 17. 2초 녹음 대기
-          await Future<void>.delayed(const Duration(seconds: 2));
-
-          // 18. 캡처 중지
-          final enroll1Result = await _nativeSpeakerVerClient.stopNativeAudioCapture();
-          debugPrint('$tag [embedding] enroll capture durationMs=${enroll1Result.durationMs} sampleCount=${enroll1Result.sampleCount} rms=${enroll1Result.rms.toStringAsFixed(4)}');
-
-          // 19. 실제 임베딩 등록
-          final enrollResult = await _nativeSpeakerVerClient.enrollCapturedVoiceProfile(patientId);
-          debugPrint('$tag [embedding] enroll success=${enrollResult.success} sampleCount=${enrollResult.sampleCount} rms=${enrollResult.rms.toStringAsFixed(4)}');
-
-          if (enrollResult.success) {
-            // 20. 2차 캡처 (검증용)
-            final verify1Started = await _nativeSpeakerVerClient.startNativeAudioCapture();
-            debugPrint('$tag [embedding] verify capture start=$verify1Started');
-
-            if (verify1Started) {
-              // 21. 2초 녹음 대기
-              await Future<void>.delayed(const Duration(seconds: 2));
-
-              // 22. 캡처 중지
-              final verify1Result = await _nativeSpeakerVerClient.stopNativeAudioCapture();
-              debugPrint('$tag [embedding] verify capture durationMs=${verify1Result.durationMs} sampleCount=${verify1Result.sampleCount} rms=${verify1Result.rms.toStringAsFixed(4)}');
-
-              // 23. 실제 임베딩 검증 (cosine similarity)
-              final verifyResult = await _nativeSpeakerVerClient.verifyCapturedVoiceProfile(patientId);
-              debugPrint('$tag [embedding] verify accepted=${verifyResult.accepted} score=${verifyResult.score.toStringAsFixed(4)} threshold=${verifyResult.threshold} reason=${verifyResult.reason}');
-            }
-          }
-
-          // 정리
-          await _nativeSpeakerVerClient.clearVoiceProfile(patientId);
-          debugPrint('$tag [embedding] clear done');
-        }
-      }
-
-      debugPrint('$tag ──── bridge test complete ────');
-    } catch (e) {
-      debugPrint('$tag ERROR: $e');
-    }
   }
 
   // ── VAD 기반 자동 녹음 플로우 ──────────────────────────────────────────────
@@ -533,17 +420,42 @@ class _ArmiSpeakerEnrollmentScreenState
     setState(() => _step = _EnrollmentStep.processing);
     final patientId = _patientId!;
 
-    final success = await _verificationService.enrollFromMultipleSamples(
-      audioSamplesList: _collectedSamples,
-      patientId: patientId,
-    );
+    if (VoiceFeatureFlags.useNativeSpeakerVerification) {
+      // Native 경로: 3문장 샘플을 이어붙여 Kotlin에 전달 → ONNX 임베딩 추출 + 저장
+      final combined = Float32List.fromList(
+        _collectedSamples.expand((s) => s).toList(),
+      );
+      const sampleRate = 16000;
+      final enrollResult = await _nativeSpeakerVerClient.enrollSamplesVoiceProfile(
+        patientId: patientId,
+        samples: combined,
+        sampleRate: sampleRate,
+      );
+      debugPrint(
+          '[SpeakerEnroll] native enroll success=${enrollResult.success} '
+          'sampleCount=${enrollResult.sampleCount} '
+          'rms=${enrollResult.rms.toStringAsFixed(4)}');
 
-    if (!mounted) return;
+      if (!mounted) return;
 
-    if (!success) {
-      _setError(
-          _verificationService.errorMessage ?? '등록에 실패했습니다. 다시 시도해 주세요.');
-      return;
+      if (!enrollResult.success) {
+        _setError('등록에 실패했습니다. 다시 시도해 주세요.');
+        return;
+      }
+    } else {
+      // Flutter PoC 경로: 3문장 평균 임베딩 등록
+      final success = await _verificationService.enrollFromMultipleSamples(
+        audioSamplesList: _collectedSamples,
+        patientId: patientId,
+      );
+
+      if (!mounted) return;
+
+      if (!success) {
+        _setError(
+            _verificationService.errorMessage ?? '등록에 실패했습니다. 다시 시도해 주세요.');
+        return;
+      }
     }
 
     // 등록 성공 → 검증 테스트 단계
@@ -602,9 +514,24 @@ class _ArmiSpeakerEnrollmentScreenState
       return;
     }
 
-    final passed = _verificationService.verify(samples);
+    bool passed;
+    if (VoiceFeatureFlags.useNativeSpeakerVerification) {
+      const sampleRate = 16000;
+      final verifyResult = await _nativeSpeakerVerClient.verifySamplesVoiceProfile(
+        patientId: _patientId!,
+        samples: samples,
+        sampleRate: sampleRate,
+      );
+      passed = verifyResult.accepted;
+      debugPrint(
+          '[SpeakerEnroll] native 검증 결과: accepted=$passed '
+          'score=${verifyResult.score.toStringAsFixed(4)} '
+          'reason=${verifyResult.reason}');
+    } else {
+      passed = _verificationService.verify(samples);
+      debugPrint('[SpeakerEnroll] flutter 검증 결과: $passed');
+    }
     _verificationPassed = passed;
-    debugPrint('[SpeakerEnroll] 검증 결과: $passed');
 
     if (!mounted) return;
     setState(() => _step = _EnrollmentStep.success);

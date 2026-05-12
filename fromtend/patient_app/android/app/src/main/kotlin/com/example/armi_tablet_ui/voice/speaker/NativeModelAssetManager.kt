@@ -18,7 +18,7 @@ internal class NativeModelAssetManager(private val context: Context) {
         private const val TAG = "NativeSpeakerModel"
         const val MODEL_NAME =
             "3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx"
-        private const val FLUTTER_ASSET_PATH = "flutter_assets/models/$MODEL_NAME"
+        private const val FLUTTER_ASSET_PATH = "flutter_assets/assets/models/$MODEL_NAME"
         private const val MODELS_DIR = "native_models/speaker"
     }
 

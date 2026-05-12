@@ -333,4 +333,80 @@ class NativeSpeakerVerificationClient {
     debugPrint('[NativeSpeakerVerClient] verifyCaptured(embedding) $dto');
     return dto;
   }
+
+  // ── 직접 샘플 전달 API (Flutter PCM → Kotlin 임베딩 추출) ──────────────────
+
+  /// [patientId]에 대한 실제 임베딩 프로파일이 존재하는지 확인한다.
+  /// stub 프로파일(mode=native_capture_stub)은 false를 반환한다.
+  Future<bool> hasEmbeddingVoiceProfile(String patientId) async {
+    if (!Platform.isAndroid) return false;
+    final result = await _channel.invokeMethod<bool>(
+      'hasEmbeddingVoiceProfile',
+      {'patientId': patientId},
+    );
+    debugPrint('[NativeSpeakerVerClient] hasEmbeddingVoiceProfile patientId=$patientId result=$result');
+    return result ?? false;
+  }
+
+  /// Flutter에서 캡처한 PCM 샘플을 Kotlin으로 전달하여 임베딩 등록을 수행한다.
+  ///
+  /// [samples]는 Float32 정규화된 PCM (16 kHz). 3문장을 이어붙인 배열을 권장.
+  /// Kotlin에서 ONNX 임베딩을 추출하여 프로파일로 저장한다.
+  Future<NativeCaptureEnrollResultDto> enrollSamplesVoiceProfile({
+    required String patientId,
+    required Float32List samples,
+    int sampleRate = 16000,
+  }) async {
+    if (!Platform.isAndroid) {
+      return const NativeCaptureEnrollResultDto(
+        success: false,
+        sampleCount: 0,
+        durationMs: 0,
+        rms: 0.0,
+        error: 'non_android',
+      );
+    }
+    // Float32List → Uint8List (little-endian, Kotlin ByteBuffer.LITTLE_ENDIAN과 대응)
+    final bytes = samples.buffer.asUint8List(
+      samples.offsetInBytes,
+      samples.lengthInBytes,
+    );
+    final raw = await _channel.invokeMethod<Map<Object?, Object?>>(
+      'enrollSamplesVoiceProfile',
+      {'patientId': patientId, 'samples': bytes, 'sampleRate': sampleRate},
+    );
+    final dto = NativeCaptureEnrollResultDto.fromMap(raw ?? {});
+    debugPrint('[NativeSpeakerVerClient] enrollSamples(embedding) $dto');
+    return dto;
+  }
+
+  /// Flutter에서 캡처한 PCM 샘플을 Kotlin으로 전달하여 임베딩 검증을 수행한다.
+  ///
+  /// [samples]는 Float32 정규화된 PCM (16 kHz).
+  /// Kotlin에서 쿼리 임베딩을 추출하고 저장된 프로파일과 cosine similarity를 비교한다.
+  Future<NativeVerificationResultDto> verifySamplesVoiceProfile({
+    required String patientId,
+    required Float32List samples,
+    int sampleRate = 16000,
+  }) async {
+    if (!Platform.isAndroid) {
+      return const NativeVerificationResultDto(
+        accepted: false,
+        score: 0.0,
+        threshold: 0.60,
+        reason: 'non_android',
+      );
+    }
+    final bytes = samples.buffer.asUint8List(
+      samples.offsetInBytes,
+      samples.lengthInBytes,
+    );
+    final raw = await _channel.invokeMethod<Map<Object?, Object?>>(
+      'verifySamplesVoiceProfile',
+      {'patientId': patientId, 'samples': bytes, 'sampleRate': sampleRate},
+    );
+    final dto = NativeVerificationResultDto.fromMap(raw ?? {});
+    debugPrint('[NativeSpeakerVerClient] verifySamples(embedding) $dto');
+    return dto;
+  }
 }

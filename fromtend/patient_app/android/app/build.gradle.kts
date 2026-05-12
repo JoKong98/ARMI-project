@@ -37,6 +37,23 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
     }
+
+    // sherpa-onnx-static-link AAR 에 포함된 libsherpa-onnx-jni.so 와
+    // Flutter 플러그인이 이미 패키징한 libonnxruntime.so 간 중복 충돌 방지.
+    // static-link 변종은 onnxruntime 이 정적 링크되어 있으므로
+    // libonnxruntime.so 를 포함하지 않아 실제로 충돌이 없지만,
+    // 향후 안전을 위해 pickFirst 규칙을 명시한다.
+    packaging {
+        jniLibs {
+            pickFirst("**/libonnxruntime.so")
+        }
+    }
+}
+
+dependencies {
+    // sherpa-onnx Kotlin/JNI API — onnxruntime 정적 링크 변종 (libonnxruntime.so 미포함)
+    // Flutter sherpa_onnx 플러그인의 libonnxruntime.so 와 충돌 없음.
+    implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.aar", "*.jar"))))
 }
 
 flutter {

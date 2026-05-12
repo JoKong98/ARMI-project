@@ -6,6 +6,9 @@ import android.os.Looper
 import android.util.Log
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.sqrt
 
 /**
  * Flutter ↔ Android 발화자 검증 MethodChannel 브리지.
@@ -59,6 +62,85 @@ class NativeSpeakerVerificationBridge(
                         val patientId = requirePatientId(call.argument("patientId"), result) ?: return@setMethodCallHandler
                         service.initialize(patientId)
                         result.success(service.hasProfile())
+                    }
+
+                    "hasEmbeddingVoiceProfile" -> {
+                        val patientId = requirePatientId(call.argument("patientId"), result) ?: return@setMethodCallHandler
+                        service.initialize(patientId)
+                        result.success(service.hasEmbeddingProfile())
+                    }
+
+                    "enrollSamplesVoiceProfile" -> {
+                        val patientId = requirePatientId(call.argument("patientId"), result) ?: return@setMethodCallHandler
+                        val samplesBytes = call.argument<ByteArray>("samples")
+                        val sampleRate = call.argument<Int>("sampleRate") ?: 16000
+                        if (samplesBytes == null) {
+                            result.error("INVALID_ARGUMENT", "samples is required", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread(Thread.currentThread().threadGroup, {
+                            try {
+                                val samples = bytesToFloats(samplesBytes)
+                                val durationMs = samples.size.toLong() * 1000L / sampleRate
+                                val rms = computeRms(samples)
+                                service.initialize(patientId)
+                                val success = service.enrollCaptured(
+                                    patientId = patientId,
+                                    samples = samples,
+                                    sampleRate = sampleRate,
+                                    durationMs = durationMs,
+                                    rms = rms,
+                                )
+                                Log.d(TAG, "enrollSamplesVoiceProfile patientId=$patientId success=$success sampleCount=${samples.size}")
+                                mainHandler.post {
+                                    result.success(mapOf(
+                                        "success" to success,
+                                        "sampleCount" to samples.size,
+                                        "durationMs" to durationMs,
+                                        "rms" to rms,
+                                    ))
+                                }
+                            } catch (e: Exception) {
+                                Log.e(TAG, "enrollSamplesVoiceProfile error: $e")
+                                mainHandler.post { result.error("ENROLL_FAILED", e.message, null) }
+                            }
+                        }, "armi-enroll").apply { isDaemon = true }.start()
+                    }
+
+                    "verifySamplesVoiceProfile" -> {
+                        val patientId = requirePatientId(call.argument("patientId"), result) ?: return@setMethodCallHandler
+                        val samplesBytes = call.argument<ByteArray>("samples")
+                        val sampleRate = call.argument<Int>("sampleRate") ?: 16000
+                        if (samplesBytes == null) {
+                            result.error("INVALID_ARGUMENT", "samples is required", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread(Thread.currentThread().threadGroup, {
+                            try {
+                                val samples = bytesToFloats(samplesBytes)
+                                val durationMs = samples.size.toLong() * 1000L / sampleRate
+                                val rms = computeRms(samples)
+                                service.initialize(patientId)
+                                val verifyResult = service.verifyCaptured(
+                                    patientId = patientId,
+                                    samples = samples,
+                                    sampleRate = sampleRate,
+                                    durationMs = durationMs,
+                                    rms = rms,
+                                )
+                                Log.d(TAG, "verifySamplesVoiceProfile patientId=$patientId accepted=${verifyResult.accepted} score=${verifyResult.score}")
+                                mainHandler.post {
+                                    result.success(verifyResult.toMap() + mapOf(
+                                        "sampleCount" to samples.size,
+                                        "durationMs" to durationMs,
+                                        "rms" to rms,
+                                    ))
+                                }
+                            } catch (e: Exception) {
+                                Log.e(TAG, "verifySamplesVoiceProfile error: $e")
+                                mainHandler.post { result.error("VERIFY_FAILED", e.message, null) }
+                            }
+                        }, "armi-verify").apply { isDaemon = true }.start()
                     }
 
                     "clearVoiceProfile" -> {
@@ -232,6 +314,23 @@ class NativeSpeakerVerificationBridge(
             return null
         }
         return id
+    }
+
+    /**
+     * Float32 little-endian ByteArray를 FloatArray로 변환한다.
+     * Flutter의 Float32List.buffer.asUint8List() 와 대응된다.
+     */
+    private fun bytesToFloats(bytes: ByteArray): FloatArray {
+        val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
+        return FloatArray(buf.limit()) { buf.get() }
+    }
+
+    /** RMS 에너지를 계산한다. */
+    private fun computeRms(samples: FloatArray): Float {
+        if (samples.isEmpty()) return 0f
+        var sum = 0.0
+        for (s in samples) sum += s * s.toDouble()
+        return sqrt(sum / samples.size).toFloat()
     }
 }
 

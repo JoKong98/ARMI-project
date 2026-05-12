@@ -18,11 +18,31 @@ internal class VoiceProfileStore(private val context: Context) {
         private const val PROFILES_DIR = "voice_profiles"
     }
 
-    /** 지정 환자의 프로파일이 존재하는지 확인한다. */
+    /** 지정 환자의 프로파일이 존재하는지 확인한다. (stub 포함) */
     fun hasProfile(patientId: String): Boolean {
         val exists = getProfileFile(patientId).exists()
         Log.d(TAG, "hasProfile patientId=$patientId exists=$exists")
         return exists
+    }
+
+    /**
+     * 실제 임베딩 기반 프로파일이 존재하는지 확인한다.
+     *
+     * stub 프로파일(mode="native_capture_stub")은 false를 반환한다.
+     * 파일이 없거나 파싱 실패 시 false 반환.
+     */
+    fun hasEmbeddingProfile(patientId: String): Boolean {
+        val file = getProfileFile(patientId)
+        if (!file.exists()) return false
+        return try {
+            val json = JSONObject(file.readText())
+            val hasEmbedding = json.optString("mode") == "native_embedding" && json.has("embedding")
+            Log.d(TAG, "hasEmbeddingProfile patientId=$patientId result=$hasEmbedding")
+            hasEmbedding
+        } catch (e: Exception) {
+            Log.e(TAG, "hasEmbeddingProfile parse error patientId=$patientId: $e")
+            false
+        }
     }
 
     /**

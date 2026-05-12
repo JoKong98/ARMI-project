@@ -1,6 +1,8 @@
 package com.example.armi_tablet_ui.voice.speaker
 
 import android.util.Log
+import com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractor
+import com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractorConfig
 import kotlin.math.sqrt
 
 /**
@@ -72,57 +74,103 @@ internal class StubSpeakerEmbeddingExtractor : NativeSpeakerEmbeddingExtractor {
 }
 
 /**
- * [TODO 스켈레톤] sherpa-onnx 기반 실제 임베딩 추출기.
+ * sherpa-onnx Kotlin/JNI API 기반 실제 임베딩 추출기.
  *
- * ─── 현재 구현 불가 이유 ───────────────────────────────────────────────────
- * `sherpa_onnx` Flutter 패키지(v1.13.1)는 Dart FFI 전용 아키텍처다.
- *   • APK에 libsherpa-onnx-c-api.so / libonnxruntime.so 가 포함되어 있지만
- *     이 .so 파일들은 Dart 런타임에서만 로드된다 (SherpaOnnxBindings.init 참조).
- *   • Kotlin에서 C 함수를 직접 호출하려면 별도의 JNI 브리지
- *     (CMakeLists.txt + C wrapper + System.loadLibrary)가 필요하다.
- *   • sherpa_onnx_android_* 플러그인 패키지에는 jniLibs/ 만 존재하고
- *     Java/Kotlin 소스가 전혀 없으므로 Kotlin에서 직접 호출 불가.
+ * 의존성: android/app/libs/sherpa-onnx-static-link-onnxruntime-1.13.1.aar
+ *   - com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractor (JNI → libsherpa-onnx-jni.so)
+ *   - onnxruntime 정적 링크 → Flutter 플러그인의 libonnxruntime.so 와 충돌 없음
  *
- * ─── 실제 구현을 위해 필요한 것 중 하나 ───────────────────────────────────
- *   A안: sherpa-onnx 공식 Android AAR 의존성 추가
- *        (예: implementation("com.github.k2-fsa:sherpa-onnx:$version@aar"))
- *   B안: ai.onnxruntime:onnxruntime-android 추가 후 직접 ONNX 세션 생성
- *        (예: implementation("ai.onnxruntime:onnxruntime-android:$version"))
- *   C안: CMakeLists.txt 작성 + libsherpa-onnx-c-api.so JNI 래퍼 직접 구현
+ * 모델: 3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx
+ *   (NativeModelAssetManager 가 flutter_assets/models/ → filesDir/native_models/speaker/ 로 복사)
  *
- * 위 의존성 중 하나가 추가되면 이 클래스에 실제 로직을 구현한다.
- * ─────────────────────────────────────────────────────────────────────────
- *
- * 현재 상태: initialize() 는 항상 false, extractEmbedding() 은 항상 null 반환.
- * [NativeSpeakerVerificationService.createExtractor] 에서 이 클래스는
- * 선택되지 않으며, [StubSpeakerEmbeddingExtractor] 가 항상 사용된다.
+ * 사용 전 반드시 [initialize]를 호출한다.
+ * [NativeSpeakerVerificationService.createExtractor] 에서 인스턴스화된다.
  */
 internal class SherpaOnnxSpeakerEmbeddingExtractor : NativeSpeakerEmbeddingExtractor {
 
     companion object {
         private const val TAG = "SherpaOnnxExtractor"
-        // TODO: 실제 구현 시 ONNX 모델 출력 차원을 확인하여 설정한다.
+
+        /** 3D-Speaker ERes2Net 모델의 임베딩 차원 (런타임에서 extractor.dim() 으로 재확인). */
         const val EMBEDDING_DIM = 192
     }
 
     @Volatile private var initialized = false
+    private var extractor: SpeakerEmbeddingExtractor? = null
 
+    /**
+     * sherpa-onnx JNI 세션을 초기화한다.
+     *
+     * @param modelPath NativeModelAssetManager.getModelFile().absolutePath
+     * @return 성공 시 true, 실패(예외 포함) 시 false
+     */
     override fun initialize(modelPath: String): Boolean {
-        // TODO: A안/B안/C안 중 하나 선택 후 ONNX 세션 초기화 로직 구현.
-        Log.w(TAG, "initialize: real extractor not yet implemented — dependency missing")
-        return false
+        Log.d(TAG, "initialize start — modelPath=$modelPath")
+        return try {
+            val config = SpeakerEmbeddingExtractorConfig(
+                model = modelPath,
+                numThreads = 2,
+                debug = false,
+                provider = "cpu",
+            )
+            extractor = SpeakerEmbeddingExtractor(assetManager = null, config = config)
+            initialized = true
+            Log.d(TAG, "initialize done — dim=${extractor?.dim()}")
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "initialize failed: ${e.message}", e)
+            extractor = null
+            initialized = false
+            false
+        }
     }
 
     override fun isInitialized(): Boolean = initialized
 
+    /**
+     * 오디오 샘플에서 d-vector 임베딩을 추출한다.
+     *
+     * sherpa-onnx API 흐름:
+     *   createStream → acceptWaveform → inputFinished → isReady → compute
+     *
+     * @return Float32 임베딩 벡터 (dim = extractor.dim()), 실패 또는 미초기화 시 null
+     */
     override fun extractEmbedding(samples: FloatArray, sampleRate: Int): FloatArray? {
-        // TODO: ONNX 세션으로 임베딩을 추출하고 L2 정규화 후 반환.
-        Log.w(TAG, "extractEmbedding: not implemented — returning null")
-        return null
+        val ext = extractor
+        if (!initialized || ext == null) {
+            Log.w(TAG, "extractEmbedding: not initialized — returning null")
+            return null
+        }
+        return try {
+            val stream = ext.createStream()
+            try {
+                stream.acceptWaveform(samples = samples, sampleRate = sampleRate)
+                stream.inputFinished()
+                if (!ext.isReady(stream)) {
+                    Log.w(TAG, "extractEmbedding: stream not ready (audio too short?)")
+                    return null
+                }
+                val embedding = ext.compute(stream)
+                Log.d(TAG, "extractEmbedding done — dim=${embedding.size}")
+                embedding
+            } finally {
+                stream.release()
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "extractEmbedding failed: ${e.message}", e)
+            null
+        }
     }
 
     override fun release() {
-        initialized = false
-        Log.d(TAG, "release (no-op — not implemented)")
+        try {
+            extractor?.release()
+        } catch (e: Exception) {
+            Log.w(TAG, "release error: ${e.message}")
+        } finally {
+            extractor = null
+            initialized = false
+            Log.d(TAG, "release done")
+        }
     }
 }

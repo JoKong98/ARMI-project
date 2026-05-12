@@ -33,17 +33,22 @@ internal class NativeSpeakerVerificationService(private val context: Context) {
         /**
          * 사용 가능한 extractor를 선택하여 반환한다.
          *
-         * 현재: [SherpaOnnxSpeakerEmbeddingExtractor] 는 구현 불가 상태이므로
-         * [StubSpeakerEmbeddingExtractor] 를 반환한다.
+         * sherpa-onnx-static-link AAR 이 libs/ 에 추가된 경우
+         * [SherpaOnnxSpeakerEmbeddingExtractor] 를 우선 사용하고,
+         * 클래스 로딩 실패 시 [StubSpeakerEmbeddingExtractor] 로 폴백한다.
          *
-         * 실제 extractor 사용 조건:
-         *   - sherpa-onnx Android AAR, ai.onnxruntime:onnxruntime-android,
-         *     또는 커스텀 JNI 브리지 중 하나가 build.gradle.kts 에 추가된 경우
-         *     [SherpaOnnxSpeakerEmbeddingExtractor] 로 교체한다.
+         * 실제 모델 초기화(initialize)는 모델 복사 완료 후
+         * [startModelCopyAsync] 내부에서 수행한다.
          */
         private fun createExtractor(): NativeSpeakerEmbeddingExtractor {
-            // TODO: 실제 의존성 추가 후 SherpaOnnxSpeakerEmbeddingExtractor() 로 교체.
-            return StubSpeakerEmbeddingExtractor()
+            return try {
+                SherpaOnnxSpeakerEmbeddingExtractor().also {
+                    Log.d(TAG, "createExtractor: using SherpaOnnxSpeakerEmbeddingExtractor")
+                }
+            } catch (t: Throwable) {
+                Log.w(TAG, "createExtractor: SherpaOnnxSpeakerEmbeddingExtractor unavailable (${t.message}), falling back to stub")
+                StubSpeakerEmbeddingExtractor()
+            }
         }
     }
 
@@ -78,7 +83,10 @@ internal class NativeSpeakerVerificationService(private val context: Context) {
         initialized = true
         Log.d(TAG, "initialize patientId=$patientId")
 
-        if (!extractor.isInitialized()) {
+        // Stub extractor는 모델 경로 불필요 — 즉시 초기화.
+        // 실제 extractor(SherpaOnnxSpeakerEmbeddingExtractor)는 모델 복사 완료 후
+        // startModelCopyAsync 내부에서 실제 모델 경로로 초기화된다.
+        if (extractor is StubSpeakerEmbeddingExtractor && !extractor.isInitialized()) {
             extractor.initialize("stub")
         }
 
@@ -96,6 +104,12 @@ internal class NativeSpeakerVerificationService(private val context: Context) {
         return store.hasProfile(id)
     }
 
+    /** 실제 임베딩 기반 프로파일이 존재하는지 확인한다. stub 프로파일은 false 반환. */
+    fun hasEmbeddingProfile(): Boolean {
+        val id = currentPatientId ?: return false
+        return store.hasEmbeddingProfile(id)
+    }
+
     fun clearProfile() {
         val id = currentPatientId ?: run {
             Log.w(TAG, "clearProfile: no patientId set")
@@ -107,10 +121,12 @@ internal class NativeSpeakerVerificationService(private val context: Context) {
 
     /** 현재 상태 정보를 Map으로 반환한다 (Flutter 전달용). */
     fun getStatus(): Map<String, Any?> {
-        val mode = if (modelCopyState == ModelCopyState.READY) {
-            "native_model_ready_stub"
-        } else {
-            "native_stub"
+        val isRealExtractor = extractor is SherpaOnnxSpeakerEmbeddingExtractor
+        val mode = when {
+            isRealExtractor && extractor.isInitialized() -> "native_real_ready"
+            isRealExtractor                              -> "native_real_pending"
+            modelCopyState == ModelCopyState.READY       -> "native_model_ready_stub"
+            else                                         -> "native_stub"
         }
         val embeddingDim: Int = when (extractor) {
             is StubSpeakerEmbeddingExtractor -> StubSpeakerEmbeddingExtractor.EMBEDDING_DIM
@@ -129,8 +145,8 @@ internal class NativeSpeakerVerificationService(private val context: Context) {
             "extractorMode" to extractorMode,
             "extractorInitialized" to extractor.isInitialized(),
             "embeddingDim" to embeddingDim,
-            "realExtractorAvailable" to false,
-            "realExtractorUnavailableReason" to "sherpa_onnx_dart_ffi_only",
+            "realExtractorAvailable" to isRealExtractor,
+            "realExtractorUnavailableReason" to if (isRealExtractor) null else "aar_not_added",
         )
         return base + modelManager.getModelStatus()
     }
@@ -393,6 +409,15 @@ internal class NativeSpeakerVerificationService(private val context: Context) {
             try {
                 modelManager.ensureModelCopied()
                 modelCopyState = ModelCopyState.READY
+                Log.d(TAG, "model copy done")
+
+                // 실제 extractor인 경우 모델 복사 완료 후 여기서 초기화한다.
+                // (Stub extractor는 initialize()에서 이미 초기화됨)
+                if (extractor is SherpaOnnxSpeakerEmbeddingExtractor && !extractor.isInitialized()) {
+                    val modelPath = modelManager.getModelFile().absolutePath
+                    val ok = extractor.initialize(modelPath)
+                    Log.d(TAG, "real extractor init result=$ok modelPath=$modelPath")
+                }
             } catch (e: Exception) {
                 modelCopyState = ModelCopyState.FAILED
                 modelCopyError = e.message

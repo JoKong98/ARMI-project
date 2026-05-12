@@ -16,7 +16,9 @@ import '../features/voice/armi_voice_engine.dart';
 import '../features/voice/audio_capture_service.dart';
 import '../features/voice/native_android_wake_word_engine.dart';
 import '../features/voice/native_android_voice_engine.dart';
+import '../features/voice/native_speaker_verification_client.dart';
 import '../features/voice/speaker_verification_service.dart';
+import '../features/voice/voice_feature_flags.dart';
 import '../screens/widgets/armi_conversation_sheet.dart';
 import '../theme/armi_colors.dart';
 import '../widgets/armi_avatar_webview.dart';
@@ -108,6 +110,9 @@ class _PatientTesseractHomeScreenState
   final ArmiWakeWordEngine _wakeWordEngine = NativeAndroidWakeWordEngine();
   final SpeakerVerificationService _speakerService = SpeakerVerificationService();
   final AudioCaptureService _verifyAudioCapture = AudioCaptureService();
+  final NativeSpeakerVerificationClient _nativeSpeakerVerClient =
+      NativeSpeakerVerificationClient();
+
   final GlobalKey<ArmiAvatarWebViewState> _avatarKey =
       GlobalKey<ArmiAvatarWebViewState>();
   final TextEditingController _textController = TextEditingController();
@@ -1126,6 +1131,10 @@ class _PatientTesseractHomeScreenState
   /// [audioBytes] STT 세션에서 캡처된 PCM 16-bit 오디오.
   /// null 또는 너무 짧으면 기기 미지원으로 판단해 허용 처리한다.
   Future<bool> _verifySpeaker(Uint8List? audioBytes) async {
+    if (VoiceFeatureFlags.useNativeSpeakerVerification) {
+      return _verifySpeakerNative(audioBytes);
+    }
+
     if (!_speakerService.isEnrolled) {
       debugPrint('[SpeakerVerify] 등록 프로필 없음 → 허용');
       return true;
@@ -1152,6 +1161,64 @@ class _PatientTesseractHomeScreenState
       debugPrint('[SpeakerVerify] 검증 오류 → 허용: $e');
       return true;
     }
+  }
+
+  /// Native Kotlin 임베딩 기반 발화자 검증.
+  Future<bool> _verifySpeakerNative(Uint8List? audioBytes) async {
+    final patientId =
+        ArmiTabletSessionStore.patientId?.toString() ??
+        ArmiTabletSessionStore.tabletId;
+    if (patientId == null) {
+      debugPrint('[SpeakerVerify/Native] patientId 없음 → 허용');
+      return true;
+    }
+
+    final hasProfile =
+        await _nativeSpeakerVerClient.hasEmbeddingVoiceProfile(patientId);
+    if (!hasProfile) {
+      debugPrint('[SpeakerVerify/Native] 임베딩 프로파일 없음 → 허용');
+      return true;
+    }
+
+    // ── PCM bytes가 있으면 직접 전달, 없으면 native 캡처 결과 사용 ──────
+    if (audioBytes != null && audioBytes.length >= 8000) {
+      // onBufferReceived 지원 기기: Flutter PCM → Kotlin 검증
+      try {
+        final samples = _pcm16ToFloat32(audioBytes);
+        debugPrint('[SpeakerVerify/Native] samples 경로 samples=${samples.length}');
+        final result = await _nativeSpeakerVerClient.verifySamplesVoiceProfile(
+          patientId: patientId,
+          samples: samples,
+          sampleRate: 16000,
+        );
+        _logVerifyResult(result);
+        return result.accepted;
+      } catch (e) {
+        debugPrint('[SpeakerVerify/Native] 오류 → 허용: $e');
+        return true;
+      }
+    }
+
+    // onBufferReceived 미지원 기기: native capture 결과 사용
+    try {
+      debugPrint('[SpeakerVerify/Native] captured 경로 사용');
+      final result = await _nativeSpeakerVerClient.verifyCapturedVoiceProfile(patientId);
+      _logVerifyResult(result);
+      return result.accepted;
+    } catch (e) {
+      debugPrint('[SpeakerVerify/Native] captured 경로 오류 → 허용: $e');
+      return true;
+    }
+  }
+
+  void _logVerifyResult(NativeVerificationResultDto result) {
+    debugPrint(
+      '[SpeakerVerify/Native] '
+      '${result.accepted ? "✅" : "❌"} '
+      'score ${result.score.toStringAsFixed(3)} / '
+      'threshold ${result.threshold.toStringAsFixed(2)}'
+      '${result.reason != null ? "  (${result.reason})" : ""}',
+    );
   }
 
   /// 발화자 검증 실패 공통 처리.
@@ -1328,6 +1395,13 @@ class _PatientTesseractHomeScreenState
         debugPrintStack(stackTrace: stackTrace);
       }
 
+      // ── 발화자 검증용 native 오디오 캡처 시작 ─────────────────────────────
+      // onBufferReceived를 지원하지 않는 기기를 위해 AudioRecord로 병렬 녹음.
+      if (requireSpeakerVerification) {
+        await _nativeSpeakerVerClient.startNativeAudioCapture();
+        debugPrint('[SpeakerVerify] native audio capture started');
+      }
+
       final recognizedText = await _voiceEngine.listenOnce(
         localeId: 'ko-KR',
         listenFor: const Duration(seconds: 10),
@@ -1335,6 +1409,8 @@ class _PatientTesseractHomeScreenState
 
       // ── 발화자 검증 (웨이크워드로 진입한 경우에만) ──────────────────────
       if (requireSpeakerVerification) {
+        await _nativeSpeakerVerClient.stopNativeAudioCapture();
+        debugPrint('[SpeakerVerify] native audio capture stopped');
         final sttBytes = _consumeSttAudioBytes();
         final verified = await _verifySpeaker(sttBytes);
         if (!verified) {
@@ -3092,6 +3168,7 @@ class _PatientTesseractHomeScreenState
                             },
                           ),
                         ),
+
                     ],
                   ),
                 ),
