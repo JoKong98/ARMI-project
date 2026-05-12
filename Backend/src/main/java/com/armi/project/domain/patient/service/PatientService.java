@@ -35,6 +35,14 @@ public interface PatientService {
 	void completeVoiceRegistration(Long patientId);
 
 	/**
+	 * 환자 ID 기준으로 환자 존재 여부를 검증합니다.
+	 *
+	 * @param patientId 검증할 환자 ID
+	 * @throws com.armi.project.common.exception.BusinessException 환자가 존재하지 않는 경우
+	 */
+	void validatePatientExists(Long patientId);
+
+	/**
 	 * 스태프용 입원 환자 목록을 조회합니다.
 	 *
 	 * @param name 이름 검색어 (부분 일치, null이면 전체 조회)

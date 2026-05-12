@@ -21,19 +21,19 @@ import com.armi.project.agent.dto.response.AgentContextToolResponse.ActiveNurseC
 import com.armi.project.agent.dto.response.AgentContextToolResponse.AgentContextToolData;
 import com.armi.project.agent.dto.response.AgentContextToolResponse.ConversationMessage;
 import com.armi.project.agent.dto.response.AgentContextToolResponse.TabletRuntimeContext;
-import com.armi.project.agent.service.AgentContextToolService;
+import com.armi.project.agent.facade.AgentContextToolFacade;
 
 class AgentContextToolControllerTest {
 
 	@Test
 	@DisplayName("Agent 문맥 조회 Tool API는 success/data/error 응답을 반환한다")
 	void getContext_success() throws Exception {
-		AgentContextToolService service = org.mockito.Mockito.mock(AgentContextToolService.class);
+		AgentContextToolFacade facade = org.mockito.Mockito.mock(AgentContextToolFacade.class);
 		MockMvc mockMvc = MockMvcBuilders
-			.standaloneSetup(new AgentContextToolController(service))
+			.standaloneSetup(new AgentContextToolController(facade))
 			.build();
 
-		when(service.getContext(any())).thenReturn(createResponse());
+		when(facade.getContext(any())).thenReturn(createResponse());
 
 		mockMvc.perform(post("/internal/api/v1/agent-tools/context")
 				.contentType(MediaType.APPLICATION_JSON)

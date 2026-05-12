@@ -6,7 +6,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.armi.project.common.exception.BusinessException;
-import com.armi.project.domain.bedstation.exception.BedStationErrorCode;
 import com.armi.project.domain.patient.dto.response.PatientHomeContext;
 import com.armi.project.domain.patient.dto.response.PatientListItemContext;
 import com.armi.project.domain.patient.entity.Patient;
@@ -26,7 +25,7 @@ public class PatientServiceImpl implements PatientService {
 	@Transactional(readOnly = true)
 	public PatientHomeContext getHomeContext(Long patientId) {
 		Patient patient = patientRepository.findById(patientId)
-			.orElseThrow(() -> new BusinessException(BedStationErrorCode.PATIENT_MAPPING_NOT_FOUND));
+			.orElseThrow(() -> new BusinessException(PatientErrorCode.PATIENT_NOT_FOUND));
 
 		return new PatientHomeContext(
 			patient.getPatientId(),
@@ -39,7 +38,7 @@ public class PatientServiceImpl implements PatientService {
 	@Transactional(readOnly = true)
 	public void validateAdmittedStatus(Long patientId) {
 		Patient patient = patientRepository.findById(patientId)
-			.orElseThrow(() -> new BusinessException(BedStationErrorCode.PATIENT_MAPPING_NOT_FOUND));
+			.orElseThrow(() -> new BusinessException(PatientErrorCode.PATIENT_NOT_FOUND));
 
 		if (patient.getPatientStatus() != PatientStatus.ADMITTED) {
 			throw new BusinessException(PatientErrorCode.PATIENT_NOT_ADMITTED);
@@ -50,13 +49,21 @@ public class PatientServiceImpl implements PatientService {
 	@Transactional
 	public void completeVoiceRegistration(Long patientId) {
 		Patient patient = patientRepository.findById(patientId)
-			.orElseThrow(() -> new BusinessException(BedStationErrorCode.PATIENT_MAPPING_NOT_FOUND));
+			.orElseThrow(() -> new BusinessException(PatientErrorCode.PATIENT_NOT_FOUND));
 
 		if (Boolean.TRUE.equals(patient.getVoiceRegistered())) {
 			throw new BusinessException(PatientErrorCode.VOICE_ALREADY_REGISTERED);
 		}
 
 		patient.registerVoice();
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public void validatePatientExists(Long patientId) {
+		if (!patientRepository.existsById(patientId)) {
+			throw new BusinessException(PatientErrorCode.PATIENT_NOT_FOUND);
+		}
 	}
 
 	@Override
