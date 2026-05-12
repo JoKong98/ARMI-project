@@ -33,7 +33,9 @@ import com.armi.project.domain.bedstation.dto.response.BedStationHomeContext;
 import com.armi.project.domain.bedstation.service.BedStationService;
 import com.armi.project.domain.chatmessage.entity.ChatMessage;
 import com.armi.project.domain.chatmessage.service.ChatMessageService;
+import com.armi.project.domain.mission.entity.Mission;
 import com.armi.project.domain.mission.entity.MissionStatus;
+import com.armi.project.domain.mission.service.MissionService;
 import com.armi.project.domain.patient.service.PatientService;
 import com.armi.project.domain.request.entity.Request;
 import com.armi.project.domain.request.entity.RequestStatus;
@@ -62,6 +64,7 @@ public class TabletRequestFacade {
 	private final PatientService patientService;
 	private final SessionService sessionService;
 	private final RequestService requestService;
+	private final MissionService missionService;
 	private final ChatMessageService chatMessageService;
 	private final TabletRequestConverter tabletRequestConverter;
 	private final AgentHealthClient agentHealthClient;
@@ -294,21 +297,34 @@ public class TabletRequestFacade {
 			.findFirst()
 			.orElse(null);
 
+		boolean missionActive = false;
 		if (missionId != null) {
-			updateMissionRuntimeState(tabletId, session, request, missionId, data.intent(), MissionStatus.READY);
-			publishRealtimeSafely(() -> realtimePublisher.publishTabletMissionCreated(
-				tabletId,
-				missionId,
-				request.getRequestId(),
-				session.getSessionId(),
-				data.taskType().name(),
-				data.intent().name(),
-				MissionStatus.READY
-			));
+			Mission mission = missionService.findMission(missionId).orElse(null);
+			missionActive = mission != null && !mission.getMissionStatus().isTerminal();
+			if (missionActive) {
+				updateMissionRuntimeState(tabletId, session, request, missionId, data.intent(), mission.getMissionStatus());
+				publishRealtimeSafely(() -> realtimePublisher.publishTabletMissionCreated(
+					tabletId,
+					missionId,
+					request.getRequestId(),
+					session.getSessionId(),
+					data.taskType().name(),
+					data.intent().name(),
+					mission.getMissionStatus()
+				));
+			}
 		}
 
 		if (missionId != null || nurseCallId != null) {
-			updateTabletRuntimeState(tabletId, session, missionId, nurseCallId, true, missionId != null, nurseCallId != null);
+			updateTabletRuntimeState(
+				tabletId,
+				session,
+				missionActive ? missionId : null,
+				nurseCallId,
+				true,
+				missionActive,
+				nurseCallId != null
+			);
 		}
 	}
 

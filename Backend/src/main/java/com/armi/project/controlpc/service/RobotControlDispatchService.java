@@ -74,6 +74,7 @@ public class RobotControlDispatchService {
 		Mission mission = missionService.getMission(command.missionId());
 		if (isBlank(command.robotId())) {
 			missionService.failMission(mission, "로봇 ID가 없습니다.");
+			clearMissionFromTabletRuntime(command);
 			return RobotControlDispatchResult.failure(
 				mission.getMissionId(),
 				ROBOT_ID_NOT_FOUND_ERROR_CODE,
@@ -83,6 +84,7 @@ public class RobotControlDispatchService {
 		Optional<RobotControlDispatchResult> blockedResult = validateRobotRuntime(command);
 		if (blockedResult.isPresent()) {
 			missionService.failMission(mission, blockedResult.get().message());
+			clearMissionFromTabletRuntime(command);
 			return blockedResult.get();
 		}
 
@@ -96,6 +98,7 @@ public class RobotControlDispatchService {
 		ControlPcClient controlPcClient = controlPcClientProvider.getIfAvailable();
 		if (controlPcClient == null) {
 			missionService.failMission(mission, "Control PC client bean이 없습니다.");
+			clearMissionFromTabletRuntime(command);
 			return RobotControlDispatchResult.failure(
 				command.missionId(),
 				CONTROL_PC_UNAVAILABLE_ERROR_CODE,
@@ -105,6 +108,7 @@ public class RobotControlDispatchService {
 		Optional<RobotControlDispatchResult> unavailableResult = validateControlPcReady(controlPcClient, command);
 		if (unavailableResult.isPresent()) {
 			missionService.failMission(mission, unavailableResult.get().message());
+			clearMissionFromTabletRuntime(command);
 			return unavailableResult.get();
 		}
 		prepareMissionForControl(mission);
@@ -120,6 +124,7 @@ public class RobotControlDispatchService {
 		} catch (RuntimeException e) {
 			missionService.failMission(mission, e.getMessage());
 			updateRobotRuntimeAfterDispatchFailure(command, submitExceptionResult(e));
+			clearMissionFromTabletRuntime(command);
 			return RobotControlDispatchResult.failure(
 				mission.getMissionId(),
 				CONTROL_PC_CLIENT_EXCEPTION_ERROR_CODE,
@@ -131,6 +136,7 @@ public class RobotControlDispatchService {
 		if (!result.accepted()) {
 			missionService.failMission(mission, result.message());
 			updateRobotRuntimeAfterDispatchFailure(command, result);
+			clearMissionFromTabletRuntime(command);
 			return RobotControlDispatchResult.failure(mission.getMissionId(), result.errorCode(), result.message());
 		}
 		return RobotControlDispatchResult.success(mission.getMissionId(), result);
@@ -497,6 +503,34 @@ public class RobotControlDispatchService {
 			EMERGENCY_STOP_ERROR_CODE,
 			updatedAt
 		));
+	}
+
+	private void clearMissionFromTabletRuntime(RobotTaskDispatchCommand command) {
+		safeRuntimeUpdate("dispatch fail tablet runtime update", () -> {
+			TabletRuntimeStateStore store = tabletRuntimeStateStoreProvider.getIfAvailable();
+			if (store == null || isBlank(command.tabletId())) {
+				return;
+			}
+			TabletRuntimeState current = store.findByTabletId(command.tabletId()).orElse(null);
+			if (current != null && current.missionId() != null
+				&& !current.missionId().equals(command.missionId())) {
+				return;
+			}
+			OffsetDateTime updatedAt = OffsetDateTime.now();
+			store.update(new UpdateTabletRuntimeStateCommand(
+				command.tabletId(),
+				valueOrDefault(current == null ? null : current.patientId(), command.patientId()),
+				valueOrDefault(current == null ? null : current.bedStationId(), command.bedStationId()),
+				current == null ? null : current.robotId(),
+				valueOrDefault(current == null ? null : current.sessionId(), command.sessionId()),
+				null,
+				current == null ? null : current.nurseCallId(),
+				current == null || current.hasActiveSession(),
+				false,
+				current != null && current.hasActiveNurseCall(),
+				updatedAt
+			));
+		});
 	}
 
 	private void updateTabletRuntime(EmergencyStopDispatchCommand command, Mission mission, OffsetDateTime updatedAt) {

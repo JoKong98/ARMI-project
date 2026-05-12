@@ -52,10 +52,13 @@ import com.armi.project.domain.chatmessage.entity.ChatMessage;
 import com.armi.project.domain.chatmessage.service.ChatMessageService;
 import com.armi.project.domain.mission.entity.InputType;
 import com.armi.project.domain.mission.entity.Intent;
+import com.armi.project.domain.mission.entity.Mission;
+import com.armi.project.domain.mission.entity.MissionStatus;
 import com.armi.project.domain.mission.entity.TaskType;
 import com.armi.project.domain.patient.service.PatientService;
 import com.armi.project.domain.request.entity.Request;
 import com.armi.project.domain.request.entity.RequestStatus;
+import com.armi.project.domain.mission.service.MissionService;
 import com.armi.project.domain.request.service.RequestService;
 import com.armi.project.domain.session.entity.Session;
 import com.armi.project.domain.session.service.SessionService;
@@ -84,6 +87,9 @@ class TabletRequestFacadeTest {
 
 	@Mock
 	private RequestService requestService;
+
+	@Mock
+	private MissionService missionService;
 
 	@Mock
 	private ChatMessageService chatMessageService;
@@ -134,6 +140,8 @@ class TabletRequestFacadeTest {
 		when(agentPlanClient.call(any(AgentPlanRequest.class))).thenReturn(agentPlanResponse);
 		when(tabletRuntimeStateStoreProvider.getIfAvailable()).thenReturn(tabletRuntimeStateStore);
 		when(missionRuntimeStateStoreProvider.getIfAvailable()).thenReturn(missionRuntimeStateStore);
+		Mission activeMission = createMission(5001L, MissionStatus.READY);
+		when(missionService.findMission(5001L)).thenReturn(Optional.of(activeMission));
 		stubAiResponse(chatMessage, agentPlanResponse.data());
 		when(agentPlanActionService.execute(
 			eq(agentPlanResponse.data()),
@@ -671,6 +679,7 @@ class TabletRequestFacadeTest {
 			patientService,
 			sessionService,
 			requestService,
+			missionService,
 			chatMessageService,
 			new TabletRequestConverter(),
 			agentHealthClient,
@@ -703,6 +712,13 @@ class TabletRequestFacadeTest {
 		ChatMessage chatMessage = ChatMessage.create(requestId, sessionId, 101L, userText);
 		setField(chatMessage, "chatMessageId", 11001L);
 		return chatMessage;
+	}
+
+	private Mission createMission(Long missionId, MissionStatus status) {
+		Mission mission = Mission.create(7001L, 3001L, TaskType.ROBOT_ACTION, Intent.DELIVER_OBJECT, InputType.VOICE);
+		setField(mission, "missionId", missionId);
+		setField(mission, "missionStatus", status);
+		return mission;
 	}
 
 	private AgentPlanResponse createAgentPlanResponse() {
