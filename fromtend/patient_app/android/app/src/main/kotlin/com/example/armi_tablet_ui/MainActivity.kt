@@ -13,6 +13,7 @@ import android.util.Log
 import com.example.armi_tablet_ui.voice.WakeWordDetector
 import com.example.armi_tablet_ui.voice.WakeWordParseResult
 import com.example.armi_tablet_ui.voice.WakeWordService
+import com.example.armi_tablet_ui.voice.speaker.NativeSpeakerVerificationBridge
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -92,6 +93,12 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+
+        // ── Native Speaker Verification ───────────────────────────
+        NativeSpeakerVerificationBridge(
+            context = this,
+            binaryMessenger = flutterEngine.dartExecutor.binaryMessenger,
+        ).register()
 
         // ── Wake Word EventChannel ────────────────────────────────
         EventChannel(

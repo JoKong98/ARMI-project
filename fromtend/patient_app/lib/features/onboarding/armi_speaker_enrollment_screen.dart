@@ -13,7 +13,9 @@ import '../api/models/armi_api_models.dart';
 import '../api/repositories/spring_armi_api_repository.dart';
 import '../api/armi_api_exception.dart';
 import '../voice/audio_capture_service.dart';
+import '../voice/native_speaker_verification_client.dart';
 import '../voice/speaker_verification_service.dart';
+import '../voice/voice_feature_flags.dart';
 import 'armi_loading_screen.dart';
 import 'armi_result_screen.dart';
 import 'toss_page_route.dart';
@@ -102,6 +104,9 @@ class _ArmiSpeakerEnrollmentScreenState
   final SpeakerVerificationService _verificationService =
       SpeakerVerificationService();
   final AudioCaptureService _audioCaptureService = AudioCaptureService();
+  // ignore: unused_field  — 피처 플래그(useNativeSpeakerVerification) 활성 시 사용 예정
+  final NativeSpeakerVerificationClient _nativeSpeakerVerClient =
+      NativeSpeakerVerificationClient();
 
   // ── 상태 ─────────────────────────────────────────────────────────────────
   _EnrollmentStep _step = _EnrollmentStep.initializing;
@@ -158,6 +163,11 @@ class _ArmiSpeakerEnrollmentScreenState
         vsync: this, duration: const Duration(milliseconds: 1300));
 
     unawaited(_initialize());
+
+    // Native 발화자 검증 초기화 — 피처 플래그가 활성화될 때까지 no-op
+    if (VoiceFeatureFlags.useNativeSpeakerVerification) {
+      debugPrint('[SpeakerEnroll] native speaker verification enabled (patientId resolved in _initialize)');
+    }
   }
 
   @override
