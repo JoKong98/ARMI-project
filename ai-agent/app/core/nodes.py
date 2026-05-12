@@ -30,6 +30,7 @@ from app.builders.response_builder import (
     sanitize_info_response_text,
     search_results_need_polish,
     unwrap_response_text,
+    validate_polish_preserves_draft_facts,
 )
 from app.clients.llm_client import LLMJsonParseError
 from app.config import AgentDependencies
@@ -1630,13 +1631,25 @@ class GraphNodes:
                 or raw_slots.get("info_kind")
                 or ""
             )
-            if info_kind == "FINANCE_QUOTE" or is_finance_quote_request(
-                str(entities.get("query") or state.get("utterance") or "")
+            search_topic_hint = self._normalize_search_topic(
+                entities.get("search_topic")
+                or entities.get("searchTopic")
+                or raw_slots.get("searchTopic")
+                or raw_slots.get("search_topic")
+            )
+            query_text = str(entities.get("query") or state.get("utterance") or "")
+            if (
+                info_kind == "FINANCE_QUOTE"
+                or (
+                    search_topic_hint != "news"
+                    and not self._looks_like_news_info_request(state, query_text)
+                    and is_finance_quote_request(query_text)
+                )
             ):
                 entities["info_kind"] = "FINANCE_QUOTE"
                 entities["finance_symbol"] = entities.get("finance_symbol") or entities.get(
                     "financeSymbol"
-                ) or extract_finance_symbol(str(entities.get("query") or state.get("utterance") or ""))
+                ) or extract_finance_symbol(query_text)
                 entities["finance_metric"] = "CURRENT_PRICE"
                 entities["query"] = self._finance_quote_search_query(entities)
             entities = self._normalize_info_request_entities(entities)
@@ -2670,11 +2683,18 @@ class GraphNodes:
         search_topic = self._coerce_optional_string(
             entities.get("search_topic") or entities.get("searchTopic")
         )
+        if not search_topic and self._looks_like_news_info_request(
+            state,
+            normalized_query or str(state.get("utterance") or ""),
+        ):
+            search_topic = "news"
         if search_topic:
             base_payload["topic"] = search_topic
         search_time_range = self._coerce_optional_string(
             entities.get("search_time_range") or entities.get("searchTimeRange")
         )
+        if search_topic == "news" and not search_time_range:
+            search_time_range = "day"
         if search_time_range:
             base_payload["timeRange"] = search_time_range
         search_plan = self._build_search_plan(
@@ -2897,6 +2917,13 @@ class GraphNodes:
                     }
 
                 if not bool(validation.get("should_retry")):
+                    if self._should_try_planned_backup_before_fallback(
+                        validation=validation,
+                        search_plan=search_plan,
+                        candidate_queries=candidate_queries,
+                    ):
+                        previous_validation = validation
+                        continue
                     break
 
                 retry_queries = self._build_retry_queries(
@@ -3722,6 +3749,31 @@ class GraphNodes:
             metadata["avoidConcepts"] = avoid_concepts
         return metadata
 
+    def _should_try_planned_backup_before_fallback(
+        self,
+        *,
+        validation: dict[str, Any],
+        search_plan: dict[str, Any],
+        candidate_queries: list[tuple[str, str]],
+    ) -> bool:
+        if not candidate_queries:
+            return False
+        if self._normalize_search_topic(search_plan.get("topic")) != "news":
+            return False
+        needs_clarification = self._coerce_bool(
+            validation.get("needs_clarification")
+            if "needs_clarification" in validation
+            else validation.get("needsClarification"),
+            False,
+        )
+        final_fallback_reason = self._coerce_optional_string(
+            validation.get("final_fallback_reason")
+            or validation.get("finalFallbackReason")
+        )
+        if not needs_clarification and final_fallback_reason != SearchFallbackReason.USER_QUERY_UNCLEAR.value:
+            return False
+        return any(source in {"backupQuery", "originalSearchPlan"} for _, source in candidate_queries)
+
     def _build_retry_queries(
         self,
         *,
@@ -3884,6 +3936,17 @@ class GraphNodes:
         return self._coerce_optional_string(entities.get("query")) or str(
             state.get("utterance") or ""
         )
+
+    def _looks_like_news_info_request(self, state: dict[str, Any], query: str) -> bool:
+        haystack = " ".join(
+            str(value or "")
+            for value in (
+                query,
+                state.get("utterance"),
+                state.get("problem_definition"),
+            )
+        ).lower()
+        return any(hint in haystack for hint in SEARCH_QUERY_NEWS_HINTS)
 
     def _normalize_info_request_entities(self, entities: dict[str, Any]) -> dict[str, Any]:
         normalized = dict(entities)
@@ -5116,11 +5179,16 @@ class GraphNodes:
 
         deterministic_draft = build_info_answer_draft(state.get("search_results"))
         response_text = deterministic_draft or fallback_response_text
+        draft_response_text = response_text
         info_client = self._info_answer_client()
         response_model_used = self._client_model_name(info_client)
         response_mode = RESPONSE_MODE_DETERMINISTIC
         timeout_fallback_used = False
         fallback_reason: str | None = None
+        info_polish_used = False
+        info_polish_discarded = False
+        info_polish_discard_reason: str | None = None
+        fallback_to_draft_used = False
         llm_latency = 0
         llm_update: dict[str, int] = {}
 
@@ -5158,6 +5226,10 @@ class GraphNodes:
                     "response_generation_mode": RESPONSE_MODE_DETERMINISTIC,
                     "response_model_elapsed_ms": 0,
                     "response_timeout_fallback_used": False,
+                    "info_polish_used": False,
+                    "info_polish_discarded": False,
+                    "info_polish_discard_reason": None,
+                    "fallback_to_draft_used": False,
                     "final_answer_input": info_prompt_input,
                     "final_answer_prompt": None,
                     "final_answer_raw_output": self._compact_debug_text(
@@ -5198,15 +5270,29 @@ class GraphNodes:
         llm_trace_update = self._llm_trace_update(state, trace_entry)
         llm_latency = max(1, int(trace_entry.get("elapsedMs", 0) or 0))
         if llm_error is None and polished_text is not None:
-            response_text = sanitize_info_response_text(
+            polished_response_text = sanitize_info_response_text(
                 polished_text,
-                response_text,
+                draft_response_text,
                 query=self._info_request_query_text(state),
             )
-            response_mode = RESPONSE_MODE_RESPONSE_MODEL
+            polish_valid, polish_discard_reason = validate_polish_preserves_draft_facts(
+                draft_response_text,
+                polished_response_text,
+            )
+            if polish_valid:
+                response_text = polished_response_text
+                response_mode = RESPONSE_MODE_RESPONSE_MODEL
+                info_polish_used = True
+            else:
+                response_text = draft_response_text
+                response_mode = RESPONSE_MODE_DETERMINISTIC
+                info_polish_discarded = True
+                info_polish_discard_reason = polish_discard_reason
+                fallback_to_draft_used = True
         else:
             timeout_fallback_used = True
             fallback_reason = trace_entry.get("errorMessage")
+            fallback_to_draft_used = deterministic_draft is not None
 
         response_text = self._limit_sentences(
             sanitize_info_response_text(
@@ -5234,6 +5320,10 @@ class GraphNodes:
                 "response_model_elapsed_ms": llm_latency,
                 "response_timeout_fallback_used": timeout_fallback_used,
                 "response_fallback_reason": fallback_reason,
+                "info_polish_used": info_polish_used,
+                "info_polish_discarded": info_polish_discarded,
+                "info_polish_discard_reason": info_polish_discard_reason,
+                "fallback_to_draft_used": fallback_to_draft_used,
                 "final_answer_input": self._compact_debug_text(info_prompt_input),
                 "final_answer_prompt": self._compact_debug_text(
                     self._prompt_debug_text(prompt_messages),
@@ -5842,6 +5932,28 @@ class GraphNodes:
         stripped = " ".join(text.split())
         if max_sentences <= 0 or not stripped:
             return stripped
+        decimal_safe_pieces: list[str] = []
+        start = 0
+        for index, char in enumerate(stripped):
+            if char not in ".!?":
+                continue
+            if (
+                char == "."
+                and index > 0
+                and index + 1 < len(stripped)
+                and stripped[index - 1].isdigit()
+                and stripped[index + 1].isdigit()
+            ):
+                continue
+            decimal_safe_pieces.append(stripped[start : index + 1])
+            start = index + 1
+        if start < len(stripped):
+            decimal_safe_pieces.append(stripped[start:])
+        decimal_safe_sentences = [
+            piece.strip() for piece in decimal_safe_pieces if piece.strip()
+        ]
+        if decimal_safe_sentences:
+            return " ".join(decimal_safe_sentences[:max_sentences]).strip()
         pieces = re.findall(r"[^.!?\n。！？]+[.!?。！？]?", stripped)
         sentences = [piece.strip() for piece in pieces if piece.strip()]
         if not sentences:

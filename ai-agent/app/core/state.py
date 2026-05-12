@@ -108,6 +108,10 @@ class AgentState(TypedDict, total=False):
     response_model_elapsed_ms: int
     response_timeout_fallback_used: bool
     response_fallback_reason: str | None
+    info_polish_used: bool
+    info_polish_discarded: bool
+    info_polish_discard_reason: str | None
+    fallback_to_draft_used: bool
     final_answer_input: dict[str, Any] | None
     final_answer_prompt: str | None
     final_answer_raw_output: str | None
@@ -229,6 +233,10 @@ def initial_agent_state(request: AgentPlanRequest) -> AgentState:
         response_model_elapsed_ms=0,
         response_timeout_fallback_used=False,
         response_fallback_reason=None,
+        info_polish_used=False,
+        info_polish_discarded=False,
+        info_polish_discard_reason=None,
+        fallback_to_draft_used=False,
         final_answer_input=None,
         final_answer_prompt=None,
         final_answer_raw_output=None,

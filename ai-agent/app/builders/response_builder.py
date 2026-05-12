@@ -7,6 +7,19 @@ from typing import Any
 from app.schemas.enums import AgentStateStatus, Intent, SearchFallbackReason
 from app.validators.route_guard import is_service_complaint_text
 
+KBO_TEAM_ALIASES: dict[str, tuple[str, ...]] = {
+    "LG 트윈스": ("lg트윈스", "엘지트윈스"),
+    "KT 위즈": ("kt위즈", "케이티위즈"),
+    "SSG 랜더스": ("ssg랜더스", "에스에스지랜더스"),
+    "NC 다이노스": ("nc다이노스", "엔씨다이노스"),
+    "두산 베어스": ("두산베어스",),
+    "KIA 타이거즈": ("kia타이거즈", "기아타이거즈", "기아타이거스"),
+    "롯데 자이언츠": ("롯데자이언츠",),
+    "삼성 라이온즈": ("삼성라이온즈",),
+    "한화 이글스": ("한화이글스",),
+    "키움 히어로즈": ("키움히어로즈",),
+}
+
 BANNED_COMPLETION_CLAIMS = (
     "저장 완료",
     "기록 완료",
@@ -188,6 +201,83 @@ def build_info_answer_draft(search_results: Any) -> str | None:
     if not answer:
         return None
     return _format_info_answer_for_speech(answer, query=_search_query(search_results))
+
+
+def validate_polish_preserves_draft_facts(
+    draft_text: str, polished_text: str
+) -> tuple[bool, str | None]:
+    draft_facts = _extract_polish_guard_facts(draft_text)
+    polished_facts = _extract_polish_guard_facts(polished_text)
+
+    missing_numbers = draft_facts["numbers"] - polished_facts["numbers"]
+    if missing_numbers:
+        return False, f"missing_draft_number:{sorted(missing_numbers)[0]}"
+
+    extra_numbers = polished_facts["numbers"] - draft_facts["numbers"]
+    if extra_numbers and draft_facts["numbers"]:
+        return False, f"new_polished_number:{sorted(extra_numbers)[0]}"
+
+    missing_dates = draft_facts["dates"] - polished_facts["dates"]
+    if missing_dates:
+        return False, f"missing_draft_date:{sorted(missing_dates)[0]}"
+
+    extra_dates = polished_facts["dates"] - draft_facts["dates"]
+    if extra_dates and draft_facts["dates"]:
+        return False, f"new_polished_date:{sorted(extra_dates)[0]}"
+
+    missing_teams = draft_facts["kbo_teams"] - polished_facts["kbo_teams"]
+    if missing_teams:
+        return False, f"missing_draft_kbo_team:{sorted(missing_teams)[0]}"
+
+    extra_teams = polished_facts["kbo_teams"] - draft_facts["kbo_teams"]
+    if extra_teams and draft_facts["kbo_teams"]:
+        return False, f"new_polished_kbo_team:{sorted(extra_teams)[0]}"
+
+    return True, None
+
+
+def _extract_polish_guard_facts(text: str) -> dict[str, set[str]]:
+    normalized = _normalize_fact_guard_text(text)
+    return {
+        "numbers": _extract_guard_numbers(normalized),
+        "dates": _extract_guard_dates(normalized),
+        "kbo_teams": _extract_kbo_teams(normalized),
+    }
+
+
+def _normalize_fact_guard_text(text: str) -> str:
+    return re.sub(r"\s+", " ", str(text or "")).strip()
+
+
+def _extract_guard_numbers(text: str) -> set[str]:
+    tokens = set()
+    for match in re.finditer(r"(?<![\d.])\d+(?:,\d{3})*(?:\.\d+)?(?![\d.])", text):
+        tokens.add(match.group(0).replace(",", ""))
+    return tokens
+
+
+def _extract_guard_dates(text: str) -> set[str]:
+    date_patterns = (
+        r"\d{4}[./-]\d{1,2}[./-]\d{1,2}",
+        r"\d{1,2}\s*월\s*\d{1,2}\s*일",
+        r"\d{1,2}\s*월",
+        r"\d{1,2}\s*일",
+        r"(?:오늘|내일|모레|어제|이번\s*주|다음\s*주|지난\s*주)",
+    )
+    dates: set[str] = set()
+    for pattern in date_patterns:
+        for match in re.finditer(pattern, text):
+            dates.add(re.sub(r"\s+", "", match.group(0)))
+    return dates
+
+
+def _extract_kbo_teams(text: str) -> set[str]:
+    compact = re.sub(r"\s+", "", text).lower()
+    teams: set[str] = set()
+    for canonical, aliases in KBO_TEAM_ALIASES.items():
+        if any(alias.lower() in compact for alias in aliases):
+            teams.add(canonical)
+    return teams
 
 
 def _search_answer(search_results: Any) -> str | None:

@@ -7,6 +7,7 @@ from app.builders.response_builder import (
     build_info_answer_draft,
     build_response_text,
     sanitize_info_response_text,
+    validate_polish_preserves_draft_facts,
 )
 from app.clients.context_client import MockContextClient
 from app.clients.llm_client import MockLLMClient
@@ -88,6 +89,76 @@ def test_build_info_request_fallback_text_uses_existing_default_for_none_or_unkn
     assert build_info_request_fallback_text("SOMETHING_ELSE") == default_text
 
 
+def test_info_polish_guard_discards_changed_stock_price() -> None:
+    draft = "엔비디아 주가는 현재 225.64달러입니다."
+    polished = "엔비디아 주가는 현재 980달러대입니다."
+
+    assert validate_polish_preserves_draft_facts(draft, polished) == (
+        False,
+        "missing_draft_number:225.64",
+    )
+
+
+def test_info_polish_guard_discards_changed_nc_opponent() -> None:
+    draft = "오늘 롯데 자이언츠의 상대팀은 NC 다이노스입니다."
+    polished = "오늘 롯데 자이언츠의 상대팀은 키움 히어로즈예요."
+
+    is_valid, reason = validate_polish_preserves_draft_facts(draft, polished)
+
+    assert not is_valid
+    assert reason == "missing_draft_kbo_team:NC 다이노스"
+
+
+def test_info_polish_guard_discards_changed_doosan_opponent() -> None:
+    draft = "오늘 기아타이거즈의 상대팀은 두산 베어스입니다."
+    polished = "오늘 기아타이거즈의 상대팀은 삼성 라이온즈예요."
+
+    is_valid, reason = validate_polish_preserves_draft_facts(draft, polished)
+
+    assert not is_valid
+    assert reason == "missing_draft_kbo_team:두산 베어스"
+
+
+def test_info_polish_guard_accepts_style_only_price_polish() -> None:
+    draft = "엔비디아 주가는 현재 225.64달러입니다."
+    polished = "엔비디아 주가는 현재 225.64달러예요."
+
+    assert validate_polish_preserves_draft_facts(draft, polished) == (True, None)
+
+
+def test_info_final_answer_discards_fact_changed_polish_and_keeps_draft() -> None:
+    graph = _compile_polish_graph(
+        draft="엔비디아 주가는 현재 225.64달러입니다.",
+        polished="엔비디아 주가는 현재 980달러대입니다.",
+    )
+    request = AgentPlanRequest.model_validate(base_request("엔비디아 주가 알려줘"))
+
+    state = graph.invoke(initial_agent_state(request))
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert data["responseText"] == "엔비디아 주가는 현재 225.64달러입니다."
+    assert "980" not in data["responseText"]
+    assert data["loopMeta"]["infoPolishUsed"] is False
+    assert data["loopMeta"]["infoPolishDiscarded"] is True
+    assert data["loopMeta"]["fallbackToDraftUsed"] is True
+
+
+def test_info_final_answer_uses_style_only_polish() -> None:
+    graph = _compile_polish_graph(
+        draft="엔비디아 주가는 현재 225.64달러입니다.",
+        polished="엔비디아 주가는 현재 225.64달러예요.",
+    )
+    request = AgentPlanRequest.model_validate(base_request("엔비디아 주가 알려줘"))
+
+    state = graph.invoke(initial_agent_state(request))
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert data["responseText"] == "엔비디아 주가는 현재 225.64달러예요."
+    assert data["loopMeta"]["infoPolishUsed"] is True
+    assert data["loopMeta"]["infoPolishDiscarded"] is False
+    assert data["loopMeta"]["fallbackToDraftUsed"] is False
+
+
 def test_failed_web_search_keeps_info_request_intent() -> None:
     graph = compile_graph(
         AgentDependencies(
@@ -111,7 +182,7 @@ def test_failed_web_search_keeps_info_request_intent() -> None:
     assert data["taskType"] == "INFO_REQUEST"
     assert data["intent"] == "INFO_REQUEST"
     assert data["error"]["code"] == "WEB_SEARCH_FAILED"
-    assert data["responseText"] == "날씨 정보를 바로 확인하지 못했어요. 잠시 후 다시 물어봐주세요."
+    assert data["responseText"] == "지금은 검색 서비스 연결이 원활하지 않아 정보를 확인하지 못했어요."
 
 
 def test_low_quality_info_draft_triggers_info_polish_even_when_disabled() -> None:
@@ -139,6 +210,9 @@ def test_low_quality_info_draft_triggers_info_polish_even_when_disabled() -> Non
     assert data["responseText"] == "오늘은 흐리고 중부에는 약한 비가 와요."
     assert info_client.complete_text_calls == 1
     assert data["loopMeta"]["latency"]["infoFinalAnswerLlmMs"] >= 1
+    assert data["loopMeta"]["infoPolishUsed"] is True
+    assert data["loopMeta"]["infoPolishDiscarded"] is False
+    assert data["loopMeta"]["fallbackToDraftUsed"] is False
 
 
 def test_sanitize_info_response_text_removes_raw_snippet_artifacts() -> None:
@@ -175,9 +249,12 @@ def test_info_polish_output_that_still_looks_like_snippet_falls_back_naturally()
     data = response_from_state(state).model_dump(by_alias=True)["data"]
 
     assert data["intent"] == "INFO_REQUEST"
-    assert data["responseText"] == "확인된 내용이 충분하지 않아 정확히 답하기 어려워요. 다시 말씀해주시면 한 번 더 확인해볼게요."
+    assert data["responseText"] == "오늘은 흐리고 중부에는 약한 비가 와요."
     assert "[[" not in data["responseText"]
     assert "클릭" not in data["responseText"]
+    assert data["loopMeta"]["infoPolishUsed"] is False
+    assert data["loopMeta"]["infoPolishDiscarded"] is True
+    assert data["loopMeta"]["fallbackToDraftUsed"] is True
 
 
 class RaisingWebSearchClient:
@@ -199,6 +276,22 @@ class WeirdWeatherSearchClient:
         }
 
 
+class FixedAnswerSearchClient:
+    def __init__(self, answer: str) -> None:
+        self.answer = answer
+
+    async def search(self, payload: dict[str, object]) -> dict[str, object]:
+        del payload
+        return {
+            "success": True,
+            "provider": "fixed",
+            "query": "",
+            "answer": self.answer,
+            "results": [],
+            "error": None,
+        }
+
+
 class RecordingInfoClient:
     def __init__(self, text_response: str) -> None:
         self.model = "info-polisher"
@@ -214,3 +307,19 @@ class RecordingInfoClient:
         self.complete_text_calls += 1
         await asyncio.sleep(0)
         return self.text_response
+
+
+def _compile_polish_graph(draft: str, polished: str):
+    return compile_graph(
+        AgentDependencies(
+            settings=Settings(llm_provider="mock", info_answer_polish_enabled=True),
+            llm_client=MockLLMClient(),
+            reasoning_client=MockLLMClient(),
+            response_client=MockLLMClient(),
+            info_answer_client=RecordingInfoClient(polished),
+            reference_resolution_client=MockLLMClient(),
+            context_client=MockContextClient(),
+            object_policy_client=MockObjectPolicyClient(),
+            web_search_client=FixedAnswerSearchClient(draft),
+        )
+    )
