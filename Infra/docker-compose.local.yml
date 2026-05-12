@@ -1,0 +1,28 @@
+name: armi-local
+
+services:
+  local-postgres:
+    image: postgres:16
+    container_name: armi-local-postgres
+    ports:
+      - "127.0.0.1:15432:5432"
+    environment:
+      POSTGRES_DB: armi_local
+      POSTGRES_USER: armi
+      POSTGRES_PASSWORD: armi
+    volumes:
+      - armi-local-postgres-data:/var/lib/postgresql/data
+    restart: unless-stopped
+
+  local-redis:
+    image: redis:7
+    container_name: armi-local-redis
+    ports:
+      - "127.0.0.1:16379:6379"
+    volumes:
+      - armi-local-redis-data:/data
+    restart: unless-stopped
+
+volumes:
+  armi-local-postgres-data:
+  armi-local-redis-data:

@@ -1,0 +1,10 @@
+.git
+.pytest_cache
+.ruff_cache
+.tmp
+.venv
+.env
+__pycache__
+*.py[cod]
+outputs
+pytest-cache-files-*

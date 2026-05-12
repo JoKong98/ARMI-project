@@ -1,0 +1,4679 @@
+from __future__ import annotations
+
+import asyncio
+import re
+import threading
+import time
+from collections.abc import Awaitable, Callable
+from datetime import datetime
+from typing import Any, TypeVar
+
+from app.builders.action_plan_builder import build_action_plan
+from app.builders.fast_path_builder import (
+    build_emergency_stop_response,
+    build_nurse_call_response,
+    build_object_not_registered_response,
+    build_policy_blocked_response,
+    build_robot_delivery_response,
+    build_staff_message_response,
+)
+from app.builders.payload_builder import build_payloads
+from app.builders.response_builder import (
+    BANNED_COMPLETION_CLAIMS,
+    build_info_answer_draft,
+    build_response_text,
+    info_answer_needs_polish,
+    safe_response_text,
+    sanitize_info_response_text,
+    search_results_need_polish,
+    unwrap_response_text,
+)
+from app.clients.llm_client import LLMJsonParseError
+from app.config import AgentDependencies
+from app.prompting.input_builders import (
+    build_final_answer_input,
+    build_reference_resolution_input,
+    build_reflection_input,
+    build_router_input,
+    summarize_action_plan,
+    summarize_context,
+    summarize_payload_validation,
+    summarize_search_results,
+)
+from app.prompting.message_builder import build_json_messages
+from app.prompting.token_budget import truncate_text
+from app.prompts.action_selection import ACTION_SELECTION_PROMPT
+from app.prompts.final_answer import FINAL_ANSWER_PROMPT
+from app.prompts.info_search import INFO_SEARCH_VALIDATION_PROMPT
+from app.prompts.planning import PLANNING_PROMPT
+from app.prompts.reference_resolution import REFERENCE_RESOLUTION_PROMPT
+from app.prompts.reflection import REFLECTION_PROMPT
+from app.prompts.response_generation import (
+    INFO_ANSWER_POLISH_PROMPT,
+    SMALL_TALK_RESPONSE_PROMPT,
+)
+from app.prompts.router import (
+    DELIVERY_SLOT_PROMPT,
+    INFO_SLOT_PROMPT,
+    INTENT_ROUTER_PROMPT,
+    NURSE_CALL_SLOT_PROMPT,
+    RETURN_HOME_SLOT_PROMPT,
+    STAFF_MESSAGE_SLOT_PROMPT,
+    SYSTEM_CONTROL_SLOT_PROMPT,
+)
+from app.schemas.enums import (
+    ActionType,
+    AgentStateStatus,
+    FinalReason,
+    Intent,
+    NextAction,
+    RuntimeTool,
+    TaskType,
+)
+from app.schemas.node_outputs import (
+    ReflectionOutput,
+    RouterOutput,
+    reflection_output_from_raw,
+    router_output_from_raw,
+)
+from app.validators.action_validator import validate_action_plan
+from app.validators.object_policy_validator import get_policy_data, validate_object_policy_response
+from app.validators.policy_guard import extract_direct_dangerous_object, is_direct_medical_request
+from app.validators.route_guard import (
+    extract_finance_symbol,
+    extract_staff_target_role,
+    extract_target_object,
+    has_context_reference,
+    infer_body_part,
+    infer_symptom_message_type,
+    infer_symptom_urgency,
+    is_context_reference_delivery_text,
+    is_current_date_request,
+    is_current_time_request,
+    is_finance_quote_request,
+    is_info_request_text,
+    is_object_delivery_text,
+    is_small_talk_text,
+    is_symptom_report_text,
+    needs_recent_context,
+    requires_external_knowledge,
+    requires_staff_message_routing,
+    route_override_for_text,
+)
+from app.validators.schema_validator import validate_payload_schema
+from app.validators.task_intent_validator import guard_task_intent_pair
+
+T = TypeVar("T")
+LATENCY_KEYS = (
+    "totalElapsedMs",
+    "stateInitMs",
+    "fastPathMs",
+    "contextFetchMs",
+    "objectPolicyMs",
+    "problemDefinitionLlmMs",
+    "slotFillLlmMs",
+    "planningLlmMs",
+    "actionSelectionLlmMs",
+    "payloadBuildMs",
+    "reflectionLlmMs",
+    "finalAnswerLlmMs",
+    "resolveReferenceLlmMs",
+    "infoFinalAnswerLlmMs",
+    "smallTalkFinalAnswerLlmMs",
+    "responseModelElapsedMs",
+    "finalizationMs",
+)
+LIGHT_PATH_CLEAR_INFO_REQUEST = "CLEAR_INFO_REQUEST"
+LIGHT_PATH_CLEAR_SMALL_TALK = "CLEAR_SMALL_TALK"
+LIGHT_PATH_CONTEXT_REFERENCE_DELIVERY = "CONTEXT_REFERENCE_DELIVERY"
+RESPONSE_MODE_DETERMINISTIC = "DETERMINISTIC"
+RESPONSE_MODE_RESPONSE_MODEL = "RESPONSE_MODEL"
+RESPONSE_MODE_FALLBACK_TEMPLATE = "FALLBACK_TEMPLATE"
+RESPONSE_FALLBACK_EMPTY = "EMPTY_RESPONSE"
+RESPONSE_FALLBACK_BANNED_PHRASE = "BANNED_PHRASE_IN_RESPONSE"
+RESPONSE_FALLBACK_MODEL_ERROR = "RESPONSE_MODEL_ERROR_OR_TIMEOUT"
+INFO_REQUEST_SEARCH_STOPWORDS = {
+    "오늘",
+    "내일",
+    "모레",
+    "지금",
+    "현재",
+    "알려줘",
+    "알려",
+    "말해줘",
+    "말해",
+    "검색",
+    "찾아줘",
+    "찾아",
+    "보여줘",
+    "요즘",
+    "관련",
+    "대한",
+    "무엇",
+    "뭐",
+    "누구",
+    "언제",
+    "어디",
+    "어때",
+    "어떄",
+    "정보",
+    "질문",
+    "날씨",
+    "뉴스",
+    "주식",
+    "주가",
+    "현재가",
+    "시세",
+    "얼마",
+}
+INFO_REQUEST_ANSWERABILITY_HINTS = (
+    "맑음",
+    "흐림",
+    "구름",
+    "비",
+    "눈",
+    "소나기",
+    "기온",
+    "최저",
+    "최고",
+    "강수",
+    "확률",
+    "습도",
+    "미세먼지",
+    "체감",
+    "환율",
+    "주가",
+    "일정",
+    "시간",
+    "날짜",
+    "뉴스",
+)
+
+
+SEARCH_QUERY_MAX_CHARS = 120
+SEARCH_QUERY_PREFIX_PATTERNS = (
+    r"^(?:please\s+)?(?:tell|show|find|search|explain|summarize)(?:\s+me)?\s+",
+    r"^(?:could|can)\s+you\s+(?:please\s+)?",
+    r"^(?:please\s+)?",
+    r"^(?:혹시\s*)?",
+)
+SEARCH_QUERY_SUFFIX_PATTERNS = (
+    r"\b(?:please|for me|in simple terms|simply|briefly)\s*$",
+    r"(?:쉽게|간단히|자세히|자연스럽게)?\s*(?:설명해줘|알려줘|말해줘|찾아줘|검색해줘|정리해줘)\s*$",
+)
+SEARCH_QUERY_NEWS_HINTS = (
+    "news",
+    "latest",
+    "recent",
+    "breaking",
+    "headline",
+    "headlines",
+    "뉴스",
+    "최신",
+    "최근",
+    "속보",
+)
+SEARCH_QUERY_RECENCY_HINTS = (
+    "today",
+    "latest",
+    "recent",
+    "currently",
+    "current",
+    "오늘",
+    "최신",
+    "최근",
+    "지금",
+)
+SEARCH_PLAN_MAX_CANDIDATES = 4
+PROGRESS_STATE_SEARCHING = "SEARCHING"
+PROGRESS_STATE_PROCESSING = "PROCESSING"
+WEB_SEARCH_INTERIM_RESPONSE = "찾아보고 있어요. 잠시만 기다려주세요."
+
+
+def _camel_to_snake(value: str) -> str:
+    return re.sub(r"(?<!^)(?=[A-Z])", "_", value).lower()
+
+
+def _enum_text(value: Any) -> str:
+    enum_value = getattr(value, "value", None)
+    return enum_value if isinstance(enum_value, str) else str(value)
+
+
+class GraphNodes:
+    def __init__(self, dependencies: AgentDependencies) -> None:
+        self.dependencies = dependencies
+        self._thread_local = threading.local()
+
+    def _reasoning_client(self) -> Any:
+        return self.dependencies.reasoning_client or self.dependencies.llm_client
+
+    def _response_client(self) -> Any:
+        return self.dependencies.response_client or self._reasoning_client()
+
+    def _info_answer_client(self) -> Any:
+        return self.dependencies.info_answer_client or self._response_client()
+
+    def _reference_resolution_client(self) -> Any:
+        return self.dependencies.reference_resolution_client or self._reasoning_client()
+
+    def state_init(self, state: dict[str, Any]) -> dict[str, Any]:
+        node_start = time.perf_counter()
+        normalized_text = " ".join(state["utterance"].strip().split())
+        blocked_object = extract_direct_dangerous_object(normalized_text)
+        update = {
+            **self._trace_update(state, "state_init"),
+            "normalized_text": normalized_text,
+            "context_required": False,
+            "fast_path_used": False,
+            "fast_path_reason": None,
+            "light_path_used": False,
+            "light_path_reason": None,
+            "latency": {"fastPathMs": 0},
+        }
+        if blocked_object:
+            update.update(
+                {
+                    "pre_policy_guard_applied": True,
+                    "pre_policy_guard_reason": "direct_dangerous_object_delivery",
+                    "problem_type": TaskType.ROBOT_ACTION.value,
+                    "problem_definition": (
+                        "명백한 위험 물품 전달 후보가 LLM 호출 전에 감지되었다."
+                    ),
+                    "task_type": TaskType.ROBOT_ACTION.value,
+                    "intent": Intent.DELIVER_OBJECT.value,
+                    "intent_confidence": 0.95,
+                    "urgency": "NORMAL",
+                    "entities": {**state.get("entities", {}), "target_object": blocked_object},
+                    "required_tools": [RuntimeTool.GET_OBJECT_POLICY.value],
+                    "required_actions": [
+                        ActionType.SAVE_REQUEST_MISSION.value,
+                        ActionType.INVOKE_CONTROL_PC.value,
+                    ],
+                    "requires_spring_action": True,
+                    "required_outcome": "물품 정책 확인 후 차단 또는 전달 payload/actionPlan 생성",
+                    "constraints": ["Agent is planner; Spring executes actionPlan."],
+                    "detected_intent": Intent.DELIVER_OBJECT.value,
+                    "target_object_validation": "PENDING_POLICY_CHECK",
+                }
+            )
+        return self._with_latency(state, update, "stateInitMs", node_start)
+
+    def router(self, state: dict[str, Any]) -> dict[str, Any]:
+        node_start = time.perf_counter()
+        update = self._trace_update(state, "router")
+        if state.get("pre_policy_guard_applied"):
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    "latency": {"problemDefinitionLlmMs": 0},
+                },
+                "problemDefinitionLlmMs",
+                node_start,
+            )
+        deterministic_update = self._deterministic_router_update(state)
+        if deterministic_update is not None:
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    **deterministic_update,
+                    "latency": {"problemDefinitionLlmMs": 0},
+                },
+                "problemDefinitionLlmMs",
+                node_start,
+            )
+        router_input = build_router_input(state)
+        router_messages = build_json_messages(INTENT_ROUTER_PROMPT, router_input)
+        raw_result, trace_entry, llm_error = self._call_llm_json_with_trace(
+            state,
+            node_name="router",
+            schema_name="router",
+            client=self._reasoning_client(),
+            messages=router_messages,
+        )
+        llm_trace_update = self._llm_trace_update(state, trace_entry)
+        llm_latency = int(trace_entry.get("elapsedMs", 0) or 0)
+        if llm_error is not None:
+            exc = llm_error
+            if isinstance(exc, LLMJsonParseError):
+                return self._with_latency(
+                    state,
+                    {
+                        **update,
+                        **self._fallback_update(
+                            state,
+                            "LLM_JSON_PARSE_FAILED",
+                            str(exc),
+                            validation="ERROR",
+                        ),
+                        "problem_type": TaskType.FALLBACK.value,
+                        "problem_definition": "Router LLM response could not be parsed as JSON.",
+                        "task_type": TaskType.FALLBACK.value,
+                        "intent": Intent.UNKNOWN.value,
+                        "intent_confidence": 0.0,
+                        "entities": {},
+                        **self._llm_count_update(state),
+                        **llm_trace_update,
+                        "latency": {"problemDefinitionLlmMs": llm_latency},
+                    },
+                    "problemDefinitionLlmMs",
+                    node_start,
+                )
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    **self._fallback_update(
+                        state,
+                        "LLM_REQUEST_FAILED",
+                        str(exc),
+                        validation="ERROR",
+                    ),
+                    "problem_type": TaskType.FALLBACK.value,
+                    "problem_definition": "Router LLM call failed.",
+                    "task_type": TaskType.FALLBACK.value,
+                    "intent": Intent.UNKNOWN.value,
+                    "intent_confidence": 0.0,
+                    "entities": {},
+                    **self._llm_count_update(state),
+                    **llm_trace_update,
+                    "latency": {"problemDefinitionLlmMs": llm_latency},
+                },
+                "problemDefinitionLlmMs",
+                node_start,
+            )
+
+        raw_result = raw_result or {}
+        router_output = self._normalize_intent_router_output(state, raw_result)
+        needs_context = self._coerce_bool(raw_result.get("needsContext"), False)
+        llm_update = self._llm_count_update(
+            state,
+            count=len(llm_trace_update.get("llm_trace", [])) - len(state.get("llm_trace", [])),
+        )
+
+        return self._with_latency(
+            state,
+            {
+                **update,
+                **llm_update,
+                **llm_trace_update,
+                **self._router_state_update(
+                    state,
+                    router_output,
+                    needs_context=needs_context,
+                ),
+                "latency": {"problemDefinitionLlmMs": llm_latency},
+            },
+            "problemDefinitionLlmMs",
+            node_start,
+        )
+
+    def slot_fill(self, state: dict[str, Any]) -> dict[str, Any]:
+        node_start = time.perf_counter()
+        update = self._trace_update(state, "slot_fill")
+        if state.get("agent_state") in {
+            AgentStateStatus.FALLBACK.value,
+            AgentStateStatus.POLICY_BLOCKED.value,
+            AgentStateStatus.ERROR.value,
+        }:
+            return self._with_latency(
+                state,
+                {**update, "slot_fill_completed": True, "latency": {"slotFillLlmMs": 0}},
+                "slotFillLlmMs",
+                node_start,
+            )
+        if state.get("pre_policy_guard_applied"):
+            return self._with_latency(
+                state,
+                {**update, "slot_fill_completed": True, "latency": {"slotFillLlmMs": 0}},
+                "slotFillLlmMs",
+                node_start,
+            )
+
+        slot_config = self._slot_fill_config(state.get("intent"))
+        if slot_config is None:
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    **self._slot_state_update(state, {}),
+                    "slot_fill_completed": True,
+                    "latency": {"slotFillLlmMs": 0},
+                },
+                "slotFillLlmMs",
+                node_start,
+            )
+
+        prompt, schema_name = slot_config
+        slot_payload = self._slot_fill_payload(state)
+        slot_result, trace_entry, llm_error = self._call_llm_json_with_trace(
+            state,
+            node_name="slot_fill",
+            schema_name=schema_name,
+            client=self._reasoning_client(),
+            messages=build_json_messages(prompt, slot_payload),
+        )
+        llm_trace_update = self._llm_trace_update(state, trace_entry)
+        llm_latency = int(trace_entry.get("elapsedMs", 0) or 0)
+        llm_update = self._llm_count_update(state)
+        if llm_error is not None:
+            slot_result = {}
+
+        slot_update = self._slot_state_update(state, slot_result or {})
+        return self._with_latency(
+            state,
+            {
+                **update,
+                **llm_update,
+                **llm_trace_update,
+                **slot_update,
+                "slot_fill_completed": True,
+                "latency": {"slotFillLlmMs": llm_latency},
+            },
+            "slotFillLlmMs",
+            node_start,
+        )
+
+    @staticmethod
+    def _light_path_candidate_update(text: str) -> dict[str, Any]:
+        if is_context_reference_delivery_text(text):
+            return {
+                "light_path_used": True,
+                "light_path_reason": LIGHT_PATH_CONTEXT_REFERENCE_DELIVERY,
+                "context_required": True,
+            }
+        if is_info_request_text(text):
+            return {
+                "light_path_used": True,
+                "light_path_reason": LIGHT_PATH_CLEAR_INFO_REQUEST,
+                "context_required": False,
+            }
+        if is_small_talk_text(text):
+            return {
+                "light_path_used": True,
+                "light_path_reason": LIGHT_PATH_CLEAR_SMALL_TALK,
+                "context_required": True,
+            }
+        return {}
+
+    def _fast_path_update(self, state: dict[str, Any]) -> dict[str, Any] | None:
+        normalized_text = state["normalized_text"]
+        blocked_object = extract_direct_dangerous_object(normalized_text)
+        if blocked_object:
+            return {
+                **build_policy_blocked_response(state, target_object=blocked_object),
+                "fast_path_reason": "policy_blocked_direct_dangerous_object",
+                "detected_intent": Intent.DELIVER_OBJECT.value,
+                "target_object_validation": "DANGEROUS",
+            }
+
+        decision = route_override_for_text(normalized_text, state.get("entities", {}))
+        if self._should_defer_for_context_reference(
+            normalized_text,
+            state.get("entities") if isinstance(state.get("entities"), dict) else {},
+            decision,
+        ):
+            return None
+        if decision is None:
+            return None
+
+        if decision.intent == Intent.EMERGENCY_STOP.value:
+            return {
+                **build_emergency_stop_response(state),
+                "fast_path_reason": "emergency_stop_keyword",
+            }
+
+        if decision.intent == Intent.CALL_NURSE.value:
+            return {
+                **build_nurse_call_response(state),
+                "fast_path_reason": "nurse_call_keyword",
+            }
+
+        if decision.intent == Intent.SAVE_STAFF_MESSAGE.value:
+            return {
+                **build_staff_message_response(state),
+                "fast_path_reason": "staff_message_keyword",
+            }
+
+        if decision.intent != Intent.DELIVER_OBJECT.value:
+            return None
+
+        target_object = decision.entities.get("target_object") or extract_target_object(
+            normalized_text
+        )
+        if not target_object:
+            return None
+
+        policy_start = time.perf_counter()
+        policy_update = self._lookup_object_policy(state, target_object)
+        policy_ms = self._elapsed_ms(policy_start)
+        if policy_update.get("target_object_validation") == "ALLOWED":
+            return {
+                **build_robot_delivery_response(
+                    {**state, **policy_update},
+                    target_object=target_object,
+                    object_policy=policy_update["object_policy"],
+                ),
+                **self._used_tool_update(state, RuntimeTool.GET_OBJECT_POLICY.value),
+                "tool_results": policy_update.get("tool_results", state.get("tool_results", {})),
+                "object_policy": policy_update["object_policy"],
+                "object_policy_loaded": True,
+                "allowed_objects": policy_update.get("allowed_objects", []),
+                "dangerous_objects": policy_update.get("dangerous_objects", []),
+                "object_aliases": policy_update.get("object_aliases", []),
+                "target_object_validation": "ALLOWED",
+                "fast_path_reason": "object_delivery_keyword_allowed",
+                "detected_intent": Intent.DELIVER_OBJECT.value,
+                "latency": {"objectPolicyMs": policy_ms},
+            }
+
+        common_update = {
+            **self._used_tool_update(state, RuntimeTool.GET_OBJECT_POLICY.value),
+            "tool_results": policy_update.get("tool_results", state.get("tool_results", {})),
+            "object_policy": policy_update.get("object_policy"),
+            "object_policy_loaded": policy_update.get("object_policy_loaded", False),
+            "allowed_objects": policy_update.get("allowed_objects", []),
+            "dangerous_objects": policy_update.get("dangerous_objects", []),
+            "object_aliases": policy_update.get("object_aliases", []),
+            "target_object_validation": policy_update.get("target_object_validation"),
+            "detected_intent": Intent.DELIVER_OBJECT.value,
+            "latency": {"objectPolicyMs": policy_ms},
+        }
+        if policy_update.get("target_object_validation") == "DANGEROUS":
+            return {
+                **build_policy_blocked_response(state, target_object=target_object),
+                **common_update,
+                "fast_path_reason": "object_delivery_policy_dangerous",
+            }
+        if policy_update.get("target_object_validation") == "NOT_REGISTERED":
+            return {
+                **build_object_not_registered_response(state, target_object=target_object),
+                **common_update,
+                "fast_path_reason": "object_delivery_not_registered",
+            }
+        return {
+            **self._fallback_update(
+                state,
+                policy_update.get("error_code") or "OBJECT_POLICY_LOOKUP_FAILED",
+                policy_update.get("error_message") or "물품 정책을 확인하지 못했습니다.",
+                validation=policy_update.get("target_object_validation") or "ERROR",
+            ),
+            **common_update,
+            "task_type": TaskType.FALLBACK.value,
+            "intent": Intent.UNKNOWN.value,
+            "response_text": build_response_text(
+                {
+                    **state,
+                    "agent_state": AgentStateStatus.FALLBACK.value,
+                    "error_code": "OBJECT_NOT_REGISTERED",
+                }
+            ),
+            "fast_path_reason": "object_delivery_policy_error",
+        }
+
+    def get_recent_context(self, state: dict[str, Any]) -> dict[str, Any]:
+        node_start = time.perf_counter()
+        if RuntimeTool.GET_RECENT_CONTEXT.value in state.get("used_tools", []):
+            return self._with_latency(
+                state,
+                {
+                    **self._trace_update(state, "get_recent_context"),
+                    "recent_context": state.get("recent_context", []),
+                },
+                "contextFetchMs",
+                node_start,
+            )
+
+        payload = {
+            "requestId": state["request_id"],
+            "sessionId": state["session_id"],
+            "tabletId": state["tablet_id"],
+            "patientId": state["patient_id"],
+            "contextWindowSize": state["context_window_size"],
+            "includeConversationHistory": True,
+            "includeActiveMission": True,
+            "includeActiveNurseCall": True,
+            "includeTabletRuntime": True,
+        }
+        update = {
+            **self._trace_update(state, "get_recent_context"),
+            **self._used_tool_update(state, RuntimeTool.GET_RECENT_CONTEXT.value),
+        }
+        try:
+            result = self._call_async(
+                self.dependencies.context_client.get_recent_context,
+                payload,
+            )
+            context_data = self._context_data(result)
+            recent_context = self._merge_recent_context(
+                state.get("recent_context", []),
+                self._recent_context_from_tool(result),
+                limit=state["context_window_size"],
+            )
+            context_update = {
+                "recent_context": recent_context,
+                "active_mission": context_data.get("activeMission"),
+                "active_nurse_call": context_data.get("activeNurseCall"),
+                "tablet_runtime": context_data.get("tabletRuntime"),
+            }
+            return self._with_latency(
+                state,
+                {
+                **update,
+                "tool_results": self._tool_result_update(
+                    state,
+                    RuntimeTool.GET_RECENT_CONTEXT.value,
+                    result,
+                ),
+                **context_update,
+                "context_summary": summarize_context({**state, **context_update}),
+                },
+                "contextFetchMs",
+                node_start,
+            )
+        except Exception as exc:  # Runtime context is helpful but not required for MVP planning.
+            result = {"success": False, "error": str(exc)}
+            return self._with_latency(
+                state,
+                {
+                **update,
+                "tool_results": self._tool_result_update(
+                    state,
+                    RuntimeTool.GET_RECENT_CONTEXT.value,
+                    result,
+                ),
+                "recent_context": state.get("recent_context", []),
+                },
+                "contextFetchMs",
+                node_start,
+            )
+
+    def reference_resolution(self, state: dict[str, Any]) -> dict[str, Any]:
+        node_start = time.perf_counter()
+        update = {
+            **self._trace_update(state, "reference_resolution"),
+            "context_summary": summarize_context(state),
+        }
+        if state.get("agent_state") in {
+            AgentStateStatus.FALLBACK.value,
+            AgentStateStatus.POLICY_BLOCKED.value,
+            AgentStateStatus.ERROR.value,
+        }:
+            return self._with_latency(state, update, "resolveReferenceLlmMs", node_start)
+
+        if state.get("intent") != Intent.DELIVER_OBJECT.value:
+            return self._with_latency(state, update, "resolveReferenceLlmMs", node_start)
+
+        entities = state.get("entities", {})
+        if isinstance(entities, dict) and entities.get("target_object"):
+            return self._with_latency(state, update, "resolveReferenceLlmMs", node_start)
+
+        explicit_target = self._explicit_target_from_reference_text(
+            state.get("normalized_text", state.get("utterance", ""))
+        )
+        if explicit_target:
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    "entities": {
+                        **state.get("entities", {}),
+                        "target_object": explicit_target,
+                    },
+                    "replace_active_robot_mission": self._has_active_robot_mission(state),
+                    "reference_resolution_mode": "DETERMINISTIC",
+                    "latency": {"resolveReferenceLlmMs": 0},
+                },
+                "resolveReferenceLlmMs",
+                node_start,
+            )
+
+        deterministic_target = self._deterministic_reference_target({**state, **update})
+        if deterministic_target:
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    "entities": {
+                        **state.get("entities", {}),
+                        "target_object": deterministic_target,
+                    },
+                    "replace_active_robot_mission": self._has_active_robot_mission(state),
+                    "reference_resolution_mode": "DETERMINISTIC",
+                    "latency": {"resolveReferenceLlmMs": 0},
+                },
+                "resolveReferenceLlmMs",
+                node_start,
+            )
+
+        llm_start = time.perf_counter()
+        resolution_messages = build_json_messages(
+            REFERENCE_RESOLUTION_PROMPT,
+            build_reference_resolution_input({**state, **update}),
+        )
+        resolution, trace_entry, llm_error = self._call_llm_json_with_trace(
+            state,
+            node_name="reference_resolution",
+            schema_name="reference_resolution",
+            client=self._reference_resolution_client(),
+            messages=resolution_messages,
+            timeout_seconds=self.dependencies.settings.reference_model_timeout_seconds,
+        )
+        llm_update = self._llm_count_update(state)
+        llm_trace_update = self._llm_trace_update(state, trace_entry)
+        if llm_error is not None:
+            resolution = {
+                "resolvedTargetObject": None,
+                "confidence": 0.0,
+                "reason": "reference resolution LLM failed",
+            }
+        llm_latency = self._elapsed_ms(llm_start)
+        target_object = self._coerce_optional_string(
+            resolution.get("resolvedTargetObject") or resolution.get("resolved_target_object")
+        )
+        confidence = self._coerce_float(resolution.get("confidence"), default=0.0)
+        if not target_object or confidence < 0.6:
+            fallback_state = {
+                **state,
+                "agent_state": AgentStateStatus.FALLBACK.value,
+                "task_type": TaskType.FALLBACK.value,
+                "intent": Intent.UNKNOWN.value,
+                "error_code": "REFERENCE_RESOLUTION_FAILED",
+            }
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    **self._fallback_update(
+                        state,
+                        "REFERENCE_RESOLUTION_FAILED",
+                        "Could not resolve the referenced object from recent context.",
+                        validation="ERROR",
+                    ),
+                    "task_type": TaskType.FALLBACK.value,
+                    "intent": Intent.UNKNOWN.value,
+                    "intent_confidence": confidence,
+                    "problem_type": TaskType.FALLBACK.value,
+                    "problem_definition": "Reference target object could not be resolved.",
+                    "required_outcome": "Ask for a clearer object request.",
+                    "entities": state.get("entities", {}),
+                    "response_text": build_response_text(fallback_state),
+                    "reference_resolution_mode": "LLM",
+                    **llm_update,
+                    **llm_trace_update,
+                    "latency": {"resolveReferenceLlmMs": llm_latency},
+                },
+                "resolveReferenceLlmMs",
+                node_start,
+            )
+
+        return self._with_latency(
+            state,
+            {
+                **update,
+                "entities": {**state.get("entities", {}), "target_object": target_object},
+                "replace_active_robot_mission": self._has_active_robot_mission(state),
+                "intent_confidence": max(
+                    float(state.get("intent_confidence", 0.0) or 0.0),
+                    confidence,
+                ),
+                "reference_resolution_mode": "LLM",
+                **llm_update,
+                **llm_trace_update,
+                "latency": {"resolveReferenceLlmMs": llm_latency},
+            },
+            "resolveReferenceLlmMs",
+            node_start,
+        )
+
+    def problem_definition(self, state: dict[str, Any]) -> dict[str, Any]:
+        node_start = time.perf_counter()
+        if (
+            state.get("fast_path_used")
+            or state.get("agent_state") == AgentStateStatus.POLICY_BLOCKED.value
+        ):
+            return self._with_latency(
+                state,
+                self._trace_update(state, "problem_definition"),
+                "problemDefinitionLlmMs",
+                node_start,
+            )
+
+        if state.get("light_path_used"):
+            return self._light_path_problem_definition(state, node_start)
+
+        try:
+            llm_start = time.perf_counter()
+            analysis = self._call_async(self._reasoning_client().analyze, state)
+        except LLMJsonParseError as exc:
+            return self._with_latency(
+                state,
+                {
+                **self._trace_update(state, "problem_definition"),
+                "problem_type": TaskType.FALLBACK.value,
+                "problem_definition": "LLM 응답을 JSON으로 해석하지 못했다.",
+                "task_type": TaskType.FALLBACK.value,
+                "intent": Intent.UNKNOWN.value,
+                "intent_confidence": 0.0,
+                "entities": {},
+                "required_outcome": "추가 확인 요청",
+                "constraints": ["Agent는 직접 실행하지 않는다."],
+                **self._fallback_update(
+                    state,
+                    "LLM_JSON_PARSE_FAILED",
+                    str(exc),
+                    validation="ERROR",
+                ),
+                **self._llm_count_update(state),
+                "latency": {"problemDefinitionLlmMs": self._elapsed_ms(llm_start)},
+                },
+                "problemDefinitionLlmMs",
+                node_start,
+            )
+        except Exception as exc:
+            return self._with_latency(
+                state,
+                {
+                **self._trace_update(state, "problem_definition"),
+                "problem_type": TaskType.FALLBACK.value,
+                "problem_definition": "LLM 호출에 실패했다.",
+                "task_type": TaskType.FALLBACK.value,
+                "intent": Intent.UNKNOWN.value,
+                "intent_confidence": 0.0,
+                "entities": {},
+                "required_outcome": "추가 확인 요청",
+                "constraints": ["Agent는 직접 실행하지 않는다."],
+                **self._fallback_update(
+                    state,
+                    "LLM_REQUEST_FAILED",
+                    str(exc),
+                    validation="ERROR",
+                ),
+                **self._llm_count_update(state),
+                "latency": {"problemDefinitionLlmMs": self._elapsed_ms(llm_start)},
+                },
+                "problemDefinitionLlmMs",
+                node_start,
+            )
+        guarded_analysis = self._route_guard_update(state, analysis)
+        return self._with_latency(
+            state,
+            {
+                **self._trace_update(state, "problem_definition"),
+                **guarded_analysis,
+                **self._llm_count_update(state),
+                "latency": {"problemDefinitionLlmMs": self._elapsed_ms(llm_start)},
+            },
+            "problemDefinitionLlmMs",
+            node_start,
+        )
+
+    def planning(self, state: dict[str, Any]) -> dict[str, Any]:
+        node_start = time.perf_counter()
+        update = self._trace_update(state, "planning")
+        if not state.get("planning_required"):
+            return self._with_latency(
+                state,
+                {**update, "plan": state.get("plan", []), "latency": {"planningLlmMs": 0}},
+                "planningLlmMs",
+                node_start,
+            )
+        if (
+            state.get("fast_path_used")
+            or state.get("light_path_used")
+            or state.get("agent_state") == AgentStateStatus.POLICY_BLOCKED.value
+        ):
+            return self._with_latency(
+                state,
+                {**update, "plan": []},
+                "planningLlmMs",
+                node_start,
+            )
+
+        if is_direct_medical_request(state["normalized_text"]):
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    **self._policy_block_update(state, "POLICY_BLOCKED"),
+                },
+                "planningLlmMs",
+                node_start,
+            )
+
+        deterministic_plan = self._deterministic_plan(state)
+        llm_start = time.perf_counter()
+        planning_messages = self._llm_messages(
+            PLANNING_PROMPT,
+            state,
+            {"deterministic_plan": deterministic_plan},
+        )
+        planning, trace_entry, llm_error = self._call_llm_json_with_trace(
+            state,
+            node_name="planning",
+            schema_name="planning",
+            client=self._reasoning_client(),
+            messages=planning_messages,
+        )
+        llm_update = self._llm_count_update(state)
+        llm_trace_update = self._llm_trace_update(state, trace_entry)
+        llm_latency = self._elapsed_ms(llm_start)
+        if llm_error is None and planning is not None:
+            plan = self._coerce_string_list(planning.get("plan"), deterministic_plan)
+        else:
+            plan = deterministic_plan
+
+        return self._with_latency(
+            state,
+            {
+                **update,
+                **llm_update,
+                **llm_trace_update,
+                "plan": plan,
+                "latency": {"planningLlmMs": llm_latency},
+            },
+            "planningLlmMs",
+            node_start,
+        )
+
+    def _deterministic_plan(self, state: dict[str, Any]) -> list[str]:
+        task_type = state.get("task_type")
+        intent = state.get("intent")
+        if intent == Intent.DELIVER_OBJECT.value:
+            return [
+                "target object extraction",
+                "GET_OBJECT_POLICY runtime lookup",
+                "request record payload build",
+                "robot task payload build",
+            ]
+        if intent == Intent.RETURN_HOME.value:
+            return ["request record payload build", "robot return-home payload build"]
+        if task_type == TaskType.INFO_REQUEST.value:
+            entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+            if entities.get("info_kind") in {"CURRENT_TIME", "CURRENT_DATE"}:
+                return ["deterministic system time answer generation"]
+            return ["WEB_SEARCH runtime lookup", "answer generation"]
+        if task_type == TaskType.STAFF_MESSAGE.value:
+            return ["staff message payload build"]
+        if task_type == TaskType.NURSE_CALL.value:
+            return ["nurse call payload build"]
+        if task_type == TaskType.SYSTEM_CONTROL.value:
+            # TODO: 응급 키워드 목록 확정 후 EMERGENCY_STOP 분류 기준을 보강한다.
+            return ["system control payload build"]
+        return ["fallback response"]
+
+    def _normalize_router_output(
+        self,
+        state: dict[str, Any],
+        raw_result: dict[str, Any],
+    ) -> RouterOutput:
+        data = dict(raw_result)
+        if "requiredTools" not in data and "required_tools" not in data:
+            data["requiredTools"] = self._required_tools_for_router_result(state, data)
+        if "requiredActions" not in data and "required_actions" not in data:
+            data["requiredActions"] = self._required_actions_for_intent(
+                data.get("intent") or Intent.UNKNOWN.value
+            )
+        if "urgency" not in data:
+            data["urgency"] = self._urgency_for_router_result(data)
+        if "requiresSpringAction" not in data and "requires_spring_action" not in data:
+            data["requiresSpringAction"] = bool(data.get("requiredActions"))
+        if "reason" not in data:
+            data["reason"] = "router structured output"
+        return router_output_from_raw(data)
+
+    def _normalize_intent_router_output(
+        self,
+        state: dict[str, Any],
+        raw_result: dict[str, Any],
+    ) -> RouterOutput:
+        data = dict(raw_result)
+        intent = data.get("intent") or Intent.UNKNOWN.value
+        if "taskType" not in data and "task_type" not in data:
+            data["taskType"] = self._task_type_for_intent(intent)
+        if "problemDefinition" not in data and "problem_definition" not in data:
+            data["problemDefinition"] = self._problem_definition_for_intent(intent)
+        if "intentConfidence" not in data and "intent_confidence" not in data:
+            data["intentConfidence"] = 0.0 if intent == Intent.UNKNOWN.value else 0.5
+        data.setdefault("entities", {})
+        data.setdefault("requiredTools", [])
+        data.setdefault("requiredActions", [])
+        data.setdefault("requiresSpringAction", False)
+        data.setdefault("urgency", self._urgency_for_router_result(data))
+        data.setdefault("reason", "intent router structured output")
+        data.pop("needsContext", None)
+        data.pop("needs_context", None)
+        try:
+            return router_output_from_raw(data)
+        except Exception:
+            fallback = {
+                "problemDefinition": "환자 요청의 의도를 확정하기 어렵다.",
+                "taskType": TaskType.FALLBACK.value,
+                "intent": Intent.UNKNOWN.value,
+                "intentConfidence": 0.0,
+                "entities": {},
+                "requiredTools": [],
+                "requiredActions": [],
+                "requiresSpringAction": False,
+                "urgency": "NORMAL",
+                "reason": "intent router output validation failed",
+            }
+            return router_output_from_raw(fallback)
+
+    @staticmethod
+    def _task_type_for_intent(intent: Any) -> str:
+        mapping = {
+            Intent.DELIVER_OBJECT.value: TaskType.ROBOT_ACTION.value,
+            Intent.RETURN_HOME.value: TaskType.ROBOT_ACTION.value,
+            Intent.EMERGENCY_STOP.value: TaskType.SYSTEM_CONTROL.value,
+            Intent.CALL_NURSE.value: TaskType.NURSE_CALL.value,
+            Intent.SAVE_STAFF_MESSAGE.value: TaskType.STAFF_MESSAGE.value,
+            Intent.INFO_REQUEST.value: TaskType.INFO_REQUEST.value,
+            Intent.SMALL_TALK.value: TaskType.SMALL_TALK.value,
+            Intent.UNKNOWN.value: TaskType.FALLBACK.value,
+        }
+        return mapping.get(_enum_text(intent), TaskType.FALLBACK.value)
+
+    @staticmethod
+    def _problem_definition_for_intent(intent: Any) -> str:
+        mapping = {
+            Intent.DELIVER_OBJECT.value: "환자가 물품 전달을 요청했다.",
+            Intent.RETURN_HOME.value: "환자가 로봇 복귀를 요청했다.",
+            Intent.EMERGENCY_STOP.value: "환자가 동작 중지를 요청했다.",
+            Intent.CALL_NURSE.value: "환자가 간호사 호출을 요청했다.",
+            Intent.SAVE_STAFF_MESSAGE.value: "환자가 의료진에게 전달할 내용 기록을 요청했다.",
+            Intent.INFO_REQUEST.value: "환자가 정보성 답변을 요청했다.",
+            Intent.SMALL_TALK.value: "환자가 일반 대화를 요청했다.",
+        }
+        return mapping.get(_enum_text(intent), "환자 요청의 의도를 확정하기 어렵다.")
+
+    def _router_state_update(
+        self,
+        state: dict[str, Any],
+        router_output: RouterOutput,
+        *,
+        needs_context: bool = False,
+    ) -> dict[str, Any]:
+        entities = router_output.entities.model_dump(mode="json", exclude_none=True)
+        intent = _enum_text(router_output.intent)
+        task_type = _enum_text(router_output.task_type)
+        normalized_entities = self._legacy_entities(intent, entities)
+        required_tools = [_enum_text(item) for item in router_output.required_tools]
+        problem_definition = router_output.problem_definition
+        required_outcome = self._required_outcome_for_slot(intent, task_type)
+        urgency = router_output.urgency
+        route_override_applied = False
+        route_override_reason = None
+
+        if requires_staff_message_routing(state.get("utterance", "")) and intent in {
+            Intent.SMALL_TALK.value,
+            Intent.INFO_REQUEST.value,
+            Intent.UNKNOWN.value,
+        }:
+            route_override_applied = True
+            route_override_reason = "post_router_guard:staff_message_priority"
+            intent = Intent.SAVE_STAFF_MESSAGE.value
+            task_type = TaskType.STAFF_MESSAGE.value
+            normalized_entities = {
+                **normalized_entities,
+                "message": state.get("utterance", ""),
+                "target_role": extract_staff_target_role(state.get("utterance", "")),
+                "message_type": (
+                    normalized_entities.get("message_type")
+                    or (
+                        infer_symptom_message_type(state.get("utterance", ""))
+                        if is_symptom_report_text(state.get("utterance", ""))
+                        else "PATIENT_QUESTION"
+                    )
+                ),
+                "body_part": normalized_entities.get("body_part")
+                or infer_body_part(state.get("utterance", "")),
+                "urgency": normalized_entities.get("urgency")
+                or (
+                    infer_symptom_urgency(state.get("utterance", ""))
+                    if is_symptom_report_text(state.get("utterance", ""))
+                    else "NORMAL"
+                ),
+            }
+            required_tools = self._required_tools_for_router_result(
+                state,
+                {
+                    "intent": intent,
+                    "taskType": task_type,
+                },
+            )
+            problem_definition = "환자가 의료진에게 전달하거나 확인받고 싶은 내용을 요청했다."
+            required_outcome = self._required_outcome_for_slot(intent, task_type)
+            urgency = str(normalized_entities.get("urgency") or "NORMAL")
+        elif (
+            intent == Intent.SMALL_TALK.value
+            and task_type == TaskType.SMALL_TALK.value
+            and requires_external_knowledge(state.get("utterance", ""))
+        ):
+            route_override_applied = True
+            route_override_reason = "post_router_guard:external_knowledge_required"
+            intent = Intent.INFO_REQUEST.value
+            task_type = TaskType.INFO_REQUEST.value
+            normalized_entities = {
+                **normalized_entities,
+                "query": state.get("utterance", ""),
+                "info_kind": (
+                    "CURRENT_TIME"
+                    if is_current_time_request(state.get("utterance", ""))
+                    else (
+                        "CURRENT_DATE"
+                        if is_current_date_request(state.get("utterance", ""))
+                        else (
+                            "FINANCE_QUOTE"
+                            if is_finance_quote_request(state.get("utterance", ""))
+                            else normalized_entities.get("info_kind") or "GENERAL"
+                        )
+                    )
+                ),
+                "finance_symbol": (
+                    extract_finance_symbol(state.get("utterance", ""))
+                    if is_finance_quote_request(state.get("utterance", ""))
+                    else normalized_entities.get("finance_symbol")
+                ),
+                "finance_metric": (
+                    "CURRENT_PRICE"
+                    if is_finance_quote_request(state.get("utterance", ""))
+                    else normalized_entities.get("finance_metric")
+                ),
+            }
+            required_tools = self._required_tools_for_router_result(
+                state,
+                {
+                    "intent": intent,
+                    "taskType": task_type,
+                },
+            )
+            problem_definition = "환자가 외부 지식이나 사실 확인이 필요한 정보를 물었다."
+            required_outcome = self._required_outcome_for_slot(intent, task_type)
+
+        pair_guard = guard_task_intent_pair(task_type, intent)
+        pair_fallback_update: dict[str, Any] = {}
+        if pair_guard.fallback_required:
+            task_type = pair_guard.task_type
+            intent = pair_guard.intent
+            normalized_entities = {}
+            required_tools = []
+            required_outcome = "추가 확인 요청"
+            urgency = "NORMAL"
+            pair_fallback_update = self._fallback_update(
+                state,
+                "INVALID_TASK_INTENT_PAIR",
+                "taskType-intent 조합이 허용되지 않습니다.",
+                validation="ERROR",
+            )
+        elif pair_guard.repaired:
+            task_type = pair_guard.task_type
+            intent = pair_guard.intent
+        if (
+            RuntimeTool.GET_RECENT_CONTEXT.value not in required_tools
+            and needs_context
+        ):
+            required_tools.append(RuntimeTool.GET_RECENT_CONTEXT.value)
+        required_tools = [
+            tool for tool in required_tools if tool == RuntimeTool.GET_RECENT_CONTEXT.value
+        ]
+
+        update: dict[str, Any] = {
+            "problem_type": task_type,
+            "problem_definition": problem_definition,
+            "task_type": task_type,
+            "intent": intent,
+            "intent_confidence": router_output.intent_confidence,
+            "urgency": urgency,
+            "entities": normalized_entities,
+            "required_tools": required_tools,
+            "required_actions": [],
+            "requires_spring_action": False,
+            "requires_confirmation": router_output.requires_confirmation,
+            "confirmation_question": router_output.confirmation_question,
+            "replace_active_robot_mission": router_output.replace_active_robot_mission,
+            "required_outcome": required_outcome,
+            "constraints": ["Agent is planner; Spring executes actionPlan."],
+            "detected_intent": intent,
+            "context_required": RuntimeTool.GET_RECENT_CONTEXT.value in required_tools,
+            "route_override_applied": route_override_applied,
+            "route_override_reason": route_override_reason,
+            "task_intent_pair_repaired": pair_guard.repaired,
+            "task_intent_pair_error": pair_guard.reason if pair_guard.fallback_required else None,
+        }
+        if pair_fallback_update:
+            return {**update, **pair_fallback_update}
+        if self._router_policy_block_required({**state, **update}):
+            return {
+                **update,
+                **self._policy_block_update({**state, **update}, "POLICY_BLOCKED"),
+            }
+        return update
+
+    def _deterministic_router_update(self, state: dict[str, Any]) -> dict[str, Any] | None:
+        normalized_text = str(state.get("normalized_text") or state.get("utterance") or "")
+        decision = route_override_for_text(normalized_text, state.get("entities", {}))
+        if self._should_defer_for_context_reference(
+            normalized_text,
+            state.get("entities") if isinstance(state.get("entities"), dict) else {},
+            decision,
+        ):
+            return None
+        if decision is None:
+            return None
+        if decision.task_type != TaskType.INFO_REQUEST.value:
+            return None
+
+        task_type = decision.task_type
+        intent = decision.intent
+        entities = dict(decision.entities)
+        required_tools = self._required_tools_for_router_result(
+            state,
+            {
+                "intent": intent,
+                "taskType": task_type,
+            },
+        )
+        urgency = self._urgency_for_router_result({"intent": intent, "entities": entities})
+
+        pair_guard = guard_task_intent_pair(task_type, intent)
+        pair_fallback_update: dict[str, Any] = {}
+        if pair_guard.fallback_required:
+            task_type = pair_guard.task_type
+            intent = pair_guard.intent
+            entities = {}
+            required_tools = []
+            urgency = "NORMAL"
+            pair_fallback_update = self._fallback_update(
+                state,
+                "INVALID_TASK_INTENT_PAIR",
+                "taskType-intent 조합이 허용되지 않습니다.",
+                validation="ERROR",
+            )
+        elif pair_guard.repaired:
+            task_type = pair_guard.task_type
+            intent = pair_guard.intent
+        required_tools = [
+            tool for tool in required_tools if tool == RuntimeTool.GET_RECENT_CONTEXT.value
+        ]
+
+        update = {
+            "problem_type": task_type,
+            "problem_definition": decision.problem_definition,
+            "task_type": task_type,
+            "intent": intent,
+            "intent_confidence": self._route_confidence(intent, entities),
+            "urgency": urgency,
+            "entities": entities,
+            "required_tools": required_tools,
+            "required_actions": [],
+            "requires_spring_action": False,
+            "requires_confirmation": False,
+            "confirmation_question": None,
+            "replace_active_robot_mission": bool(state.get("replace_active_robot_mission", False)),
+            "required_outcome": self._required_outcome_for_slot(intent, task_type),
+            "constraints": ["Agent is planner; Spring executes actionPlan."],
+            "detected_intent": intent,
+            "context_required": RuntimeTool.GET_RECENT_CONTEXT.value in required_tools,
+            "route_override_applied": True,
+            "route_override_reason": decision.reason,
+            "task_intent_pair_repaired": pair_guard.repaired,
+            "task_intent_pair_error": pair_guard.reason if pair_guard.fallback_required else None,
+        }
+        if pair_fallback_update:
+            return {**update, **pair_fallback_update}
+        if self._router_policy_block_required({**state, **update}):
+            return {
+                **update,
+                **self._policy_block_update({**state, **update}, "POLICY_BLOCKED"),
+            }
+        return update
+
+    @staticmethod
+    def _legacy_entities(intent: str, entities: dict[str, Any]) -> dict[str, Any]:
+        normalized = {
+            _camel_to_snake(key): value
+            for key, value in entities.items()
+            if value is not None and value != ""
+        }
+        if intent == Intent.SAVE_STAFF_MESSAGE.value:
+            message = normalized.get("staff_message") or normalized.get("message")
+            if message:
+                normalized["message"] = message
+        if intent == Intent.CALL_NURSE.value:
+            reason = normalized.get("call_reason")
+            if reason:
+                normalized["call_reason"] = reason
+        if intent == Intent.INFO_REQUEST.value and "query" not in normalized:
+            normalized["query"] = normalized.get("staff_message")
+        return normalized
+
+    @staticmethod
+    def _router_result_needs_analyze_fallback(data: dict[str, Any]) -> bool:
+        if not data:
+            return True
+        task_type = data.get("taskType") or data.get("task_type") or data.get("problem_type")
+        intent = data.get("intent")
+        return not task_type or not intent
+
+    @staticmethod
+    def _slot_fill_config(intent: Any) -> tuple[str, str] | None:
+        if intent == Intent.DELIVER_OBJECT.value:
+            return DELIVERY_SLOT_PROMPT, "delivery_slots"
+        if intent == Intent.INFO_REQUEST.value:
+            return INFO_SLOT_PROMPT, "info_slots"
+        if intent == Intent.SAVE_STAFF_MESSAGE.value:
+            return STAFF_MESSAGE_SLOT_PROMPT, "staff_message_slots"
+        if intent == Intent.CALL_NURSE.value:
+            return NURSE_CALL_SLOT_PROMPT, "nurse_call_slots"
+        if intent == Intent.EMERGENCY_STOP.value:
+            return SYSTEM_CONTROL_SLOT_PROMPT, "system_control_slots"
+        if intent == Intent.RETURN_HOME.value:
+            return RETURN_HOME_SLOT_PROMPT, "return_home_slots"
+        return None
+
+    @staticmethod
+    def _slot_fill_payload(state: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "utterance": state.get("utterance"),
+            "normalizedText": state.get("normalized_text"),
+            "taskType": state.get("task_type"),
+            "intent": state.get("intent"),
+            "intentConfidence": state.get("intent_confidence"),
+            "contextSummary": state.get("context_summary"),
+            "existingEntities": state.get("entities", {}),
+            "activeMissionSummary": state.get("active_mission"),
+            "activeNurseCallSummary": state.get("active_nurse_call"),
+        }
+
+    def _slot_state_update(
+        self,
+        state: dict[str, Any],
+        raw_slots: dict[str, Any],
+    ) -> dict[str, Any]:
+        intent = state.get("intent")
+        task_type = state.get("task_type")
+        slot_entities = self._legacy_entities(intent, raw_slots)
+        entities = {
+            **state.get("entities", {}),
+            **{
+                key: value
+                for key, value in slot_entities.items()
+                if key != "missing_fields" and value is not None and value != ""
+            },
+        }
+        required_tools = list(state.get("required_tools", []))
+        required_actions = self._required_actions_for_intent(intent)
+        urgency = self._slot_urgency(intent, raw_slots, state.get("urgency", "NORMAL"))
+
+        if intent == Intent.DELIVER_OBJECT.value:
+            required_tools = self._append_unique(
+                required_tools,
+                RuntimeTool.GET_OBJECT_POLICY.value,
+            )
+        elif intent == Intent.INFO_REQUEST.value:
+            info_kind = str(
+                entities.get("info_kind")
+                or raw_slots.get("infoKind")
+                or raw_slots.get("info_kind")
+                or ""
+            )
+            if info_kind == "FINANCE_QUOTE" or is_finance_quote_request(
+                str(entities.get("query") or state.get("utterance") or "")
+            ):
+                entities["info_kind"] = "FINANCE_QUOTE"
+                entities["finance_symbol"] = entities.get("finance_symbol") or entities.get(
+                    "financeSymbol"
+                ) or extract_finance_symbol(str(entities.get("query") or state.get("utterance") or ""))
+                entities["finance_metric"] = "CURRENT_PRICE"
+                entities["query"] = self._finance_quote_search_query(entities)
+            entities = self._normalize_info_request_entities(entities)
+            deterministic_current_info = self._is_deterministic_current_info_request(
+                {**state, "entities": entities}
+            ) or info_kind in {"CURRENT_TIME", "CURRENT_DATE"}
+            requires_web_search = not deterministic_current_info
+            tool = (
+                RuntimeTool.WEB_SEARCH.value
+                if requires_web_search
+                else RuntimeTool.SYSTEM_TIME.value
+            )
+            required_tools = self._append_unique(required_tools, tool)
+
+        update = {
+            "entities": entities,
+            "urgency": urgency,
+            "required_tools": required_tools,
+            "required_actions": required_actions,
+            "requires_spring_action": bool(required_actions),
+            "required_outcome": self._required_outcome_for_slot(intent, task_type),
+            "replace_active_robot_mission": self._slot_replace_active_mission(
+                state,
+                raw_slots,
+            ),
+            "context_required": RuntimeTool.GET_RECENT_CONTEXT.value in required_tools,
+        }
+        update["planning_required"] = self._should_use_planning({**state, **update})
+        return update
+
+    @staticmethod
+    def _slot_urgency(intent: Any, raw_slots: dict[str, Any], default: str) -> str:
+        urgency = raw_slots.get("urgency")
+        if isinstance(urgency, str) and urgency:
+            return urgency
+        if intent == Intent.EMERGENCY_STOP.value:
+            return "EMERGENCY"
+        if intent == Intent.CALL_NURSE.value:
+            return "HIGH"
+        return default or "NORMAL"
+
+    @staticmethod
+    def _slot_replace_active_mission(
+        state: dict[str, Any],
+        raw_slots: dict[str, Any],
+    ) -> bool:
+        if "replaceActiveRobotMission" in raw_slots:
+            return bool(raw_slots.get("replaceActiveRobotMission"))
+        if "replace_active_robot_mission" in raw_slots:
+            return bool(raw_slots.get("replace_active_robot_mission"))
+        return bool(state.get("replace_active_robot_mission", False))
+
+    @staticmethod
+    def _required_outcome_for_slot(intent: Any, task_type: Any) -> str:
+        if intent in {
+            Intent.DELIVER_OBJECT.value,
+            Intent.RETURN_HOME.value,
+            Intent.EMERGENCY_STOP.value,
+            Intent.SAVE_STAFF_MESSAGE.value,
+            Intent.CALL_NURSE.value,
+        }:
+            return "Build deterministic payload/actionPlan for Spring execution."
+        if task_type == TaskType.INFO_REQUEST.value or intent == Intent.INFO_REQUEST.value:
+            return "Use selected runtime information tool and generate a safe answer."
+        if task_type == TaskType.SMALL_TALK.value:
+            return "Generate a conversational response."
+        return "Produce a safe final response without Spring actionPlan."
+
+    def _should_use_planning(self, state: dict[str, Any]) -> bool:
+        if state.get("agent_state") in {
+            AgentStateStatus.POLICY_BLOCKED.value,
+            AgentStateStatus.FALLBACK.value,
+            AgentStateStatus.ERROR.value,
+        }:
+            return False
+        if state.get("fast_path_used") or state.get("light_path_used"):
+            return False
+        if state.get("pre_policy_guard_applied"):
+            return False
+
+        normalized_text = str(state.get("normalized_text") or state.get("utterance") or "")
+        entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+        if self._should_defer_for_context_reference(
+            normalized_text,
+            entities if isinstance(entities, dict) else {},
+        ):
+            return True
+        if state.get("reference_resolution_mode"):
+            return True
+
+        task_type = state.get("task_type")
+        intent = state.get("intent")
+        confidence = self._coerce_float(state.get("intent_confidence"), default=0.0)
+
+        if task_type == TaskType.FALLBACK.value or intent == Intent.UNKNOWN.value:
+            return True
+        if intent == Intent.DELIVER_OBJECT.value and not entities.get("target_object"):
+            return True
+        if task_type == TaskType.INFO_REQUEST.value:
+            query = str(entities.get("query") or state.get("utterance") or "").strip()
+            if len(query) < 2:
+                return True
+        if task_type in {
+            TaskType.ROBOT_ACTION.value,
+            TaskType.NURSE_CALL.value,
+            TaskType.STAFF_MESSAGE.value,
+            TaskType.SYSTEM_CONTROL.value,
+        }:
+            return confidence < 0.85 and not state.get("route_override_applied")
+        return confidence < 0.6 and not state.get("route_override_applied")
+
+    @staticmethod
+    def _candidate_next_actions(state: dict[str, Any]) -> list[str]:
+        task_type = state.get("task_type")
+        intent = state.get("intent")
+        entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+        planning_required = bool(state.get("planning_required"))
+        required_tools = set(state.get("required_tools", []))
+
+        if task_type == TaskType.INFO_REQUEST.value:
+            if (
+                RuntimeTool.SYSTEM_TIME.value in required_tools
+                and RuntimeTool.WEB_SEARCH.value not in required_tools
+            ):
+                return [NextAction.GENERATE_ANSWER.value]
+            if state.get("search_results"):
+                return [NextAction.GENERATE_ANSWER.value]
+            if planning_required:
+                return [NextAction.WEB_SEARCH.value, NextAction.FALLBACK.value]
+            return [NextAction.WEB_SEARCH.value]
+        if task_type == TaskType.SMALL_TALK.value:
+            return [NextAction.GENERATE_ANSWER.value]
+        if intent == Intent.DELIVER_OBJECT.value:
+            if not entities.get("target_object"):
+                return [NextAction.FALLBACK.value]
+            if planning_required:
+                return [NextAction.BUILD_PAYLOAD.value, NextAction.FALLBACK.value]
+            return [NextAction.BUILD_PAYLOAD.value]
+        if intent in {
+            Intent.SAVE_STAFF_MESSAGE.value,
+            Intent.CALL_NURSE.value,
+            Intent.EMERGENCY_STOP.value,
+            Intent.RETURN_HOME.value,
+        }:
+            if planning_required:
+                return [NextAction.BUILD_PAYLOAD.value, NextAction.FALLBACK.value]
+            return [NextAction.BUILD_PAYLOAD.value]
+        return [NextAction.FALLBACK.value]
+
+    @staticmethod
+    def _required_tools_for_router_result(
+        state: dict[str, Any],
+        data: dict[str, Any],
+    ) -> list[str]:
+        intent = data.get("intent")
+        task_type = data.get("task_type") or data.get("taskType")
+        tools: list[str] = []
+        if has_context_reference(state.get("normalized_text", state.get("utterance", ""))):
+            tools.append(RuntimeTool.GET_RECENT_CONTEXT.value)
+        if intent == Intent.DELIVER_OBJECT.value:
+            tools.append(RuntimeTool.GET_OBJECT_POLICY.value)
+        if task_type == TaskType.INFO_REQUEST.value or intent == Intent.INFO_REQUEST.value:
+            if GraphNodes._is_deterministic_current_info_request(state):
+                tools.append(RuntimeTool.SYSTEM_TIME.value)
+                return tools
+            tools.append(RuntimeTool.WEB_SEARCH.value)
+        return tools
+
+    @staticmethod
+    def _required_actions_for_intent(intent: Any) -> list[str]:
+        if intent == Intent.DELIVER_OBJECT.value:
+            return [ActionType.SAVE_REQUEST_MISSION.value, ActionType.INVOKE_CONTROL_PC.value]
+        if intent == Intent.RETURN_HOME.value:
+            return [ActionType.SAVE_REQUEST_MISSION.value, ActionType.INVOKE_CONTROL_PC.value]
+        if intent == Intent.EMERGENCY_STOP.value:
+            return [ActionType.INVOKE_CONTROL_PC.value]
+        if intent == Intent.SAVE_STAFF_MESSAGE.value:
+            return [ActionType.SAVE_STAFF_MESSAGE.value]
+        if intent == Intent.CALL_NURSE.value:
+            return [ActionType.TRIGGER_NURSE_CALL.value]
+        return []
+
+    @staticmethod
+    def _urgency_for_router_result(data: dict[str, Any]) -> str:
+        intent = data.get("intent")
+        if intent == Intent.EMERGENCY_STOP.value:
+            return "EMERGENCY"
+        if intent == Intent.CALL_NURSE.value:
+            return "HIGH"
+        entities = data.get("entities")
+        if isinstance(entities, dict):
+            urgency = entities.get("urgency")
+            if isinstance(urgency, str) and urgency:
+                return urgency
+        return "NORMAL"
+
+    @staticmethod
+    def _required_outcome_for_router(router_output: RouterOutput) -> str:
+        if router_output.required_actions:
+            actions = ", ".join(_enum_text(item) for item in router_output.required_actions)
+            return f"Build deterministic payload/actionPlan for Spring actions: {actions}."
+        if router_output.required_tools:
+            tools = ", ".join(_enum_text(item) for item in router_output.required_tools)
+            return f"Use runtime tools if needed, then produce a safe response: {tools}."
+        return "Produce a safe final response without Spring actionPlan."
+
+    @staticmethod
+    def _router_policy_block_required(update: dict[str, Any]) -> bool:
+        text = str(update.get("normalized_text") or "")
+        if update.get("intent") == Intent.DELIVER_OBJECT.value:
+            return False
+        if update.get("intent") in {Intent.SAVE_STAFF_MESSAGE.value, Intent.CALL_NURSE.value}:
+            return False
+        return is_direct_medical_request(text)
+
+    @staticmethod
+    def _has_context_reference(text: str) -> bool:
+        return has_context_reference(text) or any(
+            keyword in text for keyword in ("그거", "아까", "방금", "그 물건")
+        )
+
+    @staticmethod
+    def _should_defer_for_context_reference(
+        text: str,
+        entities: dict[str, Any] | None = None,
+        decision: Any | None = None,
+    ) -> bool:
+        if not GraphNodes._has_context_reference(text):
+            return False
+        route_decision = decision or route_override_for_text(text, entities or {})
+        if route_decision is None:
+            return True
+        return route_decision.intent not in {
+            Intent.SAVE_STAFF_MESSAGE.value,
+            Intent.CALL_NURSE.value,
+            Intent.EMERGENCY_STOP.value,
+        }
+
+    def _light_path_problem_definition(
+        self,
+        state: dict[str, Any],
+        node_start: float,
+    ) -> dict[str, Any]:
+        reason = state.get("light_path_reason")
+        trace = self._trace_update(state, "problem_definition")
+        if reason == LIGHT_PATH_CLEAR_INFO_REQUEST:
+            return self._with_latency(
+                state,
+                {
+                    **trace,
+                    "problem_type": TaskType.INFO_REQUEST.value,
+                    "problem_definition": "명확한 정보 요청이 Light Path에서 분류되었다.",
+                    "task_type": TaskType.INFO_REQUEST.value,
+                    "intent": Intent.INFO_REQUEST.value,
+                    "intent_confidence": 0.9,
+                    "entities": {**state.get("entities", {}), "query": state["utterance"]},
+                    "required_outcome": "검색 결과를 바탕으로 환자에게 자연어로 안내",
+                    "constraints": ["Agent는 직접 실행하지 않는다."],
+                },
+                "problemDefinitionLlmMs",
+                node_start,
+            )
+
+        if reason == LIGHT_PATH_CLEAR_SMALL_TALK:
+            return self._with_latency(
+                state,
+                {
+                    **trace,
+                    "problem_type": TaskType.SMALL_TALK.value,
+                    "problem_definition": "명확한 일반 대화 요청이 Light Path에서 분류되었다.",
+                    "task_type": TaskType.SMALL_TALK.value,
+                    "intent": Intent.SMALL_TALK.value,
+                    "intent_confidence": 0.9,
+                    "entities": state.get("entities", {}),
+                    "required_outcome": "환자에게 자연어 대화 응답 생성",
+                    "constraints": ["Agent는 직접 실행하지 않는다."],
+                },
+                "problemDefinitionLlmMs",
+                node_start,
+            )
+
+        if reason != LIGHT_PATH_CONTEXT_REFERENCE_DELIVERY:
+            return self._with_latency(state, trace, "problemDefinitionLlmMs", node_start)
+
+        deterministic_target = self._deterministic_reference_target(state)
+        if deterministic_target:
+            return self._with_latency(
+                state,
+                {
+                    **trace,
+                    "problem_type": TaskType.ROBOT_ACTION.value,
+                    "problem_definition": (
+                        "최근 대화 맥락의 참조 물품 전달 요청이 "
+                        "deterministic shortcut으로 해소되었다."
+                    ),
+                    "task_type": TaskType.ROBOT_ACTION.value,
+                    "intent": Intent.DELIVER_OBJECT.value,
+                    "intent_confidence": 0.85,
+                    "entities": {
+                        **state.get("entities", {}),
+                        "target_object": deterministic_target,
+                    },
+                    "required_outcome": "물품 정책 확인 후 로봇 전달 payload/actionPlan 생성",
+                    "constraints": ["Agent는 직접 실행하지 않는다."],
+                    "reference_resolution_mode": "DETERMINISTIC",
+                    "latency": {"resolveReferenceLlmMs": 0},
+                },
+                "problemDefinitionLlmMs",
+                node_start,
+            )
+
+        llm_start = time.perf_counter()
+        try:
+            resolution = self._call_async_with_timeout(
+                self._reference_resolution_client().complete_json,
+                self.dependencies.settings.reference_model_timeout_seconds,
+                self._llm_messages(REFERENCE_RESOLUTION_PROMPT, state),
+                schema_name="reference_resolution",
+            )
+        except Exception:
+            resolution = {
+                "resolvedTargetObject": None,
+                "confidence": 0.0,
+                "reason": "reference resolution LLM failed",
+            }
+        llm_latency = self._elapsed_ms(llm_start)
+        target_object = self._coerce_optional_string(
+            resolution.get("resolvedTargetObject") or resolution.get("resolved_target_object")
+        )
+        confidence = self._coerce_float(resolution.get("confidence"), default=0.0)
+        if not target_object or confidence < 0.6:
+            fallback_state = {
+                **state,
+                "agent_state": AgentStateStatus.FALLBACK.value,
+                "task_type": TaskType.FALLBACK.value,
+                "intent": Intent.UNKNOWN.value,
+                "error_code": "REFERENCE_RESOLUTION_FAILED",
+            }
+            return self._with_latency(
+                state,
+                {
+                    **trace,
+                    **self._fallback_update(
+                        state,
+                        "REFERENCE_RESOLUTION_FAILED",
+                        "참조한 물품을 최근 대화에서 확인하지 못했습니다.",
+                        validation="ERROR",
+                    ),
+                    "task_type": TaskType.FALLBACK.value,
+                    "intent": Intent.UNKNOWN.value,
+                    "intent_confidence": confidence,
+                    "problem_type": TaskType.FALLBACK.value,
+                    "problem_definition": "참조 표현의 대상 물품을 확인하지 못했다.",
+                    "required_outcome": "물품 확인 요청 안내",
+                    "entities": state.get("entities", {}),
+                    "response_text": build_response_text(fallback_state),
+                    "reference_resolution_mode": "LLM",
+                    **self._llm_count_update(state),
+                    "latency": {"resolveReferenceLlmMs": llm_latency},
+                },
+                "problemDefinitionLlmMs",
+                node_start,
+            )
+
+        return self._with_latency(
+            state,
+            {
+                **trace,
+                "problem_type": TaskType.ROBOT_ACTION.value,
+                "problem_definition": (
+                    "최근 대화 맥락의 참조 물품 전달 요청이 Light Path에서 해소되었다."
+                ),
+                "task_type": TaskType.ROBOT_ACTION.value,
+                "intent": Intent.DELIVER_OBJECT.value,
+                "intent_confidence": confidence,
+                "entities": {**state.get("entities", {}), "target_object": target_object},
+                "required_outcome": "물품 정책 확인 후 로봇 전달 payload/actionPlan 생성",
+                "constraints": ["Agent는 직접 실행하지 않는다."],
+                "reference_resolution_mode": "LLM",
+                **self._llm_count_update(state),
+                "latency": {"resolveReferenceLlmMs": llm_latency},
+            },
+            "problemDefinitionLlmMs",
+            node_start,
+        )
+
+    def action_selection(self, state: dict[str, Any]) -> dict[str, Any]:
+        node_start = time.perf_counter()
+        update = self._trace_update(state, "action_selection")
+        if state.get("fast_path_used"):
+            return self._with_latency(
+                state,
+                {**update, "next_action": NextAction.FINAL.value},
+                "actionSelectionLlmMs",
+                node_start,
+            )
+        if state.get("light_path_used"):
+            return self._with_latency(
+                state,
+                {**update, **self._light_path_action_selection(state)},
+                "actionSelectionLlmMs",
+                node_start,
+            )
+        if state.get("agent_state") == AgentStateStatus.POLICY_BLOCKED.value:
+            return self._with_latency(
+                state,
+                {**update, "next_action": NextAction.FINAL.value},
+                "actionSelectionLlmMs",
+                node_start,
+            )
+
+        deterministic_update = self._deterministic_action_selection(state)
+        preferred_next_action = deterministic_update["next_action"]
+        candidate_next_actions = deterministic_update.get("candidate_next_actions", [])
+        llm_required = bool(deterministic_update.get("llm_action_selection_required"))
+        if not llm_required or len(candidate_next_actions) <= 1:
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    **deterministic_update,
+                    "next_action": preferred_next_action,
+                    "latency": {"actionSelectionLlmMs": 0},
+                },
+                "actionSelectionLlmMs",
+                node_start,
+            )
+        llm_start = time.perf_counter()
+        selection_messages = self._llm_messages(
+            ACTION_SELECTION_PROMPT,
+            state,
+            {
+                "preferred_next_action": preferred_next_action,
+                "candidate_next_actions": candidate_next_actions,
+            },
+        )
+        selection, trace_entry, llm_error = self._call_llm_json_with_trace(
+            state,
+            node_name="action_selection",
+            schema_name="action_selection",
+            client=self._reasoning_client(),
+            messages=selection_messages,
+        )
+        llm_update = self._llm_count_update(state)
+        llm_trace_update = self._llm_trace_update(state, trace_entry)
+        llm_latency = self._elapsed_ms(llm_start)
+        if llm_error is None and selection is not None:
+            selected_next_action = self._coerce_next_action(
+                selection.get("next_action") or selection.get("nextAction"),
+                candidate_next_actions,
+                preferred_next_action,
+            )
+        else:
+            selected_next_action = preferred_next_action
+
+        return self._with_latency(
+            state,
+            {
+                **update,
+                **deterministic_update,
+                **llm_update,
+                **llm_trace_update,
+                "next_action": selected_next_action,
+                "latency": {"actionSelectionLlmMs": llm_latency},
+            },
+            "actionSelectionLlmMs",
+            node_start,
+        )
+
+    @staticmethod
+    def _light_path_action_selection(state: dict[str, Any]) -> dict[str, Any]:
+        if state.get("agent_state") in {
+            AgentStateStatus.FALLBACK.value,
+            AgentStateStatus.POLICY_BLOCKED.value,
+            AgentStateStatus.ERROR.value,
+        }:
+            return {"next_action": NextAction.FINAL.value}
+        if state.get("next_action") == NextAction.GENERATE_ANSWER.value:
+            return {"next_action": NextAction.GENERATE_ANSWER.value}
+        if state.get("task_type") == TaskType.INFO_REQUEST.value:
+            if state.get("search_results"):
+                return {"next_action": NextAction.GENERATE_ANSWER.value}
+            return {"next_action": NextAction.WEB_SEARCH.value}
+        if state.get("task_type") == TaskType.SMALL_TALK.value:
+            return {"next_action": NextAction.GENERATE_ANSWER.value}
+        if state.get("intent") == Intent.DELIVER_OBJECT.value:
+            return {"next_action": NextAction.BUILD_PAYLOAD.value}
+        return {"next_action": NextAction.FALLBACK.value}
+
+    def _deterministic_action_selection(self, state: dict[str, Any]) -> dict[str, Any]:
+        confidence = state.get("intent_confidence", 0.0)
+        task_type = state.get("task_type")
+        intent = state.get("intent")
+        entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+        execution_tasks = {
+            TaskType.ROBOT_ACTION.value,
+            TaskType.NURSE_CALL.value,
+            TaskType.STAFF_MESSAGE.value,
+            TaskType.SYSTEM_CONTROL.value,
+        }
+        planning_required = bool(state.get("planning_required"))
+        candidate_next_actions = self._candidate_next_actions(state)
+
+        if not state.get("route_override_applied") and (
+            confidence < 0.5 or (task_type in execution_tasks and confidence < 0.8)
+        ):
+            if planning_required and len(candidate_next_actions) > 1:
+                return {
+                    "next_action": NextAction.FALLBACK.value,
+                    "candidate_next_actions": candidate_next_actions,
+                    "llm_action_selection_required": True,
+                    "error_code": state.get("error_code") or "LOW_CONFIDENCE",
+                    "error_message": state.get("error_message") or "의도 신뢰도가 낮습니다.",
+                }
+            return {
+                "next_action": NextAction.FALLBACK.value,
+                "candidate_next_actions": [NextAction.FALLBACK.value],
+                "llm_action_selection_required": False,
+                "error_code": state.get("error_code") or "LOW_CONFIDENCE",
+                "error_message": state.get("error_message") or "의도 신뢰도가 낮습니다.",
+            }
+
+        next_action = candidate_next_actions[0] if candidate_next_actions else NextAction.FALLBACK.value
+        llm_action_selection_required = planning_required and len(candidate_next_actions) > 1
+
+        if intent == Intent.DELIVER_OBJECT.value and not entities.get("target_object"):
+            next_action = NextAction.FALLBACK.value
+            candidate_next_actions = [NextAction.FALLBACK.value]
+            llm_action_selection_required = False
+
+        return {
+            "next_action": next_action,
+            "candidate_next_actions": candidate_next_actions,
+            "llm_action_selection_required": llm_action_selection_required,
+        }
+
+    def fetch_object_policy(self, state: dict[str, Any]) -> dict[str, Any]:
+        node_start = time.perf_counter()
+        update = self._trace_update(state, "fetch_object_policy")
+        if state.get("intent") != Intent.DELIVER_OBJECT.value:
+            return self._with_latency(state, update, "objectPolicyMs", node_start)
+
+        return self._with_latency(
+            state,
+            self._object_policy_update(state, update),
+            "objectPolicyMs",
+            node_start,
+        )
+
+    def _object_policy_update(
+        self,
+        state: dict[str, Any],
+        update: dict[str, Any],
+    ) -> dict[str, Any]:
+        candidate_object = state.get("entities", {}).get("target_object")
+        if not candidate_object:
+            return {
+                **update,
+                **self._fallback_update(
+                    state,
+                    "TARGET_OBJECT_MISSING",
+                    "전달할 물품을 확인할 수 없습니다.",
+                    validation="ERROR",
+                ),
+                "task_type": TaskType.FALLBACK.value,
+                "intent": Intent.UNKNOWN.value,
+            }
+
+        payload = {
+            "requestId": state["request_id"],
+            "sessionId": state["session_id"],
+            "tabletId": state["tablet_id"],
+            "patientId": state["patient_id"],
+            "candidateObject": candidate_object,
+            "metadata": state.get("metadata", {}),
+        }
+        update = {
+            **update,
+            **self._used_tool_update(state, RuntimeTool.GET_OBJECT_POLICY.value),
+        }
+
+        try:
+            policy_response = self._call_async(
+                self.dependencies.object_policy_client.get_object_policy,
+                payload,
+            )
+        except Exception as exc:
+            return {
+                **update,
+                "object_policy_error": str(exc),
+                "task_type": TaskType.FALLBACK.value,
+                "intent": Intent.UNKNOWN.value,
+                **self._fallback_update(
+                    state,
+                    "OBJECT_POLICY_LOOKUP_FAILED",
+                    "물품 정책을 확인하지 못했습니다.",
+                    validation="ERROR",
+                ),
+            }
+
+        validation = validate_object_policy_response(policy_response)
+        policy_objects = self._policy_objects(policy_response)
+        base_policy_update = {
+            "object_policy": policy_response,
+            "tool_results": self._tool_result_update(
+                state,
+                RuntimeTool.GET_OBJECT_POLICY.value,
+                policy_response,
+            ),
+            "object_policy_loaded": bool(policy_response.get("success")),
+            "allowed_objects": policy_objects["allowed"],
+            "dangerous_objects": policy_objects["dangerous"],
+            "object_aliases": [
+                alias
+                for item in policy_objects["allowed"] + policy_objects["dangerous"]
+                for alias in item.get("aliases", [])
+            ],
+            "target_object_validation": validation.validation,
+            "detected_intent": Intent.DELIVER_OBJECT.value,
+        }
+
+        if validation.status == AgentStateStatus.POLICY_BLOCKED:
+            matched_object = validation.matched_object or {}
+            blocked_state = {
+                **state,
+                "entities": {
+                    **state.get("entities", {}),
+                    "target_object": matched_object.get("displayName", candidate_object),
+                },
+            }
+            return {
+                **update,
+                **base_policy_update,
+                **self._policy_block_update(
+                    blocked_state,
+                    validation.error_code or "POLICY_BLOCKED",
+                ),
+            }
+
+        if validation.status == AgentStateStatus.FALLBACK:
+            return {
+                **update,
+                **base_policy_update,
+                **self._fallback_update(
+                    state,
+                    validation.error_code or "OBJECT_POLICY_UNKNOWN",
+                    validation.error_message or "물품 정책을 확인할 수 없습니다.",
+                    validation=validation.validation,
+                ),
+                "task_type": TaskType.FALLBACK.value,
+                "intent": Intent.UNKNOWN.value,
+            }
+
+        matched_object = validation.matched_object or {}
+        entities = {
+            **state.get("entities", {}),
+            "target_object": matched_object.get("displayName", candidate_object),
+            "target_object_id": matched_object.get("objectId"),
+        }
+        return {
+            **update,
+            **base_policy_update,
+            "entities": entities,
+        }
+
+    def _lookup_object_policy(
+        self,
+        state: dict[str, Any],
+        candidate_object: str,
+    ) -> dict[str, Any]:
+        payload = {
+            "requestId": state["request_id"],
+            "sessionId": state["session_id"],
+            "tabletId": state["tablet_id"],
+            "patientId": state["patient_id"],
+            "candidateObject": candidate_object,
+            "metadata": state.get("metadata", {}),
+        }
+        try:
+            policy_response = self._call_async(
+                self.dependencies.object_policy_client.get_object_policy,
+                payload,
+            )
+        except Exception as exc:
+            return {
+                "object_policy_error": str(exc),
+                "object_policy_loaded": False,
+                "target_object_validation": "ERROR",
+                "error_code": "OBJECT_POLICY_LOOKUP_FAILED",
+                "error_message": "물품 정책을 확인하지 못했습니다.",
+            }
+
+        validation = validate_object_policy_response(policy_response)
+        policy_objects = self._policy_objects(policy_response)
+        return {
+            "object_policy": policy_response,
+            "tool_results": self._tool_result_update(
+                state,
+                RuntimeTool.GET_OBJECT_POLICY.value,
+                policy_response,
+            ),
+            "object_policy_loaded": bool(policy_response.get("success")),
+            "allowed_objects": policy_objects["allowed"],
+            "dangerous_objects": policy_objects["dangerous"],
+            "object_aliases": [
+                alias
+                for item in policy_objects["allowed"] + policy_objects["dangerous"]
+                for alias in item.get("aliases", [])
+            ],
+            "target_object_validation": validation.validation,
+            "error_code": validation.error_code,
+            "error_message": validation.error_message,
+        }
+
+    def internal_tool_execution(self, state: dict[str, Any]) -> dict[str, Any]:
+        update = self._trace_update(state, "internal_tool_execution")
+        if (
+            state.get("next_action") != NextAction.WEB_SEARCH.value
+            and RuntimeTool.WEB_SEARCH.value not in state.get("required_tools", [])
+        ):
+            return update
+        if RuntimeTool.WEB_SEARCH.value in state.get("used_tools", []):
+            return update
+
+        if self._info_request_needs_context_clarification(state):
+            return {
+                **update,
+                **self._fallback_update(
+                    state,
+                    "INFO_REQUEST_CONTEXT_REQUIRED",
+                    "Recent context is required before searching.",
+                    validation="ERROR",
+                ),
+                "task_type": TaskType.INFO_REQUEST.value,
+                "intent": Intent.INFO_REQUEST.value,
+                "response_text": self._info_request_clarification_text(state, None),
+                "search_attempt_count": 0,
+                "search_queries_tried": [],
+                "search_validation": {
+                    "needsContext": True,
+                    "needsClarification": True,
+                    "reason": "recent context missing for follow-up information question",
+                },
+                "progress_state": PROGRESS_STATE_PROCESSING,
+                "interim_response_text": WEB_SEARCH_INTERIM_RESPONSE,
+            }
+
+        entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+        normalized_query = self._normalize_info_request_query(
+            str(entities.get("query") or state.get("utterance") or ""),
+            info_kind=str(entities.get("info_kind") or entities.get("infoKind") or ""),
+        )
+        base_payload = {
+            "requestId": state["request_id"],
+            "sessionId": state["session_id"],
+            "patientId": state["patient_id"],
+            "query": normalized_query or state.get("utterance"),
+            "metadata": state.get("metadata", {}),
+        }
+        search_topic = self._coerce_optional_string(
+            entities.get("search_topic") or entities.get("searchTopic")
+        )
+        if search_topic:
+            base_payload["topic"] = search_topic
+        search_time_range = self._coerce_optional_string(
+            entities.get("search_time_range") or entities.get("searchTimeRange")
+        )
+        if search_time_range:
+            base_payload["timeRange"] = search_time_range
+        search_plan = self._build_search_plan(
+            state,
+            entities=entities,
+            base_payload=base_payload,
+        )
+        update = {
+            **update,
+            **self._used_tool_update(state, RuntimeTool.WEB_SEARCH.value),
+            "progress_state": PROGRESS_STATE_SEARCHING,
+            "interim_response_text": WEB_SEARCH_INTERIM_RESPONSE,
+            "search_plan": search_plan,
+        }
+        search_attempt_count = 0
+        rewritten_search_query: str | None = None
+        search_queries_tried: list[str] = []
+        llm_trace = state.get("llm_trace", [])
+        llm_call_count = state.get("llm_call_count", 0)
+        last_validation: dict[str, Any] | None = None
+        last_payload = dict(base_payload)
+        last_result: dict[str, Any] = {
+            "success": False,
+            "provider": "tavily",
+            "query": "",
+            "answer": None,
+            "results": [],
+            "error": "NO_QUERY_ATTEMPTED",
+        }
+        try:
+            candidate_queries = list(search_plan.get("queries") or [])
+            while candidate_queries and search_attempt_count < SEARCH_PLAN_MAX_CANDIDATES:
+                current_query = str(candidate_queries.pop(0) or "").strip()
+                if not current_query or current_query in search_queries_tried:
+                    continue
+                search_attempt_count += 1
+                payload = {**base_payload, "query": current_query}
+                last_payload = payload
+                search_queries_tried.append(current_query)
+                result = self._call_async_with_timeout(
+                    self.dependencies.web_search_client.search,
+                    self.dependencies.settings.web_search_timeout_seconds,
+                    payload,
+                )
+                last_result = result
+                validation, trace_entry, llm_error = self._assess_info_search_result(
+                    state,
+                    query=current_query,
+                    search_results=result,
+                )
+                if trace_entry:
+                    llm_trace = [*llm_trace, trace_entry]
+                    llm_call_count += 1
+                if llm_error is not None:
+                    self._ignore_llm_error(llm_error)
+                last_validation = validation
+
+                if self._info_search_result_is_usable(validation):
+                    return {
+                        **update,
+                        "search_payload": payload,
+                        "search_results": result,
+                        "search_summary": summarize_search_results(result),
+                        "search_attempt_count": search_attempt_count,
+                        "rewritten_search_query": rewritten_search_query,
+                        "search_queries_tried": search_queries_tried,
+                        "search_validation": validation,
+                        "llm_trace": llm_trace,
+                        "llm_call_count": llm_call_count,
+                        "tool_results": self._tool_result_update(
+                            state,
+                            RuntimeTool.WEB_SEARCH.value,
+                            result,
+                        ),
+                    }
+
+                retry_query = self._next_retry_query(
+                    original_query=str(base_payload["query"] or "").strip(),
+                    current_query=current_query,
+                    validation=validation,
+                    attempt=search_attempt_count,
+                )
+                if retry_query is not None and retry_query not in search_queries_tried:
+                    rewritten_search_query = retry_query
+                    candidate_queries.append(retry_query)
+
+            return self._info_search_fallback_update(
+                state,
+                update=update,
+                search_results=last_result,
+                search_payload=last_payload,
+                search_attempt_count=search_attempt_count,
+                rewritten_search_query=rewritten_search_query,
+                search_queries_tried=search_queries_tried,
+                validation=last_validation or {},
+                llm_trace=llm_trace,
+                llm_call_count=llm_call_count,
+            )
+        except Exception as exc:
+            result = {
+                "success": False,
+                "query": last_payload.get("query", ""),
+                "error": str(exc),
+            }
+            fallback_task_type = (
+                TaskType.INFO_REQUEST.value
+                if state.get("intent") == Intent.INFO_REQUEST.value
+                else TaskType.FALLBACK.value
+            )
+            fallback_intent = (
+                Intent.INFO_REQUEST.value
+                if state.get("intent") == Intent.INFO_REQUEST.value
+                else Intent.UNKNOWN.value
+            )
+            return {
+                **update,
+                **self._fallback_update(state, "WEB_SEARCH_FAILED", str(exc), validation="ERROR"),
+                "task_type": fallback_task_type,
+                "intent": fallback_intent,
+                "search_results": result,
+                "search_payload": last_payload,
+                "search_attempt_count": search_attempt_count,
+                "rewritten_search_query": rewritten_search_query,
+                "search_queries_tried": search_queries_tried,
+                "search_validation": last_validation,
+                "llm_trace": llm_trace,
+                "llm_call_count": llm_call_count,
+                "tool_results": self._tool_result_update(
+                    state,
+                    RuntimeTool.WEB_SEARCH.value,
+                    result,
+                ),
+                "response_text": build_response_text(
+                    {
+                        **state,
+                        "agent_state": AgentStateStatus.FALLBACK.value,
+                        "error_code": "WEB_SEARCH_FAILED",
+                    }
+                ),
+            }
+
+    def _assess_info_search_result(
+        self,
+        state: dict[str, Any],
+        *,
+        query: str,
+        search_results: dict[str, Any],
+    ) -> tuple[dict[str, Any], dict[str, Any] | None, Exception | None]:
+        deterministic = self._deterministic_info_search_assessment(
+            state,
+            query=query,
+            search_results=search_results,
+        )
+        if deterministic.get("decisive"):
+            return deterministic, None, None
+
+        payload = self._info_search_validation_payload(
+            state,
+            query=query,
+            search_results=search_results,
+            deterministic=deterministic,
+        )
+        raw_result, trace_entry, llm_error = self._call_llm_json_with_trace(
+            state,
+            node_name="info_search_validation",
+            schema_name="info_search_validation",
+            client=self._reasoning_client(),
+            messages=build_json_messages(INFO_SEARCH_VALIDATION_PROMPT, payload),
+        )
+        normalized = self._normalize_info_search_validation(
+            raw_result or {},
+            deterministic=deterministic,
+            query=query,
+            state=state,
+        )
+        return normalized, trace_entry, llm_error
+
+    def _info_search_validation_payload(
+        self,
+        state: dict[str, Any],
+        *,
+        query: str,
+        search_results: dict[str, Any],
+        deterministic: dict[str, Any],
+    ) -> dict[str, Any]:
+        results = search_results.get("results") if isinstance(search_results, dict) else []
+        compact_results: list[dict[str, Any]] = []
+        if isinstance(results, list):
+            for item in results[:3]:
+                if not isinstance(item, dict):
+                    continue
+                compact_results.append(
+                    {
+                        "title": truncate_text(item.get("title"), max_chars=120),
+                        "snippet": truncate_text(item.get("snippet"), max_chars=220),
+                        "url": truncate_text(item.get("url"), max_chars=160),
+                    }
+                )
+        return {
+            "utterance": state.get("utterance"),
+            "searchQuery": query,
+            "infoKind": (
+                state.get("entities", {}).get("info_kind")
+                if isinstance(state.get("entities"), dict)
+                else None
+            ),
+            "searchPlan": state.get("search_plan"),
+            "recentContextSummary": state.get("context_summary"),
+            "recentContextAvailable": bool(state.get("recent_context")),
+            "searchSummary": summarize_search_results(search_results),
+            "searchResults": compact_results,
+            "deterministicCheck": {
+                "anchorTerms": deterministic.get("anchor_terms", []),
+                "matchedAnchorTerms": deterministic.get("matched_anchor_terms", []),
+                "weatherLikeQuery": deterministic.get("weather_like_query", False),
+                "financeQuoteQuery": deterministic.get("finance_quote_query", False),
+                "preliminaryReason": deterministic.get("reason"),
+            },
+        }
+
+    def _deterministic_info_search_assessment(
+        self,
+        state: dict[str, Any],
+        *,
+        query: str,
+        search_results: dict[str, Any],
+    ) -> dict[str, Any]:
+        if self._info_request_needs_context_clarification(state):
+            clarification = self._info_request_clarification_text(state, None)
+            return {
+                "is_relevant": False,
+                "is_answerable": False,
+                "needs_clarification": True,
+                "needs_context": True,
+                "clarification_question": clarification,
+                "rewrite_query": None,
+                "reason": "recent context missing for follow-up information question",
+                "decisive": True,
+            }
+
+        content = self._search_result_corpus(search_results)
+        weather_like_query = self._looks_like_weather_query_text(query)
+        finance_quote_query = self._looks_like_finance_quote_query(state, query)
+        entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+        anchor_terms = self._info_request_anchor_terms(query)
+        exact_anchor_terms = self._info_request_anchor_terms(
+            " ".join(self._normalize_string_list(entities.get("exact_terms") or entities.get("exactTerms")))
+        )
+        alias_anchor_terms = self._info_request_anchor_terms(
+            " ".join(self._normalize_string_list(entities.get("alias_terms") or entities.get("aliasTerms")))
+        )
+        anchor_terms = self._dedupe_strings(anchor_terms + exact_anchor_terms + alias_anchor_terms)
+        matched_anchor_terms = [term for term in anchor_terms if term in content]
+
+        if not content:
+            return {
+                "is_relevant": False,
+                "is_answerable": False,
+                "needs_clarification": False,
+                "needs_context": False,
+                "clarification_question": None,
+                "rewrite_query": None,
+                "reason": "search results do not contain usable text",
+                "decisive": False,
+                "anchor_terms": anchor_terms,
+                "matched_anchor_terms": matched_anchor_terms,
+                "weather_like_query": weather_like_query,
+                "finance_quote_query": finance_quote_query,
+            }
+
+        if anchor_terms and not matched_anchor_terms:
+            return {
+                "is_relevant": False,
+                "is_answerable": False,
+                "needs_clarification": True,
+                "needs_context": False,
+                "clarification_question": self._info_request_clarification_text(state, None),
+                "rewrite_query": None,
+                "reason": "search results do not match the main target in the query",
+                "decisive": False,
+                "anchor_terms": anchor_terms,
+                "matched_anchor_terms": matched_anchor_terms,
+                "weather_like_query": weather_like_query,
+                "finance_quote_query": finance_quote_query,
+            }
+
+        if weather_like_query and not self._looks_like_weather_answerable_text(content):
+            return {
+                "is_relevant": True,
+                "is_answerable": False,
+                "needs_clarification": False,
+                "needs_context": False,
+                "clarification_question": None,
+                "rewrite_query": None,
+                "reason": "weather results do not contain answerable conditions",
+                "decisive": False,
+                "anchor_terms": anchor_terms,
+                "matched_anchor_terms": matched_anchor_terms,
+                "weather_like_query": weather_like_query,
+                "finance_quote_query": finance_quote_query,
+            }
+
+        if finance_quote_query and not self._looks_like_finance_quote_answerable_text(
+            content,
+            anchor_terms=anchor_terms,
+        ):
+            return {
+                "is_relevant": True,
+                "is_answerable": False,
+                "needs_clarification": False,
+                "needs_context": False,
+                "clarification_question": None,
+                "rewrite_query": None,
+                "reason": "finance quote results do not contain a reliable current price",
+                "decisive": False,
+                "anchor_terms": anchor_terms,
+                "matched_anchor_terms": matched_anchor_terms,
+                "weather_like_query": weather_like_query,
+                "finance_quote_query": finance_quote_query,
+            }
+
+        if len(content) < 24 and not re.search(r"\d", content):
+            return {
+                "is_relevant": True,
+                "is_answerable": False,
+                "needs_clarification": False,
+                "needs_context": False,
+                "clarification_question": None,
+                "rewrite_query": None,
+                "reason": "search results are too short to answer confidently",
+                "decisive": False,
+                "anchor_terms": anchor_terms,
+                "matched_anchor_terms": matched_anchor_terms,
+                "weather_like_query": weather_like_query,
+                "finance_quote_query": finance_quote_query,
+            }
+
+        return {
+            "is_relevant": True,
+            "is_answerable": True,
+            "needs_clarification": False,
+            "needs_context": False,
+            "clarification_question": None,
+            "rewrite_query": None,
+            "reason": "deterministic checks did not find an obvious mismatch",
+            "decisive": False,
+            "anchor_terms": anchor_terms,
+            "matched_anchor_terms": matched_anchor_terms,
+            "weather_like_query": weather_like_query,
+            "finance_quote_query": finance_quote_query,
+        }
+
+    def _normalize_info_search_validation(
+        self,
+        raw_result: dict[str, Any],
+        *,
+        deterministic: dict[str, Any],
+        query: str,
+        state: dict[str, Any],
+    ) -> dict[str, Any]:
+        if not raw_result:
+            return deterministic
+        is_relevant = deterministic.get("is_relevant", True) and self._coerce_bool(
+            raw_result.get("isRelevant") if "isRelevant" in raw_result else raw_result.get("is_relevant"),
+            deterministic.get("is_relevant", True),
+        )
+        is_answerable = deterministic.get("is_answerable", True) and self._coerce_bool(
+            raw_result.get("isAnswerable")
+            if "isAnswerable" in raw_result
+            else raw_result.get("is_answerable"),
+            deterministic.get("is_answerable", True),
+        )
+        needs_context = self._coerce_bool(
+            raw_result.get("needsContext") if "needsContext" in raw_result else raw_result.get("needs_context"),
+            deterministic.get("needs_context", False),
+        )
+        needs_clarification = self._coerce_bool(
+            raw_result.get("needsClarification")
+            if "needsClarification" in raw_result
+            else raw_result.get("needs_clarification"),
+            deterministic.get("needs_clarification", False),
+        )
+        clarification_question = self._coerce_optional_string(
+            raw_result.get("clarificationQuestion")
+            or raw_result.get("clarification_question")
+            or deterministic.get("clarification_question")
+        )
+        rewrite_query = self._coerce_optional_string(
+            raw_result.get("rewriteQuery") or raw_result.get("rewrite_query")
+        )
+        if rewrite_query:
+            rewrite_query = self._normalize_info_request_query(
+                rewrite_query,
+                info_kind=str(
+                    state.get("entities", {}).get("info_kind")
+                    if isinstance(state.get("entities"), dict)
+                    else ""
+                ),
+            )
+            if rewrite_query == query:
+                rewrite_query = None
+        reason = self._coerce_optional_string(raw_result.get("reason")) or deterministic.get("reason")
+        if needs_context and not clarification_question:
+            clarification_question = self._info_request_clarification_text(state, None)
+        return {
+            **deterministic,
+            "is_relevant": is_relevant,
+            "is_answerable": is_answerable,
+            "needs_context": needs_context,
+            "needs_clarification": needs_clarification or needs_context,
+            "clarification_question": clarification_question,
+            "rewrite_query": rewrite_query,
+            "reason": reason,
+            "decisive": False,
+        }
+
+    @staticmethod
+    def _info_search_result_is_usable(validation: dict[str, Any]) -> bool:
+        return bool(
+            validation.get("is_relevant")
+            and validation.get("is_answerable")
+            and not validation.get("needs_context")
+        )
+
+    @staticmethod
+    def _next_retry_query(
+        *,
+        original_query: str,
+        current_query: str,
+        validation: dict[str, Any],
+        attempt: int,
+    ) -> str | None:
+        if attempt >= SEARCH_PLAN_MAX_CANDIDATES:
+            return None
+        if validation.get("needs_context"):
+            return None
+        rewrite_query = validation.get("rewrite_query")
+        if not isinstance(rewrite_query, str):
+            return None
+        rewrite_query = rewrite_query.strip()
+        if not rewrite_query or rewrite_query == current_query or rewrite_query == original_query:
+            return None
+        return rewrite_query
+
+    def _info_search_fallback_update(
+        self,
+        state: dict[str, Any],
+        *,
+        update: dict[str, Any],
+        search_results: dict[str, Any],
+        search_payload: dict[str, Any],
+        search_attempt_count: int,
+        rewritten_search_query: str | None,
+        search_queries_tried: list[str],
+        validation: dict[str, Any],
+        llm_trace: list[dict[str, Any]],
+        llm_call_count: int,
+    ) -> dict[str, Any]:
+        error_code = (
+            "INFO_REQUEST_CLARIFICATION_REQUIRED"
+            if validation.get("needs_clarification") or validation.get("needs_context")
+            else "WEB_SEARCH_ANSWER_INSUFFICIENT"
+        )
+        return {
+            **update,
+            **self._fallback_update(
+                state,
+                error_code,
+                validation.get("reason") or "Search results were not sufficient to answer the request.",
+                validation="ERROR",
+            ),
+            "task_type": TaskType.INFO_REQUEST.value,
+            "intent": Intent.INFO_REQUEST.value,
+            "search_payload": search_payload,
+            "search_results": search_results,
+            "search_summary": summarize_search_results(search_results),
+            "search_attempt_count": search_attempt_count,
+            "rewritten_search_query": rewritten_search_query,
+            "search_queries_tried": search_queries_tried,
+            "search_validation": validation,
+            "llm_trace": llm_trace,
+            "llm_call_count": llm_call_count,
+            "tool_results": self._tool_result_update(
+                state,
+                RuntimeTool.WEB_SEARCH.value,
+                search_results,
+            ),
+            "response_text": self._info_request_clarification_text(state, validation),
+        }
+
+    def _info_request_clarification_text(
+        self,
+        state: dict[str, Any],
+        validation: dict[str, Any] | None,
+    ) -> str:
+        if validation:
+            clarification = validation.get("clarification_question")
+            if isinstance(clarification, str) and clarification.strip():
+                return clarification.strip()
+        query = self._coerce_optional_string(
+            state.get("entities", {}).get("query")
+            if isinstance(state.get("entities"), dict)
+            else None
+        ) or str(state.get("utterance") or "")
+        if needs_recent_context(query):
+            return "어떤 내용을 이어서 묻는 건지 조금 더 구체적으로 말씀해주시겠어요?"
+        return "원하시는 정보를 바로 답하기엔 내용이 조금 부족해요. 무엇을 알고 싶은지 조금만 더 구체적으로 말씀해주시겠어요?"
+
+    def _info_request_needs_context_clarification(self, state: dict[str, Any]) -> bool:
+        if state.get("intent") != Intent.INFO_REQUEST.value:
+            return False
+        entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+        query = self._coerce_optional_string(entities.get("query")) or str(state.get("utterance") or "")
+        if not needs_recent_context(query):
+            return False
+        recent_context = state.get("recent_context")
+        return not isinstance(recent_context, list) or not any(
+            isinstance(item, dict) and str(item.get("text") or "").strip()
+            for item in recent_context
+        )
+
+    def _info_request_query_text(self, state: dict[str, Any]) -> str:
+        entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+        return self._coerce_optional_string(entities.get("query")) or str(
+            state.get("utterance") or ""
+        )
+
+    def _normalize_info_request_entities(self, entities: dict[str, Any]) -> dict[str, Any]:
+        normalized = dict(entities)
+        info_kind = str(normalized.get("info_kind") or normalized.get("infoKind") or "")
+        query = self._normalize_info_request_query(
+            str(normalized.get("query") or ""),
+            info_kind=info_kind,
+        )
+        if query:
+            normalized["query"] = query
+
+        normalized["backup_queries"] = self._normalize_query_candidates(
+            normalized.get("backup_queries") or normalized.get("backupQueries"),
+            info_kind=info_kind,
+        )
+        normalized["exact_terms"] = self._normalize_string_list(
+            normalized.get("exact_terms") or normalized.get("exactTerms")
+        )
+        normalized["alias_terms"] = self._normalize_string_list(
+            normalized.get("alias_terms") or normalized.get("aliasTerms")
+        )
+        search_topic = self._normalize_search_topic(
+            normalized.get("search_topic") or normalized.get("searchTopic")
+        )
+        search_time_range = self._normalize_search_time_range(
+            normalized.get("search_time_range") or normalized.get("searchTimeRange")
+        )
+        if not search_topic and (
+            info_kind == "NEWS" or any(hint in query.lower() for hint in SEARCH_QUERY_NEWS_HINTS)
+        ):
+            search_topic = "news"
+        if search_topic == "news" and not search_time_range:
+            search_time_range = "day"
+        if search_topic:
+            normalized["search_topic"] = search_topic
+        if search_time_range:
+            normalized["search_time_range"] = search_time_range
+        return normalized
+
+    @staticmethod
+    def _normalize_info_request_query(query: str, *, info_kind: str = "") -> str:
+        text = re.sub(r"\s+", " ", str(query or "")).strip()
+        if not text:
+            return ""
+        text = text.strip(" \"'")
+        for pattern in SEARCH_QUERY_PREFIX_PATTERNS:
+            text = re.sub(pattern, "", text, flags=re.IGNORECASE).strip()
+        for pattern in SEARCH_QUERY_SUFFIX_PATTERNS:
+            text = re.sub(pattern, "", text, flags=re.IGNORECASE).strip()
+        text = re.sub(r"\s+", " ", text).strip(" ,.")
+        if info_kind in {"CURRENT_TIME", "CURRENT_DATE"}:
+            return text
+        text = re.sub(r"[!?]+$", "", text).strip()
+        if len(text) > SEARCH_QUERY_MAX_CHARS:
+            shortened = text[:SEARCH_QUERY_MAX_CHARS].rstrip()
+            last_space = shortened.rfind(" ")
+            if last_space >= int(SEARCH_QUERY_MAX_CHARS * 0.6):
+                shortened = shortened[:last_space]
+            text = shortened.strip()
+        return text
+
+    def _normalize_query_candidates(self, value: Any, *, info_kind: str) -> list[str]:
+        if not isinstance(value, list):
+            return []
+        candidates: list[str] = []
+        for item in value:
+            normalized = self._normalize_info_request_query(str(item or ""), info_kind=info_kind)
+            if normalized:
+                candidates.append(normalized)
+        return self._dedupe_strings(candidates)
+
+    @staticmethod
+    def _normalize_string_list(value: Any) -> list[str]:
+        if not isinstance(value, list):
+            return []
+        normalized: list[str] = []
+        for item in value:
+            text = re.sub(r"\s+", " ", str(item or "")).strip(" \"'")
+            if text:
+                normalized.append(text)
+        return GraphNodes._dedupe_strings(normalized)
+
+    @staticmethod
+    def _normalize_search_topic(value: Any) -> str | None:
+        topic = str(value or "").strip().lower()
+        if topic in {"general", "news"}:
+            return topic
+        return None
+
+    @staticmethod
+    def _normalize_search_time_range(value: Any) -> str | None:
+        time_range = str(value or "").strip().lower()
+        if time_range in {"day", "week", "month", "year"}:
+            return time_range
+        return None
+
+    def _build_search_plan(
+        self,
+        state: dict[str, Any],
+        *,
+        entities: dict[str, Any],
+        base_payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        info_kind = str(entities.get("info_kind") or entities.get("infoKind") or "")
+        primary_query = self._normalize_info_request_query(
+            str(base_payload.get("query") or state.get("utterance") or ""),
+            info_kind=info_kind,
+        )
+        backup_queries = self._normalize_query_candidates(
+            entities.get("backup_queries") or entities.get("backupQueries"),
+            info_kind=info_kind,
+        )
+        exact_terms = self._normalize_string_list(
+            entities.get("exact_terms") or entities.get("exactTerms")
+        )
+        alias_terms = self._normalize_string_list(
+            entities.get("alias_terms") or entities.get("aliasTerms")
+        )
+        queries = self._candidate_search_queries(
+            primary_query=primary_query,
+            backup_queries=backup_queries,
+            exact_terms=exact_terms,
+            alias_terms=alias_terms,
+        )
+        return {
+            "primaryQuery": primary_query,
+            "backupQueries": backup_queries,
+            "exactTerms": exact_terms,
+            "aliasTerms": alias_terms,
+            "queries": queries,
+            "topic": base_payload.get("topic"),
+            "timeRange": base_payload.get("timeRange"),
+        }
+
+    def _candidate_search_queries(
+        self,
+        *,
+        primary_query: str,
+        backup_queries: list[str],
+        exact_terms: list[str],
+        alias_terms: list[str],
+    ) -> list[str]:
+        queries: list[str] = []
+        if primary_query:
+            queries.append(primary_query)
+
+        facet_query = primary_query
+        for term in exact_terms + alias_terms:
+            facet_query = re.sub(re.escape(term), " ", facet_query, flags=re.IGNORECASE)
+        facet_query = re.sub(r"\s+", " ", facet_query).strip()
+        facet_tokens = [
+            token
+            for token in facet_query.split()
+            if token.lower() not in SEARCH_QUERY_RECENCY_HINTS
+        ]
+        facet_text = " ".join(facet_tokens).strip()
+
+        for backup_query in backup_queries:
+            queries.append(backup_query)
+
+        for term in exact_terms:
+            exact_query = self._merge_search_term_with_facet(term, facet_text, quoted=True)
+            if exact_query:
+                queries.append(exact_query)
+
+        for term in alias_terms:
+            alias_query = self._merge_search_term_with_facet(term, facet_text, quoted=False)
+            if alias_query:
+                queries.append(alias_query)
+
+        deduped = self._dedupe_strings(queries)
+        return deduped[:SEARCH_PLAN_MAX_CANDIDATES]
+
+    @staticmethod
+    def _merge_search_term_with_facet(term: str, facet_text: str, *, quoted: bool) -> str:
+        base_term = term.strip()
+        if not base_term:
+            return ""
+        rendered_term = f'"{base_term}"' if quoted else base_term
+        if not facet_text:
+            return rendered_term
+        return f"{rendered_term} {facet_text}".strip()
+
+    @staticmethod
+    def _dedupe_strings(values: list[str]) -> list[str]:
+        deduped: list[str] = []
+        seen: set[str] = set()
+        for value in values:
+            key = value.strip().lower()
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            deduped.append(value.strip())
+        return deduped
+
+    @staticmethod
+    def _finance_quote_search_query(entities: dict[str, Any]) -> str:
+        symbol = str(
+            entities.get("finance_symbol")
+            or entities.get("financeSymbol")
+            or entities.get("query")
+            or ""
+        ).strip()
+        if not symbol:
+            return "주가 현재가"
+        if "현재가" in symbol or "주가" in symbol:
+            return symbol
+        return f"{symbol} 주가 현재가"
+
+    @staticmethod
+    def _search_result_corpus(search_results: dict[str, Any]) -> str:
+        if not isinstance(search_results, dict):
+            return ""
+        pieces: list[str] = []
+        answer = search_results.get("answer")
+        if isinstance(answer, str) and answer.strip():
+            pieces.append(answer.strip().lower())
+        results = search_results.get("results")
+        if isinstance(results, list):
+            for item in results[:3]:
+                if not isinstance(item, dict):
+                    continue
+                for key in ("title", "snippet"):
+                    value = item.get(key)
+                    if isinstance(value, str) and value.strip():
+                        pieces.append(value.strip().lower())
+        return " ".join(pieces)
+
+    @staticmethod
+    def _info_request_anchor_terms(query: str) -> list[str]:
+        tokens = re.findall(r"[0-9A-Za-z가-힣]+", query.lower())
+        anchors: list[str] = []
+        for token in tokens:
+            if len(token) < 2:
+                continue
+            if token in INFO_REQUEST_SEARCH_STOPWORDS:
+                continue
+            anchors.append(token)
+        return anchors
+
+    @staticmethod
+    def _looks_like_weather_query_text(query: str) -> bool:
+        lowered = query.lower()
+        return "날씨" in query or "weather" in lowered
+
+    @staticmethod
+    def _looks_like_weather_answerable_text(text: str) -> bool:
+        if re.search(r"\d", text):
+            return True
+        return any(hint in text for hint in INFO_REQUEST_ANSWERABILITY_HINTS)
+
+    @staticmethod
+    def _looks_like_finance_quote_query(state: dict[str, Any], query: str) -> bool:
+        entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+        info_kind = str(entities.get("info_kind") or entities.get("infoKind") or "")
+        if info_kind == "FINANCE_QUOTE":
+            return True
+        return is_finance_quote_request(query)
+
+    @staticmethod
+    def _looks_like_finance_quote_answerable_text(
+        text: str,
+        *,
+        anchor_terms: list[str],
+    ) -> bool:
+        lowered = text.lower()
+        if anchor_terms and not any(term in lowered for term in anchor_terms):
+            return False
+        has_number = bool(
+            re.search(r"(?:₩|\$)?\s?\d[\d,]*(?:\.\d+)?\s*(?:원|달러|usd|krw)?", text)
+        )
+        if not has_number:
+            return False
+        return any(
+            keyword in lowered
+            for keyword in ("주가", "현재가", "stock", "share", "quote", "price", "원", "달러", "usd", "krw")
+        )
+
+    def payload_build(self, state: dict[str, Any]) -> dict[str, Any]:
+        node_start = time.perf_counter()
+        update = self._trace_update(state, "payload_build")
+        pair_guard = guard_task_intent_pair(state.get("task_type"), state.get("intent"))
+        if pair_guard.fallback_required:
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    **self._fallback_update(
+                        state,
+                        "INVALID_TASK_INTENT_PAIR",
+                        "taskType-intent 조합이 허용되지 않습니다.",
+                        validation="ERROR",
+                    ),
+                    "task_type": TaskType.FALLBACK.value,
+                    "intent": Intent.UNKNOWN.value,
+                    "task_intent_pair_error": pair_guard.reason,
+                },
+                "payloadBuildMs",
+                node_start,
+            )
+        if pair_guard.repaired:
+            state = {
+                **state,
+                "task_type": pair_guard.task_type,
+                "intent": pair_guard.intent,
+                "task_intent_pair_repaired": True,
+            }
+
+        payloads = build_payloads(state)
+        try:
+            validate_payload_schema(payloads)
+            action_plan = build_action_plan(state)
+            validate_action_plan(action_plan, payloads)
+            payload_validation_summary = summarize_payload_validation({**state, **payloads})
+            action_plan_summary = summarize_action_plan({"action_plan": action_plan})
+        except ValueError as exc:
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    **self._fallback_update(
+                        state,
+                        "ACTION_PLAN_INVALID",
+                        str(exc),
+                        validation="ERROR",
+                    ),
+                },
+                "payloadBuildMs",
+                node_start,
+            )
+
+        return self._with_latency(
+            state,
+            {
+                **update,
+                **payloads,
+                "action_plan": action_plan,
+                "payload_validation_summary": payload_validation_summary,
+                "action_plan_summary": action_plan_summary,
+                "response_text": build_response_text(
+                    {**state, **payloads, "action_plan": action_plan}
+                ),
+                "agent_state": AgentStateStatus.SUCCESS.value,
+            },
+            "payloadBuildMs",
+            node_start,
+        )
+
+    def reflection(self, state: dict[str, Any]) -> dict[str, Any]:
+        node_start = time.perf_counter()
+        update = self._trace_update(state, "reflection")
+        max_loop_count = self.dependencies.settings.max_loop_count
+        loop_count = min(state.get("loop_count", 0) + 1, max_loop_count)
+        deterministic = self._deterministic_reflection(state, loop_count, max_loop_count)
+
+        if deterministic.is_problem_solved and deterministic.next_action == NextAction.FINAL:
+            reflection = deterministic.model_dump(
+                mode="json",
+                by_alias=True,
+                exclude_none=True,
+            )
+            reflection["isProblemSolved"] = True
+            reflection["shouldRetry"] = False
+            reflection["nextAction"] = NextAction.FINAL.value
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    "loop_count": loop_count,
+                    "continue_loop": False,
+                    "next_action": NextAction.FINAL.value,
+                    "reflections": [*state.get("reflections", []), reflection],
+                    "latency": {"reflectionLlmMs": 0},
+                },
+                "reflectionLlmMs",
+                node_start,
+            )
+
+        llm_start = time.perf_counter()
+        reflection_messages = build_json_messages(
+            REFLECTION_PROMPT,
+            build_reflection_input(
+                {**state, **update, "loop_count": loop_count},
+                max_loop_count=max_loop_count,
+            ),
+        )
+        raw_reflection, trace_entry, llm_error = self._call_llm_json_with_trace(
+            state,
+            node_name="reflection",
+            schema_name="reflection",
+            client=self._reasoning_client(),
+            messages=reflection_messages,
+            timeout_seconds=self.dependencies.settings.llm_timeout_seconds,
+        )
+        llm_update = self._llm_count_update(state)
+        llm_trace_update = self._llm_trace_update(state, trace_entry)
+        llm_latency = self._elapsed_ms(llm_start)
+        if llm_error is None and raw_reflection is not None:
+            reflection_output = self._normalize_reflection_output(raw_reflection, deterministic)
+        else:
+            reflection_output = deterministic
+
+        if loop_count >= max_loop_count:
+            reflection_output.should_retry = False
+            if reflection_output.next_action != NextAction.FINAL:
+                reflection_output.next_action = NextAction.FALLBACK
+
+        solved = reflection_output.is_problem_solved
+        should_retry = reflection_output.should_retry
+        next_action = _enum_text(reflection_output.next_action)
+        if solved:
+            next_action = NextAction.FINAL.value
+            should_retry = False
+        elif not should_retry:
+            next_action = NextAction.FALLBACK.value
+
+        reflection = reflection_output.model_dump(
+            mode="json",
+            by_alias=True,
+            exclude_none=True,
+        )
+        reflection["isProblemSolved"] = solved
+        reflection["shouldRetry"] = should_retry
+        reflection["nextAction"] = next_action
+        reflections = [*state.get("reflections", []), reflection]
+
+        return self._with_latency(
+            state,
+            {
+                **update,
+                **llm_update,
+                **llm_trace_update,
+                "loop_count": loop_count,
+                "continue_loop": should_retry and next_action != NextAction.FINAL.value,
+                "next_action": next_action,
+                "reflections": reflections,
+                "latency": {"reflectionLlmMs": llm_latency},
+            },
+            "reflectionLlmMs",
+            node_start,
+        )
+
+    def _legacy_reflection(self, state: dict[str, Any]) -> dict[str, Any]:
+        node_start = time.perf_counter()
+        update = self._trace_update(state, "reflection")
+        max_loop_count = self.dependencies.settings.max_loop_count
+        loop_count = min(state.get("loop_count", 0) + 1, max_loop_count)
+        deterministic_solved = bool(state.get("response_text")) or state.get("agent_state") in {
+            AgentStateStatus.POLICY_BLOCKED.value,
+            AgentStateStatus.FALLBACK.value,
+            AgentStateStatus.ERROR.value,
+        }
+        deterministic_should_retry = not deterministic_solved and loop_count < max_loop_count
+        if (
+            state.get("light_path_reason") == LIGHT_PATH_CLEAR_INFO_REQUEST
+            and state.get("search_results")
+            and not state.get("response_text")
+        ):
+            reflection = {"isProblemSolved": False, "shouldRetry": True}
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    "loop_count": loop_count,
+                    "continue_loop": True,
+                    "next_action": NextAction.GENERATE_ANSWER.value,
+                    "reflections": [*state.get("reflections", []), reflection],
+                },
+                "reflectionLlmMs",
+                node_start,
+            )
+        if deterministic_solved:
+            reflection = {"isProblemSolved": True, "shouldRetry": False}
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    "loop_count": loop_count,
+                    "continue_loop": False,
+                    "next_action": NextAction.FINAL.value,
+                    "reflections": [*state.get("reflections", []), reflection],
+                },
+                "reflectionLlmMs",
+                node_start,
+            )
+
+        try:
+            llm_start = time.perf_counter()
+            reflection_result = self._call_async(
+                self._reasoning_client().complete_json,
+                self._llm_messages(
+                    REFLECTION_PROMPT,
+                    state,
+                    {
+                        "deterministic_is_problem_solved": deterministic_solved,
+                        "deterministic_should_retry": deterministic_should_retry,
+                        "loop_count": loop_count,
+                        "max_loop_count": max_loop_count,
+                    },
+                ),
+                schema_name="reflection",
+            )
+            solved = self._coerce_bool(
+                reflection_result.get("isProblemSolved"),
+                deterministic_solved,
+            )
+            should_retry = self._coerce_bool(
+                reflection_result.get("shouldRetry"),
+                deterministic_should_retry,
+            )
+            llm_update = self._llm_count_update(state)
+            llm_latency = self._elapsed_ms(llm_start)
+        except Exception:
+            solved = deterministic_solved
+            should_retry = deterministic_should_retry
+            llm_update = self._llm_count_update(state)
+            llm_latency = self._elapsed_ms(llm_start)
+
+        if loop_count >= max_loop_count:
+            should_retry = False
+
+        reflection = {"isProblemSolved": solved, "shouldRetry": should_retry}
+        reflections = [*state.get("reflections", []), reflection]
+
+        # TODO: 동일 action/query 반복 방지 로직을 추가한다.
+        if solved:
+            next_action = NextAction.FINAL.value
+            continue_loop = False
+        elif should_retry:
+            next_action = state.get("next_action", NextAction.REFLECT.value)
+            continue_loop = True
+        else:
+            next_action = NextAction.FALLBACK.value
+            continue_loop = False
+
+        return self._with_latency(
+            state,
+            {
+                **update,
+                **llm_update,
+                "loop_count": loop_count,
+                "continue_loop": continue_loop,
+                "next_action": next_action,
+                "reflections": reflections,
+                "latency": {"reflectionLlmMs": llm_latency},
+            },
+            "reflectionLlmMs",
+            node_start,
+        )
+
+    def _deterministic_reflection(
+        self,
+        state: dict[str, Any],
+        loop_count: int,
+        max_loop_count: int,
+    ) -> ReflectionOutput:
+        del loop_count
+        has_response = bool(state.get("response_text"))
+        terminal_state = state.get("agent_state") in {
+            AgentStateStatus.POLICY_BLOCKED.value,
+            AgentStateStatus.FALLBACK.value,
+            AgentStateStatus.ERROR.value,
+        }
+        if has_response or terminal_state:
+            return ReflectionOutput(
+                isProblemSolved=True,
+                policyRiskFound=state.get("agent_state") == AgentStateStatus.POLICY_BLOCKED.value,
+                contractValid=state.get("error_code") is None or terminal_state,
+                shouldRetry=False,
+                nextAction=NextAction.FINAL,
+                reason="Terminal response is ready.",
+            )
+
+        if state.get("intent") == Intent.INFO_REQUEST.value and state.get("search_results"):
+            return ReflectionOutput(
+                isProblemSolved=False,
+                contractValid=True,
+                shouldRetry=True,
+                nextAction=NextAction.GENERATE_ANSWER,
+                reason="Search result exists but final answer is missing.",
+            )
+
+        if state.get("required_actions") and not state.get("action_plan"):
+            return ReflectionOutput(
+                isProblemSolved=False,
+                contractValid=False,
+                missingInformation=["actionPlan"],
+                shouldRetry=max_loop_count > 1,
+                nextAction=NextAction.BUILD_PAYLOAD,
+                reason="Spring action payload/actionPlan is missing.",
+            )
+
+        return ReflectionOutput(
+            isProblemSolved=False,
+            contractValid=False,
+            missingInformation=["responseText"],
+            shouldRetry=False,
+            nextAction=NextAction.FALLBACK,
+            reason="No response or executable plan is ready.",
+        )
+
+    @staticmethod
+    def _normalize_reflection_output(
+        raw_result: dict[str, Any],
+        deterministic: ReflectionOutput,
+    ) -> ReflectionOutput:
+        if not raw_result:
+            return deterministic
+        data = dict(raw_result)
+        data.setdefault("isProblemSolved", deterministic.is_problem_solved)
+        data.setdefault("policyRiskFound", deterministic.policy_risk_found)
+        data.setdefault("contractValid", deterministic.contract_valid)
+        data.setdefault("missingInformation", deterministic.missing_information)
+        data.setdefault("shouldRetry", deterministic.should_retry)
+        data.setdefault("nextAction", _enum_text(deterministic.next_action))
+        data.setdefault("reason", deterministic.reason)
+        try:
+            return reflection_output_from_raw(data)
+        except Exception:
+            return deterministic
+
+    def final_answer(self, state: dict[str, Any]) -> dict[str, Any]:
+        node_start = time.perf_counter()
+        update = self._trace_update(state, "final_answer")
+        if state.get("agent_state") in {
+            AgentStateStatus.FALLBACK.value,
+            AgentStateStatus.ERROR.value,
+        } and state.get("response_text"):
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    "response_text": state["response_text"],
+                    "response_model_used": None,
+                    "response_generation_mode": RESPONSE_MODE_FALLBACK_TEMPLATE,
+                    "response_model_elapsed_ms": 0,
+                    "response_timeout_fallback_used": False,
+                    "latency": {
+                        "finalAnswerLlmMs": 0,
+                        "responseModelElapsedMs": 0,
+                    },
+                },
+                "finalAnswerLlmMs",
+                node_start,
+            )
+        agent_state = (
+            state.get("agent_state")
+            if state.get("error_code")
+            else AgentStateStatus.SUCCESS.value
+        )
+        fallback_response_text = build_response_text(state)
+        if state.get("intent") == Intent.SMALL_TALK.value:
+            return self._small_talk_final_answer(
+                state,
+                update,
+                node_start,
+                fallback_response_text,
+                agent_state,
+            )
+
+        if state.get("intent") == Intent.INFO_REQUEST.value:
+            return self._info_request_final_answer(
+                state,
+                update,
+                node_start,
+                fallback_response_text,
+                agent_state,
+            )
+
+        return self._action_response_final_answer(
+            state,
+            update,
+            node_start,
+            fallback_response_text,
+            agent_state,
+        )
+
+    def _action_response_final_answer(
+        self,
+        state: dict[str, Any],
+        update: dict[str, Any],
+        node_start: float,
+        fallback_response_text: str,
+        agent_state: str,
+    ) -> dict[str, Any]:
+        response_text = fallback_response_text
+        final_answer_input = build_final_answer_input(state)
+        prompt_payload = {
+            **final_answer_input.model_dump(
+                mode="json",
+                by_alias=True,
+                exclude_none=True,
+            ),
+            "fallbackResponseText": fallback_response_text,
+        }
+        if not self.dependencies.settings.action_response_polish_enabled:
+            response_text = self._limit_sentences(
+                self._safe_response_text(response_text, fallback_response_text),
+                max_sentences=2,
+            )
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    "response_text": response_text,
+                    "agent_state": agent_state,
+                    "response_model_used": None,
+                    "response_generation_mode": RESPONSE_MODE_DETERMINISTIC,
+                    "response_model_elapsed_ms": 0,
+                    "response_timeout_fallback_used": False,
+                    "response_fallback_reason": None,
+                    "final_answer_input": prompt_payload,
+                    "final_answer_prompt": None,
+                    "final_answer_raw_output": None,
+                    "post_processed_response_text": response_text,
+                    "latency": {
+                        "finalAnswerLlmMs": 0,
+                        "responseModelElapsedMs": 0,
+                    },
+                },
+                "finalAnswerLlmMs",
+                node_start,
+            )
+
+        response_client = self._response_client()
+        response_model_used = self._client_model_name(response_client)
+        response_mode = RESPONSE_MODE_RESPONSE_MODEL
+        timeout_fallback_used = False
+        fallback_reason: str | None = None
+        raw_response_text: str | None = None
+        prompt_messages = build_json_messages(FINAL_ANSWER_PROMPT, prompt_payload)
+
+        generated_text, trace_entry, llm_error = self._call_llm_text_with_trace(
+            state,
+            node_name="final_answer",
+            schema_name="final_answer_text",
+            client=response_client,
+            messages=prompt_messages,
+            timeout_seconds=self.dependencies.settings.response_model_timeout_seconds,
+        )
+        llm_update = self._llm_count_update(state)
+        llm_trace_update = self._llm_trace_update(state, trace_entry)
+        llm_latency = int(trace_entry.get("elapsedMs", 0) or 0)
+        if llm_error is None and generated_text is not None:
+            response_text = generated_text
+            raw_response_text = response_text
+            response_text, fallback_reason = self._post_process_response_model_output(
+                response_text,
+                fallback_response_text,
+                max_sentences=2,
+            )
+            if fallback_reason:
+                response_mode = RESPONSE_MODE_FALLBACK_TEMPLATE
+        else:
+            response_text = fallback_response_text
+            response_mode = RESPONSE_MODE_FALLBACK_TEMPLATE
+            timeout_fallback_used = True
+            fallback_reason = RESPONSE_FALLBACK_MODEL_ERROR
+
+        latency_update = {
+            "finalAnswerLlmMs": llm_latency,
+            "responseModelElapsedMs": llm_latency,
+        }
+        return self._with_latency(
+            state,
+            {
+                **update,
+                **llm_update,
+                **llm_trace_update,
+                "response_text": response_text,
+                "agent_state": agent_state,
+                "response_model_used": response_model_used,
+                "response_generation_mode": response_mode,
+                "response_model_elapsed_ms": llm_latency,
+                "response_timeout_fallback_used": timeout_fallback_used,
+                "response_fallback_reason": fallback_reason,
+                "final_answer_input": prompt_payload,
+                "final_answer_prompt": self._prompt_debug_text(prompt_messages),
+                "final_answer_raw_output": raw_response_text,
+                "post_processed_response_text": response_text,
+                "latency": latency_update,
+            },
+            "finalAnswerLlmMs",
+            node_start,
+        )
+
+    def _small_talk_final_answer(
+        self,
+        state: dict[str, Any],
+        update: dict[str, Any],
+        node_start: float,
+        fallback_response_text: str,
+        agent_state: str,
+    ) -> dict[str, Any]:
+        response_text = fallback_response_text
+        response_client = self._response_client()
+        response_model_used = self._client_model_name(response_client)
+        response_mode = RESPONSE_MODE_RESPONSE_MODEL
+        timeout_fallback_used = False
+        llm_latency = 0
+        llm_update: dict[str, int] = {}
+
+        prompt_messages = build_json_messages(
+            SMALL_TALK_RESPONSE_PROMPT,
+            {
+                **build_final_answer_input(state).model_dump(
+                    mode="json",
+                    by_alias=True,
+                    exclude_none=True,
+                ),
+                "fallbackResponseText": fallback_response_text,
+            },
+        )
+        generated_text, trace_entry, llm_error = self._call_llm_text_with_trace(
+            state,
+            node_name="small_talk_final_answer",
+            schema_name="small_talk_text",
+            client=response_client,
+            messages=prompt_messages,
+            timeout_seconds=self.dependencies.settings.response_model_timeout_seconds,
+        )
+        llm_update = self._llm_count_update(state)
+        llm_trace_update = self._llm_trace_update(state, trace_entry)
+        llm_latency = int(trace_entry.get("elapsedMs", 0) or 0)
+        if llm_error is None and generated_text is not None:
+            response_text = generated_text
+        else:
+            response_text = fallback_response_text
+            response_mode = RESPONSE_MODE_FALLBACK_TEMPLATE
+            timeout_fallback_used = True
+
+        response_text = self._limit_sentences(
+            self._safe_response_text(response_text, fallback_response_text),
+            max_sentences=3,
+        )
+        latency_update = {
+            "finalAnswerLlmMs": llm_latency,
+            "smallTalkFinalAnswerLlmMs": llm_latency,
+            "responseModelElapsedMs": llm_latency,
+        }
+        return self._with_latency(
+            state,
+            {
+                **update,
+                **llm_update,
+                **llm_trace_update,
+                "response_text": response_text,
+                "agent_state": agent_state,
+                "response_model_used": response_model_used,
+                "response_generation_mode": response_mode,
+                "response_model_elapsed_ms": llm_latency,
+                "response_timeout_fallback_used": timeout_fallback_used,
+                "latency": latency_update,
+            },
+            "finalAnswerLlmMs",
+            node_start,
+        )
+
+    def _info_request_final_answer(
+        self,
+        state: dict[str, Any],
+        update: dict[str, Any],
+        node_start: float,
+        fallback_response_text: str,
+        agent_state: str,
+    ) -> dict[str, Any]:
+        if self._is_deterministic_current_info_request(state):
+            response_text = self._current_info_response_text(state)
+            used_tools_update = (
+                self._used_tool_update(state, RuntimeTool.SYSTEM_TIME.value)
+                if RuntimeTool.SYSTEM_TIME.value not in state.get("used_tools", [])
+                else {}
+            )
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    **used_tools_update,
+                    "response_text": response_text,
+                    "agent_state": agent_state,
+                    "response_model_used": None,
+                    "response_generation_mode": RESPONSE_MODE_DETERMINISTIC,
+                    "response_model_elapsed_ms": 0,
+                    "response_timeout_fallback_used": False,
+                    "latency": {
+                        "finalAnswerLlmMs": 0,
+                        "infoFinalAnswerLlmMs": 0,
+                        "responseModelElapsedMs": 0,
+                    },
+                },
+                "finalAnswerLlmMs",
+                node_start,
+            )
+
+        if not self._search_result_has_content(state.get("search_results")):
+            fallback_task_type = (
+                TaskType.INFO_REQUEST.value
+                if state.get("intent") == Intent.INFO_REQUEST.value
+                else TaskType.FALLBACK.value
+            )
+            fallback_intent = (
+                Intent.INFO_REQUEST.value
+                if state.get("intent") == Intent.INFO_REQUEST.value
+                else Intent.UNKNOWN.value
+            )
+            fallback_state = {
+                **state,
+                "agent_state": AgentStateStatus.FALLBACK.value,
+                "task_type": fallback_task_type,
+                "intent": fallback_intent,
+                "error_code": state.get("error_code") or "WEB_SEARCH_NO_RESULT",
+            }
+            response_text = build_response_text(fallback_state)
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    **self._fallback_update(
+                        state,
+                        fallback_state["error_code"],
+                        state.get("error_message")
+                        or "Search results were unavailable for the information answer.",
+                        validation="ERROR",
+                    ),
+                    "task_type": fallback_task_type,
+                    "intent": fallback_intent,
+                    "response_text": response_text,
+                    "response_model_used": None,
+                    "response_generation_mode": RESPONSE_MODE_FALLBACK_TEMPLATE,
+                    "response_model_elapsed_ms": 0,
+                    "response_timeout_fallback_used": True,
+                    "latency": {
+                        "finalAnswerLlmMs": 0,
+                        "infoFinalAnswerLlmMs": 0,
+                        "responseModelElapsedMs": 0,
+                    },
+                },
+                "finalAnswerLlmMs",
+                node_start,
+            )
+
+        deterministic_draft = build_info_answer_draft(state.get("search_results"))
+        response_text = deterministic_draft or fallback_response_text
+        info_client = self._info_answer_client()
+        response_model_used = self._client_model_name(info_client)
+        response_mode = RESPONSE_MODE_DETERMINISTIC
+        timeout_fallback_used = False
+        fallback_reason: str | None = None
+        llm_latency = 0
+        llm_update: dict[str, int] = {}
+
+        should_polish = (
+            RuntimeTool.WEB_SEARCH.value in state.get("used_tools", [])
+        ) or self.dependencies.settings.info_answer_polish_enabled or (
+            deterministic_draft is not None and info_answer_needs_polish(deterministic_draft)
+        ) or search_results_need_polish(state.get("search_results"))
+
+        if not should_polish:
+            response_text = self._limit_sentences(
+                sanitize_info_response_text(
+                    response_text,
+                    fallback_response_text,
+                    query=self._info_request_query_text(state),
+                ),
+                max_sentences=2,
+            )
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    "response_text": response_text,
+                    "agent_state": agent_state,
+                    "response_model_used": None,
+                    "response_generation_mode": RESPONSE_MODE_DETERMINISTIC,
+                    "response_model_elapsed_ms": 0,
+                    "response_timeout_fallback_used": False,
+                    "latency": {
+                        "finalAnswerLlmMs": 0,
+                        "infoFinalAnswerLlmMs": 0,
+                        "responseModelElapsedMs": 0,
+                    },
+                },
+                "finalAnswerLlmMs",
+                node_start,
+            )
+
+        prompt_messages = build_json_messages(
+            INFO_ANSWER_POLISH_PROMPT,
+            {
+                **build_final_answer_input(
+                    {**state, "response_text": response_text}
+                ).model_dump(mode="json", by_alias=True, exclude_none=True),
+                "deterministicAnswerDraft": response_text,
+                "fallbackResponseText": response_text,
+            },
+        )
+        polished_text, trace_entry, llm_error = self._call_llm_text_with_trace(
+            state,
+            node_name="info_final_answer",
+            schema_name="info_answer_polish",
+            client=info_client,
+            messages=prompt_messages,
+            timeout_seconds=self.dependencies.settings.info_model_timeout_seconds,
+        )
+        llm_update = self._llm_count_update(state)
+        llm_trace_update = self._llm_trace_update(state, trace_entry)
+        llm_latency = max(1, int(trace_entry.get("elapsedMs", 0) or 0))
+        if llm_error is None and polished_text is not None:
+            response_text = sanitize_info_response_text(
+                polished_text,
+                response_text,
+                query=self._info_request_query_text(state),
+            )
+            response_mode = RESPONSE_MODE_RESPONSE_MODEL
+        else:
+            timeout_fallback_used = True
+            fallback_reason = trace_entry.get("errorMessage")
+
+        response_text = self._limit_sentences(
+            sanitize_info_response_text(
+                response_text,
+                fallback_response_text,
+                query=self._info_request_query_text(state),
+            ),
+            max_sentences=2,
+        )
+        latency_update = {
+            "finalAnswerLlmMs": llm_latency,
+            "infoFinalAnswerLlmMs": llm_latency,
+            "responseModelElapsedMs": llm_latency,
+        }
+        return self._with_latency(
+            state,
+            {
+                **update,
+                **llm_update,
+                **llm_trace_update,
+                "response_text": response_text,
+                "agent_state": agent_state,
+                "response_model_used": response_model_used,
+                "response_generation_mode": response_mode,
+                "response_model_elapsed_ms": llm_latency,
+                "response_timeout_fallback_used": timeout_fallback_used,
+                "response_fallback_reason": fallback_reason,
+                "latency": latency_update,
+            },
+            "finalAnswerLlmMs",
+            node_start,
+        )
+
+    def fallback(self, state: dict[str, Any]) -> dict[str, Any]:
+        update = self._trace_update(state, "fallback")
+        agent_state = state.get("agent_state")
+        if agent_state != AgentStateStatus.POLICY_BLOCKED.value:
+            agent_state = AgentStateStatus.FALLBACK.value
+
+        fallback_state = {
+            **state,
+            "agent_state": agent_state,
+            "task_type": TaskType.FALLBACK.value,
+            "intent": Intent.UNKNOWN.value,
+            "action_plan": [],
+            "robot_task_payload": None,
+            "request_record_payload": None,
+            "staff_payload": None,
+            "nurse_call_payload": None,
+            "system_control_payload": None,
+        }
+        return {
+            **update,
+            "agent_state": agent_state,
+            "task_type": TaskType.FALLBACK.value,
+            "intent": Intent.UNKNOWN.value,
+            "action_plan": [],
+            "robot_task_payload": None,
+            "request_record_payload": None,
+            "staff_payload": None,
+            "nurse_call_payload": None,
+            "system_control_payload": None,
+            "response_text": build_response_text(fallback_state),
+        }
+
+    def finalization(self, state: dict[str, Any]) -> dict[str, Any]:
+        node_start = time.perf_counter()
+        update = self._trace_update(state, "finalization")
+        final_state = {**state, **update}
+        if not final_state.get("response_text"):
+            final_state["response_text"] = build_response_text(final_state)
+        final_state["response_text"] = safe_response_text(
+            final_state["response_text"],
+            build_response_text(final_state),
+        )
+        if not final_state.get("response_generation_mode"):
+            final_state["response_generation_mode"] = (
+                RESPONSE_MODE_FALLBACK_TEMPLATE
+                if final_state.get("agent_state") in {
+                    AgentStateStatus.FALLBACK.value,
+                    AgentStateStatus.ERROR.value,
+                }
+                else RESPONSE_MODE_DETERMINISTIC
+            )
+        final_state["response_model_elapsed_ms"] = int(
+            final_state.get("response_model_elapsed_ms", 0) or 0
+        )
+        final_state["response_timeout_fallback_used"] = bool(
+            final_state.get("response_timeout_fallback_used", False)
+        )
+        elapsed_ms = int((time.perf_counter() - state.get("_started_monotonic", 0)) * 1000)
+        latency = self._complete_latency(
+            {
+                **state.get("latency", {}),
+                **final_state.get("latency", {}),
+                "finalizationMs": self._elapsed_ms(node_start),
+                "totalElapsedMs": elapsed_ms,
+            }
+        )
+        loop = getattr(self._thread_local, "event_loop", None)
+        if loop is not None:
+            self._close_thread_loop(loop)
+        return {
+            **update,
+            "response_text": final_state["response_text"],
+            "elapsed_ms": elapsed_ms,
+            "latency": latency,
+            "final_reason": self._final_reason(final_state),
+            "response_model_used": final_state.get("response_model_used"),
+            "response_generation_mode": final_state.get("response_generation_mode"),
+            "response_model_elapsed_ms": final_state.get("response_model_elapsed_ms"),
+            "response_timeout_fallback_used": final_state.get("response_timeout_fallback_used"),
+            "response_fallback_reason": final_state.get("response_fallback_reason"),
+            "continue_loop": False,
+            "loop_count": min(
+                state.get("loop_count", 0),
+                self.dependencies.settings.max_loop_count,
+            ),
+        }
+
+    @staticmethod
+    def _context_data(result: dict[str, Any]) -> dict[str, Any]:
+        data = result.get("data")
+        return data if isinstance(data, dict) else result
+
+    @staticmethod
+    def _recent_context_from_tool(result: dict[str, Any]) -> list[dict[str, Any]]:
+        if not result.get("success"):
+            return []
+        data = GraphNodes._context_data(result)
+        if isinstance(data.get("recentContext"), list):
+            return data["recentContext"]
+
+        history = data.get("conversationHistory")
+        if not isinstance(history, list):
+            return []
+        normalized: list[dict[str, Any]] = []
+        for item in history:
+            if not isinstance(item, dict):
+                continue
+            speaker = str(item.get("speaker", "")).upper()
+            normalized.append(
+                {
+                    "role": "assistant" if speaker == "AI" else "user",
+                    "text": item.get("text", ""),
+                    "timestamp": item.get("createdAt"),
+                }
+            )
+        return normalized
+
+    @staticmethod
+    def _merge_recent_context(
+        existing: Any,
+        fetched: list[dict[str, Any]],
+        *,
+        limit: int,
+    ) -> list[dict[str, Any]]:
+        merged: list[dict[str, Any]] = []
+        seen: set[tuple[str, str, str]] = set()
+        for item in [*(existing if isinstance(existing, list) else []), *fetched]:
+            if not isinstance(item, dict):
+                continue
+            role = str(item.get("role") or "").lower()
+            text = str(item.get("text") or "").strip()
+            timestamp = str(item.get("timestamp") or item.get("createdAt") or "")
+            if not text:
+                continue
+            if role not in {"user", "assistant"}:
+                speaker = str(item.get("speaker") or "").upper()
+                role = "assistant" if speaker == "AI" else "user"
+            key = (role, text, timestamp)
+            if key in seen:
+                continue
+            seen.add(key)
+            merged.append({"role": role, "text": text, "timestamp": timestamp or None})
+        return merged[-max(0, limit) :]
+
+    @staticmethod
+    def _policy_objects(policy_response: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
+        data = get_policy_data(policy_response)
+        allowed = policy_response.get("allowedObjects") or data.get("allowedObjects") or []
+        dangerous = policy_response.get("dangerousObjects") or data.get("dangerousObjects") or []
+        matched_object = data.get("matchedObject")
+        if isinstance(matched_object, dict):
+            policy = matched_object.get("policy")
+            if policy == "ALLOWED" and not allowed:
+                allowed = [matched_object]
+            if policy in {"BLOCKED", "RESTRICTED", "DANGEROUS"} and not dangerous:
+                dangerous = [matched_object]
+        return {
+            "allowed": allowed if isinstance(allowed, list) else [],
+            "dangerous": dangerous if isinstance(dangerous, list) else [],
+        }
+
+    def _llm_messages(
+        self,
+        prompt: str,
+        state: dict[str, Any],
+        extra: dict[str, Any] | None = None,
+    ) -> list[dict[str, str]]:
+        """Deprecated compatibility wrapper; prefer node input builders."""
+        payload = {
+            "utterance": state.get("utterance"),
+            "normalized_text": state.get("normalized_text"),
+            "context_summary": state.get("context_summary"),
+            "problem_definition": state.get("problem_definition"),
+            "task_type": state.get("task_type"),
+            "intent": state.get("intent"),
+            "intent_confidence": state.get("intent_confidence"),
+            "entities": state.get("entities", {}),
+            "plan": state.get("plan", []),
+            "next_action": state.get("next_action"),
+            "agent_state": state.get("agent_state"),
+            "search_summary": state.get("search_summary"),
+            "action_plan_summary": state.get("action_plan_summary"),
+            "error_code": state.get("error_code"),
+            "error_message": state.get("error_message"),
+        }
+        if extra:
+            payload.update(extra)
+        return build_json_messages(prompt, payload)
+
+    def _call_async(
+        self,
+        method: Callable[..., Awaitable[T]],
+        *args: Any,
+        **kwargs: Any,
+    ) -> T:
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            try:
+                loop = self._get_or_create_event_loop()
+            except (OSError, AttributeError):
+                coroutine = method(*args, **kwargs)
+                return self._run_coroutine_without_loop(coroutine)
+            return loop.run_until_complete(method(*args, **kwargs))
+        raise RuntimeError(
+            "Synchronous graph.invoke cannot call async clients inside an event loop."
+        )
+
+    def _call_llm_json_with_trace(
+        self,
+        state: dict[str, Any],
+        *,
+        node_name: str,
+        schema_name: str,
+        client: Any,
+        messages: list[dict[str, str]],
+        timeout_seconds: float | None = None,
+    ) -> tuple[dict[str, Any] | None, dict[str, Any], Exception | None]:
+        started_at = time.perf_counter()
+        try:
+            if timeout_seconds is None:
+                result = self._call_async(
+                    client.complete_json,
+                    messages,
+                    schema_name=schema_name,
+                )
+            else:
+                result = self._call_async_with_timeout(
+                    client.complete_json,
+                    timeout_seconds,
+                    messages,
+                    schema_name=schema_name,
+                )
+            trace = self._llm_trace_entry(
+                state,
+                node_name=node_name,
+                schema_name=schema_name,
+                client=client,
+                started_at=started_at,
+                success=True,
+                messages=messages,
+                output=result,
+            )
+            return result, trace, None
+        except Exception as exc:
+            trace = self._llm_trace_entry(
+                state,
+                node_name=node_name,
+                schema_name=schema_name,
+                client=client,
+                started_at=started_at,
+                success=False,
+                messages=messages,
+                error=exc,
+            )
+            return None, trace, exc
+
+    def _call_llm_text_with_trace(
+        self,
+        state: dict[str, Any],
+        *,
+        node_name: str,
+        schema_name: str,
+        client: Any,
+        messages: list[dict[str, str]],
+        timeout_seconds: float | None = None,
+    ) -> tuple[str | None, dict[str, Any], Exception | None]:
+        started_at = time.perf_counter()
+        try:
+            if timeout_seconds is None:
+                result = self._call_async(client.complete_text, messages)
+            else:
+                result = self._call_async_with_timeout(
+                    client.complete_text,
+                    timeout_seconds,
+                    messages,
+                )
+            trace = self._llm_trace_entry(
+                state,
+                node_name=node_name,
+                schema_name=schema_name,
+                client=client,
+                started_at=started_at,
+                success=True,
+                messages=messages,
+                output=result,
+            )
+            return result, trace, None
+        except Exception as exc:
+            trace = self._llm_trace_entry(
+                state,
+                node_name=node_name,
+                schema_name=schema_name,
+                client=client,
+                started_at=started_at,
+                success=False,
+                messages=messages,
+                error=exc,
+            )
+            return None, trace, exc
+
+    def _call_analyze_with_trace(
+        self,
+        state: dict[str, Any],
+        *,
+        node_name: str,
+        schema_name: str,
+        client: Any,
+    ) -> tuple[dict[str, Any] | None, dict[str, Any], Exception | None]:
+        started_at = time.perf_counter()
+        try:
+            result = self._call_async(client.analyze, state)
+            trace = self._llm_trace_entry(
+                state,
+                node_name=node_name,
+                schema_name=schema_name,
+                client=client,
+                started_at=started_at,
+                success=True,
+                messages=[],
+                output=result,
+            )
+            return result, trace, None
+        except Exception as exc:
+            trace = self._llm_trace_entry(
+                state,
+                node_name=node_name,
+                schema_name=schema_name,
+                client=client,
+                started_at=started_at,
+                success=False,
+                messages=[],
+                error=exc,
+            )
+            return None, trace, exc
+
+    def _call_async_with_timeout(
+        self,
+        method: Callable[..., Awaitable[T]],
+        timeout_seconds: float,
+        *args: Any,
+        **kwargs: Any,
+    ) -> T:
+        async def _runner() -> T:
+            return await asyncio.wait_for(method(*args, **kwargs), timeout=timeout_seconds)
+
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            try:
+                loop = self._get_or_create_event_loop()
+            except (OSError, AttributeError):
+                return self._run_coroutine_without_loop(method(*args, **kwargs))
+            return loop.run_until_complete(_runner())
+        raise RuntimeError(
+            "Synchronous graph.invoke cannot call async clients inside an event loop."
+        )
+
+    def _get_or_create_event_loop(self) -> asyncio.AbstractEventLoop:
+        loop = getattr(self._thread_local, "event_loop", None)
+        if loop is None or loop.is_closed():
+            loop = asyncio.new_event_loop()
+            self._thread_local.event_loop = loop
+        return loop
+
+    def _close_thread_loop(self, loop: asyncio.AbstractEventLoop) -> None:
+        try:
+            if not loop.is_closed():
+                loop.close()
+        finally:
+            self._thread_local.event_loop = None
+
+    @staticmethod
+    def _run_coroutine_without_loop(coroutine: Awaitable[T]) -> T:
+        sender = getattr(coroutine, "send", None)
+        closer = getattr(coroutine, "close", None)
+        if sender is None:
+            raise RuntimeError("Async call requires an event loop.")
+
+        completed = False
+        try:
+            sender(None)
+        except StopIteration as exc:
+            completed = True
+            return exc.value
+        finally:
+            if not completed and closer is not None:
+                closer()
+        raise RuntimeError("Async call requires an event loop.")
+
+    @staticmethod
+    def _coerce_string_list(value: Any, default: list[str]) -> list[str]:
+        if not isinstance(value, list):
+            return default
+        result = [str(item).strip() for item in value if str(item).strip()]
+        return result or default
+
+    @staticmethod
+    def _coerce_next_action(
+        value: Any,
+        allowed_next_actions: list[str],
+        default_next_action: str,
+    ) -> str:
+        if not isinstance(value, str):
+            return default_next_action
+        try:
+            candidate = NextAction(value).value
+        except ValueError:
+            return default_next_action
+        if candidate not in allowed_next_actions:
+            return default_next_action
+        return candidate
+
+    @staticmethod
+    def _coerce_bool(value: Any, default: bool) -> bool:
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, str):
+            lowered = value.strip().lower()
+            if lowered in {"true", "1", "yes", "y"}:
+                return True
+            if lowered in {"false", "0", "no", "n"}:
+                return False
+        return default
+
+    @staticmethod
+    def _coerce_float(value: Any, *, default: float) -> float:
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return default
+
+    @staticmethod
+    def _coerce_optional_string(value: Any) -> str | None:
+        if not isinstance(value, str):
+            return None
+        stripped = value.strip()
+        if not stripped or stripped.lower() == "null":
+            return None
+        return stripped
+
+    @staticmethod
+    def _safe_response_text(response_text: Any, fallback_response_text: str) -> str:
+        return safe_response_text(response_text, fallback_response_text)
+
+    @staticmethod
+    def _is_deterministic_current_info_request(state: dict[str, Any]) -> bool:
+        entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+        info_kind = str(entities.get("info_kind") or entities.get("infoKind") or "")
+        if info_kind in {"CURRENT_TIME", "CURRENT_DATE"}:
+            return True
+        text = str(state.get("normalized_text") or state.get("utterance") or "")
+        return is_current_time_request(text) or is_current_date_request(text)
+
+    @staticmethod
+    def _current_info_response_text(state: dict[str, Any]) -> str:
+        now = GraphNodes._requested_datetime(state)
+        text = str(state.get("normalized_text") or state.get("utterance") or "")
+        entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+        info_kind = str(entities.get("info_kind") or entities.get("infoKind") or "")
+        if info_kind == "CURRENT_DATE" or is_current_date_request(text):
+            return f"오늘은 {now.year}년 {now.month}월 {now.day}일이에요."
+        return f"지금은 {now.hour}시 {now.minute:02d}분이에요."
+
+    @staticmethod
+    def _requested_datetime(state: dict[str, Any]) -> datetime:
+        metadata = state.get("metadata") if isinstance(state.get("metadata"), dict) else {}
+        raw_value = metadata.get("requestedAt") or metadata.get("timestamp")
+        if isinstance(raw_value, str) and raw_value.strip():
+            try:
+                return datetime.fromisoformat(raw_value.strip().replace("Z", "+00:00"))
+            except ValueError:
+                pass
+        return datetime.now().astimezone()
+
+    def _post_process_response_model_output(
+        self,
+        response_text: Any,
+        fallback_response_text: str,
+        *,
+        max_sentences: int,
+    ) -> tuple[str, str | None]:
+        if not isinstance(response_text, str):
+            return fallback_response_text, RESPONSE_FALLBACK_EMPTY
+
+        cleaned = unwrap_response_text(response_text).strip()
+        if not cleaned:
+            return fallback_response_text, RESPONSE_FALLBACK_EMPTY
+
+        if any(claim in cleaned for claim in BANNED_COMPLETION_CLAIMS):
+            return fallback_response_text, RESPONSE_FALLBACK_BANNED_PHRASE
+
+        return self._limit_sentences(cleaned, max_sentences=max_sentences), None
+
+    @staticmethod
+    def _prompt_debug_text(messages: list[dict[str, str]]) -> str:
+        return "\n\n".join(
+            f"{message.get('role', 'unknown')}:\n{message.get('content', '')}"
+            for message in messages
+        )
+
+    @staticmethod
+    def _client_model_name(client: Any) -> str | None:
+        model = getattr(client, "model", None)
+        if isinstance(model, str) and model.strip():
+            return model.strip()
+        provider = getattr(client, "provider", None)
+        if isinstance(provider, str) and provider.strip():
+            return provider.strip()
+        if client.__class__.__name__ == "MockLLMClient":
+            return "mock"
+        return None
+
+    @staticmethod
+    def _limit_sentences(text: str, *, max_sentences: int) -> str:
+        stripped = " ".join(text.split())
+        if max_sentences <= 0 or not stripped:
+            return stripped
+        pieces = re.findall(r"[^.!?\n。！？]+[.!?。！？]?", stripped)
+        sentences = [piece.strip() for piece in pieces if piece.strip()]
+        if not sentences:
+            return stripped
+        return " ".join(sentences[:max_sentences]).strip()
+
+    @staticmethod
+    def _search_result_has_content(search_results: Any) -> bool:
+        if not isinstance(search_results, dict) or not search_results.get("success"):
+            return False
+        answer = search_results.get("answer")
+        if isinstance(answer, str) and answer.strip():
+            return True
+        results = search_results.get("results")
+        if not isinstance(results, list):
+            return False
+        return any(
+            isinstance(item, dict) and str(item.get("snippet", "")).strip()
+            for item in results
+        )
+
+    @staticmethod
+    def _deterministic_reference_target(state: dict[str, Any]) -> str | None:
+        alias_map = GraphNodes._allowed_object_alias_map(state)
+        if not alias_map:
+            return None
+
+        recent_context = state.get("recent_context", [])
+        if not isinstance(recent_context, list):
+            return None
+
+        for item in reversed(recent_context):
+            if not isinstance(item, dict):
+                continue
+            role = str(item.get("role", "")).lower()
+            if role not in {"user", "assistant"}:
+                continue
+            text = str(item.get("text", ""))
+            for alias in sorted(alias_map, key=len, reverse=True):
+                if alias and alias in text:
+                    return alias_map[alias]
+        return None
+
+    @staticmethod
+    def _explicit_target_from_reference_text(text: str) -> str | None:
+        if "말고" not in text:
+            return None
+        target_text = text.split("말고", 1)[1]
+        target_object = extract_target_object(target_text)
+        return target_object or None
+
+    @staticmethod
+    def _has_active_robot_mission(state: dict[str, Any]) -> bool:
+        active_mission = state.get("active_mission")
+        return bool(isinstance(active_mission, dict) and active_mission.get("hasActiveMission"))
+
+    @staticmethod
+    def _allowed_object_alias_map(state: dict[str, Any]) -> dict[str, str]:
+        alias_map = {
+            "휴대폰": "휴대폰",
+            "핸드폰": "휴대폰",
+            "폰": "휴대폰",
+            "리모컨": "리모컨",
+            "휴지": "휴지",
+            "티슈": "휴지",
+        }
+        allowed_objects = state.get("allowed_objects", [])
+        if not isinstance(allowed_objects, list):
+            return alias_map
+        for item in allowed_objects:
+            if not isinstance(item, dict):
+                continue
+            display_name = str(item.get("displayName") or item.get("display_name") or "").strip()
+            if not display_name:
+                continue
+            alias_map[display_name] = display_name
+            aliases = item.get("aliases", [])
+            if isinstance(aliases, list):
+                for alias in aliases:
+                    alias_text = str(alias).strip()
+                    if alias_text:
+                        alias_map[alias_text] = display_name
+        return alias_map
+
+    @staticmethod
+    def _should_fetch_context(text: str) -> bool:
+        if needs_recent_context(text):
+            decision = route_override_for_text(text, {})
+            if decision is not None and decision.intent in {
+                Intent.SAVE_STAFF_MESSAGE.value,
+                Intent.CALL_NURSE.value,
+                Intent.EMERGENCY_STOP.value,
+            }:
+                return False
+            return True
+        if is_small_talk_text(text):
+            return True
+        if is_info_request_text(text):
+            return False
+        if route_override_for_text(text, {}) is not None:
+            return False
+        return True
+
+    @staticmethod
+    def _route_confidence(intent: str, entities: dict[str, Any]) -> float:
+        if intent == Intent.EMERGENCY_STOP.value:
+            return 0.98
+        if intent == Intent.CALL_NURSE.value:
+            reason = str(entities.get("call_reason", ""))
+            return 0.93 if "호출벨" in reason else 0.95
+        if intent == Intent.SAVE_STAFF_MESSAGE.value:
+            return 0.92
+        if intent == Intent.DELIVER_OBJECT.value:
+            return 0.95
+        if intent == Intent.INFO_REQUEST.value:
+            return 0.9
+        if intent == Intent.SMALL_TALK.value:
+            return 0.9
+        return 0.3
+
+    @staticmethod
+    def _route_guard_update(state: dict[str, Any], analysis: dict[str, Any]) -> dict[str, Any]:
+        normalized_text = state.get("normalized_text", state.get("utterance", ""))
+        decision = route_override_for_text(
+            normalized_text,
+            analysis.get("entities") if isinstance(analysis.get("entities"), dict) else {},
+        )
+        if GraphNodes._should_defer_for_context_reference(
+            normalized_text,
+            analysis.get("entities") if isinstance(analysis.get("entities"), dict) else {},
+            decision,
+        ):
+            return analysis
+        if decision is None:
+            return analysis
+
+        confidence = analysis.get("intent_confidence", 0.0)
+        try:
+            confidence = max(
+                float(confidence),
+                GraphNodes._route_confidence(decision.intent, decision.entities),
+            )
+        except (TypeError, ValueError):
+            confidence = GraphNodes._route_confidence(decision.intent, decision.entities)
+        return {
+            **analysis,
+            "problem_type": decision.task_type,
+            "problem_definition": decision.problem_definition,
+            "task_type": decision.task_type,
+            "intent": decision.intent,
+            "intent_confidence": confidence,
+            "entities": decision.entities,
+            "required_outcome": decision.required_outcome,
+            "route_override_applied": True,
+            "route_override_reason": decision.reason,
+        }
+
+    def _force_object_policy_before_action(self, state: dict[str, Any]) -> dict[str, Any] | None:
+        text = state.get("normalized_text", state.get("utterance", ""))
+        if not is_object_delivery_text(text):
+            return None
+
+        target_object = state.get("entities", {}).get("target_object") or extract_target_object(
+            text
+        )
+        if not target_object:
+            return self._fallback_update(
+                state,
+                "TARGET_OBJECT_MISSING",
+                "전달할 물품을 확인할 수 없습니다.",
+                validation="ERROR",
+            )
+
+        confidence_floor = (
+            0.85
+            if state.get("light_path_reason") == LIGHT_PATH_CONTEXT_REFERENCE_DELIVERY
+            else 0.95
+        )
+        delivery_state = {
+            **state,
+            "task_type": TaskType.ROBOT_ACTION.value,
+            "intent": Intent.DELIVER_OBJECT.value,
+            "intent_confidence": max(
+                float(state.get("intent_confidence", 0.0) or 0.0),
+                confidence_floor,
+            ),
+            "entities": {**state.get("entities", {}), "target_object": target_object},
+        }
+        if delivery_state.get("target_object_validation") == "ALLOWED":
+            return {
+                "task_type": delivery_state["task_type"],
+                "intent": delivery_state["intent"],
+                "intent_confidence": delivery_state["intent_confidence"],
+                "entities": delivery_state["entities"],
+            }
+        policy_update = self._object_policy_update(delivery_state, {})
+        if policy_update.get("agent_state") in {
+            AgentStateStatus.FALLBACK.value,
+            AgentStateStatus.POLICY_BLOCKED.value,
+        }:
+            return policy_update
+        return {
+            **policy_update,
+            "task_type": delivery_state["task_type"],
+            "intent": delivery_state["intent"],
+            "intent_confidence": delivery_state["intent_confidence"],
+        }
+
+    @staticmethod
+    def _ignore_llm_error(exc: Exception) -> None:
+        del exc
+
+    @staticmethod
+    def _trace_update(state: dict[str, Any], node_name: str) -> dict[str, Any]:
+        return {"loop_trace": [*state.get("loop_trace", []), node_name]}
+
+    @staticmethod
+    def _used_tool_update(state: dict[str, Any], tool_name: str) -> dict[str, Any]:
+        used_tools = GraphNodes._append_unique(state.get("used_tools", []), tool_name)
+        tool_plan = GraphNodes._append_unique(state.get("tool_plan", []), tool_name)
+        return {
+            "used_tools": used_tools,
+            "tool_plan": tool_plan,
+            "runtime_tool_call_count": state.get("runtime_tool_call_count", 0) + 1,
+        }
+
+    @staticmethod
+    def _llm_count_update(state: dict[str, Any], count: int = 1) -> dict[str, int]:
+        return {"llm_call_count": state.get("llm_call_count", 0) + count}
+
+    @staticmethod
+    def _llm_trace_update(
+        state: dict[str, Any],
+        entry: dict[str, Any],
+    ) -> dict[str, list[dict[str, Any]]]:
+        return {"llm_trace": [*state.get("llm_trace", []), entry]}
+
+    def _llm_trace_entry(
+        self,
+        state: dict[str, Any],
+        *,
+        node_name: str,
+        schema_name: str,
+        client: Any,
+        started_at: float,
+        success: bool,
+        messages: list[dict[str, str]],
+        output: Any | None = None,
+        error: Exception | None = None,
+    ) -> dict[str, Any]:
+        input_chars = sum(len(str(message.get("content", ""))) for message in messages)
+        output_chars = len(str(output)) if output is not None else 0
+        entry: dict[str, Any] = {
+            "node": node_name,
+            "schemaName": schema_name,
+            "modelRole": self._model_role_for_node(node_name),
+            "model": self._client_model_name(client),
+            "provider": getattr(client, "provider", None),
+            "elapsedMs": self._elapsed_ms(started_at),
+            "success": success,
+            "inputChars": input_chars,
+            "outputChars": output_chars,
+            "loopCount": state.get("loop_count", 0),
+        }
+        if error is not None:
+            entry["errorType"] = type(error).__name__
+            entry["errorMessage"] = str(error)
+        return entry
+
+    @staticmethod
+    def _model_role_for_node(node_name: str) -> str:
+        if node_name in {"final_answer", "small_talk_final_answer"}:
+            return "response"
+        if node_name == "info_final_answer":
+            return "info"
+        if node_name == "reference_resolution":
+            return "reference"
+        return "reasoning"
+
+    @staticmethod
+    def _with_latency(
+        state: dict[str, Any],
+        update: dict[str, Any],
+        key: str,
+        started_at: float,
+    ) -> dict[str, Any]:
+        latency = {**state.get("latency", {}), **update.get("latency", {})}
+        latency[key] = GraphNodes._elapsed_ms(started_at)
+        return {**update, "latency": latency}
+
+    @staticmethod
+    def _complete_latency(latency: dict[str, Any]) -> dict[str, Any]:
+        return {key: int(latency.get(key, 0) or 0) for key in LATENCY_KEYS}
+
+    @staticmethod
+    def _elapsed_ms(started_at: float) -> int:
+        return int((time.perf_counter() - started_at) * 1000)
+
+    @staticmethod
+    def _tool_result_update(
+        state: dict[str, Any],
+        tool_name: str,
+        result: dict[str, Any],
+    ) -> dict[str, Any]:
+        return {**state.get("tool_results", {}), tool_name: result}
+
+    @staticmethod
+    def _fallback_update(
+        state: dict[str, Any],
+        code: str,
+        message: str,
+        *,
+        validation: str | None = None,
+    ) -> dict[str, Any]:
+        update = {
+            "agent_state": AgentStateStatus.FALLBACK.value,
+            "error_code": code,
+            "error_message": message,
+            "action_plan": [],
+        }
+        if validation:
+            update["target_object_validation"] = validation
+        return update
+
+    @staticmethod
+    def _fallback_final_update(state: dict[str, Any]) -> dict[str, Any]:
+        fallback_state = {
+            **state,
+            "agent_state": AgentStateStatus.FALLBACK.value,
+            "task_type": TaskType.FALLBACK.value,
+            "intent": Intent.UNKNOWN.value,
+            "action_plan": [],
+            "robot_task_payload": None,
+            "request_record_payload": None,
+            "staff_payload": None,
+            "nurse_call_payload": None,
+            "system_control_payload": None,
+        }
+        return {
+            "agent_state": AgentStateStatus.FALLBACK.value,
+            "task_type": TaskType.FALLBACK.value,
+            "intent": Intent.UNKNOWN.value,
+            "action_plan": [],
+            "robot_task_payload": None,
+            "request_record_payload": None,
+            "staff_payload": None,
+            "nurse_call_payload": None,
+            "system_control_payload": None,
+            "response_text": build_response_text(fallback_state),
+            "error_code": state.get("error_code"),
+            "error_message": state.get("error_message"),
+            "target_object_validation": state.get("target_object_validation"),
+        }
+
+    @staticmethod
+    def _policy_block_update(state: dict[str, Any], code: str) -> dict[str, Any]:
+        return {
+            "agent_state": AgentStateStatus.POLICY_BLOCKED.value,
+            "task_type": TaskType.FALLBACK.value,
+            "intent": Intent.UNKNOWN.value,
+            "action_plan": [],
+            "error_code": code,
+            "error_message": "정책상 Agent가 직접 수행할 수 없는 요청입니다.",
+            "robot_task_payload": None,
+            "request_record_payload": None,
+            "staff_payload": None,
+            "nurse_call_payload": None,
+            "system_control_payload": None,
+            "response_text": build_response_text(
+                {**state, "agent_state": AgentStateStatus.POLICY_BLOCKED.value}
+            ),
+        }
+
+    @staticmethod
+    def _final_reason(state: dict[str, Any]) -> str:
+        if state.get("agent_state") == AgentStateStatus.POLICY_BLOCKED.value:
+            return FinalReason.POLICY_BLOCKED.value
+        if state.get("agent_state") == AgentStateStatus.FALLBACK.value:
+            return FinalReason.FALLBACK.value
+        if state.get("agent_state") == AgentStateStatus.ERROR.value:
+            return FinalReason.ERROR.value
+        if state.get("agent_state") == AgentStateStatus.PARTIAL_SUCCESS.value:
+            return FinalReason.PARTIAL_SUCCESS.value
+        return FinalReason.SUCCESS.value
+
+    @staticmethod
+    def _append_unique(values: list[str], value: str) -> list[str]:
+        if value in values:
+            return values
+        return [*values, value]

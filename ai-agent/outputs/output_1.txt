@@ -1,0 +1,51 @@
+compare-agent-graph
+{
+  "total": 1,
+  "passed": 1,
+  "failed": 0,
+  "unscored": 0,
+  "model": "mock",
+  "provider": "mock",
+  "mode": "full_graph",
+  "startedAt": "2026-04-30T14:59:55.832276+09:00",
+  "finishedAt": "2026-04-30T14:59:55.876337+09:00",
+  "elapsedMs": 42
+}
+
+results
+
+[COMPARE-GRAPH-REQ-001] 휴대폰 좀 줘
+passed=True state=SUCCESS taskType=ROBOT_ACTION intent=DELIVER_OBJECT
+response=휴대폰 요청 확인했어요. 가져올 수 있도록 준비할게요.
+loopMeta={
+  "loopCount": 1,
+  "usedTools": [
+    "GET_OBJECT_POLICY"
+  ],
+  "finalReason": "SUCCESS",
+  "finalReasonDetail": null,
+  "elapsedMs": 41,
+  "loopTrace": [
+    "state_init",
+    "router",
+    "fetch_object_policy",
+    "payload_build",
+    "final_answer",
+    "reflection",
+    "finalization"
+  ],
+  "targetObjectValidation": "ALLOWED",
+  "policyDecision": "ALLOWED",
+  "llmCallCount": 3,
+  "runtimeToolCallCount": 1,
+  "responseGenerationMode": "RESPONSE_MODEL",
+  "responseModelUsed": "mock",
+  "responseModelElapsedMs": 0,
+  "responseTimeoutFallbackUsed": false,
+  "responseFallbackReason": null,
+  "latency": {
+    "finalAnswerLlmMs": 0,
+    "responseModelElapsedMs": 0,
+    "totalElapsedMs": 41
+  }
+}
