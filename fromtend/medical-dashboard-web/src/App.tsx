@@ -1,5 +1,6 @@
 ﻿import { useEffect, useState } from 'react';
 import type { FilterType, RequestItem } from './types/request';
+import { useCallback, useMemo } from 'react';
 import type { PatientItem } from './types/patient';
 import type { RoundMemo } from './types/roundMemo';
 import { MOCK_REQUESTS } from './mock/requests';
@@ -24,8 +25,6 @@ import {
   setStoredAccessToken,
   setStoredRefreshToken,
   setStoredStaffUser,
-  type NurseCallPriority,
-  type NurseCallSummary,
   type NurseCallStatus,
   type StaffInfo,
   type StaffInquiryStatus,
@@ -36,34 +35,96 @@ import {
 const MOCK_STAFF = '담당 간호사';
 
 type ApiLoadState = 'idle' | 'loading' | 'success' | 'fallback';
+type SortMode = 'latest' | 'oldest' | 'priority';
 
-function buildEmptySummary(): NurseCallSummary {
-  return {
-    all: 0,
-    pending: 0,
-    inProgress: 0,
-    resolved: 0,
-  };
+function filterNurseCalls(
+  items: RequestItem[],
+  filters: {
+    activeFilter: FilterType;
+    selectedPatientId: number | null;
+    patientSearchKeyword: string;
+  },
+): RequestItem[] {
+  const keyword = filters.patientSearchKeyword.trim().toLowerCase();
+
+  return items.filter((item) => {
+    if (filters.activeFilter === 'EMERGENCY' && item.priority !== 'EMERGENCY') {
+      return false;
+    }
+
+    if (
+      filters.activeFilter === 'PENDING' ||
+      filters.activeFilter === 'IN_PROGRESS' ||
+      filters.activeFilter === 'RESOLVED'
+    ) {
+      if (item.status !== filters.activeFilter) {
+        return false;
+      }
+    }
+
+    if (
+      filters.selectedPatientId != null &&
+      item.patientId !== filters.selectedPatientId
+    ) {
+      return false;
+    }
+
+    if (keyword) {
+      const target = [item.patientName, item.roomCode, item.bedNumber]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+
+      if (!target.includes(keyword)) {
+        return false;
+      }
+    }
+
+    return true;
+  });
 }
 
-function getPriorityFilter(
-  filter: FilterType,
-): NurseCallPriority | undefined {
-  return filter === 'EMERGENCY' ? 'EMERGENCY' : undefined;
+const PRIORITY_ORDER: Record<string, number> = {
+  HIGH: 0,
+  NORMAL: 1,
+  EMERGENCY: 2,
+};
+
+function isPinnedEmergency(item: RequestItem): boolean {
+  return item.priority === 'EMERGENCY' && item.status !== 'RESOLVED';
 }
 
-function getStatusFilter(
-  filter: FilterType,
-): NurseCallStatus | undefined {
-  if (
-    filter === 'PENDING' ||
-    filter === 'IN_PROGRESS' ||
-    filter === 'RESOLVED'
-  ) {
-    return filter;
-  }
+function sortNurseCalls(
+  items: RequestItem[],
+  sortMode: SortMode,
+): RequestItem[] {
+  const pinnedEmergencyItems = items
+    .filter(isPinnedEmergency)
+    .sort(
+      (a, b) =>
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+    );
 
-  return undefined;
+  const otherItems = items
+    .filter((item) => !isPinnedEmergency(item))
+    .sort((a, b) => {
+      if (sortMode === 'oldest') {
+        return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+      }
+
+      if (sortMode === 'priority') {
+        const rankA = PRIORITY_ORDER[a.priority] ?? 99;
+        const rankB = PRIORITY_ORDER[b.priority] ?? 99;
+
+        if (rankA !== rankB) {
+          return rankA - rankB;
+        }
+      }
+
+      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    });
+
+  return [...pinnedEmergencyItems, ...otherItems];
 }
 
 function canTransitionNurseCallStatus(
@@ -134,20 +195,18 @@ export default function App() {
   const [isAuthenticated, setIsAuthenticated] = useState(() =>
     Boolean(getStoredAccessToken()),
   );
-  const [requests, setRequests] = useState<RequestItem[]>(MOCK_REQUESTS);
+  const [allNurseCalls, setAllNurseCalls] = useState<RequestItem[]>(MOCK_REQUESTS);
   const [selectedRequestId, setSelectedRequestId] = useState<string | null>(null);
   const [activeFilter, setActiveFilter] = useState<FilterType>('all');
   const [requestLoadError, setRequestLoadError] = useState<string | null>(null);
   const [nurseCallsLoadState, setNurseCallsLoadState] =
     useState<ApiLoadState>('idle');
-  const [nurseCallSummary, setNurseCallSummary] =
-    useState<NurseCallSummary>(buildEmptySummary());
-  const [emergencyCount, setEmergencyCount] = useState(0);
   const [patients, setPatients] = useState<PatientItem[]>([]);
   const [patientSearch, setPatientSearch] = useState('');
   const [debouncedPatientSearch, setDebouncedPatientSearch] = useState('');
   const [selectedPatientId, setSelectedPatientId] = useState<number | null>(null);
   const [patientsLoadState, setPatientsLoadState] = useState<ApiLoadState>('idle');
+  const [sortMode, setSortMode] = useState<SortMode>('latest');
 
   const [memos, setMemos] = useState<RoundMemo[]>(MOCK_ROUND_MEMOS);
   const [selectedMemoId, setSelectedMemoId] = useState<string | null>(null);
@@ -162,6 +221,91 @@ export default function App() {
   const [updatingRequestIds, setUpdatingRequestIds] = useState<Set<string>>(
     () => new Set(),
   );
+
+  const displayedNurseCalls = useMemo(
+    () =>
+      sortNurseCalls(
+        filterNurseCalls(allNurseCalls, {
+          activeFilter,
+          selectedPatientId,
+          patientSearchKeyword: patientSearch,
+        }),
+        sortMode,
+      ),
+    [activeFilter, allNurseCalls, patientSearch, selectedPatientId, sortMode],
+  );
+
+  const nurseCallCounts = useMemo(
+    () => ({
+      all: allNurseCalls.length,
+      emergency: allNurseCalls.filter((item) => item.priority === 'EMERGENCY').length,
+      pending: allNurseCalls.filter((item) => item.status === 'PENDING').length,
+      inProgress: allNurseCalls.filter((item) => item.status === 'IN_PROGRESS').length,
+      resolved: allNurseCalls.filter((item) => item.status === 'RESOLVED').length,
+    }),
+    [allNurseCalls],
+  );
+
+  const selectedRequest = useMemo(
+    () =>
+      selectedRequestId
+        ? allNurseCalls.find((request) => request.id === selectedRequestId) ?? null
+        : null,
+    [allNurseCalls, selectedRequestId],
+  );
+
+  const loadNurseCalls = useCallback(async (options?: {
+    signal?: AbortSignal;
+    silent?: boolean;
+  }) => {
+    if (!isAuthenticated) {
+      return;
+    }
+
+    if (!options?.silent) {
+      console.info('[STAFF API] loading nurse-calls');
+      setNurseCallsLoadState('loading');
+    }
+    setRequestLoadError(null);
+
+    try {
+      const response = await getStaffNurseCalls({
+        signal: options?.signal,
+      });
+
+      console.info('[STAFF API] nurse-calls loaded', response.items.length);
+      const mappedRequests = response.items.map(mapStaffNurseCallToRequest);
+
+      setAllNurseCalls(mappedRequests);
+      setNurseCallsLoadState('success');
+      setSelectedRequestId((current) => {
+        if (!current) {
+          return current;
+        }
+
+        return mappedRequests.some((request) => request.id === current)
+          ? current
+          : null;
+      });
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') {
+        return;
+      }
+
+      console.warn(
+        '[STAFF API] nurse-calls failed, using mock fallback',
+        error,
+      );
+      setAllNurseCalls(MOCK_REQUESTS);
+      setNurseCallsLoadState('fallback');
+
+      if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+        setRequestLoadError('인증 오류로 mock 데이터를 표시 중입니다.');
+      } else {
+        setRequestLoadError('호출 목록 API 실패로 mock 데이터를 표시 중입니다.');
+      }
+    }
+  }, [isAuthenticated]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -216,93 +360,27 @@ export default function App() {
     }
 
     const controller = new AbortController();
-    let ignore = false;
-
-    async function loadNurseCalls() {
-      console.info('[STAFF API] loading nurse-calls');
-      setNurseCallsLoadState('loading');
-      setRequestLoadError(null);
-
-      try {
-        const priority = getPriorityFilter(activeFilter);
-        const status = getStatusFilter(activeFilter);
-        const response = await getStaffNurseCalls({
-          status,
-          priority,
-          patientId: selectedPatientId ?? undefined,
-          signal: controller.signal,
-        });
-
-        if (ignore) {
-          return;
-        }
-
-        console.info('[STAFF API] nurse-calls loaded', response.items.length);
-        setRequests(response.items.map(mapStaffNurseCallToRequest));
-        setNurseCallSummary({
-          all: response.summary.all,
-          pending: response.summary.pending,
-          inProgress: response.summary.inProgress,
-          resolved: response.summary.resolved,
-        });
-        setEmergencyCount((previous) => {
-          if (
-            priority === 'EMERGENCY' &&
-            status === undefined &&
-            selectedPatientId == null
-          ) {
-            return response.items.length;
-          }
-
-          if (
-            priority === undefined &&
-            status === undefined &&
-            selectedPatientId == null
-          ) {
-            return response.items.filter(
-              (item) => item.priority?.toUpperCase() === 'EMERGENCY',
-            ).length;
-          }
-
-          return previous;
-        });
-        setNurseCallsLoadState('success');
-      } catch (error) {
-        if (ignore) {
-          return;
-        }
-
-        console.warn(
-          '[STAFF API] nurse-calls failed, using mock fallback',
-          error,
-        );
-        setRequests(MOCK_REQUESTS);
-        setNurseCallSummary({
-          all: MOCK_REQUESTS.length,
-          pending: MOCK_REQUESTS.filter((request) => request.status === 'PENDING').length,
-          inProgress: MOCK_REQUESTS.filter((request) => request.status === 'IN_PROGRESS').length,
-          resolved: MOCK_REQUESTS.filter((request) => request.status === 'RESOLVED').length,
-        });
-        setEmergencyCount(
-          MOCK_REQUESTS.filter((request) => request.priority === 'EMERGENCY').length,
-        );
-        setNurseCallsLoadState('fallback');
-
-        if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
-          setRequestLoadError('인증 오류로 mock 데이터를 표시 중입니다.');
-        } else {
-          setRequestLoadError('호출 목록 API 실패로 mock 데이터를 표시 중입니다.');
-        }
-      }
-    }
-
-    void loadNurseCalls();
+    const timeoutId = window.setTimeout(() => {
+      void loadNurseCalls({ signal: controller.signal });
+    }, 0);
 
     return () => {
-      ignore = true;
+      window.clearTimeout(timeoutId);
       controller.abort();
     };
-  }, [activeFilter, isAuthenticated, selectedPatientId]);
+  }, [isAuthenticated, loadNurseCalls]);
+
+  useEffect(() => {
+    if (!isAuthenticated || activeTab !== 'queue') {
+      return;
+    }
+
+    const intervalId = window.setInterval(() => {
+      void loadNurseCalls({ silent: true });
+    }, 5000);
+
+    return () => window.clearInterval(intervalId);
+  }, [activeTab, isAuthenticated, loadNurseCalls]);
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -358,14 +436,13 @@ export default function App() {
   }, [isAuthenticated]);
 
   const resetDashboardState = () => {
-    setRequests(MOCK_REQUESTS);
-    setNurseCallSummary(buildEmptySummary());
-    setEmergencyCount(0);
+    setAllNurseCalls(MOCK_REQUESTS);
     setPatients([]);
     setPatientSearch('');
     setDebouncedPatientSearch('');
     setSelectedPatientId(null);
     setPatientsLoadState('idle');
+    setSortMode('latest');
     setMemos(MOCK_ROUND_MEMOS);
     setSelectedRequestId(null);
     setSelectedMemoId(null);
@@ -425,7 +502,7 @@ export default function App() {
       return;
     }
 
-    const current = requests.find((request) => request.id === id);
+    const current = allNurseCalls.find((request) => request.id === id);
     if (!current || !canTransitionNurseCallStatus(current.status, nextStatus)) {
       console.warn('[ARMI Medical Web] Invalid nurse call status transition.', {
         id,
@@ -447,7 +524,7 @@ export default function App() {
         mapRequestStatusToNurseCallStatus(nextStatus),
       );
 
-      setRequests((prev) =>
+      setAllNurseCalls((prev) =>
         prev.map((request) =>
           request.id === id
             ? {
@@ -474,6 +551,7 @@ export default function App() {
         ),
       );
       setSelectedRequestId(id);
+      await loadNurseCalls({ silent: true });
     } catch (error) {
       console.warn('[ARMI Medical Web] Failed to update nurse call status.', error);
       if (error instanceof ApiError) {
@@ -519,7 +597,7 @@ export default function App() {
       return;
     }
 
-    const target = requests.find((request) => request.id === requestId);
+    const target = allNurseCalls.find((request) => request.id === requestId);
 
     if (!target?.missionId) {
       console.warn('[MISSION CANCEL] missionId is missing');
@@ -543,7 +621,7 @@ export default function App() {
         'Staff canceled the request',
       );
 
-      setRequests((prev) =>
+      setAllNurseCalls((prev) =>
         prev.map((request) =>
           request.id === requestId
             ? {
@@ -555,6 +633,7 @@ export default function App() {
             : request,
         ),
       );
+      await loadNurseCalls({ silent: true });
     } catch (error) {
       console.warn('[MISSION CANCEL] failed', error);
     } finally {
@@ -615,7 +694,7 @@ export default function App() {
   return (
     <div className="flex flex-col h-screen overflow-hidden bg-slate-50">
       <Header
-        requests={requests}
+        requests={allNurseCalls}
         activeTab={activeTab}
         onTabChange={setActiveTab}
         onLogout={handleLogout}
@@ -629,21 +708,19 @@ export default function App() {
       <main className="flex flex-1 min-h-0">
         {activeTab === 'queue' ? (
           <RequestQueuePage
-            requests={requests}
-            counts={{
-              all: nurseCallSummary.all,
-              emergency: emergencyCount,
-              pending: nurseCallSummary.pending,
-              inProgress: nurseCallSummary.inProgress,
-              resolved: nurseCallSummary.resolved,
-            }}
+            requests={displayedNurseCalls}
+            selectedRequest={selectedRequest}
+            counts={nurseCallCounts}
             activeFilter={activeFilter}
             selectedId={selectedRequestId}
+            sortMode={sortMode}
             patients={patients}
+            memos={memos}
             patientSearch={patientSearch}
             selectedPatientId={selectedPatientId}
             isPatientsLoading={patientsLoadState === 'loading'}
             onFilterChange={setActiveFilter}
+            onSortModeChange={setSortMode}
             onPatientSearchChange={setPatientSearch}
             onPatientChange={setSelectedPatientId}
             onSelect={setSelectedRequestId}
