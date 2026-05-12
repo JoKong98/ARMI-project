@@ -13,12 +13,9 @@ import '../features/realtime/armi_realtime_event.dart';
 import '../features/realtime/armi_realtime_service.dart';
 import '../features/voice/armi_wake_word_engine.dart';
 import '../features/voice/armi_voice_engine.dart';
-import '../features/voice/audio_capture_service.dart';
 import '../features/voice/native_android_wake_word_engine.dart';
 import '../features/voice/native_android_voice_engine.dart';
 import '../features/voice/native_speaker_verification_client.dart';
-import '../features/voice/speaker_verification_service.dart';
-import '../features/voice/voice_feature_flags.dart';
 import '../screens/widgets/armi_conversation_sheet.dart';
 import '../theme/armi_colors.dart';
 import '../widgets/armi_avatar_webview.dart';
@@ -108,8 +105,6 @@ class _PatientTesseractHomeScreenState
   final SpringArmiApiRepository _repository = SpringArmiApiRepository();
   final ArmiVoiceEngine _voiceEngine = NativeAndroidVoiceEngine();
   final ArmiWakeWordEngine _wakeWordEngine = NativeAndroidWakeWordEngine();
-  final SpeakerVerificationService _speakerService = SpeakerVerificationService();
-  final AudioCaptureService _verifyAudioCapture = AudioCaptureService();
   final NativeSpeakerVerificationClient _nativeSpeakerVerClient =
       NativeSpeakerVerificationClient();
 
@@ -214,7 +209,6 @@ class _PatientTesseractHomeScreenState
       duration: const Duration(seconds: 18),
     )..repeat();
     unawaited(_initializeWakeWord());
-    unawaited(_initializeSpeakerVerification());
     unawaited(_loadNightMode());
     _initializeRealtimeIfPossible();
   }
@@ -229,8 +223,6 @@ class _PatientTesseractHomeScreenState
     _textFocusNode.dispose();
     unawaited(_wakeWordEngine.dispose());
     unawaited(_voiceEngine.dispose());
-    _verifyAudioCapture.dispose();
-    _speakerService.dispose();
     super.dispose();
   }
 
@@ -1077,46 +1069,6 @@ class _PatientTesseractHomeScreenState
 
   // ── 발화자 검증 ────────────────────────────────────────────────────────────
 
-  /// 앱 시작 시 발화자 검증 서비스를 초기화하고 저장된 프로필을 로드합니다.
-  Future<void> _initializeSpeakerVerification() async {
-    try {
-      await _speakerService.initialize();
-      if (_speakerService.state == SpeakerVerificationState.error) {
-        debugPrint('[SpeakerVerify] 초기화 실패: ${_speakerService.errorMessage}');
-        return;
-      }
-
-      final patientId = ArmiTabletSessionStore.patientId?.toString() ??
-          ArmiTabletSessionStore.tabletId;
-      if (patientId == null) {
-        debugPrint('[SpeakerVerify] patientId 없음 → 검증 비활성화');
-        return;
-      }
-
-      final hasProfile = await _speakerService.hasVoiceProfile(patientId);
-      if (hasProfile) {
-        await _speakerService.loadProfile(patientId);
-        debugPrint('[SpeakerVerify] 프로필 로드 완료: patientId=$patientId');
-      } else {
-        debugPrint('[SpeakerVerify] 등록된 프로필 없음 → 검증 비활성화');
-      }
-    } catch (e) {
-      debugPrint('[SpeakerVerify] 초기화 오류 → 검증 비활성화: $e');
-    }
-  }
-
-  /// 웨이크워드 발화 오디오로 발화자를 검증합니다.
-  ///
-  /// 우선순위:
-  ///  1. 웨이크워드 인식 중 onBufferReceived 로 캡처된 PCM 오디오 사용
-  ///  2. 해당 오디오가 없으면(기기 미지원) 허용 처리 — 침묵 캡처 의미 없음
-  ///
-  /// - 등록된 프로필이 없으면 true(허용)
-  /// - 검증 오류 시 true(허용) — 서비스 중단 방지
-  ///
-  /// 임계값: 0.40 (짧은 발화 특성 보정)
-  static const double _verifyThreshold = 0.65;
-
   /// PCM 16-bit 리틀엔디언 → Float32 (-1.0 ~ 1.0) 변환
   static Float32List _pcm16ToFloat32(Uint8List pcmBytes) {
     final numSamples = pcmBytes.length ~/ 2;
@@ -1128,43 +1080,10 @@ class _PatientTesseractHomeScreenState
     return result;
   }
 
-  /// [audioBytes] STT 세션에서 캡처된 PCM 16-bit 오디오.
-  /// null 또는 너무 짧으면 기기 미지원으로 판단해 허용 처리한다.
-  Future<bool> _verifySpeaker(Uint8List? audioBytes) async {
-    if (VoiceFeatureFlags.useNativeSpeakerVerification) {
-      return _verifySpeakerNative(audioBytes);
-    }
-
-    if (!_speakerService.isEnrolled) {
-      debugPrint('[SpeakerVerify] 등록 프로필 없음 → 허용');
-      return true;
-    }
-
-    try {
-      if (audioBytes == null || audioBytes.length < 8000) {
-        // 8000 bytes = 0.25초(16kHz 16-bit) 미만 — 검증 불가 → 허용
-        debugPrint('[SpeakerVerify] 오디오 없음(기기 미지원) → 허용');
-        return true;
-      }
-
-      final samples = _pcm16ToFloat32(audioBytes);
-      debugPrint(
-        '[SpeakerVerify] 검증 오디오 '
-        '(${audioBytes.length} bytes → ${samples.length} samples)',
-      );
-
-      _speakerService.setThreshold(_verifyThreshold);
-      final result = _speakerService.verify(samples);
-      debugPrint('[SpeakerVerify] 검증 결과: $result');
-      return result;
-    } catch (e) {
-      debugPrint('[SpeakerVerify] 검증 오류 → 허용: $e');
-      return true;
-    }
-  }
-
   /// Native Kotlin 임베딩 기반 발화자 검증.
-  Future<bool> _verifySpeakerNative(Uint8List? audioBytes) async {
+  /// - 등록된 임베딩 프로파일이 없으면 true(허용)
+  /// - 검증 오류 시 true(허용) — 서비스 중단 방지
+  Future<bool> _verifySpeaker(Uint8List? audioBytes) async {
     final patientId =
         ArmiTabletSessionStore.patientId?.toString() ??
         ArmiTabletSessionStore.tabletId;
