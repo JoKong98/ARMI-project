@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' show min, sqrt;
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 
@@ -232,7 +233,58 @@ class _ArmiSpeakerEnrollmentScreenState
     }
 
     debugPrint('[SpeakerEnroll] 등록 프로필 없음 → 1/3 준비 시작');
+
+    // Debug 전용: native bridge 연결 확인 (release 빌드에서는 완전 제거됨)
+    if (kDebugMode) {
+      unawaited(_runNativeBridgeTest(_patientId!));
+    }
+
     _goToPreRecording();
+  }
+
+  /// [DEBUG 전용] Native Speaker Verification MethodChannel 연결 확인.
+  ///
+  /// 실제 모델 연결 전에 채널이 정상 동작하는지 순서대로 검증한다.
+  /// kDebugMode 블록 내에서만 호출되므로 release 빌드에 영향 없음.
+  Future<void> _runNativeBridgeTest(String patientId) async {
+    const tag = '[NativeSpeakerTest]';
+    try {
+      // 1. initialize
+      final initialized = await _nativeSpeakerVerClient.initialize(patientId);
+      debugPrint('$tag initialize=$initialized');
+
+      // 2. getStatus
+      final status = await _nativeSpeakerVerClient.getStatus();
+      debugPrint('$tag status=$status');
+
+      // 3. hasVoiceProfile (before enroll)
+      final hasBefore = await _nativeSpeakerVerClient.hasVoiceProfile(patientId);
+      debugPrint('$tag hasProfile before=$hasBefore');
+
+      // 4. enrollVoiceProfileStub
+      final enroll = await _nativeSpeakerVerClient.enrollVoiceProfileStub(patientId);
+      debugPrint('$tag enrollStub accepted=${enroll.accepted} score=${enroll.score}');
+
+      // 5. hasVoiceProfile (after enroll)
+      final hasAfterEnroll = await _nativeSpeakerVerClient.hasVoiceProfile(patientId);
+      debugPrint('$tag hasProfile afterEnroll=$hasAfterEnroll');
+
+      // 6. verifyVoiceProfileStub
+      final verify = await _nativeSpeakerVerClient.verifyVoiceProfileStub(patientId);
+      debugPrint('$tag verify accepted=${verify.accepted} score=${verify.score} threshold=${verify.threshold}');
+
+      // 7. clearVoiceProfile
+      await _nativeSpeakerVerClient.clearVoiceProfile(patientId);
+      debugPrint('$tag clear done');
+
+      // 8. hasVoiceProfile (after clear)
+      final hasAfterClear = await _nativeSpeakerVerClient.hasVoiceProfile(patientId);
+      debugPrint('$tag hasProfile afterClear=$hasAfterClear');
+
+      debugPrint('$tag ──── bridge test complete ────');
+    } catch (e) {
+      debugPrint('$tag ERROR: $e');
+    }
   }
 
   // ── VAD 기반 자동 녹음 플로우 ──────────────────────────────────────────────
