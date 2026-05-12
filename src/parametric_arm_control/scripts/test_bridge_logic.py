@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
 import sys
-import os
+from pathlib import Path
 
-# Add the package to sys.path
-sys.path.append(os.path.join(os.getcwd(), 'src', 'parametric_arm_control'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from parametric_arm_control import grpc_control_bridge_proto as bridge_proto
-from parametric_arm_control.control_bridge_mapper import ControlBridgeMapper
-from parametric_arm_control.control_task_context_store import TaskContext
+from parametric_arm.control.v1 import control_task_pb2 as bridge_pb2
+from parametric_arm.control.v1 import control_task_pb2_grpc as bridge_pb2_grpc
 
 def test_mapper():
     print("Testing Mapper...")
+    # Mapper execution requires ROS2-generated parametric_arm_interfaces.
+    from parametric_arm_control.control_bridge_mapper import ControlBridgeMapper
+
     # Mock Spring SubmitTaskRequest
-    req = bridge_proto.SubmitTaskRequest()
+    req = bridge_pb2.SubmitTaskRequest()
     req.control_request_id = "test-cid"
     req.mission_id = 123
     req.task_type = "PICK_AND_DELIVER"
@@ -31,15 +32,16 @@ def test_mapper():
 
 def test_proto():
     print("Testing Proto...")
-    msg = bridge_proto.ControlPcMessage()
+    msg = bridge_pb2.ControlPcMessage()
     msg.connect.robot_id = "ROBOT-01"
     print(f"Proto Connect OK: {msg.connect.robot_id}")
     
-    event = bridge_proto.ControlTaskEvent()
+    event = bridge_pb2.ControlTaskEvent()
     event.control_request_id = "CID-123"
     event.task_status = "COMPLETED"
-    msg2 = bridge_proto.ControlPcMessage(task_event=event)
+    msg2 = bridge_pb2.ControlPcMessage(task_event=event)
     print(f"Proto Event OK: {msg2.task_event.control_request_id}")
+    print(f"Bridge Stub OK: {bridge_pb2_grpc.ControlBridgeServiceStub}")
 
 if __name__ == "__main__":
     test_proto()

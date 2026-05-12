@@ -3,7 +3,7 @@ import time
 from parametric_arm_interfaces.srv import ControlTask
 from parametric_arm_interfaces.msg import ControlTaskEvent as RosControlTaskEvent
 
-from . import grpc_control_bridge_proto as bridge_proto
+from parametric_arm.control.v1 import control_task_pb2 as bridge_proto
 from .control_task_context_store import TaskContext
 
 class ControlBridgeMapper:
@@ -124,14 +124,22 @@ class ControlBridgeMapper:
         return spring_event
 
     @staticmethod
-    def internal_error_to_spring_event(control_request_id: str, mission_id: int, robot_id: str, task_type: str, error_code: str, message: str):
+    def internal_error_to_spring_event(
+        control_request_id: str,
+        mission_id: int,
+        robot_id: str,
+        task_type: str,
+        error_code: str,
+        message: str,
+        task_status: str = "FAILED",
+    ):
         spring_event = bridge_proto.ControlTaskEvent()
         spring_event.timestamp_unix_ms = int(time.time() * 1000)
         spring_event.control_request_id = control_request_id
         spring_event.mission_id = mission_id
         spring_event.robot_id = robot_id
         spring_event.task_type = task_type
-        spring_event.task_status = "FAILED"
+        spring_event.task_status = task_status
         spring_event.error_code = error_code
         spring_event.message = message
         spring_event.result = "FAIL"
