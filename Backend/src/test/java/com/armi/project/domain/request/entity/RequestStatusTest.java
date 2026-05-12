@@ -62,9 +62,9 @@ class RequestStatusTest {
 	}
 
 	@Test
-	@DisplayName("RECEIVED에서 COMPLETED로 단계를 건너뛰는 전이는 허용되지 않는다")
-	void receivedToCompleted_notAllowed() {
-		assertThat(RequestStatus.RECEIVED.canTransitionTo(RequestStatus.COMPLETED)).isFalse();
+	@DisplayName("RECEIVED에서 PARSED로 단계를 건너뛰는 전이는 허용되지 않는다")
+	void receivedToParsed_notAllowed() {
+		assertThat(RequestStatus.RECEIVED.canTransitionTo(RequestStatus.PARSED)).isFalse();
 	}
 
 	@Test

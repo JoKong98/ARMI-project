@@ -49,15 +49,14 @@ Response data fields:
 - STOMP CONNECT header:
 
 ```text
-Authorization: Bearer {tabletAccessToken}
+Authorization: Bearer {accessToken}
 ```
 
 인증 기준:
 
-- `TABLET` token만 환자 태블릿 WebSocket CONNECT 대상으로 사용한다.
+- `TABLET` 및 `STAFF` token을 WebSocket CONNECT 대상으로 사용한다.
 - `/ws` HTTP handshake는 열려 있어도 STOMP CONNECT에서 `Authorization` header 검증이 수행된다.
 - token 없음, invalid token, expired token은 CONNECT 실패가 정상이다.
-- STAFF WebSocket CONNECT는 이번 범위 제외다.
 
 ## Subscribe topic
 
@@ -214,4 +213,6 @@ Authorization: Bearer {tabletAccessToken}
 - tabletId와 token tabletId 일치 검증은 후속 보안 작업.
 - Control PC stream 기반 `MISSION_PROGRESS`는 후속 작업.
 - ActionPlan 내 `SAVE_REQUEST_MISSION`이 여러 번 발생할 경우 missionId(resultRefId) 매핑 혼선 가능성 점검 필요.
+- ERROR payload 전용 DTO 필요 여부는 FE 계약 확정 후 판단.
+��요.
 - ERROR payload 전용 DTO 필요 여부는 FE 계약 확정 후 판단.

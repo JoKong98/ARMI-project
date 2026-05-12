@@ -18,6 +18,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.context.ApplicationEventPublisher;
 
 import com.armi.project.common.exception.BusinessException;
 import com.armi.project.common.runtime.model.UpdateNurseCallRuntimeStateCommand;
@@ -50,7 +51,7 @@ import com.armi.project.domain.session.entity.Session;
 import com.armi.project.domain.session.service.SessionService;
 import com.armi.project.domain.tablet.service.TabletService;
 import com.armi.project.realtime.event.NurseCallEvent;
-import com.armi.project.realtime.publisher.RealtimePublisher;
+import com.armi.project.realtime.event.spring.NurseCallCreatedSpringEvent;
 
 @ExtendWith(MockitoExtension.class)
 class NurseCallFacadeTest {
@@ -80,7 +81,7 @@ class NurseCallFacadeTest {
 	private ChatMessageService chatMessageService;
 
 	@Mock
-	private RealtimePublisher realtimePublisher;
+	private ApplicationEventPublisher eventPublisher;
 
 	@Mock
 	private ObjectProvider<TabletRuntimeStateStore> tabletRuntimeStateStoreProvider;
@@ -108,6 +109,7 @@ class NurseCallFacadeTest {
 		when(sessionService.findActiveSession("TAB-05")).thenReturn(Optional.of(session));
 		when(nurseCallService.hasActiveEmergencyNurseCall(101L)).thenReturn(false);
 		when(requestService.createRequest(session.getSessionId(), 101L)).thenReturn(newRequest);
+		when(requestService.getRequest(7003L)).thenReturn(newRequest);
 		when(tabletRuntimeStateStoreProvider.getIfAvailable()).thenReturn(tabletRuntimeStateStore);
 		when(nurseCallRuntimeStateStoreProvider.getIfAvailable()).thenReturn(nurseCallRuntimeStateStore);
 		when(missionService.createMission(
@@ -128,9 +130,10 @@ class NurseCallFacadeTest {
 		assertThat(response.cancelEnabled()).isTrue();
 		verify(chatMessageService).createUserMessage(7003L, 3001L, 101L, "도와주세요");
 
-		ArgumentCaptor<NurseCallEvent> eventCaptor = ArgumentCaptor.forClass(NurseCallEvent.class);
-		verify(realtimePublisher).publishNurseCallEvent(eventCaptor.capture());
-		NurseCallEvent event = eventCaptor.getValue();
+		ArgumentCaptor<Object> springEventCaptor = ArgumentCaptor.forClass(Object.class);
+		verify(eventPublisher).publishEvent(springEventCaptor.capture());
+		assertThat(springEventCaptor.getValue()).isInstanceOf(NurseCallCreatedSpringEvent.class);
+		NurseCallEvent event = ((NurseCallCreatedSpringEvent) springEventCaptor.getValue()).payload();
 		assertThat(event.eventType()).isEqualTo(WebSocketEventType.NURSE_CALL_CREATED.name());
 		assertThat(event.tabletId()).isEqualTo("TAB-05");
 		assertThat(event.nurseCallId()).isEqualTo(9001L);
@@ -158,10 +161,10 @@ class NurseCallFacadeTest {
 		verify(tabletRuntimeStateStore).update(tabletRuntimeCaptor.capture());
 		assertThat(tabletRuntimeCaptor.getValue().tabletId()).isEqualTo("TAB-05");
 		assertThat(tabletRuntimeCaptor.getValue().sessionId()).isEqualTo(3001L);
-		assertThat(tabletRuntimeCaptor.getValue().missionId()).isEqualTo(5008L);
+		assertThat(tabletRuntimeCaptor.getValue().missionId()).isNull();
 		assertThat(tabletRuntimeCaptor.getValue().nurseCallId()).isEqualTo(9001L);
 		assertThat(tabletRuntimeCaptor.getValue().hasActiveSession()).isTrue();
-		assertThat(tabletRuntimeCaptor.getValue().hasActiveMission()).isTrue();
+		assertThat(tabletRuntimeCaptor.getValue().hasActiveMission()).isFalse();
 		assertThat(tabletRuntimeCaptor.getValue().hasActiveNurseCall()).isTrue();
 	}
 
@@ -195,7 +198,7 @@ class NurseCallFacadeTest {
 		CreateNurseCallResponse response = facade.createNurseCall("TAB-05", request, createPrincipal("TAB-05"));
 
 		assertThat(response.nurseCallId()).isEqualTo(9001L);
-		verify(realtimePublisher).publishNurseCallEvent(any(NurseCallEvent.class));
+		verify(eventPublisher).publishEvent(any(NurseCallCreatedSpringEvent.class));
 	}
 
 	@Test
@@ -214,10 +217,10 @@ class NurseCallFacadeTest {
 	}
 
 	@Test
-	@DisplayName("진행 중인 간호사 호출이 있으면 ACTIVE_EMERGENCY_NURSE_CALL_CONFLICT 예외가 발생한다")
+	@DisplayName("진행 중인 긴급 호출이 있으면 신규 긴급 호출 시 ACTIVE_EMERGENCY_NURSE_CALL_CONFLICT 예외가 발생한다")
 	void createNurseCall_alreadyActive() {
 		NurseCallFacade facade = createFacade();
-		CreateNurseCallRequest request = new CreateNurseCallRequest(null, "HIGH", null);
+		CreateNurseCallRequest request = new CreateNurseCallRequest(null, "EMERGENCY", null);
 
 		when(bedStationService.getHomeContextByTabletId("TAB-05")).thenReturn(createHomeContext());
 		when(sessionService.findActiveSession("TAB-05")).thenReturn(Optional.of(createSession()));
@@ -250,7 +253,6 @@ class NurseCallFacadeTest {
 
 		when(bedStationService.getHomeContextByTabletId("TAB-05")).thenReturn(createHomeContext());
 		when(sessionService.findActiveSession("TAB-05")).thenReturn(Optional.of(createSession()));
-		when(nurseCallService.hasActiveEmergencyNurseCall(101L)).thenReturn(false);
 		when(missionService.findMission(999L)).thenReturn(Optional.empty());
 
 		assertThatThrownBy(() -> facade.createNurseCall("TAB-05", request, createPrincipal("TAB-05")))
@@ -270,7 +272,7 @@ class NurseCallFacadeTest {
 			nurseCallService,
 			chatMessageService,
 			new NurseCallConverter(),
-			realtimePublisher,
+			eventPublisher,
 			tabletRuntimeStateStoreProvider,
 			nurseCallRuntimeStateStoreProvider
 		);

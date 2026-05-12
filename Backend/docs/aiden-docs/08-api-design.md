@@ -306,12 +306,12 @@ Response Fields:
 
 | HTTP Status | Error Code | Message | 발생 조건 |
 | --- | --- | --- | --- |
-| `400` | `MISSION_400_INVALID_STATUS` | 취소할 수 없는 미션 상태입니다. | 취소 불가능 상태인 경우 |
+| `409` | `MISSION_409_INVALID_STATUS` | 취소할 수 없는 미션 상태입니다. | 취소 불가능 상태인 경우 |
 | `401` | `AUTH_001` | 인증이 필요합니다. | Authorization Header가 없거나 토큰이 없는 경우 |
-| `403` | `AUTH_403_FORBIDDEN` | 접근 권한이 없습니다. | 해당 태블릿/의료진이 취소 권한이 없는 경우 |
+| `403` | `AUTH_002` | 접근 권한이 없습니다. | 해당 태블릿/의료진이 취소 권한이 없는 경우 |
 | `404` | `MISSION_404_NOT_FOUND` | 미션을 찾을 수 없습니다. | `missionId`에 해당하는 미션이 없는 경우 |
 | `409` | `MISSION_409_ALREADY_FINISHED` | 이미 종료된 미션입니다. | 이미 종료 상태인 미션을 다시 취소하려는 경우 |
-| `500` | `COMMON_500_INTERNAL_SERVER_ERROR` | 서버 내부 오류가 발생했습니다. | DB/Redis/WebSocket 처리 중 예상하지 못한 오류 |
+| `500` | `COMMON_500` | 서버 내부 오류가 발생했습니다. | DB/Redis/WebSocket 처리 중 예상하지 못한 오류 |
 
 내부 비즈니스 로직:
 
@@ -858,6 +858,7 @@ Spring이 `nurse_calls`, `patient_inquiries`, `robot_action_logs`처럼 `mission
 - `StaffMessageActionExecutor`는 `INQUIRY_SAVED`를 tablet 공통 채널로 발행한다.
 - `/topic/tablets/{tabletId}` SUBSCRIBE는 인증 tabletId와 destination tabletId를 비교해 검증한다.
 - `/topic/missions/{missionId}` SUBSCRIBE는 미션을 조회하여 연관된 session의 tabletId가 인증된 tabletId와 일치하는지 검증한다. session의 활성/종료 상태와 무관하게 권한을 검증한다.
+- `/topic/staff/**` SUBSCRIBE는 STAFF token을 검증하며, 허용된 토픽(`/topic/staff/nurse-calls`, `/topic/staff/inquiries`) 이외의 모든 staff 하위 토픽을 차단한다.
 - STOMP ERROR 프레임 예외 발생 시 `type`, `code`, `message`를 포함한 표준 JSON(`WebSocketErrorResponse`)으로 변환되어 반환된다.
 - `tablet_runtime`, `mission_state`, `nurse_call_state`는 관련 도메인 흐름에서 `RuntimeStateStore` 계층으로 갱신한다.
 - Redis 갱신 실패는 DB 상태 변경과 핵심 흐름을 깨지 않도록 warn 로그 후 무시한다.

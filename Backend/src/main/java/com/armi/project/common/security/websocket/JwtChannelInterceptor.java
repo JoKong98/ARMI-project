@@ -49,18 +49,28 @@ public class JwtChannelInterceptor implements ChannelInterceptor {
 		}
 
 		JwtAuthenticationPrincipal principal = JwtAuthenticationPrincipal.from(claims);
-		if (principal.tokenType() != TokenType.TABLET) {
-			throw new MessageDeliveryException("태블릿 인증이 필요합니다.");
+		if (!isAllowedWebSocketToken(principal.tokenType())) {
+			throw new MessageDeliveryException("허용되지 않은 토큰 타입입니다.");
+		}
+
+		java.util.List<SimpleGrantedAuthority> authorities = new java.util.ArrayList<>();
+		authorities.add(new SimpleGrantedAuthority("ROLE_" + principal.tokenType().name()));
+		if (principal.tokenType() == TokenType.STAFF && principal.staffRole() != null) {
+			authorities.add(new SimpleGrantedAuthority("ROLE_" + principal.staffRole()));
 		}
 
 		UsernamePasswordAuthenticationToken authentication =
 			new UsernamePasswordAuthenticationToken(
 				principal,
 				null,
-				List.of(new SimpleGrantedAuthority("ROLE_" + principal.tokenType().name()))
+				authorities
 			);
 		accessor.setUser(authentication);
 
 		return message;
+	}
+
+	private boolean isAllowedWebSocketToken(TokenType tokenType) {
+		return tokenType == TokenType.TABLET || tokenType == TokenType.STAFF;
 	}
 }

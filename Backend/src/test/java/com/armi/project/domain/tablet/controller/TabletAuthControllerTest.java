@@ -162,15 +162,15 @@ class TabletAuthControllerTest {
 	}
 
 	@Test
-	@DisplayName("잘못된 setupPassword이면 400 INVALID_TABLET_SETUP_PASSWORD를 반환한다")
+	@DisplayName("잘못된 setupPassword이면 401 INVALID_TABLET_SETUP_PASSWORD를 반환한다")
 	void setup_invalidPassword() throws Exception {
 		mockMvc.perform(post("/api/v1/tablets/auth/setup")
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 					{"tabletId":"TAB-001","setupPassword":"wrong-password"}
 					"""))
-			.andExpect(status().isBadRequest())
-			.andExpect(jsonPath("$.code").value("AUTH_400_TABLET_SETUP_PW"));
+			.andExpect(status().isUnauthorized())
+			.andExpect(jsonPath("$.code").value("AUTH_401_TABLET_SETUP_PW"));
 	}
 
 	@Test
@@ -188,7 +188,7 @@ class TabletAuthControllerTest {
 	}
 
 	@Test
-	@DisplayName("BROKEN 상태 태블릿이면 400 INACTIVE_TABLET을 반환한다")
+	@DisplayName("BROKEN 상태 태블릿이면 409 INACTIVE_TABLET을 반환한다")
 	void setup_inactiveTablet() throws Exception {
 		Tablet tablet = Tablet.create("TAB-001", "HW-TAB-001");
 		tablet.markBroken();
@@ -200,8 +200,8 @@ class TabletAuthControllerTest {
 				.content("""
 					{"tabletId":"TAB-001","setupPassword":"hospital-setup-password"}
 					"""))
-			.andExpect(status().isBadRequest())
-			.andExpect(jsonPath("$.code").value("TABLET_400_INACTIVE"));
+			.andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code").value("TABLET_409_INACTIVE"));
 	}
 
 	@Test

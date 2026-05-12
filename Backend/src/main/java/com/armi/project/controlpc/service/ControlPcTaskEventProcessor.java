@@ -10,10 +10,13 @@ import org.springframework.util.StringUtils;
 
 import com.armi.project.common.runtime.model.MissionRuntimeState;
 import com.armi.project.common.runtime.model.RobotRuntimeStatus;
+import com.armi.project.common.runtime.model.TabletRuntimeState;
 import com.armi.project.common.runtime.model.UpdateMissionRuntimeStateCommand;
 import com.armi.project.common.runtime.model.UpdateRobotRuntimeStateCommand;
+import com.armi.project.common.runtime.model.UpdateTabletRuntimeStateCommand;
 import com.armi.project.common.runtime.store.MissionRuntimeStateStore;
 import com.armi.project.common.runtime.store.RobotRuntimeStateStore;
+import com.armi.project.common.runtime.store.TabletRuntimeStateStore;
 import com.armi.project.common.websocket.dto.payload.MissionCanceledEventPayload;
 import com.armi.project.common.websocket.publisher.MissionWebSocketPublisher;
 import com.armi.project.controlpc.dto.ControlPcTaskEvent;
@@ -45,6 +48,7 @@ public class ControlPcTaskEventProcessor {
 	private final ObjectProvider<ControlRequestMapStore> controlRequestMapStoreProvider;
 	private final ObjectProvider<MissionRuntimeStateStore> missionRuntimeStateStoreProvider;
 	private final ObjectProvider<RobotRuntimeStateStore> robotRuntimeStateStoreProvider;
+	private final ObjectProvider<TabletRuntimeStateStore> tabletRuntimeStateStoreProvider;
 	private final ObjectProvider<RobotActionLogRepository> robotActionLogRepositoryProvider;
 	private final ControlPcMissionWebSocketMapper webSocketMapper;
 	private final MissionWebSocketPublisher missionWebSocketPublisher;
@@ -67,6 +71,7 @@ public class ControlPcTaskEventProcessor {
 			updateFinalActionLog(event);
 			updateMissionStatusInDb(event, missionId);
 			updateRobotRuntimeState(event, missionId, mapEntry);
+			updateTabletRuntimeStateOnFinal(event, missionId, mapEntry);
 		}
 	}
 
@@ -236,6 +241,50 @@ public class ControlPcTaskEventProcessor {
 		} catch (RuntimeException e) {
 			log.warn("Mission DB 상태 갱신 실패: missionId={}", missionId, e);
 		}
+	}
+
+	private void updateTabletRuntimeStateOnFinal(ControlPcTaskEvent event, Long missionId, ControlRequestMapEntry mapEntry) {
+		try {
+			TabletRuntimeStateStore store = tabletRuntimeStateStoreProvider.getIfAvailable();
+			if (store == null) {
+				return;
+			}
+			String tabletId = resolveTabletId(missionId, mapEntry);
+			if (!StringUtils.hasText(tabletId)) {
+				return;
+			}
+			TabletRuntimeState current = store.findByTabletId(tabletId).orElse(null);
+			if (current != null && !missionId.equals(current.missionId())) {
+				return;
+			}
+			OffsetDateTime updatedAt = OffsetDateTime.now();
+			store.update(new UpdateTabletRuntimeStateCommand(
+				tabletId,
+				current == null ? (mapEntry != null ? mapEntry.patientId() : null) : current.patientId(),
+				current == null ? (mapEntry != null ? mapEntry.bedStationId() : null) : current.bedStationId(),
+				current == null ? null : current.robotId(),
+				current == null ? (mapEntry != null ? mapEntry.sessionId() : null) : current.sessionId(),
+				null,
+				current == null ? null : current.nurseCallId(),
+				current == null || current.hasActiveSession(),
+				false,
+				current != null && current.hasActiveNurseCall(),
+				updatedAt
+			));
+		} catch (RuntimeException e) {
+			log.warn("Tablet runtime 상태 갱신 실패: missionId={}", missionId, e);
+		}
+	}
+
+	private String resolveTabletId(Long missionId, ControlRequestMapEntry mapEntry) {
+		if (mapEntry != null && StringUtils.hasText(mapEntry.tabletId())) {
+			return mapEntry.tabletId();
+		}
+		MissionRuntimeStateStore store = missionRuntimeStateStoreProvider.getIfAvailable();
+		if (store == null || missionId == null) {
+			return null;
+		}
+		return store.findByMissionId(missionId).map(MissionRuntimeState::tabletId).orElse(null);
 	}
 
 	private void updateRobotRuntimeState(ControlPcTaskEvent event, Long missionId, ControlRequestMapEntry mapEntry) {

@@ -1,7 +1,9 @@
 package com.armi.project.domain.chatmessage.service;
 
 import java.util.List;
+import java.util.Optional;
 
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -40,5 +42,17 @@ public class ChatMessageServiceImpl implements ChatMessageService {
 	@Transactional(readOnly = true)
 	public List<ChatMessage> getMessagesBySessionId(Long sessionId) {
 		return chatMessageRepository.findBySessionIdOrderByCreatedAtAsc(sessionId);
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public Optional<ChatMessage> findLatestByRequestId(Long requestId) {
+		return chatMessageRepository.findTopByRequestIdOrderByCreatedAtDesc(requestId);
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public List<ChatMessage> findContextMessages(Long sessionId, Long requestId, int limit) {
+		return chatMessageRepository.findCompletedContextMessages(sessionId, requestId, PageRequest.of(0, limit));
 	}
 }
