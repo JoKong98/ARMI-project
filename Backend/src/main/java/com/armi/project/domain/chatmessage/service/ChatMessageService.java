@@ -37,4 +37,14 @@ public interface ChatMessageService {
 	 * @return 가장 최근 생성된 채팅 메시지
 	 */
 	Optional<ChatMessage> findLatestByRequestId(Long requestId);
+
+	/**
+	 * Agent 문맥 조회용 완료된 대화 이력을 최신순으로 조회합니다.
+	 *
+	 * @param sessionId 조회할 세션 ID
+	 * @param requestId 현재 요청 ID (조회 결과에서 제외)
+	 * @param limit 최대 조회 건수
+	 * @return 완료된 대화 이력 목록 (최신순)
+	 */
+	List<ChatMessage> findContextMessages(Long sessionId, Long requestId, int limit);
 }

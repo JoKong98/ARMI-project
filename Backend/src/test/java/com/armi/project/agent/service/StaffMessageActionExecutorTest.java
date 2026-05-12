@@ -31,7 +31,10 @@ import com.armi.project.agent.dto.response.AgentPlanResponse.Urgency;
 import com.armi.project.agent.exception.AgentClientException;
 import com.armi.project.domain.mission.entity.InputType;
 import com.armi.project.domain.mission.entity.Intent;
+import com.armi.project.domain.mission.entity.Mission;
+import com.armi.project.domain.mission.entity.MissionStatus;
 import com.armi.project.domain.mission.entity.TaskType;
+import com.armi.project.domain.mission.service.MissionService;
 import com.armi.project.domain.patientinquiry.entity.InquiryCategory;
 import com.armi.project.domain.patientinquiry.entity.InquiryStatus;
 import com.armi.project.domain.patientinquiry.entity.PatientInquiry;
@@ -52,6 +55,9 @@ class StaffMessageActionExecutorTest {
 	private PatientInquiryService patientInquiryService;
 
 	@Mock
+	private MissionService missionService;
+
+	@Mock
 	private SessionService sessionService;
 
 	@Mock
@@ -65,12 +71,14 @@ class StaffMessageActionExecutorTest {
 	void execute_success() {
 		StaffMessageActionExecutor executor = new StaffMessageActionExecutor(
 			patientInquiryService,
+			missionService,
 			sessionService,
 			bedStationService,
 			realtimePublisher
 		);
 		AgentPlanActionExecutionContext context = createContextWithMissionResult();
 		PatientInquiry patientInquiry = createPatientInquiry(3001L, 5008L);
+		Mission mission = createMission(5008L);
 		Session session = createSession();
 
 		when(patientInquiryService.createPatientInquiry(
@@ -82,6 +90,8 @@ class StaffMessageActionExecutorTest {
 		)).thenReturn(patientInquiry);
 		when(sessionService.getSession(3001L)).thenReturn(session);
 		when(bedStationService.getHomeContextByTabletId("TAB-05")).thenReturn(new BedStationHomeContext(10L, "R101", "1", 101L, "ROBOT-01"));
+		when(missionService.getMission(5008L)).thenReturn(mission);
+		when(missionService.changeStatus(mission, MissionStatus.COMPLETED)).thenReturn(mission);
 
 		AgentPlanActionExecutionResult result = executor.execute(
 			createData(createStaffPayload("DISCOMFORT_REPORT", "ARM_DISCOMFORT", "I have a question.")),
@@ -113,6 +123,7 @@ class StaffMessageActionExecutorTest {
 	void execute_invalidCategory_throwsException() {
 		StaffMessageActionExecutor executor = new StaffMessageActionExecutor(
 			patientInquiryService,
+			missionService,
 			sessionService,
 			bedStationService,
 			realtimePublisher
@@ -130,6 +141,7 @@ class StaffMessageActionExecutorTest {
 	void execute_invalidPayload_throwsException() {
 		StaffMessageActionExecutor executor = new StaffMessageActionExecutor(
 			patientInquiryService,
+			missionService,
 			sessionService,
 			bedStationService,
 			realtimePublisher
@@ -237,5 +249,11 @@ class StaffMessageActionExecutorTest {
 		Session session = Session.create(101L, "TAB-05", 12L);
 		setField(session, "sessionId", 3001L);
 		return session;
+	}
+
+	private Mission createMission(Long missionId) {
+		Mission mission = Mission.create(7001L, 3001L, TaskType.STAFF_MESSAGE, Intent.SAVE_STAFF_MESSAGE, InputType.VOICE);
+		setField(mission, "missionId", missionId);
+		return mission;
 	}
 }

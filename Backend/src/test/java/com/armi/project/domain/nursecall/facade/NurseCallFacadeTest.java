@@ -109,6 +109,7 @@ class NurseCallFacadeTest {
 		when(sessionService.findActiveSession("TAB-05")).thenReturn(Optional.of(session));
 		when(nurseCallService.hasActiveEmergencyNurseCall(101L)).thenReturn(false);
 		when(requestService.createRequest(session.getSessionId(), 101L)).thenReturn(newRequest);
+		when(requestService.getRequest(7003L)).thenReturn(newRequest);
 		when(tabletRuntimeStateStoreProvider.getIfAvailable()).thenReturn(tabletRuntimeStateStore);
 		when(nurseCallRuntimeStateStoreProvider.getIfAvailable()).thenReturn(nurseCallRuntimeStateStore);
 		when(missionService.createMission(
@@ -160,10 +161,10 @@ class NurseCallFacadeTest {
 		verify(tabletRuntimeStateStore).update(tabletRuntimeCaptor.capture());
 		assertThat(tabletRuntimeCaptor.getValue().tabletId()).isEqualTo("TAB-05");
 		assertThat(tabletRuntimeCaptor.getValue().sessionId()).isEqualTo(3001L);
-		assertThat(tabletRuntimeCaptor.getValue().missionId()).isEqualTo(5008L);
+		assertThat(tabletRuntimeCaptor.getValue().missionId()).isNull();
 		assertThat(tabletRuntimeCaptor.getValue().nurseCallId()).isEqualTo(9001L);
 		assertThat(tabletRuntimeCaptor.getValue().hasActiveSession()).isTrue();
-		assertThat(tabletRuntimeCaptor.getValue().hasActiveMission()).isTrue();
+		assertThat(tabletRuntimeCaptor.getValue().hasActiveMission()).isFalse();
 		assertThat(tabletRuntimeCaptor.getValue().hasActiveNurseCall()).isTrue();
 	}
 
@@ -216,10 +217,10 @@ class NurseCallFacadeTest {
 	}
 
 	@Test
-	@DisplayName("진행 중인 간호사 호출이 있으면 ACTIVE_EMERGENCY_NURSE_CALL_CONFLICT 예외가 발생한다")
+	@DisplayName("진행 중인 긴급 호출이 있으면 신규 긴급 호출 시 ACTIVE_EMERGENCY_NURSE_CALL_CONFLICT 예외가 발생한다")
 	void createNurseCall_alreadyActive() {
 		NurseCallFacade facade = createFacade();
-		CreateNurseCallRequest request = new CreateNurseCallRequest(null, "HIGH", null);
+		CreateNurseCallRequest request = new CreateNurseCallRequest(null, "EMERGENCY", null);
 
 		when(bedStationService.getHomeContextByTabletId("TAB-05")).thenReturn(createHomeContext());
 		when(sessionService.findActiveSession("TAB-05")).thenReturn(Optional.of(createSession()));
@@ -252,7 +253,6 @@ class NurseCallFacadeTest {
 
 		when(bedStationService.getHomeContextByTabletId("TAB-05")).thenReturn(createHomeContext());
 		when(sessionService.findActiveSession("TAB-05")).thenReturn(Optional.of(createSession()));
-		when(nurseCallService.hasActiveEmergencyNurseCall(101L)).thenReturn(false);
 		when(missionService.findMission(999L)).thenReturn(Optional.empty());
 
 		assertThatThrownBy(() -> facade.createNurseCall("TAB-05", request, createPrincipal("TAB-05")))

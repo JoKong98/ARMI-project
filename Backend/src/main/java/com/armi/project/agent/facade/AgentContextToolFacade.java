@@ -1,16 +1,12 @@
-package com.armi.project.agent.service;
+package com.armi.project.agent.facade;
 
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.stereotype.Component;
 
+import com.armi.project.agent.converter.AgentContextToolConverter;
 import com.armi.project.agent.dto.request.AgentContextToolRequest;
 import com.armi.project.agent.dto.response.AgentContextToolResponse;
 import com.armi.project.agent.dto.response.AgentContextToolResponse.ActiveMissionContext;
@@ -27,59 +23,40 @@ import com.armi.project.common.runtime.store.MissionRuntimeStateStore;
 import com.armi.project.common.runtime.store.NurseCallRuntimeStateStore;
 import com.armi.project.common.runtime.store.TabletRuntimeStateStore;
 import com.armi.project.domain.chatmessage.entity.ChatMessage;
-import com.armi.project.domain.chatmessage.repository.ChatMessageRepository;
+import com.armi.project.domain.chatmessage.service.ChatMessageService;
 import com.armi.project.domain.mission.entity.Mission;
-import com.armi.project.domain.mission.entity.MissionStatus;
-import com.armi.project.domain.mission.repository.MissionRepository;
-import com.armi.project.domain.nursecall.entity.NurseCall;
-import com.armi.project.domain.nursecall.entity.NurseCallStatus;
-import com.armi.project.domain.nursecall.repository.NurseCallRepository;
-import com.armi.project.domain.patient.exception.PatientErrorCode;
-import com.armi.project.domain.patient.repository.PatientRepository;
+import com.armi.project.domain.mission.service.MissionService;
+import com.armi.project.domain.nursecall.service.NurseCallService;
+import com.armi.project.domain.patient.service.PatientService;
 import com.armi.project.domain.session.entity.Session;
-import com.armi.project.domain.session.exception.SessionErrorCode;
-import com.armi.project.domain.session.repository.SessionRepository;
+import com.armi.project.domain.session.service.SessionService;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
-@Service
+@Component
 @RequiredArgsConstructor
-@Transactional(readOnly = true)
-public class AgentContextToolServiceImpl implements AgentContextToolService {
+public class AgentContextToolFacade {
 
 	private static final int DEFAULT_CONTEXT_WINDOW_SIZE = 5;
 	private static final int MAX_CONTEXT_WINDOW_SIZE = 10;
-	private static final Set<MissionStatus> ACTIVE_MISSION_STATUSES = Set.of(
-		MissionStatus.RECEIVED,
-		MissionStatus.AI_PROCESSING,
-		MissionStatus.READY,
-		MissionStatus.IN_PROGRESS
-	);
-	private static final Set<NurseCallStatus> ACTIVE_NURSE_CALL_STATUSES = Set.of(
-		NurseCallStatus.PENDING,
-		NurseCallStatus.IN_PROGRESS
-	);
 
-	private final SessionRepository sessionRepository;
-	private final PatientRepository patientRepository;
-	private final ChatMessageRepository chatMessageRepository;
-	private final MissionRepository missionRepository;
-	private final NurseCallRepository nurseCallRepository;
+	private final SessionService sessionService;
+	private final PatientService patientService;
+	private final ChatMessageService chatMessageService;
+	private final MissionService missionService;
+	private final NurseCallService nurseCallService;
+	private final AgentContextToolConverter converter;
 	private final ObjectProvider<TabletRuntimeStateStore> tabletRuntimeStateStoreProvider;
 	private final ObjectProvider<MissionRuntimeStateStore> missionRuntimeStateStoreProvider;
 	private final ObjectProvider<NurseCallRuntimeStateStore> nurseCallRuntimeStateStoreProvider;
 
-	@Override
 	public AgentContextToolResponse getContext(AgentContextToolRequest request) {
 		validateContextToolRequest(request);
-		Session session = sessionRepository.findById(request.sessionId())
-			.orElseThrow(() -> new BusinessException(SessionErrorCode.SESSION_NOT_FOUND));
+		Session session = sessionService.getSession(request.sessionId());
 		validateContextAccess(request, session);
-		if (!patientRepository.existsById(request.patientId())) {
-			throw new BusinessException(PatientErrorCode.PATIENT_NOT_FOUND);
-		}
+		patientService.validatePatientExists(request.patientId());
 		log.info("Context tool request. requestId={}, sessionId={}, tabletId={}, patientId={}",
 			request.requestId(), request.sessionId(), request.tabletId(), request.patientId());
 
@@ -130,24 +107,12 @@ public class AgentContextToolServiceImpl implements AgentContextToolService {
 		if (!isIncluded(request.includeConversationHistory())) {
 			return List.of();
 		}
-		List<ChatMessage> messages = chatMessageRepository.findCompletedContextMessages(
+		List<ChatMessage> messages = chatMessageService.findContextMessages(
 			request.sessionId(),
 			request.requestId(),
-			PageRequest.of(0, resolveContextWindowSize(request.contextWindowSize()))
+			resolveContextWindowSize(request.contextWindowSize())
 		);
-		List<ChatMessage> orderedMessages = new ArrayList<>(messages);
-		Collections.reverse(orderedMessages);
-
-		List<ConversationMessage> conversationHistory = new ArrayList<>();
-		for (ChatMessage message : orderedMessages) {
-			conversationHistory.add(new ConversationMessage("USER", message.getUserText(), message.getCreatedAt()));
-			if (message.getAiResponseText() != null && message.getRespondedAt() != null) {
-				conversationHistory.add(
-					new ConversationMessage("AI", message.getAiResponseText(), message.getRespondedAt())
-				);
-			}
-		}
-		return conversationHistory;
+		return converter.toConversationHistory(messages);
 	}
 
 	private TabletRuntimeContext getTabletRuntimeContext(
@@ -157,14 +122,7 @@ public class AgentContextToolServiceImpl implements AgentContextToolService {
 		if (!isIncluded(request.includeTabletRuntime()) || tabletRuntimeState == null) {
 			return TabletRuntimeContext.empty();
 		}
-		return new TabletRuntimeContext(
-			tabletRuntimeState.hasActiveSession(),
-			tabletRuntimeState.hasActiveMission(),
-			tabletRuntimeState.hasActiveNurseCall(),
-			tabletRuntimeState.robotId(),
-			tabletRuntimeState.bedStationId(),
-			tabletRuntimeState.updatedAt()
-		);
+		return converter.toTabletRuntimeContext(tabletRuntimeState);
 	}
 
 	private ActiveMissionContext getActiveMissionContext(
@@ -176,14 +134,11 @@ public class AgentContextToolServiceImpl implements AgentContextToolService {
 		}
 		Optional<MissionRuntimeState> runtimeState = getActiveMissionRuntimeState(tabletRuntimeState);
 		if (runtimeState.isPresent()) {
-			return toActiveMissionContext(
-				runtimeState.get(),
-				missionRepository.findById(runtimeState.get().missionId()).orElse(null)
-			);
+			Mission mission = missionService.findMission(runtimeState.get().missionId()).orElse(null);
+			return converter.toActiveMissionContext(runtimeState.get(), mission);
 		}
-		return missionRepository
-			.findTopBySessionIdAndMissionStatusInOrderByUpdatedAtDesc(request.sessionId(), ACTIVE_MISSION_STATUSES)
-			.map(this::toActiveMissionContext)
+		return missionService.findLatestActiveMission(request.sessionId())
+			.map(converter::toActiveMissionContext)
 			.orElseGet(ActiveMissionContext::empty);
 	}
 
@@ -196,14 +151,10 @@ public class AgentContextToolServiceImpl implements AgentContextToolService {
 		}
 		Optional<NurseCallRuntimeState> runtimeState = getActiveNurseCallRuntimeState(tabletRuntimeState);
 		if (runtimeState.isPresent()) {
-			return toActiveNurseCallContext(runtimeState.get());
+			return converter.toActiveNurseCallContext(runtimeState.get());
 		}
-		return nurseCallRepository
-			.findTopByPatientIdAndNurseCallStatusInOrderByCreatedAtDesc(
-				request.patientId(),
-				ACTIVE_NURSE_CALL_STATUSES
-			)
-			.map(this::toActiveNurseCallContext)
+		return nurseCallService.findLatestActiveNurseCall(request.patientId())
+			.map(converter::toActiveNurseCallContext)
 			.orElseGet(ActiveNurseCallContext::empty);
 	}
 
@@ -237,46 +188,6 @@ public class AgentContextToolServiceImpl implements AgentContextToolService {
 		return store.findByNurseCallId(tabletRuntimeState.nurseCallId());
 	}
 
-	private ActiveMissionContext toActiveMissionContext(MissionRuntimeState runtimeState, Mission mission) {
-		return new ActiveMissionContext(
-			true,
-			runtimeState.missionId(),
-			mission == null ? null : nameOf(mission.getTaskType()),
-			nameOf(runtimeState.intent()),
-			nameOf(runtimeState.missionStatus()),
-			runtimeState.requestedTarget()
-		);
-	}
-
-	private ActiveMissionContext toActiveMissionContext(Mission mission) {
-		return new ActiveMissionContext(
-			true,
-			mission.getMissionId(),
-			nameOf(mission.getTaskType()),
-			nameOf(mission.getIntent()),
-			nameOf(mission.getMissionStatus()),
-			null
-		);
-	}
-
-	private ActiveNurseCallContext toActiveNurseCallContext(NurseCallRuntimeState runtimeState) {
-		return new ActiveNurseCallContext(
-			true,
-			runtimeState.nurseCallId(),
-			nameOf(runtimeState.nurseCallStatus()),
-			nameOf(runtimeState.priority())
-		);
-	}
-
-	private ActiveNurseCallContext toActiveNurseCallContext(NurseCall nurseCall) {
-		return new ActiveNurseCallContext(
-			true,
-			nurseCall.getNurseCallId(),
-			nameOf(nurseCall.getNurseCallStatus()),
-			nameOf(nurseCall.getPriority())
-		);
-	}
-
 	private int resolveContextWindowSize(Integer contextWindowSize) {
 		if (contextWindowSize == null) {
 			return DEFAULT_CONTEXT_WINDOW_SIZE;
@@ -286,12 +197,5 @@ public class AgentContextToolServiceImpl implements AgentContextToolService {
 
 	private boolean isIncluded(Boolean value) {
 		return value == null || value;
-	}
-
-	private String nameOf(Enum<?> value) {
-		if (value == null) {
-			return null;
-		}
-		return value.name();
 	}
 }
