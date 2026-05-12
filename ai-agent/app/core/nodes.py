@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 import threading
 import time
@@ -22,12 +23,17 @@ from app.builders.payload_builder import build_payloads
 from app.builders.response_builder import (
     BANNED_COMPLETION_CLAIMS,
     build_info_answer_draft,
+    build_info_request_fallback_text,
     build_response_text,
     info_answer_needs_polish,
+    normalize_expected_answer_type,
     safe_response_text,
+    safe_info_answer_fallback,
     sanitize_info_response_text,
     search_results_need_polish,
     unwrap_response_text,
+    validate_info_answer_matches_expected_type,
+    validate_polish_preserves_draft_facts,
 )
 from app.clients.llm_client import LLMJsonParseError
 from app.config import AgentDependencies
@@ -64,6 +70,7 @@ from app.prompts.router import (
     STAFF_MESSAGE_SLOT_PROMPT,
     SYSTEM_CONTROL_SLOT_PROMPT,
 )
+from app.schemas.search_plan import SearchPlan, SearchValidation
 from app.schemas.enums import (
     ActionType,
     AgentStateStatus,
@@ -71,6 +78,7 @@ from app.schemas.enums import (
     Intent,
     NextAction,
     RuntimeTool,
+    SearchFallbackReason,
     TaskType,
 )
 from app.schemas.node_outputs import (
@@ -109,6 +117,7 @@ from app.validators.schema_validator import validate_payload_schema
 from app.validators.task_intent_validator import guard_task_intent_pair
 
 T = TypeVar("T")
+logger = logging.getLogger(__name__)
 LATENCY_KEYS = (
     "totalElapsedMs",
     "stateInitMs",
@@ -200,6 +209,23 @@ INFO_REQUEST_SEARCH_STOPWORDS = {
     "하니",
     "하냐",
 }
+INFO_SEARCH_PROTECTED_KEYWORDS = (
+    "결과",
+    "일정",
+    "상대",
+    "상대팀",
+    "스코어",
+    "순위",
+    "경기",
+    "날짜",
+    "시간",
+    "장소",
+    "선발",
+    "라인업",
+    "효과",
+    "성과",
+    "인과",
+)
 INFO_REQUEST_ANSWERABILITY_HINTS = (
     "맑음",
     "흐림",
@@ -221,6 +247,28 @@ INFO_REQUEST_ANSWERABILITY_HINTS = (
     "시간",
     "날짜",
     "뉴스",
+)
+
+INFO_EXPECTED_TYPE_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("schedule", ("누구랑 해", "어느 팀이랑 해", "상대팀", "상대", "몇 시", "어디서", "일정", "오늘 경기 있어", "방송")),
+    ("result", ("결과", "몇 대 몇", "스코어", "이겼어", "졌어", "당선", "수상", "통과")),
+    ("numeric_value", ("얼마야", "몇 퍼센트", "현재가", "주가", "환율", "금리", "기온")),
+    ("current_status", ("현재", "지금", "현황", "상태", "어때")),
+    ("reason", ("왜", "이유", "원인", "배경")),
+    ("summary", ("요약", "무슨 일이야", "논란", "이슈", "상황")),
+    ("forecast", ("전망", "예보", "예상", "내일", "이번 주")),
+    ("list", ("누구 있어", "명단", "후보", "출연진", "라인업")),
+    ("definition", ("뜻", "개념", "설명")),
+    ("how_to", ("방법", "절차", "이용법", "어떻게")),
+)
+
+INFO_DOMAIN_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("weather", ("날씨", "기온", "비", "눈", "미세먼지", "예보")),
+    ("finance", ("주가", "환율", "금리", "현재가", "삼성전자", "코스피", "코스닥")),
+    ("sports", ("야구", "축구", "농구", "경기", "롯데 자이언츠", "기아타이거즈", "기아 타이거즈", "KBO")),
+    ("politics", ("대통령", "국회", "선거", "지지율", "정당", "정부")),
+    ("entertainment", ("드라마", "영화", "가수", "배우", "출연진")),
+    ("social_issue", ("논란", "사건", "사고", "이슈")),
 )
 
 
@@ -563,6 +611,8 @@ class GraphNodes:
         return {}
 
     def _fast_path_update(self, state: dict[str, Any]) -> dict[str, Any] | None:
+        if not self._route_override_enabled():
+            return None
         normalized_text = state["normalized_text"]
         blocked_object = extract_direct_dangerous_object(normalized_text)
         if blocked_object:
@@ -665,13 +715,15 @@ class GraphNodes:
                 validation=policy_update.get("target_object_validation") or "ERROR",
             ),
             **common_update,
-            "task_type": TaskType.FALLBACK.value,
-            "intent": Intent.UNKNOWN.value,
+            "agent_state": AgentStateStatus.ERROR.value,
+            "task_type": TaskType.ROBOT_ACTION.value,
+            "intent": Intent.DELIVER_OBJECT.value,
             "response_text": build_response_text(
                 {
                     **state,
-                    "agent_state": AgentStateStatus.FALLBACK.value,
-                    "error_code": "OBJECT_NOT_REGISTERED",
+                    "agent_state": AgentStateStatus.ERROR.value,
+                    "error_code": policy_update.get("error_code")
+                    or "OBJECT_POLICY_LOOKUP_FAILED",
                 }
             ),
             "fast_path_reason": "object_delivery_policy_error",
@@ -1311,6 +1363,8 @@ class GraphNodes:
         return update
 
     def _deterministic_router_update(self, state: dict[str, Any]) -> dict[str, Any] | None:
+        if not self._route_override_enabled():
+            return None
         normalized_text = str(state.get("normalized_text") or state.get("utterance") or "")
         decision = route_override_for_text(normalized_text, state.get("entities", {}))
         if self._should_defer_for_context_reference(
@@ -1494,6 +1548,16 @@ class GraphNodes:
                 "exact_terms",
                 "alias_terms",
                 "backup_queries",
+                "search_intent",
+                "domain_category",
+                "country",
+                "language",
+                "expected_answer_type",
+                "must_include_concepts",
+                "avoid_concepts",
+                "preferred_domains",
+                "absolute_date_hint",
+                "timezone",
             }
             compacted: dict[str, Any] = {}
             for key, value in entities.items():
@@ -1609,13 +1673,25 @@ class GraphNodes:
                 or raw_slots.get("info_kind")
                 or ""
             )
-            if info_kind == "FINANCE_QUOTE" or is_finance_quote_request(
-                str(entities.get("query") or state.get("utterance") or "")
+            search_topic_hint = self._normalize_search_topic(
+                entities.get("search_topic")
+                or entities.get("searchTopic")
+                or raw_slots.get("searchTopic")
+                or raw_slots.get("search_topic")
+            )
+            query_text = str(entities.get("query") or state.get("utterance") or "")
+            if (
+                info_kind == "FINANCE_QUOTE"
+                or (
+                    search_topic_hint != "news"
+                    and not self._looks_like_news_info_request(state, query_text)
+                    and is_finance_quote_request(query_text)
+                )
             ):
                 entities["info_kind"] = "FINANCE_QUOTE"
                 entities["finance_symbol"] = entities.get("finance_symbol") or entities.get(
                     "financeSymbol"
-                ) or extract_finance_symbol(str(entities.get("query") or state.get("utterance") or ""))
+                ) or extract_finance_symbol(query_text)
                 entities["finance_metric"] = "CURRENT_PRICE"
                 entities["query"] = self._finance_quote_search_query(entities)
             entities = self._normalize_info_request_entities(entities)
@@ -2088,6 +2164,8 @@ class GraphNodes:
     ) -> bool:
         if not GraphNodes._has_context_reference(text):
             return False
+        if not GraphNodes._route_override_enabled():
+            return True
         route_decision = decision or route_override_for_text(text, entities or {})
         if route_decision is None:
             return True
@@ -2096,6 +2174,10 @@ class GraphNodes:
             Intent.CALL_NURSE.value,
             Intent.EMERGENCY_STOP.value,
         }
+
+    @staticmethod
+    def _route_override_enabled() -> bool:
+        return False
 
     def _light_path_problem_definition(
         self,
@@ -2454,18 +2536,27 @@ class GraphNodes:
             return {
                 **update,
                 "object_policy_error": str(exc),
-                "task_type": TaskType.FALLBACK.value,
-                "intent": Intent.UNKNOWN.value,
+                "task_type": TaskType.ROBOT_ACTION.value,
+                "intent": Intent.DELIVER_OBJECT.value,
                 **self._fallback_update(
                     state,
                     "OBJECT_POLICY_LOOKUP_FAILED",
                     "물품 정책을 확인하지 못했습니다.",
                     validation="ERROR",
                 ),
+                "agent_state": AgentStateStatus.ERROR.value,
+                "detected_intent": Intent.DELIVER_OBJECT.value,
+                "error_message": "\ubb3c\ud488 \uc815\ucc45\uc744 \ud655\uc778\ud558\uc9c0 \ubabb\ud588\uc2b5\ub2c8\ub2e4.",
+                "robot_task_payload": None,
+                "request_record_payload": None,
+                "staff_payload": None,
+                "nurse_call_payload": None,
+                "system_control_payload": None,
             }
 
         validation = validate_object_policy_response(policy_response)
-        policy_objects = self._policy_objects(policy_response)
+        safe_policy_response = policy_response if isinstance(policy_response, dict) else {}
+        policy_objects = self._policy_objects(safe_policy_response)
         base_policy_update = {
             "object_policy": policy_response,
             "tool_results": self._tool_result_update(
@@ -2473,7 +2564,7 @@ class GraphNodes:
                 RuntimeTool.GET_OBJECT_POLICY.value,
                 policy_response,
             ),
-            "object_policy_loaded": bool(policy_response.get("success")),
+            "object_policy_loaded": bool(safe_policy_response.get("success")),
             "allowed_objects": policy_objects["allowed"],
             "dangerous_objects": policy_objects["dangerous"],
             "object_aliases": [
@@ -2503,7 +2594,7 @@ class GraphNodes:
                 ),
             }
 
-        if validation.status == AgentStateStatus.FALLBACK:
+        if validation.status in {AgentStateStatus.FALLBACK, AgentStateStatus.ERROR}:
             return {
                 **update,
                 **base_policy_update,
@@ -2513,8 +2604,15 @@ class GraphNodes:
                     validation.error_message or "물품 정책을 확인할 수 없습니다.",
                     validation=validation.validation,
                 ),
-                "task_type": TaskType.FALLBACK.value,
-                "intent": Intent.UNKNOWN.value,
+                "agent_state": validation.status.value,
+                "task_type": TaskType.ROBOT_ACTION.value,
+                "intent": Intent.DELIVER_OBJECT.value,
+                "detected_intent": Intent.DELIVER_OBJECT.value,
+                "robot_task_payload": None,
+                "request_record_payload": None,
+                "staff_payload": None,
+                "nurse_call_payload": None,
+                "system_control_payload": None,
             }
 
         matched_object = validation.matched_object or {}
@@ -2557,7 +2655,8 @@ class GraphNodes:
             }
 
         validation = validate_object_policy_response(policy_response)
-        policy_objects = self._policy_objects(policy_response)
+        safe_policy_response = policy_response if isinstance(policy_response, dict) else {}
+        policy_objects = self._policy_objects(safe_policy_response)
         return {
             "object_policy": policy_response,
             "tool_results": self._tool_result_update(
@@ -2565,7 +2664,7 @@ class GraphNodes:
                 RuntimeTool.GET_OBJECT_POLICY.value,
                 policy_response,
             ),
-            "object_policy_loaded": bool(policy_response.get("success")),
+            "object_policy_loaded": bool(safe_policy_response.get("success")),
             "allowed_objects": policy_objects["allowed"],
             "dangerous_objects": policy_objects["dangerous"],
             "object_aliases": [
@@ -2626,11 +2725,18 @@ class GraphNodes:
         search_topic = self._coerce_optional_string(
             entities.get("search_topic") or entities.get("searchTopic")
         )
+        if not search_topic and self._looks_like_news_info_request(
+            state,
+            normalized_query or str(state.get("utterance") or ""),
+        ):
+            search_topic = "news"
         if search_topic:
             base_payload["topic"] = search_topic
         search_time_range = self._coerce_optional_string(
             entities.get("search_time_range") or entities.get("searchTimeRange")
         )
+        if search_topic == "news" and not search_time_range:
+            search_time_range = "day"
         if search_time_range:
             base_payload["timeRange"] = search_time_range
         search_plan = self._build_search_plan(
@@ -2638,6 +2744,16 @@ class GraphNodes:
             entities=entities,
             base_payload=base_payload,
         )
+        if search_plan.get("country"):
+            base_payload["country"] = search_plan.get("country")
+        if search_plan.get("expectedAnswerType"):
+            base_payload["expectedAnswerType"] = search_plan.get("expectedAnswerType")
+        elif search_plan.get("expected_answer_type"):
+            base_payload["expectedAnswerType"] = search_plan.get("expected_answer_type")
+        if search_plan.get("language"):
+            base_payload["language"] = search_plan.get("language")
+        if search_plan.get("domainCategory"):
+            base_payload["domainCategory"] = search_plan.get("domainCategory")
         update = {
             **update,
             **self._used_tool_update(state, RuntimeTool.WEB_SEARCH.value),
@@ -2650,6 +2766,7 @@ class GraphNodes:
         search_queries_tried: list[str] = []
         llm_trace = state.get("llm_trace", [])
         llm_call_count = state.get("llm_call_count", 0)
+        search_debug: list[dict[str, Any]] = []
         last_validation: dict[str, Any] | None = None
         last_payload = dict(base_payload)
         last_result: dict[str, Any] = {
@@ -2661,32 +2778,177 @@ class GraphNodes:
             "error": "NO_QUERY_ATTEMPTED",
         }
         try:
-            candidate_queries = list(search_plan.get("queries") or [])
+            candidate_queries: list[tuple[str, str]] = [
+                (self._coerce_optional_string(query) or "", "originalSearchPlan")
+                for query in search_plan.get("queries") or []
+            ]
+            candidate_queries = [
+                (query, source)
+                for query, source in candidate_queries
+                if query
+            ]
+            attempted_query_keys: set[str] = set()
+            previous_validation: dict[str, Any] | None = None
+
             while candidate_queries and search_attempt_count < SEARCH_PLAN_MAX_CANDIDATES:
-                current_query = str(candidate_queries.pop(0) or "").strip()
-                if not current_query or current_query in search_queries_tried:
+                current_query, retry_source = candidate_queries.pop(0)
+                if not current_query:
                     continue
+
+                query_key = self._search_attempt_key(current_query, retry_source)
+                if query_key in attempted_query_keys:
+                    continue
+
                 search_attempt_count += 1
-                payload = {**base_payload, "query": current_query}
+                attempted_query_keys.add(query_key)
+                payload = self._rebuild_search_payload(
+                    base_payload=base_payload,
+                    query=current_query,
+                    search_plan=search_plan,
+                    recovery_plan=(
+                        previous_validation.get("recovery_search_plan") if previous_validation is not None else None
+                    ),
+                    retry_source=retry_source,
+                )
                 last_payload = payload
                 search_queries_tried.append(current_query)
-                result = self._call_async_with_timeout(
-                    self.dependencies.web_search_client.search,
-                    self.dependencies.settings.web_search_timeout_seconds,
-                    payload,
+                timeout_budget = self._timeout_budget_snapshot(state)
+                logger.info(
+                    "Agent timeout budgets before web search: agent_total_timeout=%s web_search_timeout=%s validation_timeout=%s agent_elapsed_ms=%s agent_remaining_ms=%s attempt=%s query=%s",
+                    timeout_budget["agent_total_timeout_seconds"],
+                    timeout_budget["web_search_timeout_seconds"],
+                    timeout_budget["validation_timeout_seconds"],
+                    timeout_budget["agent_elapsed_ms"],
+                    timeout_budget["agent_remaining_ms"],
+                    search_attempt_count,
+                    current_query,
                 )
+                search_started_at = time.perf_counter()
+                try:
+                    result = self._call_async_with_timeout(
+                        self.dependencies.web_search_client.search,
+                        self.dependencies.settings.web_search_timeout_seconds,
+                        payload,
+                    )
+                except TimeoutError:
+                    logger.warning(
+                        "Web search timeout: elapsed_ms=%s web_search_timeout=%s agent_remaining_ms_before_search=%s attempt=%s query=%s",
+                        GraphNodes._elapsed_ms(search_started_at),
+                        timeout_budget["web_search_timeout_seconds"],
+                        timeout_budget["agent_remaining_ms"],
+                        search_attempt_count,
+                        current_query,
+                    )
+                    raise
                 last_result = result
+                search_elapsed_ms = GraphNodes._elapsed_ms(search_started_at)
+                logger.info(
+                    "Web search completed: elapsed_ms=%s web_search_timeout=%s agent_remaining_ms_before_search=%s attempt=%s query=%s",
+                    search_elapsed_ms,
+                    timeout_budget["web_search_timeout_seconds"],
+                    timeout_budget["agent_remaining_ms"],
+                    search_attempt_count,
+                    current_query,
+                )
+                validation_started_at = time.perf_counter()
                 validation, trace_entry, llm_error = self._assess_info_search_result(
                     state,
                     query=current_query,
                     search_results=result,
                 )
+                validation_elapsed_ms = GraphNodes._elapsed_ms(validation_started_at)
+                logger.info(
+                    "Search validation completed: elapsed_ms=%s validation_timeout=%s attempt=%s query=%s",
+                    validation_elapsed_ms,
+                    timeout_budget["validation_timeout_seconds"],
+                    search_attempt_count,
+                    current_query,
+                )
                 if trace_entry:
                     llm_trace = [*llm_trace, trace_entry]
                     llm_call_count += 1
                 if llm_error is not None:
+                    if self._is_search_timeout_error(llm_error):
+                        logger.warning(
+                            "Search validation timeout: elapsed_ms=%s validation_timeout=%s attempt=%s query=%s",
+                            validation_elapsed_ms,
+                            timeout_budget["validation_timeout_seconds"],
+                            search_attempt_count,
+                            current_query,
+                        )
                     self._ignore_llm_error(llm_error)
                 last_validation = validation
+                if isinstance(result, dict):
+                    result = self._search_results_with_validation_answer_fields(result, validation, payload)
+                    last_result = result
+                results = result.get("results") if isinstance(result, dict) else []
+                result_count = len(results) if isinstance(results, list) else 0
+                result_preview = []
+                if isinstance(results, list):
+                    for item in results[:2]:
+                        if not isinstance(item, dict):
+                            continue
+                        result_preview.append(
+                            {
+                                "title": truncate_text(item.get("title"), max_chars=140),
+                                "snippet": truncate_text(item.get("snippet"), max_chars=180),
+                                "url": truncate_text(item.get("url"), max_chars=160),
+                            }
+                        )
+                previous_failure_type = None
+                previous_bad_matches = []
+                previous_missing_concepts = []
+                if previous_validation is not None:
+                    previous_failure_type = previous_validation.get("failure_type")
+                    previous_bad_matches = previous_validation.get("bad_matches") or []
+                    previous_missing_concepts = previous_validation.get("missing_concepts") or []
+                provider_metadata = result.get("metadata") if isinstance(result, dict) else {}
+                provider_internal_metadata = (
+                    provider_metadata.get("internalMetadata")
+                    if isinstance(provider_metadata, dict)
+                    and isinstance(provider_metadata.get("internalMetadata"), dict)
+                    else {}
+                )
+                search_debug.append(
+                    {
+                        "attempt": search_attempt_count,
+                        "query": current_query,
+                        "search_elapsed_ms": search_elapsed_ms,
+                        "validation_elapsed_ms": validation_elapsed_ms,
+                        "timeout_budget": timeout_budget,
+                        "result_count": result_count,
+                        "provider": result.get("provider") if isinstance(result, dict) else None,
+                        "search_summary": summarize_search_results(result),
+                        "top_results": result_preview,
+                        "validation": {
+                            "is_relevant": bool(validation.get("is_relevant")),
+                            "is_answerable": bool(validation.get("is_answerable")),
+                            "needs_context": bool(validation.get("needs_context")),
+                            "needs_clarification": bool(validation.get("needs_clarification")),
+                            "failure_type": validation.get("failure_type"),
+                            "should_retry": bool(validation.get("should_retry")),
+                            "final_fallback_reason": validation.get("final_fallback_reason"),
+                            "decisive": bool(validation.get("decisive")),
+                            "reason": validation.get("reason"),
+                            "rewrite_query": self._coerce_optional_string(validation.get("rewrite_query")),
+                            "missing_concepts": validation.get("missing_concepts", []),
+                            "bad_matches": validation.get("bad_matches", []),
+                        },
+                        "internalMetadata": {
+                            **provider_internal_metadata,
+                            "retrySource": retry_source,
+                            "recoveryApplied": retry_source == "recoverySearchPlan",
+                            "previousFailureType": previous_failure_type,
+                            "previousBadMatches": previous_bad_matches,
+                            "previousMissingConcepts": previous_missing_concepts,
+                            "executedQuery": current_query,
+                            "country": payload.get("country"),
+                            "language": payload.get("language"),
+                            "domainCategory": payload.get("domainCategory"),
+                            "expectedAnswerType": payload.get("expectedAnswerType"),
+                        },
+                    }
+                )
 
                 if self._info_search_result_is_usable(validation):
                     return {
@@ -2698,6 +2960,7 @@ class GraphNodes:
                         "rewritten_search_query": rewritten_search_query,
                         "search_queries_tried": search_queries_tried,
                         "search_validation": validation,
+                        "search_debug": search_debug,
                         "llm_trace": llm_trace,
                         "llm_call_count": llm_call_count,
                         "tool_results": self._tool_result_update(
@@ -2707,15 +2970,41 @@ class GraphNodes:
                         ),
                     }
 
-                retry_query = self._next_retry_query(
-                    original_query=str(base_payload["query"] or "").strip(),
+                if not bool(validation.get("should_retry")):
+                    if self._should_try_planned_backup_before_fallback(
+                        validation=validation,
+                        search_plan=search_plan,
+                        candidate_queries=candidate_queries,
+                    ):
+                        previous_validation = validation
+                        continue
+                    break
+
+                retry_queries = self._build_retry_queries(
                     current_query=current_query,
+                    search_plan=search_plan,
                     validation=validation,
-                    attempt=search_attempt_count,
                 )
-                if retry_query is not None and retry_query not in search_queries_tried:
-                    rewritten_search_query = retry_query
-                    candidate_queries.append(retry_query)
+                existing_query_keys = {
+                    self._search_attempt_key(item[0], item[1]) for item in candidate_queries
+                } | attempted_query_keys
+                retry_query_items: list[tuple[str, str]] = []
+                for retry_query, retry_query_source in retry_queries:
+                    normalized_retry_key = self._search_attempt_key(
+                        retry_query,
+                        retry_query_source,
+                    )
+                    if not normalized_retry_key:
+                        continue
+                    if normalized_retry_key in existing_query_keys:
+                        continue
+                    if retry_query_source == "rewriteQuery":
+                        rewritten_search_query = retry_query
+                    retry_query_items.append((retry_query, retry_query_source))
+                    existing_query_keys.add(normalized_retry_key)
+                candidate_queries = retry_query_items + candidate_queries
+
+                previous_validation = validation
 
             return self._info_search_fallback_update(
                 state,
@@ -2726,6 +3015,7 @@ class GraphNodes:
                 rewritten_search_query=rewritten_search_query,
                 search_queries_tried=search_queries_tried,
                 validation=last_validation or {},
+                search_debug=search_debug,
                 llm_trace=llm_trace,
                 llm_call_count=llm_call_count,
             )
@@ -2735,6 +3025,20 @@ class GraphNodes:
                 "query": last_payload.get("query", ""),
                 "error": str(exc),
             }
+            last_validation = self._preserve_info_search_fallback_reason(
+                validation=last_validation,
+                search_results=result,
+                search_attempt_count=search_attempt_count,
+                error=exc,
+            )
+            search_debug = self._search_debug_with_fallback_reason(
+                search_debug,
+                self._coerce_optional_string(
+                    last_validation.get("final_fallback_reason")
+                    if isinstance(last_validation, dict)
+                    else None
+                ),
+            )
             fallback_task_type = (
                 TaskType.INFO_REQUEST.value
                 if state.get("intent") == Intent.INFO_REQUEST.value
@@ -2745,6 +3049,20 @@ class GraphNodes:
                 if state.get("intent") == Intent.INFO_REQUEST.value
                 else Intent.UNKNOWN.value
             )
+            response_text, info_fallback_reason = self._info_request_fallback_response_text(
+                state,
+                validation=last_validation,
+                search_attempt_count=search_attempt_count,
+            )
+            if fallback_intent != Intent.INFO_REQUEST.value:
+                response_text = build_response_text(
+                    {
+                        **state,
+                        "agent_state": AgentStateStatus.FALLBACK.value,
+                        "error_code": "WEB_SEARCH_FAILED",
+                    }
+                )
+                info_fallback_reason = None
             return {
                 **update,
                 **self._fallback_update(state, "WEB_SEARCH_FAILED", str(exc), validation="ERROR"),
@@ -2756,6 +3074,8 @@ class GraphNodes:
                 "rewritten_search_query": rewritten_search_query,
                 "search_queries_tried": search_queries_tried,
                 "search_validation": last_validation,
+                "info_fallback_reason": info_fallback_reason,
+                "search_debug": search_debug,
                 "llm_trace": llm_trace,
                 "llm_call_count": llm_call_count,
                 "tool_results": self._tool_result_update(
@@ -2763,13 +3083,7 @@ class GraphNodes:
                     RuntimeTool.WEB_SEARCH.value,
                     result,
                 ),
-                "response_text": build_response_text(
-                    {
-                        **state,
-                        "agent_state": AgentStateStatus.FALLBACK.value,
-                        "error_code": "WEB_SEARCH_FAILED",
-                    }
-                ),
+                "response_text": response_text,
             }
 
     def _assess_info_search_result(
@@ -2803,6 +3117,7 @@ class GraphNodes:
                 payload,
                 node_name="info_search_validation",
             ),
+            timeout_seconds=self.dependencies.settings.validation_timeout_seconds,
         )
         normalized = self._normalize_info_search_validation(
             raw_result or {},
@@ -2842,6 +3157,16 @@ class GraphNodes:
                 else None
             ),
             "searchPlan": state.get("search_plan"),
+            "expectedAnswerType": (
+                state.get("search_plan", {}).get("expectedAnswerType")
+                if isinstance(state.get("search_plan"), dict)
+                else None
+            ),
+            "domainCategory": (
+                state.get("search_plan", {}).get("domainCategory")
+                if isinstance(state.get("search_plan"), dict)
+                else None
+            ),
             "recentContextSummary": state.get("context_summary"),
             "recentContextAvailable": bool(state.get("recent_context")),
             "searchSummary": summarize_search_results(search_results),
@@ -2854,6 +3179,30 @@ class GraphNodes:
                 "preliminaryReason": deterministic.get("reason"),
             },
         }
+
+    def _search_results_with_validation_answer_fields(
+        self,
+        search_results: dict[str, Any],
+        validation: dict[str, Any],
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        enriched = dict(search_results)
+        for source_key, target_key in (
+            ("direct_answer", "directAnswer"),
+            ("directAnswer", "directAnswer"),
+            ("grounded_summary", "groundedSummary"),
+            ("groundedSummary", "groundedSummary"),
+            ("expected_answer_type", "expectedAnswerType"),
+            ("expectedAnswerType", "expectedAnswerType"),
+        ):
+            value = validation.get(source_key)
+            if isinstance(value, str) and value.strip():
+                enriched[target_key] = value.strip()
+        if payload.get("expectedAnswerType") and not enriched.get("expectedAnswerType"):
+            enriched["expectedAnswerType"] = payload.get("expectedAnswerType")
+        if payload.get("domainCategory") and not enriched.get("domainCategory"):
+            enriched["domainCategory"] = payload.get("domainCategory")
+        return enriched
 
     def _deterministic_info_search_assessment(
         self,
@@ -2906,6 +3255,60 @@ class GraphNodes:
             }
 
         if anchor_terms and not matched_anchor_terms:
+            if finance_quote_query and self._finance_quote_target_matches(
+                query,
+                content,
+                anchor_terms=anchor_terms,
+            ):
+                if self._looks_like_finance_quote_answerable_text(content, anchor_terms=[]):
+                    return {
+                        "is_relevant": True,
+                        "is_answerable": True,
+                        "needs_clarification": False,
+                        "needs_context": False,
+                        "clarification_question": None,
+                        "rewrite_query": None,
+                        "reason": "finance quote result contains the requested entity and a numeric price candidate",
+                        "decisive": False,
+                        "anchor_terms": anchor_terms,
+                        "matched_anchor_terms": matched_anchor_terms,
+                        "weather_like_query": weather_like_query,
+                        "finance_quote_query": finance_quote_query,
+                    }
+                return {
+                    "is_relevant": True,
+                    "is_answerable": False,
+                    "needs_clarification": False,
+                    "needs_context": False,
+                    "clarification_question": None,
+                    "rewrite_query": None,
+                    "reason": "finance quote result matches the target but lacks a reliable current price",
+                    "should_retry": True,
+                    "raw_content_retry": "needed",
+                    "decisive": False,
+                    "anchor_terms": anchor_terms,
+                    "matched_anchor_terms": matched_anchor_terms,
+                    "weather_like_query": weather_like_query,
+                    "finance_quote_query": finance_quote_query,
+                }
+            if self._looks_like_sports_query_text(query) and (
+                any(hint in content for hint in ("경기", "결과", "점수", "스코어", "승", "패", "무", "시즌"))
+                or re.search(r"\b\d+\s*[:\-]\s*\d+\b", content)
+            ):
+                return {
+                    "is_relevant": True,
+                    "is_answerable": True,
+                    "needs_clarification": False,
+                    "needs_context": False,
+                    "clarification_question": None,
+                    "rewrite_query": None,
+                    "reason": "sports result query has game/score signals in search content",
+                    "decisive": False,
+                    "anchor_terms": anchor_terms,
+                    "matched_anchor_terms": matched_anchor_terms,
+                    "weather_like_query": weather_like_query,
+                    "finance_quote_query": finance_quote_query,
+                }
             return {
                 "is_relevant": False,
                 "is_answerable": False,
@@ -2949,6 +3352,8 @@ class GraphNodes:
                 "clarification_question": None,
                 "rewrite_query": None,
                 "reason": "finance quote results do not contain a reliable current price",
+                "should_retry": True,
+                "raw_content_retry": "needed",
                 "decisive": False,
                 "anchor_terms": anchor_terms,
                 "matched_anchor_terms": matched_anchor_terms,
@@ -2995,13 +3400,12 @@ class GraphNodes:
         query: str,
         state: dict[str, Any],
     ) -> dict[str, Any]:
-        if not raw_result:
-            return deterministic
-        is_relevant = deterministic.get("is_relevant", True) and self._coerce_bool(
+        raw_result = raw_result or {}
+        is_relevant = self._coerce_bool(
             raw_result.get("isRelevant") if "isRelevant" in raw_result else raw_result.get("is_relevant"),
             deterministic.get("is_relevant", True),
         )
-        is_answerable = deterministic.get("is_answerable", True) and self._coerce_bool(
+        is_answerable = self._coerce_bool(
             raw_result.get("isAnswerable")
             if "isAnswerable" in raw_result
             else raw_result.get("is_answerable"),
@@ -3036,20 +3440,388 @@ class GraphNodes:
             )
             if rewrite_query == query:
                 rewrite_query = None
-        reason = self._coerce_optional_string(raw_result.get("reason")) or deterministic.get("reason")
+
+        should_retry = self._coerce_bool(
+            raw_result.get("shouldRetry")
+            if "shouldRetry" in raw_result
+            else raw_result.get("should_retry"),
+            bool(deterministic.get("should_retry", False)),
+        )
+        if not should_retry and rewrite_query:
+            should_retry = True
+        if deterministic.get("raw_content_retry") and not deterministic.get("is_answerable", True):
+            should_retry = True
+
+        missing_concepts = self._normalize_string_list(
+            raw_result.get("missingConcepts")
+            if "missingConcepts" in raw_result
+            else raw_result.get("missing_concepts")
+        )
+        bad_matches = self._normalize_string_list(
+            raw_result.get("badMatches")
+            if "badMatches" in raw_result
+            else raw_result.get("bad_matches")
+        )
+        recovery_plan_raw = raw_result.get("recoverySearchPlan") if isinstance(
+            raw_result.get("recoverySearchPlan"), dict
+        ) else raw_result.get("recovery_search_plan")
+        failure_type = self._coerce_optional_string(
+            raw_result.get("failureType") if "failureType" in raw_result else raw_result.get("failure_type")
+        )
+        final_fallback_reason = self._coerce_optional_string(
+            raw_result.get("finalFallbackReason")
+            if "finalFallbackReason" in raw_result
+            else raw_result.get("final_fallback_reason")
+        )
+        expected_answer_type = normalize_expected_answer_type(
+            self._coerce_optional_string(
+                raw_result.get("expectedAnswerType")
+                if "expectedAnswerType" in raw_result
+                else raw_result.get("expected_answer_type")
+            )
+        )
+        if expected_answer_type is None:
+            plan = state.get("search_plan") if isinstance(state.get("search_plan"), dict) else {}
+            expected_answer_type = normalize_expected_answer_type(
+                self._coerce_optional_string(
+                    plan.get("expectedAnswerType") or plan.get("expected_answer_type")
+                )
+            )
+        direct_answer = self._coerce_optional_string(
+            raw_result.get("directAnswer")
+            if "directAnswer" in raw_result
+            else raw_result.get("direct_answer")
+        )
+        grounded_summary = self._coerce_optional_string(
+            raw_result.get("groundedSummary")
+            if "groundedSummary" in raw_result
+            else raw_result.get("grounded_summary")
+        )
+
+        is_relevant = bool(deterministic.get("is_relevant", True) and is_relevant)
+        is_answerable = bool(deterministic.get("is_answerable", True) and is_answerable)
+
+        if needs_context:
+            is_relevant = False
+            is_answerable = False
+
         if needs_context and not clarification_question:
             clarification_question = self._info_request_clarification_text(state, None)
-        return {
-            **deterministic,
-            "is_relevant": is_relevant,
-            "is_answerable": is_answerable,
-            "needs_context": needs_context,
-            "needs_clarification": needs_clarification or needs_context,
-            "clarification_question": clarification_question,
-            "rewrite_query": rewrite_query,
-            "reason": reason,
-            "decisive": False,
-        }
+
+        recovery_search_plan = self._build_recovery_search_plan(
+            state=state,
+            should_retry=should_retry,
+            query=query,
+            rewrite_query=rewrite_query,
+            raw_recovery_plan=recovery_plan_raw,
+            missing_concepts=missing_concepts,
+            bad_matches=bad_matches,
+        )
+        reason = self._coerce_optional_string(raw_result.get("reason")) or deterministic.get("reason")
+        normalized = SearchValidation.model_validate(
+            {
+                "decisive": bool(deterministic.get("decisive", False)),
+                "is_answerable": bool(is_answerable),
+                "is_relevant": bool(is_relevant),
+                "needs_clarification": bool(needs_clarification),
+                "needs_context": bool(needs_context),
+                "reason": reason,
+                "rewrite_query": rewrite_query,
+                "clarification_question": clarification_question,
+                "failure_type": failure_type,
+                "missing_concepts": missing_concepts,
+                "bad_matches": bad_matches,
+                "should_retry": should_retry,
+                "recovery_search_plan": recovery_search_plan,
+                "final_fallback_reason": final_fallback_reason,
+                "expected_answer_type": expected_answer_type,
+                "direct_answer": direct_answer,
+                "grounded_summary": grounded_summary,
+            }
+        ).model_dump()
+        if deterministic.get("raw_content_retry"):
+            normalized["raw_content_retry"] = deterministic.get("raw_content_retry")
+
+        return normalized
+
+    def _infer_info_search_fallback_reason(
+        self,
+        *,
+        validation: dict[str, Any] | None,
+        search_results: dict[str, Any] | None,
+        search_attempt_count: int,
+        error: Exception | None = None,
+    ) -> str | None:
+        validation = validation if isinstance(validation, dict) else {}
+        explicit_reason = self._coerce_optional_string(
+            validation.get("final_fallback_reason") or validation.get("finalFallbackReason")
+        )
+        if explicit_reason:
+            return explicit_reason
+
+        failure_type = self._coerce_optional_string(
+            validation.get("failure_type") or validation.get("failureType")
+        )
+        if failure_type == "PROVIDER_ERROR":
+            return SearchFallbackReason.SEARCH_PROVIDER_ERROR.value
+        if failure_type == "TIMEOUT":
+            return SearchFallbackReason.SEARCH_TIMEOUT.value
+
+        if self._is_search_timeout_error(error):
+            return SearchFallbackReason.SEARCH_TIMEOUT.value
+        if error is not None:
+            return SearchFallbackReason.SEARCH_PROVIDER_ERROR.value
+
+        search_error = self._coerce_optional_string(
+            search_results.get("error") if isinstance(search_results, dict) else None
+        )
+        if self._is_search_timeout_error(search_error):
+            return SearchFallbackReason.SEARCH_TIMEOUT.value
+        if search_error and search_error not in {"EMPTY_QUERY", "NO_QUERY_ATTEMPTED"}:
+            return SearchFallbackReason.SEARCH_PROVIDER_ERROR.value
+
+        needs_context = self._coerce_bool(
+            validation.get("needs_context")
+            if "needs_context" in validation
+            else validation.get("needsContext"),
+            False,
+        )
+        needs_clarification = self._coerce_bool(
+            validation.get("needs_clarification")
+            if "needs_clarification" in validation
+            else validation.get("needsClarification"),
+            False,
+        )
+        should_retry = self._coerce_bool(
+            validation.get("should_retry")
+            if "should_retry" in validation
+            else validation.get("shouldRetry"),
+            False,
+        )
+        if needs_context or needs_clarification:
+            if should_retry:
+                return SearchFallbackReason.SEARCH_NO_RELEVANT_RESULTS.value
+            return SearchFallbackReason.USER_QUERY_UNCLEAR.value
+
+        if failure_type in {"NO_RESULTS", "TOO_BROAD_QUERY", "WRONG_DOMAIN"}:
+            return SearchFallbackReason.SEARCH_NO_RELEVANT_RESULTS.value
+
+        is_answerable = self._coerce_bool(
+            validation.get("is_answerable")
+            if "is_answerable" in validation
+            else validation.get("isAnswerable"),
+            True,
+        )
+        if search_attempt_count > 0 and not is_answerable:
+            return SearchFallbackReason.SEARCH_NO_RELEVANT_RESULTS.value
+
+        is_relevant = self._coerce_bool(
+            validation.get("is_relevant")
+            if "is_relevant" in validation
+            else validation.get("isRelevant"),
+            True,
+        )
+        if search_attempt_count > 0 and not is_relevant:
+            return SearchFallbackReason.SEARCH_NO_RELEVANT_RESULTS.value
+        return None
+
+    @staticmethod
+    def _is_search_timeout_error(value: Any) -> bool:
+        if value is None:
+            return False
+        if isinstance(value, TimeoutError):
+            return True
+        text = f"{type(value).__name__} {value}".lower()
+        return "timeout" in text or "timed out" in text
+
+    def _preserve_info_search_fallback_reason(
+        self,
+        *,
+        validation: dict[str, Any] | None,
+        search_results: dict[str, Any] | None,
+        search_attempt_count: int,
+        error: Exception | None = None,
+    ) -> dict[str, Any] | None:
+        updated = dict(validation) if isinstance(validation, dict) else {}
+        fallback_reason = self._infer_info_search_fallback_reason(
+            validation=updated,
+            search_results=search_results,
+            search_attempt_count=search_attempt_count,
+            error=error,
+        )
+        if fallback_reason:
+            updated["final_fallback_reason"] = fallback_reason
+        return updated or None
+
+    @staticmethod
+    def _search_debug_with_fallback_reason(
+        search_debug: list[dict[str, Any]],
+        fallback_reason: str | None,
+    ) -> list[dict[str, Any]]:
+        if not fallback_reason or not search_debug:
+            return search_debug
+        updated_debug = [*search_debug]
+        last_item = dict(updated_debug[-1])
+        validation = (
+            dict(last_item.get("validation"))
+            if isinstance(last_item.get("validation"), dict)
+            else {}
+        )
+        validation["final_fallback_reason"] = fallback_reason
+        last_item["validation"] = validation
+        updated_debug[-1] = last_item
+        return updated_debug
+
+    def _select_info_request_fallback_reason(
+        self,
+        state: dict[str, Any],
+        *,
+        validation: dict[str, Any] | None,
+        search_attempt_count: int,
+    ) -> str | None:
+        validation = validation if isinstance(validation, dict) else {}
+
+        reason = self._coerce_optional_string(
+            validation.get("final_fallback_reason") or validation.get("finalFallbackReason")
+        )
+        if reason:
+            return reason
+
+        state_validation = (
+            state.get("search_validation") if isinstance(state.get("search_validation"), dict) else {}
+        )
+        reason = self._coerce_optional_string(
+            state_validation.get("final_fallback_reason")
+            or state_validation.get("finalFallbackReason")
+            or state.get("info_fallback_reason")
+        )
+        if reason:
+            return reason
+
+        is_answerable = self._coerce_bool(
+            validation.get("is_answerable")
+            if "is_answerable" in validation
+            else validation.get("isAnswerable"),
+            True,
+        )
+        if search_attempt_count > 0 and not is_answerable:
+            return SearchFallbackReason.SEARCH_NO_RELEVANT_RESULTS.value
+
+        return None
+
+    def _info_request_fallback_response_text(
+        self,
+        state: dict[str, Any],
+        *,
+        validation: dict[str, Any] | None,
+        search_attempt_count: int,
+    ) -> tuple[str, str | None]:
+        if search_attempt_count <= 0:
+            return self._info_request_clarification_text(state, validation), None
+
+        reason = self._select_info_request_fallback_reason(
+            state,
+            validation=validation,
+            search_attempt_count=search_attempt_count,
+        )
+        if not reason:
+            return self._info_request_clarification_text(state, validation), None
+
+        return build_info_request_fallback_text(reason), reason
+
+    def _build_recovery_search_plan(
+        self,
+        *,
+        state: dict[str, Any],
+        should_retry: bool,
+        query: str,
+        rewrite_query: str | None,
+        raw_recovery_plan: Any,
+        missing_concepts: list[str],
+        bad_matches: list[str],
+    ) -> dict[str, Any] | None:
+        if not should_retry:
+            return None
+        if not isinstance(raw_recovery_plan, dict):
+            return None
+        if not raw_recovery_plan:
+            return None
+
+        base_plan_raw = state.get("search_plan")
+        base_plan = None
+        if isinstance(base_plan_raw, dict):
+            try:
+                base_plan = SearchPlan.model_validate(base_plan_raw)
+            except Exception:
+                base_plan = None
+
+        recovery_plan = None
+        if isinstance(raw_recovery_plan, dict):
+            try:
+                recovery_plan = SearchPlan.model_validate(raw_recovery_plan)
+            except Exception:
+                recovery_plan = None
+
+        if recovery_plan is None:
+            if base_plan is not None:
+                recovery_plan = base_plan.model_copy(deep=True)
+            else:
+                recovery_plan = SearchPlan()
+
+        if base_plan is not None:
+            if not recovery_plan.country:
+                recovery_plan.country = base_plan.country
+            if not recovery_plan.language:
+                recovery_plan.language = base_plan.language
+            if not recovery_plan.domain_category:
+                recovery_plan.domain_category = base_plan.domain_category
+            if not recovery_plan.expected_answer_type:
+                recovery_plan.expected_answer_type = base_plan.expected_answer_type
+            if not recovery_plan.must_include_concepts:
+                recovery_plan.must_include_concepts = base_plan.must_include_concepts
+            if not recovery_plan.avoid_concepts:
+                recovery_plan.avoid_concepts = base_plan.avoid_concepts
+
+        effective_rewrite_query = rewrite_query or query
+        if effective_rewrite_query and effective_rewrite_query not in recovery_plan.queries:
+            recovery_plan.queries = self._dedupe_strings([effective_rewrite_query] + recovery_plan.queries)
+        if rewrite_query and rewrite_query not in recovery_plan.backup_queries:
+            recovery_plan.backup_queries = self._dedupe_strings([rewrite_query] + recovery_plan.backup_queries)
+
+        if missing_concepts:
+            recovery_plan.must_include_concepts = self._extend_concept_groups(
+                recovery_plan.must_include_concepts,
+                missing_concepts,
+            )
+        if bad_matches:
+            recovery_plan.avoid_concepts = self._extend_concept_groups(
+                recovery_plan.avoid_concepts,
+                bad_matches,
+            )
+
+        if rewrite_query:
+            recovery_plan.primary_query = rewrite_query
+
+        return recovery_plan.model_dump()
+
+    @staticmethod
+    def _extend_concept_groups(
+        groups: list[list[str]],
+        additions: list[str],
+    ) -> list[list[str]]:
+        normalized = [GraphNodes._normalize_string_list(group) for group in groups]
+        normalized = [group for group in normalized if group]
+        existing = {tuple(term.lower() for term in group) for group in normalized}
+        for item in additions:
+            text = item.strip()
+            if not text:
+                continue
+            key = (text.lower(),)
+            if key in existing:
+                continue
+            existing.add(key)
+            normalized.append([text])
+        return normalized
 
     @staticmethod
     def _info_search_result_is_usable(validation: dict[str, Any]) -> bool:
@@ -3058,6 +3830,226 @@ class GraphNodes:
             and validation.get("is_answerable")
             and not validation.get("needs_context")
         )
+
+    @staticmethod
+    def _normalize_query_for_retry_key(value: str | None) -> str:
+        return str(value or "").strip().lower()
+
+    @staticmethod
+    def _search_attempt_key(query: str | None, retry_source: str | None) -> str:
+        key = GraphNodes._normalize_query_for_retry_key(query)
+        if not key:
+            return ""
+        if retry_source == "rawContentRetry":
+            return f"{key}|raw"
+        return key
+
+    def _rebuild_search_payload(
+        self,
+        *,
+        base_payload: dict[str, Any],
+        query: str,
+        search_plan: dict[str, Any],
+        recovery_plan: Any,
+        retry_source: str,
+    ) -> dict[str, Any]:
+        payload = {**base_payload, "query": query}
+        primary_plan = self._coerce_plan_metadata(source_plan=search_plan)
+        if retry_source == "recoverySearchPlan" and isinstance(recovery_plan, dict):
+            recovery_metadata = self._coerce_plan_metadata(source_plan=recovery_plan)
+        else:
+            recovery_metadata = None
+
+        metadata = recovery_metadata or primary_plan
+        if not metadata:
+            if retry_source == "rawContentRetry":
+                payload["searchDepth"] = "advanced"
+                payload["includeRawContent"] = True
+                payload["chunksPerSource"] = 3
+            return payload
+
+        if metadata.get("country"):
+            payload["country"] = metadata.get("country")
+        if metadata.get("language"):
+            payload["language"] = metadata.get("language")
+        if metadata.get("domainCategory"):
+            payload["domainCategory"] = metadata.get("domainCategory")
+        elif metadata.get("domain_category"):
+            payload["domainCategory"] = metadata.get("domain_category")
+
+        expected_answer_type = metadata.get("expectedAnswerType")
+        if not expected_answer_type:
+            expected_answer_type = metadata.get("expected_answer_type")
+        if expected_answer_type:
+            payload["expectedAnswerType"] = expected_answer_type
+        must_include_concepts = metadata.get("mustIncludeConcepts")
+        if not must_include_concepts:
+            must_include_concepts = metadata.get("must_include_concepts")
+        if must_include_concepts:
+            payload["mustIncludeConcepts"] = must_include_concepts
+        avoid_concepts = metadata.get("avoidConcepts")
+        if not avoid_concepts:
+            avoid_concepts = metadata.get("avoid_concepts")
+        if avoid_concepts:
+            payload["avoidConcepts"] = avoid_concepts
+        if retry_source == "rawContentRetry":
+            payload["searchDepth"] = "advanced"
+            payload["includeRawContent"] = True
+            payload["chunksPerSource"] = 3
+        return payload
+
+    def _coerce_plan_metadata(self, *, source_plan: dict[str, Any]) -> dict[str, Any]:
+        metadata: dict[str, Any] = {}
+        if not isinstance(source_plan, dict):
+            return metadata
+        country = source_plan.get("country")
+        if country:
+            metadata["country"] = country
+        language = source_plan.get("language")
+        if language:
+            metadata["language"] = language
+        expected_answer_type = source_plan.get("expectedAnswerType") or source_plan.get("expected_answer_type")
+        if expected_answer_type:
+            metadata["expectedAnswerType"] = expected_answer_type
+        domain_category = source_plan.get("domainCategory") or source_plan.get("domain_category")
+        if domain_category:
+            metadata["domainCategory"] = domain_category
+        must_include_concepts = source_plan.get("mustIncludeConcepts")
+        if not must_include_concepts:
+            must_include_concepts = source_plan.get("must_include_concepts")
+        if must_include_concepts:
+            metadata["mustIncludeConcepts"] = must_include_concepts
+        avoid_concepts = source_plan.get("avoidConcepts")
+        if not avoid_concepts:
+            avoid_concepts = source_plan.get("avoid_concepts")
+        if avoid_concepts:
+            metadata["avoidConcepts"] = avoid_concepts
+        return metadata
+
+    def _should_try_planned_backup_before_fallback(
+        self,
+        *,
+        validation: dict[str, Any],
+        search_plan: dict[str, Any],
+        candidate_queries: list[tuple[str, str]],
+    ) -> bool:
+        if not candidate_queries:
+            return False
+        if self._normalize_search_topic(search_plan.get("topic")) != "news":
+            return False
+        needs_clarification = self._coerce_bool(
+            validation.get("needs_clarification")
+            if "needs_clarification" in validation
+            else validation.get("needsClarification"),
+            False,
+        )
+        final_fallback_reason = self._coerce_optional_string(
+            validation.get("final_fallback_reason")
+            or validation.get("finalFallbackReason")
+        )
+        if not needs_clarification and final_fallback_reason != SearchFallbackReason.USER_QUERY_UNCLEAR.value:
+            return False
+        return any(source in {"backupQuery", "originalSearchPlan"} for _, source in candidate_queries)
+
+    def _build_retry_queries(
+        self,
+        *,
+        current_query: str,
+        search_plan: dict[str, Any],
+        validation: dict[str, Any],
+    ) -> list[tuple[str, str]]:
+        if not bool(validation.get("should_retry")):
+            return []
+
+        candidates: list[tuple[str, str]] = []
+
+        if self._should_retry_with_raw_content(
+            current_query=current_query,
+            search_plan=search_plan,
+            validation=validation,
+        ):
+            candidates.append((current_query, "rawContentRetry"))
+
+        recovery_plan = validation.get("recovery_search_plan")
+        if isinstance(recovery_plan, dict):
+            primary_query = self._coerce_optional_string(recovery_plan.get("primary_query"))
+            if primary_query:
+                candidates.append((primary_query, "recoverySearchPlan"))
+            for backup_query in recovery_plan.get("backup_queries") or []:
+                backup_query_text = self._coerce_optional_string(backup_query)
+                if backup_query_text:
+                    candidates.append((backup_query_text, "recoverySearchPlan"))
+
+        rewrite_query = self._coerce_optional_string(validation.get("rewrite_query"))
+        if rewrite_query:
+            candidates.append((rewrite_query, "rewriteQuery"))
+
+        for query in search_plan.get("backupQueries") or search_plan.get("backup_queries") or []:
+            backup = self._coerce_optional_string(query)
+            if backup:
+                candidates.append((backup, "backupQuery"))
+
+        normalized_candidates = []
+        seen: set[str] = set()
+        for candidate_query, candidate_source in candidates:
+            candidate_query = self._trim_finance_numeric_retry_query(
+                candidate_query,
+                search_plan=search_plan,
+            )
+            key = self._normalize_query_for_retry_key(candidate_query)
+            if not key or key == self._normalize_query_for_retry_key(current_query):
+                if candidate_source != "rawContentRetry":
+                    continue
+            if key in seen:
+                continue
+            normalized_candidates.append((candidate_query, candidate_source))
+            seen.add(key)
+        return normalized_candidates
+
+    def _trim_finance_numeric_retry_query(
+        self,
+        query: str,
+        *,
+        search_plan: dict[str, Any],
+    ) -> str:
+        domain_category = self._coerce_optional_string(
+            search_plan.get("domainCategory") or search_plan.get("domain_category")
+        )
+        expected_answer_type = self._coerce_optional_string(
+            search_plan.get("expectedAnswerType") or search_plan.get("expected_answer_type")
+        )
+        if domain_category != "finance" or expected_answer_type != "numeric_value":
+            return query
+        normalized = " ".join(str(query or "").split())
+        lowered = normalized.lower()
+        if "nvda" in lowered and "엔비디아" in normalized and "주가" in normalized:
+            return "엔비디아 NVDA 주가"
+        if "nvda" in lowered and "주가" in normalized:
+            return "NVDA 주가"
+        if "엔비디아" in normalized and "주가" in normalized:
+            return "엔비디아 주가 현재가"
+        for noisy_term in ("실시간", "가격"):
+            normalized = re.sub(re.escape(noisy_term), " ", normalized, flags=re.IGNORECASE)
+        return re.sub(r"\s+", " ", normalized).strip()
+
+    def _should_retry_with_raw_content(
+        self,
+        *,
+        current_query: str,
+        search_plan: dict[str, Any],
+        validation: dict[str, Any],
+    ) -> bool:
+        if self._coerce_bool(validation.get("is_answerable"), False):
+            return False
+        if not self._coerce_bool(validation.get("is_relevant"), False):
+            return False
+        if self._coerce_optional_string(validation.get("raw_content_retry")) != "needed":
+            return False
+        if search_plan.get("includeRawContent") or search_plan.get("include_raw_content"):
+            return False
+        if not current_query.strip():
+            return False
+        return True
 
     @staticmethod
     def _next_retry_query(
@@ -3090,9 +4082,24 @@ class GraphNodes:
         rewritten_search_query: str | None,
         search_queries_tried: list[str],
         validation: dict[str, Any],
+        search_debug: list[dict[str, Any]],
         llm_trace: list[dict[str, Any]],
         llm_call_count: int,
     ) -> dict[str, Any]:
+        validation = self._preserve_info_search_fallback_reason(
+            validation=validation,
+            search_results=search_results,
+            search_attempt_count=search_attempt_count,
+        ) or {}
+        response_text, info_fallback_reason = self._info_request_fallback_response_text(
+            state,
+            validation=validation,
+            search_attempt_count=search_attempt_count,
+        )
+        search_debug = self._search_debug_with_fallback_reason(
+            search_debug,
+            self._coerce_optional_string(validation.get("final_fallback_reason")),
+        )
         error_code = (
             "INFO_REQUEST_CLARIFICATION_REQUIRED"
             if validation.get("needs_clarification") or validation.get("needs_context")
@@ -3114,7 +4121,9 @@ class GraphNodes:
             "search_attempt_count": search_attempt_count,
             "rewritten_search_query": rewritten_search_query,
             "search_queries_tried": search_queries_tried,
+            "search_debug": search_debug,
             "search_validation": validation,
+            "info_fallback_reason": info_fallback_reason,
             "llm_trace": llm_trace,
             "llm_call_count": llm_call_count,
             "tool_results": self._tool_result_update(
@@ -3122,7 +4131,7 @@ class GraphNodes:
                 RuntimeTool.WEB_SEARCH.value,
                 search_results,
             ),
-            "response_text": self._info_request_clarification_text(state, validation),
+            "response_text": response_text,
         }
 
     def _info_request_clarification_text(
@@ -3162,6 +4171,17 @@ class GraphNodes:
             state.get("utterance") or ""
         )
 
+    def _looks_like_news_info_request(self, state: dict[str, Any], query: str) -> bool:
+        haystack = " ".join(
+            str(value or "")
+            for value in (
+                query,
+                state.get("utterance"),
+                state.get("problem_definition"),
+            )
+        ).lower()
+        return any(hint in haystack for hint in SEARCH_QUERY_NEWS_HINTS)
+
     def _normalize_info_request_entities(self, entities: dict[str, Any]) -> dict[str, Any]:
         normalized = dict(entities)
         info_kind = str(normalized.get("info_kind") or normalized.get("infoKind") or "")
@@ -3181,6 +4201,40 @@ class GraphNodes:
         )
         normalized["alias_terms"] = self._normalize_string_list(
             normalized.get("alias_terms") or normalized.get("aliasTerms")
+        )
+        normalized["search_intent"] = self._coerce_optional_string(
+            normalized.get("search_intent") or normalized.get("searchIntent")
+        )
+        normalized["domain_category"] = self._coerce_optional_string(
+            normalized.get("domain_category") or normalized.get("domainCategory")
+        )
+        normalized["country"] = self._coerce_optional_string(
+            normalized.get("country")
+        )
+        normalized["language"] = self._coerce_optional_string(
+            normalized.get("language")
+        )
+        normalized["expected_answer_type"] = self._coerce_optional_string(
+            normalized.get("expected_answer_type") or normalized.get("expectedAnswerType")
+        )
+        normalized["must_include_concepts"] = self._normalize_concept_groups(
+            normalized.get("must_include_concepts")
+            or normalized.get("mustIncludeConcepts")
+        )
+        normalized["avoid_concepts"] = self._normalize_concept_groups(
+            normalized.get("avoid_concepts") or normalized.get("avoidConcepts")
+        )
+        normalized["preferred_domains"] = self._normalize_string_list(
+            normalized.get("preferred_domains") or normalized.get("preferredDomains")
+        )
+        normalized["absolute_date_hint"] = self._coerce_optional_string(
+            normalized.get("absolute_date_hint")
+            or normalized.get("absoluteDateHint")
+        )
+        normalized["timezone"] = self._coerce_optional_string(
+            normalized.get("timezone")
+            or normalized.get("timeZone")
+            or normalized.get("time_zone")
         )
         search_topic = self._normalize_search_topic(
             normalized.get("search_topic") or normalized.get("searchTopic")
@@ -3202,17 +4256,20 @@ class GraphNodes:
 
     @staticmethod
     def _normalize_info_request_query(query: str, *, info_kind: str = "") -> str:
-        text = re.sub(r"\s+", " ", str(query or "")).strip()
+        original_text = re.sub(r"\s+", " ", str(query or "")).strip()
+        text = original_text
         if not text:
             return ""
         text = text.strip(" \"'")
+        text = GraphNodes._normalize_korean_attached_particles(text)
         for pattern in SEARCH_QUERY_PREFIX_PATTERNS:
             text = re.sub(pattern, "", text, flags=re.IGNORECASE).strip()
         for pattern in SEARCH_QUERY_SUFFIX_PATTERNS:
             text = re.sub(pattern, "", text, flags=re.IGNORECASE).strip()
+        text = GraphNodes._trim_korean_request_fillers(text)
         text = re.sub(r"\s+", " ", text).strip(" ,.")
         if info_kind in {"CURRENT_TIME", "CURRENT_DATE"}:
-            return text
+            return GraphNodes._restore_protected_search_keywords(original_text, text)
         text = re.sub(r"[!?]+$", "", text).strip()
         if len(text) > SEARCH_QUERY_MAX_CHARS:
             shortened = text[:SEARCH_QUERY_MAX_CHARS].rstrip()
@@ -3220,7 +4277,7 @@ class GraphNodes:
             if last_space >= int(SEARCH_QUERY_MAX_CHARS * 0.6):
                 shortened = shortened[:last_space]
             text = shortened.strip()
-        return text
+        return GraphNodes._restore_protected_search_keywords(original_text, text)
 
     def _normalize_query_candidates(self, value: Any, *, info_kind: str) -> list[str]:
         if not isinstance(value, list):
@@ -3233,6 +4290,53 @@ class GraphNodes:
         return self._dedupe_strings(candidates)
 
     @staticmethod
+    def _normalize_korean_attached_particles(text: str) -> str:
+        def replace_particle(match: re.Match[str]) -> str:
+            stem = match.group(1)
+            particle = match.group(2)
+            full = f"{stem}{particle}"
+            if any(full.endswith(keyword) for keyword in INFO_SEARCH_PROTECTED_KEYWORDS):
+                return full
+            return f"{stem} "
+
+        text = re.sub(
+            r"([0-9A-Za-z가-힣]+?)(이랑|랑|과|와|에서|에|으로|로|에게|한테)\b",
+            replace_particle,
+            text,
+        )
+        text = re.sub(r"\s+", " ", text).strip()
+        return text
+
+    @staticmethod
+    def _restore_protected_search_keywords(original_text: str, normalized_text: str) -> str:
+        restored = normalized_text
+        for keyword in INFO_SEARCH_PROTECTED_KEYWORDS:
+            if keyword not in original_text or keyword in restored:
+                continue
+            stem = keyword[:-1]
+            if len(stem) < 1:
+                continue
+            restored = re.sub(
+                rf"(?<![0-9A-Za-z가-힣]){re.escape(stem)}(?![0-9A-Za-z가-힣])",
+                keyword,
+                restored,
+            )
+            if keyword not in restored:
+                restored = f"{restored} {keyword}".strip()
+        return re.sub(r"\s+", " ", restored).strip()
+
+    @staticmethod
+    def _trim_korean_request_fillers(text: str) -> str:
+        text = re.sub(
+            r"\b(?:좀\s+)?(?:알려\s*주\s*세요|알려\s*주\s*십시요|알려\s*주\s*면|알려\s*주|알려\s*줘|"
+            r"말해\s*주\s*세요|말해\s*주\s*거나|말해\s*줘)\b",
+            "",
+            text,
+        ).strip()
+        text = re.sub(r"\s+", " ", text).strip()
+        return text
+
+    @staticmethod
     def _normalize_string_list(value: Any) -> list[str]:
         if not isinstance(value, list):
             return []
@@ -3242,6 +4346,23 @@ class GraphNodes:
             if text:
                 normalized.append(text)
         return GraphNodes._dedupe_strings(normalized)
+
+    @staticmethod
+    def _normalize_concept_groups(value: Any) -> list[list[str]]:
+        if not isinstance(value, list):
+            return []
+        normalized: list[list[str]] = []
+        for item in value:
+            if isinstance(item, (list, tuple)):
+                terms = GraphNodes._normalize_string_list(item)
+                if terms:
+                    normalized.append(terms)
+                continue
+            if isinstance(item, str):
+                text = item.strip()
+                if text:
+                    normalized.append([text])
+        return normalized
 
     @staticmethod
     def _normalize_search_topic(value: Any) -> str | None:
@@ -3269,6 +4390,24 @@ class GraphNodes:
             str(base_payload.get("query") or state.get("utterance") or ""),
             info_kind=info_kind,
         )
+        inferred_expected_answer_type = self._infer_expected_answer_type(
+            primary_query,
+            entities=entities,
+            base_payload=base_payload,
+        )
+        inferred_domain_category = self._infer_domain_category(
+            primary_query,
+            entities=entities,
+            base_payload=base_payload,
+            info_kind=info_kind,
+        )
+        inferred_country = self._coerce_optional_string(entities.get("country"))
+        if (
+            not inferred_country
+            and inferred_domain_category == "finance"
+            and inferred_expected_answer_type == "numeric_value"
+        ):
+            inferred_country = "south korea"
         backup_queries = self._normalize_query_candidates(
             entities.get("backup_queries") or entities.get("backupQueries"),
             info_kind=info_kind,
@@ -3287,21 +4426,173 @@ class GraphNodes:
         alias_terms = self._normalize_string_list(
             entities.get("alias_terms") or entities.get("aliasTerms")
         )
+        for alias_term in alias_terms:
+            if alias_term:
+                backup_queries.append(alias_term)
         queries = self._candidate_search_queries(
             primary_query=primary_query,
             backup_queries=backup_queries,
             exact_terms=exact_terms,
             alias_terms=alias_terms,
         )
-        return {
-            "primaryQuery": primary_query,
-            "backupQueries": backup_queries,
-            "exactTerms": exact_terms,
-            "aliasTerms": alias_terms,
-            "queries": queries,
-            "topic": base_payload.get("topic"),
-            "timeRange": base_payload.get("timeRange"),
+        search_plan = SearchPlan(
+            primary_query=primary_query,
+            backup_queries=backup_queries,
+            exact_terms=exact_terms,
+            alias_terms=alias_terms,
+            queries=queries,
+            topic=base_payload.get("topic"),
+            time_range=base_payload.get("timeRange"),
+            search_intent=self._coerce_optional_string(
+                entities.get("search_intent") or entities.get("searchIntent")
+            ),
+            domain_category=inferred_domain_category,
+            country=inferred_country,
+            language=self._coerce_optional_string(
+                entities.get("language")
+            ),
+            expected_answer_type=inferred_expected_answer_type,
+            must_include_concepts=(
+                self._normalize_concept_groups(
+                    entities.get("must_include_concepts")
+                    or entities.get("mustIncludeConcepts")
+                )
+            ),
+            avoid_concepts=(
+                self._normalize_concept_groups(
+                    entities.get("avoid_concepts") or entities.get("avoidConcepts")
+                )
+            ),
+            preferred_domains=self._normalize_string_list(
+                entities.get("preferred_domains")
+                or entities.get("preferredDomains")
+            ),
+            absolute_date_hint=self._coerce_optional_string(
+                entities.get("absolute_date_hint")
+                or entities.get("absoluteDateHint")
+            ),
+            timezone=self._coerce_optional_string(
+                entities.get("timezone")
+                or entities.get("timeZone")
+                or entities.get("time_zone")
+            ),
+        )
+        return search_plan.model_dump(
+            by_alias=True,
+        )
+
+    def _infer_expected_answer_type(
+        self,
+        text: str,
+        *,
+        entities: dict[str, Any],
+        base_payload: dict[str, Any],
+    ) -> str | None:
+        raw_explicit = self._coerce_optional_string(
+            entities.get("expected_answer_type")
+            or entities.get("expectedAnswerType")
+            or base_payload.get("expectedAnswerType")
+            or base_payload.get("expected_answer_type")
+        )
+        explicit = normalize_expected_answer_type(raw_explicit)
+        if raw_explicit and raw_explicit.strip().lower() in {
+            "current_status",
+            "schedule",
+            "result",
+            "numeric_value",
+            "summary",
+            "reason",
+            "forecast",
+            "list",
+            "definition",
+            "how_to",
+        }:
+            return explicit
+        normalized_text = str(text or "")
+        if self._looks_like_finance_numeric_query_text(normalized_text):
+            return "numeric_value"
+        for answer_type, terms in INFO_EXPECTED_TYPE_RULES:
+            if any(term in normalized_text for term in terms):
+                return answer_type
+        if explicit:
+            return explicit
+        return "summary" if normalized_text else None
+
+    def _infer_domain_category(
+        self,
+        text: str,
+        *,
+        entities: dict[str, Any],
+        base_payload: dict[str, Any],
+        info_kind: str,
+    ) -> str | None:
+        explicit = self._coerce_optional_string(
+            entities.get("domain_category")
+            or entities.get("domainCategory")
+            or base_payload.get("domainCategory")
+            or base_payload.get("domain_category")
+        )
+        explicit = self._normalize_domain_category(explicit)
+        if explicit == "esports":
+            return explicit
+        normalized_text = str(text or "")
+        if self._looks_like_finance_numeric_query_text(normalized_text):
+            return "finance"
+        for domain, terms in INFO_DOMAIN_RULES:
+            if any(term in normalized_text for term in terms):
+                return domain
+        info_kind_lower = info_kind.lower()
+        if info_kind_lower == "weather":
+            return "weather"
+        if info_kind_lower in {"stock", "finance"}:
+            return "finance"
+        return explicit or "general"
+
+    @staticmethod
+    def _looks_like_finance_numeric_query_text(text: str) -> bool:
+        lowered = str(text or "").lower()
+        return any(
+            hint in lowered
+            for hint in (
+                "stock price",
+                "share price",
+                "current price",
+                "quote",
+                "exchange rate",
+                "kospi",
+                "kosdaq",
+                "주가",
+                "현재가",
+                "시세",
+                "코스피",
+                "코스닥",
+                "환율",
+                "지수",
+            )
+        )
+
+    @staticmethod
+    def _normalize_domain_category(value: str | None) -> str | None:
+        normalized = str(value or "").strip().lower()
+        aliases = {
+            "korean_baseball": "sports",
+            "korean_esports": "esports",
+            "general_news": "social_issue",
+            "news": "social_issue",
         }
+        normalized = aliases.get(normalized, normalized)
+        allowed = {
+            "sports",
+            "esports",
+            "finance",
+            "politics",
+            "weather",
+            "datetime",
+            "social_issue",
+            "entertainment",
+            "general",
+        }
+        return normalized if normalized in allowed else None
 
     def _candidate_search_queries(
         self,
@@ -3437,7 +4728,7 @@ class GraphNodes:
             for item in results[:3]:
                 if not isinstance(item, dict):
                     continue
-                for key in ("title", "snippet"):
+                for key in ("title", "snippet", "url"):
                     value = item.get(key)
                     if isinstance(value, str) and value.strip():
                         pieces.append(value.strip().lower())
@@ -3445,7 +4736,7 @@ class GraphNodes:
 
     @staticmethod
     def _info_request_anchor_terms(query: str) -> list[str]:
-        tokens = re.findall(r"[0-9A-Za-z가-힣]+", query.lower())
+        tokens = re.findall(r"[0-9a-z가-힣]+", query.lower())
         anchors: list[str] = []
         for token in tokens:
             if len(token) < 2:
@@ -3454,6 +4745,36 @@ class GraphNodes:
                 continue
             anchors.append(token)
         return anchors
+
+    @staticmethod
+    def _looks_like_sports_query_text(query: str) -> bool:
+        lowered = query.lower()
+        if any(
+            hint in lowered
+            for hint in (
+                "경기",
+                "결과",
+                "야구",
+                "game",
+                "match",
+                "score",
+                "sports",
+                "baseball",
+                "soccer",
+                "basketball",
+                "kbo",
+                "mlb",
+                "lck",
+                "nba",
+            )
+        ):
+            return True
+        return bool(
+            re.search(
+                r"\b(?:t1|dk|kia|lotte|ssg|nc|lg|kt|doosan|hanwha|samsung|heroes|bears|tigers|duals|giants)\b",
+                lowered,
+            )
+        )
 
     @staticmethod
     def _looks_like_weather_query_text(query: str) -> bool:
@@ -3472,7 +4793,31 @@ class GraphNodes:
         info_kind = str(entities.get("info_kind") or entities.get("infoKind") or "")
         if info_kind == "FINANCE_QUOTE":
             return True
-        return is_finance_quote_request(query)
+        return is_finance_quote_request(query) or GraphNodes._looks_like_finance_numeric_query_text(query)
+
+    @staticmethod
+    def _finance_quote_target_matches(
+        query: str,
+        text: str,
+        *,
+        anchor_terms: list[str],
+    ) -> bool:
+        lowered_query = query.lower()
+        lowered_text = text.lower()
+        if anchor_terms and any(term in lowered_text for term in anchor_terms):
+            return True
+        alias_groups = (
+            (("엔비디아", "nvidia", "nvda"), ("nvidia", "nvda")),
+            (("삼성전자", "samsung", "005930"), ("samsung", "005930")),
+            (("코스피", "kospi"), ("kospi",)),
+            (("코스닥", "kosdaq"), ("kosdaq",)),
+            (("환율", "exchange rate", "usd", "krw"), ("exchange rate", "usd", "krw")),
+        )
+        for query_aliases, text_aliases in alias_groups:
+            if any(alias in lowered_query for alias in query_aliases):
+                return any(alias in lowered_text for alias in text_aliases)
+        ticker_match = re.search(r"\b[A-Z]{1,6}\b", query)
+        return bool(ticker_match and ticker_match.group(0).lower() in lowered_text)
 
     @staticmethod
     def _looks_like_finance_quote_answerable_text(
@@ -3488,6 +4833,23 @@ class GraphNodes:
         )
         if not has_number:
             return False
+        if any(
+            keyword in lowered
+            for keyword in (
+                "주가",
+                "현재가",
+                "시세",
+                "코스피",
+                "코스닥",
+                "환율",
+                "지수",
+                "index",
+                "exchange rate",
+                "kospi",
+                "kosdaq",
+            )
+        ):
+            return True
         return any(
             keyword in lowered
             for keyword in ("주가", "현재가", "stock", "share", "quote", "price", "원", "달러", "usd", "krw")
@@ -4241,13 +5603,39 @@ class GraphNodes:
                 node_start,
             )
 
-        deterministic_draft = build_info_answer_draft(state.get("search_results"))
+        search_results = state.get("search_results") if isinstance(state.get("search_results"), dict) else {}
+        expected_answer_type = normalize_expected_answer_type(
+            self._coerce_optional_string(
+                search_results.get("expectedAnswerType")
+                or search_results.get("expected_answer_type")
+                or (
+                    state.get("search_plan", {}).get("expectedAnswerType")
+                    if isinstance(state.get("search_plan"), dict)
+                    else None
+                )
+            )
+        )
+        direct_answer = self._coerce_optional_string(
+            search_results.get("directAnswer") or search_results.get("direct_answer")
+        )
+        grounded_summary = self._coerce_optional_string(
+            search_results.get("groundedSummary") or search_results.get("grounded_summary")
+        )
+        deterministic_draft = build_info_answer_draft(
+            state.get("search_results"),
+            expected_answer_type=expected_answer_type,
+        )
         response_text = deterministic_draft or fallback_response_text
+        draft_response_text = response_text
         info_client = self._info_answer_client()
         response_model_used = self._client_model_name(info_client)
         response_mode = RESPONSE_MODE_DETERMINISTIC
         timeout_fallback_used = False
         fallback_reason: str | None = None
+        info_polish_used = False
+        info_polish_discarded = False
+        info_polish_discard_reason: str | None = None
+        fallback_to_draft_used = False
         llm_latency = 0
         llm_update: dict[str, int] = {}
 
@@ -4266,6 +5654,18 @@ class GraphNodes:
                 ),
                 max_sentences=2,
             )
+            draft_valid, draft_discard_reason = validate_info_answer_matches_expected_type(
+                response_text,
+                expected_answer_type=expected_answer_type,
+                direct_answer=direct_answer,
+            )
+            if not draft_valid:
+                response_text = safe_info_answer_fallback(
+                    direct_answer=direct_answer,
+                    grounded_summary=grounded_summary,
+                    draft_text=deterministic_draft,
+                    expected_answer_type=expected_answer_type,
+                )
             info_prompt_input = self._compact_debug_text(
                 {
                     **build_final_answer_input(
@@ -4273,6 +5673,10 @@ class GraphNodes:
                     ).model_dump(mode="json", by_alias=True, exclude_none=True),
                     "deterministicAnswerDraft": response_text,
                     "fallbackResponseText": response_text,
+                    "expectedAnswerType": expected_answer_type,
+                    "directAnswer": direct_answer,
+                    "groundedSummary": grounded_summary,
+                    "bestEvidenceText": grounded_summary or direct_answer or deterministic_draft,
                 }
             )
             return self._with_latency(
@@ -4285,6 +5689,10 @@ class GraphNodes:
                     "response_generation_mode": RESPONSE_MODE_DETERMINISTIC,
                     "response_model_elapsed_ms": 0,
                     "response_timeout_fallback_used": False,
+                    "info_polish_used": False,
+                    "info_polish_discarded": False,
+                    "info_polish_discard_reason": None if draft_valid else draft_discard_reason,
+                    "fallback_to_draft_used": False,
                     "final_answer_input": info_prompt_input,
                     "final_answer_prompt": None,
                     "final_answer_raw_output": self._compact_debug_text(
@@ -4307,6 +5715,10 @@ class GraphNodes:
             ).model_dump(mode="json", by_alias=True, exclude_none=True),
             "deterministicAnswerDraft": response_text,
             "fallbackResponseText": response_text,
+            "expectedAnswerType": expected_answer_type,
+            "directAnswer": direct_answer,
+            "groundedSummary": grounded_summary,
+            "bestEvidenceText": grounded_summary or direct_answer or deterministic_draft,
         }
         prompt_messages = build_json_messages(
             INFO_ANSWER_POLISH_PROMPT,
@@ -4325,15 +5737,40 @@ class GraphNodes:
         llm_trace_update = self._llm_trace_update(state, trace_entry)
         llm_latency = max(1, int(trace_entry.get("elapsedMs", 0) or 0))
         if llm_error is None and polished_text is not None:
-            response_text = sanitize_info_response_text(
+            polished_response_text = sanitize_info_response_text(
                 polished_text,
-                response_text,
+                draft_response_text,
                 query=self._info_request_query_text(state),
             )
-            response_mode = RESPONSE_MODE_RESPONSE_MODEL
+            polish_valid, polish_discard_reason = validate_polish_preserves_draft_facts(
+                draft_response_text,
+                polished_response_text,
+            )
+            if polish_valid:
+                polish_valid, polish_discard_reason = validate_info_answer_matches_expected_type(
+                    polished_response_text,
+                    expected_answer_type=expected_answer_type,
+                    direct_answer=direct_answer,
+                )
+            if polish_valid:
+                response_text = polished_response_text
+                response_mode = RESPONSE_MODE_RESPONSE_MODEL
+                info_polish_used = True
+            else:
+                response_text = safe_info_answer_fallback(
+                    direct_answer=direct_answer,
+                    grounded_summary=grounded_summary,
+                    draft_text=draft_response_text,
+                    expected_answer_type=expected_answer_type,
+                )
+                response_mode = RESPONSE_MODE_DETERMINISTIC
+                info_polish_discarded = True
+                info_polish_discard_reason = polish_discard_reason
+                fallback_to_draft_used = True
         else:
             timeout_fallback_used = True
             fallback_reason = trace_entry.get("errorMessage")
+            fallback_to_draft_used = deterministic_draft is not None
 
         response_text = self._limit_sentences(
             sanitize_info_response_text(
@@ -4343,6 +5780,21 @@ class GraphNodes:
             ),
             max_sentences=2,
         )
+        final_valid, final_discard_reason = validate_info_answer_matches_expected_type(
+            response_text,
+            expected_answer_type=expected_answer_type,
+            direct_answer=direct_answer,
+        )
+        if not final_valid:
+            response_text = safe_info_answer_fallback(
+                direct_answer=direct_answer,
+                grounded_summary=grounded_summary,
+                draft_text=draft_response_text,
+                expected_answer_type=expected_answer_type,
+            )
+            info_polish_discarded = True
+            info_polish_discard_reason = final_discard_reason
+            fallback_to_draft_used = True
         latency_update = {
             "finalAnswerLlmMs": llm_latency,
             "infoFinalAnswerLlmMs": llm_latency,
@@ -4361,6 +5813,10 @@ class GraphNodes:
                 "response_model_elapsed_ms": llm_latency,
                 "response_timeout_fallback_used": timeout_fallback_used,
                 "response_fallback_reason": fallback_reason,
+                "info_polish_used": info_polish_used,
+                "info_polish_discarded": info_polish_discarded,
+                "info_polish_discard_reason": info_polish_discard_reason,
+                "fallback_to_draft_used": fallback_to_draft_used,
                 "final_answer_input": self._compact_debug_text(info_prompt_input),
                 "final_answer_prompt": self._compact_debug_text(
                     self._prompt_debug_text(prompt_messages),
@@ -4763,6 +6219,34 @@ class GraphNodes:
             "Synchronous graph.invoke cannot call async clients inside an event loop."
         )
 
+    def _timeout_budget_snapshot(self, state: dict[str, Any]) -> dict[str, Any]:
+        agent_total_timeout_seconds = self.dependencies.settings.agent_total_timeout_seconds
+        web_search_timeout_seconds = self.dependencies.settings.web_search_timeout_seconds
+        validation_timeout_seconds = self.dependencies.settings.validation_timeout_seconds
+        started_at = state.get("_started_monotonic")
+        agent_elapsed_ms = (
+            int((time.perf_counter() - started_at) * 1000)
+            if isinstance(started_at, (int, float))
+            else None
+        )
+        agent_total_timeout_ms = (
+            int(agent_total_timeout_seconds * 1000)
+            if agent_total_timeout_seconds and agent_total_timeout_seconds > 0
+            else None
+        )
+        agent_remaining_ms = (
+            max(0, agent_total_timeout_ms - agent_elapsed_ms)
+            if agent_total_timeout_ms is not None and agent_elapsed_ms is not None
+            else None
+        )
+        return {
+            "agent_total_timeout_seconds": agent_total_timeout_seconds,
+            "web_search_timeout_seconds": web_search_timeout_seconds,
+            "validation_timeout_seconds": validation_timeout_seconds,
+            "agent_elapsed_ms": agent_elapsed_ms,
+            "agent_remaining_ms": agent_remaining_ms,
+        }
+
     def _get_or_create_event_loop(self) -> asyncio.AbstractEventLoop:
         loop = getattr(self._thread_local, "event_loop", None)
         if loop is None or loop.is_closed():
@@ -4941,6 +6425,28 @@ class GraphNodes:
         stripped = " ".join(text.split())
         if max_sentences <= 0 or not stripped:
             return stripped
+        decimal_safe_pieces: list[str] = []
+        start = 0
+        for index, char in enumerate(stripped):
+            if char not in ".!?":
+                continue
+            if (
+                char == "."
+                and index > 0
+                and index + 1 < len(stripped)
+                and stripped[index - 1].isdigit()
+                and stripped[index + 1].isdigit()
+            ):
+                continue
+            decimal_safe_pieces.append(stripped[start : index + 1])
+            start = index + 1
+        if start < len(stripped):
+            decimal_safe_pieces.append(stripped[start:])
+        decimal_safe_sentences = [
+            piece.strip() for piece in decimal_safe_pieces if piece.strip()
+        ]
+        if decimal_safe_sentences:
+            return " ".join(decimal_safe_sentences[:max_sentences]).strip()
         pieces = re.findall(r"[^.!?\n。！？]+[.!?。！？]?", stripped)
         sentences = [piece.strip() for piece in pieces if piece.strip()]
         if not sentences:
@@ -5027,6 +6533,14 @@ class GraphNodes:
 
     @staticmethod
     def _should_fetch_context(text: str) -> bool:
+        if not GraphNodes._route_override_enabled():
+            if needs_recent_context(text):
+                return True
+            if is_small_talk_text(text):
+                return True
+            if is_info_request_text(text):
+                return False
+            return True
         if needs_recent_context(text):
             decision = route_override_for_text(text, {})
             if decision is not None and decision.intent in {
@@ -5063,6 +6577,8 @@ class GraphNodes:
 
     @staticmethod
     def _route_guard_update(state: dict[str, Any], analysis: dict[str, Any]) -> dict[str, Any]:
+        if not GraphNodes._route_override_enabled():
+            return analysis
         normalized_text = state.get("normalized_text", state.get("utterance", ""))
         decision = route_override_for_text(
             normalized_text,
@@ -5316,6 +6832,19 @@ class GraphNodes:
 
     @staticmethod
     def _final_reason(state: dict[str, Any]) -> str:
+        error_code = state.get("error_code")
+        if error_code in {
+            FinalReason.LOW_INTENT_CONFIDENCE.value,
+            FinalReason.UNKNOWN_INTENT.value,
+            FinalReason.PAYLOAD_BUILD_FAILED.value,
+            FinalReason.OBJECT_NOT_REGISTERED.value,
+            FinalReason.OBJECT_POLICY_BLOCKED.value,
+            FinalReason.OBJECT_POLICY_LOOKUP_FAILED.value,
+            FinalReason.OBJECT_POLICY_INVALID_RESPONSE.value,
+            FinalReason.TOOL_TIMEOUT.value,
+            FinalReason.TOOL_UNAVAILABLE.value,
+        }:
+            return error_code
         if state.get("agent_state") == AgentStateStatus.POLICY_BLOCKED.value:
             return FinalReason.POLICY_BLOCKED.value
         if state.get("agent_state") == AgentStateStatus.FALLBACK.value:

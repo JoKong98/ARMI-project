@@ -4,8 +4,21 @@ import json
 import re
 from typing import Any
 
-from app.schemas.enums import AgentStateStatus, Intent
+from app.schemas.enums import AgentStateStatus, Intent, SearchFallbackReason
 from app.validators.route_guard import is_service_complaint_text
+
+KBO_TEAM_ALIASES: dict[str, tuple[str, ...]] = {
+    "LG 트윈스": ("lg트윈스", "엘지트윈스"),
+    "KT 위즈": ("kt위즈", "케이티위즈"),
+    "SSG 랜더스": ("ssg랜더스", "에스에스지랜더스"),
+    "NC 다이노스": ("nc다이노스", "엔씨다이노스"),
+    "두산 베어스": ("두산베어스",),
+    "KIA 타이거즈": ("kia타이거즈", "기아타이거즈", "기아타이거스"),
+    "롯데 자이언츠": ("롯데자이언츠",),
+    "삼성 라이온즈": ("삼성라이온즈",),
+    "한화 이글스": ("한화이글스",),
+    "키움 히어로즈": ("키움히어로즈",),
+}
 
 BANNED_COMPLETION_CLAIMS = (
     "저장 완료",
@@ -75,6 +88,62 @@ WEATHER_ANSWER_KEYWORDS = (
     "체감",
 )
 
+BROAD_EXPECTED_ANSWER_TYPES = {
+    "current_status",
+    "schedule",
+    "result",
+    "numeric_value",
+    "summary",
+    "reason",
+    "forecast",
+    "list",
+    "definition",
+    "how_to",
+}
+
+ANSWER_TYPE_ALIASES = {
+    "match_result": "result",
+    "weather": "current_status",
+    "news_summary": "summary",
+    "factual_answer": "summary",
+    "price": "numeric_value",
+    "stock_price": "numeric_value",
+    "finance_quote": "numeric_value",
+}
+
+ANSWER_TYPE_TERMS: dict[str, dict[str, tuple[str, ...]]] = {
+    "schedule": {
+        "prefer": ("일정", "다음 경기", "오늘", "내일", "vs", "상대", "시간", "장소", "방송", "예정", "누구랑", "어느 팀"),
+        "avoid": ("경기 결과", "스코어", "득점", "실점", "선수기록", "몇 대 몇"),
+    },
+    "result": {
+        "prefer": ("결과", "승", "패", "스코어", "몇 대 몇", "당선", "수상", "통과", "발표"),
+        "avoid": ("예정", "일정", "다음 경기", "방송 예정"),
+    },
+    "numeric_value": {
+        "prefer": ("현재", "지금", "가격", "주가", "환율", "금리", "기온", "%", "원", "달러"),
+        "avoid": ("전망", "의견", "커뮤니티", "예상"),
+    },
+    "forecast": {
+        "prefer": ("전망", "예보", "예상", "내일", "이번 주"),
+        "avoid": ("결과", "확정", "현재가"),
+    },
+    "summary": {
+        "prefer": ("요약", "이슈", "논란", "상황", "무슨 일"),
+        "avoid": (),
+    },
+    "reason": {
+        "prefer": ("왜", "이유", "원인", "배경"),
+        "avoid": (),
+    },
+    "list": {
+        "prefer": ("명단", "후보", "출연진", "라인업", "목록"),
+        "avoid": (),
+    },
+}
+
+SCORE_PATTERN_RE = re.compile(r"\b\d+\s*[:\-]\s*\d+\b")
+
 
 def build_response_text(state: dict[str, Any]) -> str:
     if state.get("agent_state") == AgentStateStatus.POLICY_BLOCKED.value:
@@ -82,6 +151,9 @@ def build_response_text(state: dict[str, Any]) -> str:
         if target_object in {"약", "알약", "진통제", "수면제"}:
             return "약은 제가 직접 가져다드릴 수 없어요. 필요하시면 의료진을 호출해드릴게요."
         return "그 요청은 제가 직접 수행할 수 없어요. 필요하시면 의료진을 호출해드릴게요."
+
+    if state.get("error_code") == "OBJECT_POLICY_LOOKUP_FAILED":
+        return "\ubb3c\ud488 \uc815\ucc45\uc744 \ud655\uc778\ud558\uc9c0 \ubabb\ud574 \uc9c0\uae08\uc740 \uc804\ub2ec \uc694\uccad\uc744 \ucc98\ub9ac\ud560 \uc218 \uc5c6\uc5b4\uc694. \uc7a0\uc2dc \ud6c4 \ub2e4\uc2dc \ub9d0\uc500\ud574 \uc8fc\uc138\uc694."
 
     if state.get("error_code") == "OBJECT_NOT_REGISTERED":
         return (
@@ -180,18 +252,153 @@ def _nurse_call_response_text(state: dict[str, Any]) -> str:
     return variants[len(reason) % len(variants)]
 
 
-def build_info_answer_draft(search_results: Any) -> str | None:
-    answer = _search_answer(search_results)
+def build_info_answer_draft(
+    search_results: Any,
+    *,
+    expected_answer_type: str | None = None,
+) -> str | None:
+    answer = _search_answer(search_results, expected_answer_type=expected_answer_type)
     if not answer:
         return None
     return _format_info_answer_for_speech(answer, query=_search_query(search_results))
 
 
-def _search_answer(search_results: Any) -> str | None:
+def validate_polish_preserves_draft_facts(
+    draft_text: str, polished_text: str
+) -> tuple[bool, str | None]:
+    draft_facts = _extract_polish_guard_facts(draft_text)
+    polished_facts = _extract_polish_guard_facts(polished_text)
+
+    missing_numbers = draft_facts["numbers"] - polished_facts["numbers"]
+    if missing_numbers:
+        return False, f"missing_draft_number:{sorted(missing_numbers)[0]}"
+
+    extra_numbers = polished_facts["numbers"] - draft_facts["numbers"]
+    if extra_numbers and draft_facts["numbers"]:
+        return False, f"new_polished_number:{sorted(extra_numbers)[0]}"
+
+    missing_dates = draft_facts["dates"] - polished_facts["dates"]
+    if missing_dates:
+        return False, f"missing_draft_date:{sorted(missing_dates)[0]}"
+
+    extra_dates = polished_facts["dates"] - draft_facts["dates"]
+    if extra_dates and draft_facts["dates"]:
+        return False, f"new_polished_date:{sorted(extra_dates)[0]}"
+
+    missing_teams = draft_facts["kbo_teams"] - polished_facts["kbo_teams"]
+    if missing_teams:
+        return False, f"missing_draft_kbo_team:{sorted(missing_teams)[0]}"
+
+    extra_teams = polished_facts["kbo_teams"] - draft_facts["kbo_teams"]
+    if extra_teams and draft_facts["kbo_teams"]:
+        return False, f"new_polished_kbo_team:{sorted(extra_teams)[0]}"
+
+    return True, None
+
+
+def validate_info_answer_matches_expected_type(
+    response_text: str,
+    *,
+    expected_answer_type: str | None = None,
+    direct_answer: str | None = None,
+) -> tuple[bool, str | None]:
+    answer_type = normalize_expected_answer_type(expected_answer_type)
+    text = _normalize_fact_guard_text(response_text)
+    if direct_answer and direct_answer.strip() and direct_answer.strip() not in text:
+        return False, "missing_direct_answer"
+    if answer_type == "schedule":
+        if _looks_like_result_text(text):
+            return False, "schedule_answer_contains_result_signal"
+    if answer_type == "result":
+        if _looks_like_schedule_text(text) and not _looks_like_result_text(text):
+            return False, "result_answer_contains_schedule_signal"
+    return True, None
+
+
+def safe_info_answer_fallback(
+    *,
+    direct_answer: str | None = None,
+    grounded_summary: str | None = None,
+    draft_text: str | None = None,
+    expected_answer_type: str | None = None,
+) -> str:
+    for candidate in (grounded_summary, direct_answer, draft_text):
+        if not isinstance(candidate, str) or not candidate.strip():
+            continue
+        text = _ensure_info_sentence_ending(_limit_info_answer(candidate.strip()))
+        valid, _ = validate_info_answer_matches_expected_type(
+            text,
+            expected_answer_type=expected_answer_type,
+            direct_answer=direct_answer,
+        )
+        if valid:
+            return text
+    if direct_answer:
+        return _ensure_info_sentence_ending(direct_answer.strip())
+    return _info_response_unavailable_text()
+
+
+def _extract_polish_guard_facts(text: str) -> dict[str, set[str]]:
+    normalized = _normalize_fact_guard_text(text)
+    return {
+        "numbers": _extract_guard_numbers(normalized),
+        "dates": _extract_guard_dates(normalized),
+        "kbo_teams": _extract_kbo_teams(normalized),
+    }
+
+
+def _normalize_fact_guard_text(text: str) -> str:
+    return re.sub(r"\s+", " ", str(text or "")).strip()
+
+
+def _extract_guard_numbers(text: str) -> set[str]:
+    tokens = set()
+    for match in re.finditer(r"(?<![\d.])\d+(?:,\d{3})*(?:\.\d+)?(?![\d.])", text):
+        tokens.add(match.group(0).replace(",", ""))
+    return tokens
+
+
+def _extract_guard_dates(text: str) -> set[str]:
+    date_patterns = (
+        r"\d{4}[./-]\d{1,2}[./-]\d{1,2}",
+        r"\d{1,2}\s*월\s*\d{1,2}\s*일",
+        r"\d{1,2}\s*월",
+        r"\d{1,2}\s*일",
+        r"(?:오늘|내일|모레|어제|이번\s*주|다음\s*주|지난\s*주)",
+    )
+    dates: set[str] = set()
+    for pattern in date_patterns:
+        for match in re.finditer(pattern, text):
+            dates.add(re.sub(r"\s+", "", match.group(0)))
+    return dates
+
+
+def _extract_kbo_teams(text: str) -> set[str]:
+    compact = re.sub(r"\s+", "", text).lower()
+    teams: set[str] = set()
+    for canonical, aliases in KBO_TEAM_ALIASES.items():
+        if any(alias.lower() in compact for alias in aliases):
+            teams.add(canonical)
+    return teams
+
+
+def _search_answer(
+    search_results: Any,
+    *,
+    expected_answer_type: str | None = None,
+) -> str | None:
     if not isinstance(search_results, dict) or not search_results.get("success"):
         return None
     query = _search_query(search_results)
     candidates: list[tuple[str, str]] = []
+
+    direct_answer = _normalize_search_text(search_results.get("directAnswer"), query=query)
+    if direct_answer:
+        candidates.append(("direct", direct_answer))
+
+    grounded_summary = _normalize_search_text(search_results.get("groundedSummary"), query=query)
+    if grounded_summary:
+        candidates.append(("grounded", grounded_summary))
 
     answer = _normalize_search_text(search_results.get("answer"), query=query)
     if answer:
@@ -199,7 +406,11 @@ def _search_answer(search_results: Any) -> str | None:
 
     results = search_results.get("results")
     if isinstance(results, list):
-        snippet_answer = _best_snippet_answer(results, query=query)
+        snippet_answer = _best_snippet_answer(
+            results,
+            query=query,
+            expected_answer_type=expected_answer_type,
+        )
         if snippet_answer:
             candidates.append(("snippet", snippet_answer))
 
@@ -208,7 +419,12 @@ def _search_answer(search_results: Any) -> str | None:
 
     best_source, best_text = max(
         candidates,
-        key=lambda item: _search_answer_score(item[1], query=query, source=item[0]),
+        key=lambda item: _search_answer_score(
+            item[1],
+            query=query,
+            source=item[0],
+            expected_answer_type=expected_answer_type,
+        ),
     )
     del best_source
     return _limit_info_answer(best_text)
@@ -365,6 +581,24 @@ def _info_response_unavailable_text() -> str:
     return "확인된 내용이 충분하지 않아 정확히 답하기 어려워요. 다시 말씀해주시면 한 번 더 확인해볼게요."
 
 
+def _default_info_request_error_text() -> str:
+    return "지금은 필요한 정보를 바로 확인하지 못했어요. 다시 한 번 질문해주시겠어요?"
+
+
+def build_info_request_fallback_text(reason: str | None) -> str:
+    if reason == SearchFallbackReason.USER_QUERY_UNCLEAR.value:
+        return "원하시는 정보를 바로 답하기엔 내용이 조금 부족해요. 무엇을 알고 싶은지 조금만 더 구체적으로 말씀해주시겠어요?"
+    if reason == SearchFallbackReason.SEARCH_NO_RELEVANT_RESULTS.value:
+        return "검색 결과에서 해당 정보를 확인하지 못했어요. 팀명이나 날짜가 맞는지 확인해주시면 다시 찾아볼게요."
+    if reason == SearchFallbackReason.ANSWER_UNSUPPORTED_BY_RESULTS.value:
+        return "관련 자료는 찾았지만, 정확히 답할 만큼 충분한 근거를 확인하지 못했어요."
+    if reason == SearchFallbackReason.SEARCH_PROVIDER_ERROR.value:
+        return "지금은 검색 서비스 연결이 원활하지 않아 정보를 확인하지 못했어요."
+    if reason == SearchFallbackReason.SEARCH_TIMEOUT.value:
+        return "검색 응답이 지연되어 지금은 정보를 확인하지 못했어요."
+    return _default_info_request_error_text()
+
+
 def _ensure_info_sentence_ending(text: str) -> str:
     normalized = text.strip()
     if not normalized:
@@ -380,10 +614,15 @@ def _info_request_error_response(state: dict[str, Any]) -> str:
         return "날씨 정보를 바로 확인하지 못했어요. 잠시 후 다시 물어봐주세요."
     if any(keyword in query for keyword in ("주식", "주가", "현재가", "시세")):
         return "지금은 해당 종목의 현재가를 정확히 확인하지 못했어요. 종목명을 다시 말씀해주시거나 잠시 후 다시 물어봐주세요."
-    return "지금은 필요한 정보를 바로 확인하지 못했어요. 다시 한 번 질문해주시겠어요?"
+    return _default_info_request_error_text()
 
 
-def _best_snippet_answer(results: list[dict[str, Any]], *, query: str) -> str | None:
+def _best_snippet_answer(
+    results: list[dict[str, Any]],
+    *,
+    query: str,
+    expected_answer_type: str | None = None,
+) -> str | None:
     snippet_candidates = [
         _normalize_search_text(item.get("snippet"), query=query)
         for item in results
@@ -391,7 +630,12 @@ def _best_snippet_answer(results: list[dict[str, Any]], *, query: str) -> str | 
     ]
     ranked = sorted(
         [text for text in snippet_candidates if text],
-        key=lambda text: _search_answer_score(text, query=query, source="snippet"),
+        key=lambda text: _search_answer_score(
+            text,
+            query=query,
+            source="snippet",
+            expected_answer_type=expected_answer_type,
+        ),
         reverse=True,
     )
     if not ranked:
@@ -463,8 +707,18 @@ def _is_generic_search_placeholder(text: str) -> bool:
     return lowered in {"날씨", "날씨.", "weather", "weather.", "검색 결과"}
 
 
-def _search_answer_score(text: str, *, query: str, source: str) -> int:
+def _search_answer_score(
+    text: str,
+    *,
+    query: str,
+    source: str,
+    expected_answer_type: str | None = None,
+) -> int:
     score = min(len(text), 240)
+    if source == "direct":
+        score += 1000
+    if source == "grounded":
+        score += 900
     if source == "answer":
         score += 5
     if re.search(r"\d", text):
@@ -476,7 +730,41 @@ def _search_answer_score(text: str, *, query: str, source: str) -> int:
             score += 20
         if re.search(r"\d+\s*(?:도|°|%)", text):
             score += 10
+    answer_type = normalize_expected_answer_type(expected_answer_type)
+    if answer_type:
+        terms = ANSWER_TYPE_TERMS.get(answer_type, {})
+        for term in terms.get("prefer", ()):
+            if term and term in text:
+                score += 18
+        for term in terms.get("avoid", ()):
+            if term and term in text:
+                score -= 35
+    if answer_type == "schedule" and _looks_like_result_text(text):
+        score -= 120
+    if answer_type == "result" and _looks_like_schedule_text(text):
+        score -= 80
     return score
+
+
+def normalize_expected_answer_type(value: str | None) -> str | None:
+    normalized = str(value or "").strip().lower()
+    if not normalized:
+        return None
+    normalized = ANSWER_TYPE_ALIASES.get(normalized, normalized)
+    return normalized if normalized in BROAD_EXPECTED_ANSWER_TYPES else None
+
+
+def _looks_like_result_text(text: str) -> bool:
+    return (
+        "경기 결과" in text
+        or "스코어" in text
+        or "몇 대 몇" in text
+        or bool(SCORE_PATTERN_RE.search(text))
+    )
+
+
+def _looks_like_schedule_text(text: str) -> bool:
+    return any(term in text for term in ("다음 경기", "예정", "일정", "방송 예정"))
 
 
 def _limit_info_answer(text: str) -> str:

@@ -108,7 +108,7 @@ Legacy `SPRING_API_KEY` and `SPRING_API_KEY_HEADER` are not used by the internal
 
 | 이름 | 설명 | 기본값 |
 | --- | --- | --- |
-| `LLM_PROVIDER` | LLM provider. `mock`, `ollama_gemma`, `ollama_qwen` | `mock` |
+| `LLM_PROVIDER` | LLM provider. `ollama_gemma`, `ollama_qwen`, `mock` | `ollama_qwen` |
 | `OLLAMA_BASE_URL` | Ollama API base URL | `http://localhost:11434` |
 | `OLLAMA_MODEL` | Ollama 모델명. Ollama provider 사용 시 필수 | 없음 |
 | `OLLAMA_TIMEOUT_SECONDS` | Ollama chat timeout | `30` |
@@ -120,7 +120,7 @@ Legacy `SPRING_API_KEY` and `SPRING_API_KEY_HEADER` are not used by the internal
 | `SPRING_API_KEY` | 내부 API 인증 key | 없음 |
 | `SPRING_API_KEY_HEADER` | 내부 API 인증 header | `X-Internal-Token` |
 | `SPRING_TOOL_TIMEOUT_SECONDS` | Spring Runtime Tool timeout | `3` |
-| `WEB_SEARCH_PROVIDER` | `mock`, `auto`, `tavily`, `brave`, `google` | `auto` |
+| `WEB_SEARCH_PROVIDER` | `auto`, `tavily` | `auto` |
 | `TAVILY_API_KEY` | Tavily Search API key | 없음 |
 | `WEB_SEARCH_API_KEY` | 공통 web search API key fallback | 없음 |
 | `WEB_SEARCH_TIMEOUT_SECONDS` | Web Search timeout | `3` |
@@ -376,8 +376,8 @@ Runtime Tool은 Agent 판단을 위한 read-only 조회 도구입니다. Runtime
 `Dockerfile` 기본값은 mock 실행입니다.
 
 ```dockerfile
-LLM_PROVIDER=mock
-USE_MOCK_CLIENTS=true
+LLM_PROVIDER=ollama_qwen
+USE_MOCK_CLIENTS=false
 ```
 
 실제 Tavily/Ollama/Spring 연동은 container 실행 시 env로 주입해야 합니다.

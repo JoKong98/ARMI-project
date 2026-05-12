@@ -68,8 +68,14 @@ def route_after_object_policy(state: dict[str, Any]) -> str:
         return "payload_build"
     if validation in {"DANGEROUS", "BLOCKED", "RESTRICTED"}:
         return "finalization"
-    if validation in {"NOT_REGISTERED", "LOOKUP_FAILED", "UNKNOWN_POLICY", "ERROR"}:
-        return "reflection"
+    if validation in {
+        "NOT_REGISTERED",
+        "LOOKUP_FAILED",
+        "UNKNOWN_POLICY",
+        "ERROR",
+        "INVALID_RESPONSE",
+    }:
+        return "finalization"
     if state.get("agent_state") in {AgentStateStatus.FALLBACK.value, AgentStateStatus.ERROR.value}:
         return "reflection"
     return "payload_build"

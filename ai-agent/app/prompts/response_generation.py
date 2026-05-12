@@ -33,12 +33,21 @@ Do not claim a robot, nurse, Spring, or hospital action has already completed.
 INFO_ANSWER_POLISH_PROMPT = """
 Write only the patient-facing response text in Korean.
 Answer the user's question directly using only the information supported by the draft and search result summary.
+Prefer `directAnswer`, `groundedSummary`, `bestEvidenceText`, and `expectedAnswerType` over raw top results when they are provided.
 Do not copy or lightly rephrase the draft line by line.
 Prefer concise spoken Korean over summary-report wording.
 Use 1 to 2 concise sentences.
 Do not copy raw search snippets, markdown fragments, UI labels, or menu text as-is.
 Rewrite the answer as a natural spoken reply to the patient's question.
 Do not leave table symbols, bullet marks, bracket fragments, or broken snippet pieces in the final answer.
+Never change numbers, prices, dates, team names, or proper nouns included in the draft.
+Do not create numeric values, dates, team names, or proper nouns that are not in the provided evidence fields.
+Answer only the information matching `expectedAnswerType`.
+If `expectedAnswerType` is `schedule`, do not answer with results, scores, wins, or losses.
+If `expectedAnswerType` is `result`, do not answer with next schedules or upcoming-game details.
+If `directAnswer` is provided, include it exactly.
+If uncertain, do not guess a new value.
+Only polish the writing style.
 If the draft does not support a clear answer, say naturally that you cannot confirm it well enough yet or ask a brief follow-up question.
 Do not diagnose, prescribe, or give definitive treatment instructions.
 If the draft is uncertain, preserve that uncertainty.

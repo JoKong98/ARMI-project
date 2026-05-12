@@ -17,8 +17,10 @@ def test_unregistered_object_falls_back_without_action_plan() -> None:
     data = body["data"]
 
     assert data["agentState"] == "FALLBACK"
-    assert data["taskType"] == "FALLBACK"
-    assert data["intent"] == "UNKNOWN"
+    assert data["taskType"] == "ROBOT_ACTION"
+    assert data["intent"] == "DELIVER_OBJECT"
     assert data["actionPlan"] == []
     assert all(value is None for value in data["payload"].values())
     assert data["error"]["code"] == "OBJECT_NOT_REGISTERED"
+    assert data["loopMeta"]["finalReason"] == "OBJECT_NOT_REGISTERED"
+    assert data["loopMeta"]["targetObjectValidation"] == "NOT_REGISTERED"

@@ -84,10 +84,19 @@ class LoopMeta(CamelModel):
     response_model_elapsed_ms: int = 0
     response_timeout_fallback_used: bool = False
     response_fallback_reason: str | None = None
+    info_polish_used: bool = False
+    info_polish_discarded: bool = False
+    info_polish_discard_reason: str | None = None
+    fallback_to_draft_used: bool = False
     detected_intent: str | None = None
     target_object_validation: str | None = None
     policy_decision: str | None = None
     reflections: list[dict[str, Any]] = Field(default_factory=list)
+    search_plan: dict[str, Any] | None = None
+    search_debug: list[dict[str, Any]] = Field(default_factory=list)
+    search_attempt_count: int = 0
+    search_validation: dict[str, Any] | None = None
+    info_fallback_reason: str | None = None
 
 
 class ErrorDetail(CamelModel):
@@ -194,10 +203,23 @@ def response_from_state(state: dict[str, Any]) -> AgentPlanResponse:
                     "response_timeout_fallback_used", False
                 ),
                 "response_fallback_reason": state.get("response_fallback_reason"),
+                "info_polish_used": bool(state.get("info_polish_used", False)),
+                "info_polish_discarded": bool(
+                    state.get("info_polish_discarded", False)
+                ),
+                "info_polish_discard_reason": state.get("info_polish_discard_reason"),
+                "fallback_to_draft_used": bool(
+                    state.get("fallback_to_draft_used", False)
+                ),
                 "detected_intent": state.get("detected_intent"),
                 "target_object_validation": state.get("target_object_validation"),
                 "policy_decision": _policy_decision(state),
                 "reflections": state.get("reflections", []),
+                "search_plan": state.get("search_plan"),
+                "search_debug": state.get("search_debug", []),
+                "search_attempt_count": state.get("search_attempt_count", 0),
+                "search_validation": state.get("search_validation"),
+                "info_fallback_reason": state.get("info_fallback_reason"),
             },
             "error": error,
         }
@@ -265,6 +287,19 @@ def _policy_decision(state: dict[str, Any]) -> str | None:
 def _final_reason_from_state(state: dict[str, Any]) -> FinalReason:
     if state.get("final_reason"):
         return FinalReason(state["final_reason"])
+    error_code = state.get("error_code")
+    if error_code in {
+        FinalReason.LOW_INTENT_CONFIDENCE.value,
+        FinalReason.UNKNOWN_INTENT.value,
+        FinalReason.PAYLOAD_BUILD_FAILED.value,
+        FinalReason.OBJECT_NOT_REGISTERED.value,
+        FinalReason.OBJECT_POLICY_BLOCKED.value,
+        FinalReason.OBJECT_POLICY_LOOKUP_FAILED.value,
+        FinalReason.OBJECT_POLICY_INVALID_RESPONSE.value,
+        FinalReason.TOOL_TIMEOUT.value,
+        FinalReason.TOOL_UNAVAILABLE.value,
+    }:
+        return FinalReason(error_code)
     if state.get("loop_count", 0) >= 3 and state.get("agent_state") == AgentStateStatus.FALLBACK:
         return FinalReason.LOOP_LIMIT
 
