@@ -3,6 +3,11 @@
 /certbot/logs/
 /certbot/www/
 
+# Nginx Basic Auth files
+/nginx/auth/
+/nginx/.htpasswd
+*.htpasswd
+
 
 # Infra local env files
 .env
