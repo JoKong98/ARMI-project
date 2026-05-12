@@ -4,6 +4,7 @@ from pathlib import Path
 
 from app.builders.response_builder import (
     BANNED_COMPLETION_CLAIMS,
+    build_info_evidence,
     build_info_answer_draft,
     build_response_text,
     info_answer_needs_polish,
@@ -162,3 +163,100 @@ def test_expected_answer_type_aliases_are_normalized_without_domain_logic() -> N
     assert normalize_expected_answer_type("weather") == "current_status"
     assert normalize_expected_answer_type("stock_price") == "numeric_value"
     assert normalize_expected_answer_type("unknown_type") is None
+
+
+def test_finance_evidence_uses_matching_trusted_numeric_source_only() -> None:
+    evidence = build_info_evidence(
+        {
+            "success": True,
+            "query": "today Samsung Electronics stock price",
+            "results": [
+                {
+                    "title": "Samsung Electronics Reels",
+                    "snippet": "Samsung Electronics 999,999 KRW",
+                    "url": "https://www.instagram.com/reel/example",
+                },
+                {
+                    "title": "Samsung Electronics Preferred stock price",
+                    "snippet": "Samsung Electronics Preferred current price 123,000 KRW.",
+                    "url": "https://finance.example.com/005935",
+                },
+                {
+                    "title": "Samsung Electronics stock price",
+                    "snippet": "Samsung Electronics current price 276,000 KRW, -3.33%, 2026-05-12 10:33.",
+                    "url": "https://finance.example.com/005930",
+                },
+            ],
+        },
+        domain_category="finance",
+        expected_answer_type="numeric_value",
+        target="Samsung Electronics",
+        metadata={"timestamp": "2026-05-12T10:35:00+09:00"},
+    )
+
+    assert evidence is not None
+    assert evidence["validation"]["hasRequiredFacts"] is True
+    assert evidence["facts"][0]["value"] == "276,000"
+    assert evidence["facts"][0]["unit"] == "원"
+    assert evidence["facts"][0]["sourceUrl"] == "https://finance.example.com/005930"
+
+
+def test_today_sports_evidence_rejects_old_schedule_fact() -> None:
+    search_results = {
+        "success": True,
+        "query": "today Lotte Giants opponent",
+        "results": [
+            {
+                "title": "KBO Lotte Giants schedule",
+                "snippet": "2026-05-10 Lotte Giants vs KIA Tigers 18:30 scheduled.",
+                "url": "https://sports.example.com/lotte",
+            }
+        ],
+    }
+    evidence = build_info_evidence(
+        search_results,
+        domain_category="sports",
+        expected_answer_type="sports_opponent",
+        target="Lotte Giants",
+        metadata={"timestamp": "2026-05-12T10:35:00+09:00"},
+    )
+
+    assert evidence is not None
+    assert evidence["facts"] == []
+    assert evidence["validation"]["hasRequiredFacts"] is False
+    assert build_info_answer_draft(
+        {
+            **search_results,
+            "domainCategory": "sports",
+            "expectedAnswerType": "sports_opponent",
+            "evidence": evidence,
+        },
+        expected_answer_type="sports_opponent",
+    ) is None
+
+
+def test_broad_news_summary_requires_multiple_article_facts() -> None:
+    evidence = build_info_evidence(
+        {
+            "success": True,
+            "query": "today major news summary",
+            "answer": "Provider summary mentions an unsupported second event.",
+            "results": [
+                {
+                    "title": "First headline",
+                    "snippet": "The first article summary is supported by this snippet.",
+                    "url": "https://news.example.com/first",
+                    "publishedAt": "2026-05-12",
+                }
+            ],
+        },
+        domain_category="news",
+        expected_answer_type="summary",
+        target="today major news",
+        metadata={"timestamp": "2026-05-12T10:35:00+09:00"},
+    )
+
+    assert evidence is not None
+    assert len(evidence["facts"]) == 1
+    assert evidence["validation"]["hasRequiredFacts"] is False
+    assert "multiple_article_sources" in evidence["validation"]["missingFields"]

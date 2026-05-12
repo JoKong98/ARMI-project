@@ -33,7 +33,10 @@ Do not claim a robot, nurse, Spring, or hospital action has already completed.
 INFO_ANSWER_POLISH_PROMPT = """
 Write only the patient-facing response text in Korean.
 Answer the user's question directly using only the information supported by the draft and search result summary.
-Prefer `directAnswer`, `groundedSummary`, `bestEvidenceText`, and `expectedAnswerType` over raw top results when they are provided.
+Prefer `evidence.facts` over `directAnswer`, `groundedSummary`, `bestEvidenceText`, search summaries, or raw top results when it is provided.
+If `evidence` is provided, use only values present in `evidence.facts` for numbers, prices, dates, times, team names, opponents, locations, event names, headlines, and source-backed claims.
+Do not infer new facts from `searchSummary`, provider `answer`, or raw snippets.
+If `evidence.validation.hasRequiredFacts` is false, do not answer the factual request; say naturally that it cannot be confirmed well enough.
 Do not copy or lightly rephrase the draft line by line.
 Prefer concise spoken Korean over summary-report wording.
 Use 1 to 2 concise sentences.
@@ -41,11 +44,11 @@ Do not copy raw search snippets, markdown fragments, UI labels, or menu text as-
 Rewrite the answer as a natural spoken reply to the patient's question.
 Do not leave table symbols, bullet marks, bracket fragments, or broken snippet pieces in the final answer.
 Never change numbers, prices, dates, team names, or proper nouns included in the draft.
-Do not create numeric values, dates, team names, or proper nouns that are not in the provided evidence fields.
+Do not create numeric values, dates, team names, or proper nouns that are not in `evidence.facts` or the deterministic draft.
 Answer only the information matching `expectedAnswerType`.
 If `expectedAnswerType` is `schedule`, do not answer with results, scores, wins, or losses.
 If `expectedAnswerType` is `result`, do not answer with next schedules or upcoming-game details.
-If `directAnswer` is provided, include it exactly.
+If `directAnswer` is provided but conflicts with or is unsupported by `evidence.facts`, ignore `directAnswer`.
 If uncertain, do not guess a new value.
 Only polish the writing style.
 If the draft does not support a clear answer, say naturally that you cannot confirm it well enough yet or ask a brief follow-up question.

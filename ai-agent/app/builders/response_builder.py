@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import datetime, timezone
 from typing import Any
+from urllib.parse import urlparse
 
 from app.schemas.enums import Intent
 
@@ -23,6 +25,7 @@ _SUPPORTED_ANSWER_TYPES = {
     "definition",
     "forecast",
     "how_to",
+    "action_ack",
     "list",
     "numeric_value",
     "reason",
@@ -31,6 +34,35 @@ _SUPPORTED_ANSWER_TYPES = {
     "sports_opponent",
     "summary",
 }
+
+_DOMAIN_REQUIRED_FIELDS: dict[tuple[str, str], tuple[str, ...]] = {
+    ("finance", "numeric_value"): ("target", "value", "unit", "asOf", "sourceTitle"),
+    ("sports", "sports_opponent"): ("team", "opponent", "matchDate", "sourceTitle"),
+    ("sports", "schedule"): ("matchDate", "sourceTitle"),
+    ("sports", "result"): ("score", "sourceTitle"),
+    ("weather", "forecast"): ("location", "date", "condition", "sourceTitle"),
+    ("weather", "current_status"): ("location", "condition", "sourceTitle"),
+    ("news", "summary"): ("headline", "summary", "sourceTitle"),
+    ("general_knowledge", "definition"): ("term", "definition", "sourceTitle"),
+    ("general", "definition"): ("term", "definition", "sourceTitle"),
+    ("technical_how_to", "how_to"): ("goal", "steps"),
+    ("health_info", "current_status"): ("content",),
+    ("robot_action", "action_ack"): ("intent", "policy", "plannedActions"),
+}
+
+_UNTRUSTED_NUMERIC_DOMAINS = (
+    "instagram.com",
+    "threads.net",
+    "tiktok.com",
+    "facebook.com",
+    "blog.naver.com",
+    "m.blog.naver.com",
+)
+
+_SPORTS_RESULT_WORDS = ("score", "result", "win", "loss", "final", "스코어", "결과", "승", "패")
+_SPORTS_SCHEDULE_WORDS = ("schedule", "fixture", "vs", "game", "match", "일정", "경기", "상대", "예정")
+_WEATHER_WORDS = ("맑", "흐림", "비", "눈", "기온", "온도", "날씨", "강수", "sunny", "cloud", "rain", "snow")
+_NEWS_DOMAINS = ("news", "kbs", "mbc", "sbs", "yna", "ytn", "hani", "joongang", "chosun", "donga")
 
 _ANSWER_TYPE_ALIASES = {
     "factual_answer": "summary",
@@ -79,9 +111,88 @@ def build_info_answer_draft(
     *,
     expected_answer_type: str | None = None,
 ) -> str | None:
-    del expected_answer_type
+    evidence = None
+    if _should_use_structured_evidence(search_results, expected_answer_type):
+        evidence = build_info_evidence(search_results, expected_answer_type=expected_answer_type)
+        evidence_answer = _answer_from_evidence(evidence)
+        if evidence_answer:
+            return _ensure_info_sentence_ending(evidence_answer)
+        if _evidence_requires_fact_only_answer(evidence):
+            return None
+
     answer = _search_answer(search_results)
     return _ensure_info_sentence_ending(answer) if answer else None
+
+
+def build_info_evidence(
+    search_results: Any,
+    *,
+    query: str | None = None,
+    domain_category: str | None = None,
+    expected_answer_type: str | None = None,
+    target: str | None = None,
+    metadata: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    """Build a compact evidence object from search result titles/snippets."""
+    if not isinstance(search_results, dict) or not search_results.get("success"):
+        return None
+
+    existing = search_results.get("evidence")
+    if isinstance(existing, dict) and existing.get("facts") is not None:
+        return existing
+
+    query_text = _first_text(query, search_results.get("query"))
+    metadata = _merged_metadata(search_results, metadata)
+    answer_type = normalize_expected_answer_type(
+        _first_text(
+            expected_answer_type,
+            search_results.get("expectedAnswerType"),
+            search_results.get("expected_answer_type"),
+            _metadata_value(metadata, "expectedAnswerType", "expected_answer_type"),
+        )
+    ) or _infer_answer_type(query_text, search_results)
+    domain = _normalize_domain(
+        _first_text(
+            domain_category,
+            search_results.get("domainCategory"),
+            search_results.get("domain_category"),
+            _metadata_value(metadata, "domainCategory", "domain_category"),
+        )
+    ) or _infer_domain(query_text, answer_type, search_results)
+    target_text = _first_text(
+        target,
+        search_results.get("target"),
+        _metadata_value(metadata, "target"),
+        _infer_target(query_text, domain=domain, answer_type=answer_type),
+    )
+
+    sources = _build_sources(search_results, metadata=metadata)
+    facts = _extract_facts(
+        domain=domain,
+        answer_type=answer_type,
+        query=query_text,
+        target=target_text,
+        sources=sources,
+        metadata=metadata,
+    )
+    validation = _validate_evidence(
+        domain=domain,
+        answer_type=answer_type,
+        query=query_text,
+        target=target_text,
+        facts=facts,
+        sources=sources,
+        metadata=metadata,
+    )
+    return {
+        "answerType": answer_type,
+        "domain": domain,
+        "query": query_text,
+        "target": target_text,
+        "facts": facts,
+        "sources": sources,
+        "validation": validation,
+    }
 
 
 def validate_polish_preserves_draft_facts(
@@ -205,6 +316,815 @@ def search_results_need_polish(search_results: Any) -> bool:
         if text and _still_looks_like_raw_snippet(text):
             return True
     return False
+
+
+def _build_sources(
+    search_results: dict[str, Any],
+    *,
+    metadata: dict[str, Any],
+) -> list[dict[str, Any]]:
+    results = search_results.get("results")
+    if not isinstance(results, list):
+        return []
+    retrieved_at = _metadata_value(metadata, "retrievedAt", "requestedAt", "timestamp") or _now_iso()
+    sources: list[dict[str, Any]] = []
+    for item in results:
+        if not isinstance(item, dict):
+            continue
+        title = _normalize_search_text(item.get("title")) or _string_or_none(item.get("title")) or ""
+        snippet = _normalize_search_text(item.get("snippet")) or _string_or_none(item.get("snippet")) or ""
+        url = _string_or_none(item.get("url")) or ""
+        if not any((title, snippet, url)):
+            continue
+        domain = _source_domain(url)
+        sources.append(
+            {
+                "title": title,
+                "url": url,
+                "domain": domain,
+                "snippet": snippet,
+                "publishedAt": _first_text(
+                    item.get("publishedAt"),
+                    item.get("published_at"),
+                    item.get("publishedDate"),
+                    item.get("date"),
+                ),
+                "retrievedAt": retrieved_at,
+            }
+        )
+    return sources
+
+
+def _extract_facts(
+    *,
+    domain: str,
+    answer_type: str,
+    query: str,
+    target: str,
+    sources: list[dict[str, Any]],
+    metadata: dict[str, Any],
+) -> list[dict[str, Any]]:
+    if domain == "finance" and answer_type == "numeric_value":
+        return _extract_finance_facts(query=query, target=target, sources=sources, metadata=metadata)
+    if domain == "sports" and answer_type in {"sports_opponent", "schedule", "result"}:
+        return _extract_sports_facts(
+            answer_type=answer_type,
+            query=query,
+            target=target,
+            sources=sources,
+            metadata=metadata,
+        )
+    if domain == "weather" and answer_type in {"forecast", "current_status"}:
+        return _extract_weather_facts(
+            answer_type=answer_type,
+            query=query,
+            target=target,
+            sources=sources,
+            metadata=metadata,
+        )
+    if domain == "news" and answer_type == "summary":
+        return _extract_news_facts(query=query, target=target, sources=sources, metadata=metadata)
+    if answer_type == "definition":
+        return _extract_definition_facts(query=query, target=target, sources=sources)
+    if answer_type == "how_to":
+        return _extract_how_to_facts(query=query, target=target, sources=sources)
+    return _extract_summary_facts(query=query, target=target, sources=sources)
+
+
+def _extract_finance_facts(
+    *,
+    query: str,
+    target: str,
+    sources: list[dict[str, Any]],
+    metadata: dict[str, Any],
+) -> list[dict[str, Any]]:
+    facts: list[dict[str, Any]] = []
+    request_date = _request_date(metadata)
+    for source in sources:
+        if _is_untrusted_numeric_source(source):
+            continue
+        text = _source_text(source)
+        if target and not _target_matches_text(target, text):
+            continue
+        value, unit = _extract_money_or_numeric_value(text)
+        if not value or not unit:
+            continue
+        if _is_today_query(query) and request_date and not _text_mentions_date(text, request_date):
+            published_date = _date_part(source.get("publishedAt"))
+            if published_date and published_date != request_date:
+                continue
+        fact = {
+            "label": "current_price",
+            "target": target or _infer_target(query, domain="finance", answer_type="numeric_value"),
+            "value": value,
+            "unit": unit,
+            "asOf": _extract_as_of(text, metadata),
+            "change": _extract_change(text),
+            "sourceTitle": source.get("title"),
+            "sourceUrl": source.get("url"),
+        }
+        facts.append({key: value for key, value in fact.items() if value})
+        break
+    return facts
+
+
+def _extract_sports_facts(
+    *,
+    answer_type: str,
+    query: str,
+    target: str,
+    sources: list[dict[str, Any]],
+    metadata: dict[str, Any],
+) -> list[dict[str, Any]]:
+    request_date = _request_date(metadata)
+    facts: list[dict[str, Any]] = []
+    for source in sources:
+        text = _source_text(source)
+        detail_text = str(source.get("snippet") or "").strip() or text
+        score = _extract_score(text)
+        if target and not _target_matches_text(target, text) and not (answer_type == "result" and score):
+            continue
+        match_date = _extract_date(detail_text, default_year=request_date[:4] if request_date else None)
+        if match_date is None:
+            match_date = _extract_date(text, default_year=request_date[:4] if request_date else None)
+        if _is_today_query(query) and request_date and match_date and match_date != request_date:
+            continue
+        match_time = _extract_time(detail_text) or _extract_time(text)
+        league = _extract_league(text)
+        opponent = _extract_opponent(text, target)
+        if opponent is None:
+            opponent = _extract_opponent(detail_text, target)
+        if answer_type == "result":
+            if not score:
+                continue
+            fact = {
+                "league": league,
+                "team": target,
+                "score": score,
+                "matchDate": match_date,
+                "status": "finished",
+                "sourceTitle": source.get("title"),
+                "sourceUrl": source.get("url"),
+            }
+        elif answer_type in {"sports_opponent", "schedule"}:
+            if not (opponent or match_date or match_time):
+                continue
+            fact = {
+                "league": league,
+                "team": target,
+                "opponent": opponent,
+                "matchDate": match_date or (request_date if _is_today_query(query) else None),
+                "matchTime": match_time,
+                "status": "scheduled" if not score else None,
+                "sourceTitle": source.get("title"),
+                "sourceUrl": source.get("url"),
+            }
+        else:
+            continue
+        facts.append({key: value for key, value in fact.items() if value})
+        if len(facts) >= 3:
+            break
+    return facts
+
+
+def _extract_weather_facts(
+    *,
+    answer_type: str,
+    query: str,
+    target: str,
+    sources: list[dict[str, Any]],
+    metadata: dict[str, Any],
+) -> list[dict[str, Any]]:
+    del answer_type
+    request_date = _request_date(metadata)
+    facts: list[dict[str, Any]] = []
+    for source in sources:
+        text = _source_text(source)
+        if target and not _target_matches_text(target, text):
+            continue
+        condition = _extract_weather_condition(text)
+        temperature = _extract_temperature(text)
+        precipitation = _extract_precipitation(text)
+        if _asks_precipitation(query) and not precipitation and "비" not in text and "눈" not in text:
+            continue
+        if not (condition or temperature):
+            continue
+        fact = {
+            "location": target or _infer_target(query, domain="weather", answer_type="forecast"),
+            "date": _extract_date(text, default_year=request_date[:4] if request_date else None)
+            or request_date,
+            "condition": condition,
+            "temperature": temperature,
+            "unit": "C" if temperature else None,
+            "high": _extract_high_low(text, "high"),
+            "low": _extract_high_low(text, "low"),
+            "precipitationProbability": precipitation,
+            "asOf": _extract_as_of(text, metadata),
+            "sourceTitle": source.get("title"),
+            "sourceUrl": source.get("url"),
+        }
+        facts.append({key: value for key, value in fact.items() if value})
+        break
+    return facts
+
+
+def _extract_news_facts(
+    *,
+    query: str,
+    target: str,
+    sources: list[dict[str, Any]],
+    metadata: dict[str, Any],
+) -> list[dict[str, Any]]:
+    del target
+    request_date = _request_date(metadata)
+    facts: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for source in sources:
+        title = str(source.get("title") or "").strip()
+        snippet = str(source.get("snippet") or "").strip()
+        if not title or not snippet:
+            continue
+        key = _dedupe_key(title)
+        if key in seen:
+            continue
+        if _is_today_query(query) and request_date:
+            published_date = _date_part(source.get("publishedAt"))
+            if published_date and published_date != request_date:
+                continue
+        seen.add(key)
+        facts.append(
+            {
+                "headline": title,
+                "summary": _limit_info_answer(snippet),
+                "publishedAt": source.get("publishedAt"),
+                "sourceTitle": title,
+                "sourceUrl": source.get("url"),
+                "duplicateGroup": key,
+            }
+        )
+        if len(facts) >= 5:
+            break
+    return facts
+
+
+def _extract_definition_facts(
+    *,
+    query: str,
+    target: str,
+    sources: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    term = target or _infer_target(query, domain="general", answer_type="definition")
+    for source in sources:
+        text = _source_text(source)
+        if term and not _target_matches_text(term, text):
+            continue
+        definition = _first_sentence(source.get("snippet"))
+        if not definition:
+            continue
+        return [
+            {
+                "term": term,
+                "definition": definition,
+                "keyPoints": _key_points_from_text(source.get("snippet")),
+                "sourceTitle": source.get("title"),
+                "sourceUrl": source.get("url"),
+            }
+        ]
+    return []
+
+
+def _extract_how_to_facts(
+    *,
+    query: str,
+    target: str,
+    sources: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    steps: list[str] = []
+    cautions: list[str] = []
+    for source in sources:
+        text = _source_text(source)
+        commands = re.findall(r"\b(?:git|zip|tar|npm|pnpm|yarn|python|pip)\s+[^\.;\n]+", text)
+        steps.extend(command.strip() for command in commands)
+        if any(token in text.lower() for token in ("reset --hard", "force", "rm ", "delete")):
+            cautions.append("destructive_command_requires_confirmation")
+        if steps:
+            return [
+                {
+                    "goal": target or query,
+                    "environment": None,
+                    "steps": steps[:5],
+                    "cautions": cautions,
+                    "sourceTitle": source.get("title"),
+                    "sourceUrl": source.get("url"),
+                }
+            ]
+    return []
+
+
+def _extract_summary_facts(
+    *,
+    query: str,
+    target: str,
+    sources: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    del query
+    facts: list[dict[str, Any]] = []
+    for source in sources:
+        snippet = _first_sentence(source.get("snippet"))
+        if not snippet:
+            continue
+        facts.append(
+            {
+                "target": target,
+                "summary": snippet,
+                "sourceTitle": source.get("title"),
+                "sourceUrl": source.get("url"),
+            }
+        )
+        if len(facts) >= 2:
+            break
+    return facts
+
+
+def _validate_evidence(
+    *,
+    domain: str,
+    answer_type: str,
+    query: str,
+    target: str,
+    facts: list[dict[str, Any]],
+    sources: list[dict[str, Any]],
+    metadata: dict[str, Any],
+) -> dict[str, Any]:
+    missing: list[str] = []
+    rejected: list[str] = []
+    required = _DOMAIN_REQUIRED_FIELDS.get((domain, answer_type), ())
+    if not facts:
+        missing.append("facts")
+    for field in required:
+        if not any(_fact_has_field(fact, field) for fact in facts):
+            missing.append(field)
+    if domain == "finance" and answer_type == "numeric_value":
+        if target and not any(_target_matches_text(target, _source_text(source)) for source in sources):
+            rejected.append("target_not_found_in_sources")
+    if domain == "sports" and answer_type in {"sports_opponent", "schedule", "result"} and _is_today_query(query):
+        request_date = _request_date(metadata)
+        if request_date and facts and not any(fact.get("matchDate") == request_date for fact in facts):
+            rejected.append("today_date_mismatch")
+    if domain == "news" and answer_type == "summary" and len(facts) < 2 and _looks_like_broad_news_query(query):
+        missing.append("multiple_article_sources")
+    return {
+        "hasRequiredFacts": not missing and not rejected,
+        "missingFields": sorted(set(missing)),
+        "rejectedReasons": sorted(set(rejected)),
+    }
+
+
+def _answer_from_evidence(evidence: dict[str, Any] | None) -> str | None:
+    if not isinstance(evidence, dict):
+        return None
+    validation = evidence.get("validation") if isinstance(evidence.get("validation"), dict) else {}
+    if validation.get("hasRequiredFacts") is False:
+        return None
+    facts = evidence.get("facts")
+    if not isinstance(facts, list) or not facts:
+        return None
+    answer_type = str(evidence.get("answerType") or "")
+    domain = str(evidence.get("domain") or "")
+    if domain == "finance" and answer_type == "numeric_value":
+        fact = facts[0]
+        parts = [_join_value_unit(fact.get("value"), fact.get("unit"))]
+        if fact.get("change"):
+            parts.append(f"change {fact['change']}")
+        if fact.get("asOf"):
+            parts.append(f"as of {fact['asOf']}")
+        target = fact.get("target") or evidence.get("target")
+        return " ".join(str(part) for part in ([target] + parts) if part)
+    if domain == "sports":
+        fact = facts[0]
+        if answer_type == "result":
+            return " ".join(
+                str(part)
+                for part in (fact.get("team"), fact.get("score"), fact.get("matchDate"))
+                if part
+            )
+        return " ".join(
+            str(part)
+            for part in (
+                fact.get("matchDate"),
+                fact.get("matchTime"),
+                fact.get("team"),
+                "vs" if fact.get("opponent") else None,
+                fact.get("opponent"),
+            )
+            if part
+        )
+    if domain == "weather":
+        fact = facts[0]
+        return " ".join(
+            str(part)
+            for part in (
+                fact.get("date"),
+                fact.get("location"),
+                fact.get("condition"),
+                _join_value_unit(fact.get("temperature"), fact.get("unit")),
+                fact.get("precipitationProbability"),
+            )
+            if part
+        )
+    if domain == "news" and answer_type == "summary":
+        return " ".join(
+            f"{fact.get('headline')}: {fact.get('summary')}"
+            for fact in facts[:3]
+            if fact.get("headline") and fact.get("summary")
+        )
+    if answer_type == "definition":
+        fact = facts[0]
+        return " ".join(str(part) for part in (fact.get("term"), fact.get("definition")) if part)
+    if answer_type == "how_to":
+        fact = facts[0]
+        steps = fact.get("steps") if isinstance(fact.get("steps"), list) else []
+        return " ".join(str(step) for step in steps[:4])
+    return " ".join(
+        str(fact.get("summary") or fact.get("content") or "")
+        for fact in facts[:2]
+        if fact.get("summary") or fact.get("content")
+    ).strip() or None
+
+
+def _evidence_requires_fact_only_answer(evidence: dict[str, Any] | None) -> bool:
+    if not isinstance(evidence, dict):
+        return False
+    domain = str(evidence.get("domain") or "")
+    answer_type = str(evidence.get("answerType") or "")
+    return (domain, answer_type) in _DOMAIN_REQUIRED_FIELDS
+
+
+def _should_use_structured_evidence(search_results: Any, expected_answer_type: str | None) -> bool:
+    if not isinstance(search_results, dict):
+        return False
+    if isinstance(search_results.get("evidence"), dict):
+        return True
+    if expected_answer_type:
+        return True
+    return any(
+        search_results.get(key)
+        for key in (
+            "expectedAnswerType",
+            "expected_answer_type",
+            "domainCategory",
+            "domain_category",
+        )
+    )
+
+
+def _first_text(*values: Any) -> str:
+    for value in values:
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return ""
+
+
+def _metadata_value(metadata: dict[str, Any], *keys: str) -> str:
+    for key in keys:
+        value = metadata.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    internal = metadata.get("internalMetadata")
+    if isinstance(internal, dict):
+        for key in keys:
+            value = internal.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+    return ""
+
+
+def _merged_metadata(search_results: dict[str, Any], metadata: dict[str, Any] | None) -> dict[str, Any]:
+    result_metadata = search_results.get("metadata") if isinstance(search_results.get("metadata"), dict) else {}
+    return {**result_metadata, **(metadata or {})}
+
+
+def _normalize_domain(value: str) -> str:
+    normalized = str(value or "").strip().lower()
+    aliases = {
+        "health": "health_info",
+        "medical": "health_info",
+        "technical": "technical_how_to",
+        "how_to": "technical_how_to",
+        "robot": "robot_action",
+        "staff": "robot_action",
+    }
+    return aliases.get(normalized, normalized)
+
+
+def _infer_domain(query: str, answer_type: str, search_results: dict[str, Any]) -> str:
+    lowered = query.lower()
+    corpus = f"{query} {_search_result_corpus(search_results)}".lower()
+    if answer_type == "numeric_value" or any(token in lowered for token in ("stock", "price", "kospi", "kosdaq", "환율", "주가", "코스피", "코스닥", "비트코인")):
+        return "finance"
+    if answer_type in {"schedule", "sports_opponent", "result"} or any(token in lowered for token in ("kbo", "mlb", "epl", "월드컵", "경기", "야구", "축구")):
+        return "sports"
+    if answer_type in {"forecast", "current_status"} and any(token in corpus for token in _WEATHER_WORDS):
+        return "weather"
+    if answer_type == "summary" and (_looks_like_broad_news_query(query) or any(token in corpus for token in _NEWS_DOMAINS)):
+        return "news"
+    if answer_type == "how_to":
+        return "technical_how_to"
+    if answer_type == "definition":
+        return "general_knowledge"
+    return "general"
+
+
+def _infer_answer_type(query: str, search_results: dict[str, Any]) -> str:
+    lowered = query.lower()
+    if any(token in lowered for token in ("how ", "방법", "어떻게", "명령어")):
+        return "how_to"
+    if any(token in lowered for token in ("뭐야", "무엇", "정의", "뜻", "what is")):
+        return "definition"
+    if any(token in lowered for token in ("주가", "가격", "환율", "얼마", "price", "rate", "kospi", "kosdaq", "비트코인")):
+        return "numeric_value"
+    if any(token in lowered for token in ("날씨", "비 와", "춥", "forecast", "weather")):
+        return "forecast"
+    if any(token in lowered for token in ("누구랑", "상대")):
+        return "sports_opponent"
+    if any(token in lowered for token in ("일정", "schedule")):
+        return "schedule"
+    if any(token in lowered for token in ("결과", "스코어", "score", "result")):
+        return "result"
+    if _looks_like_broad_news_query(query):
+        return "summary"
+    if _search_result_corpus(search_results):
+        return "summary"
+    return "summary"
+
+
+def _infer_target(query: str, *, domain: str, answer_type: str) -> str:
+    text = str(query or "").strip()
+    if not text:
+        return ""
+    ticker = re.search(r"\b[A-Z]{1,6}\b", text)
+    if ticker and domain == "finance":
+        return ticker.group(0)
+    stripped = re.sub(
+        r"\b(today|current|latest|price|stock|schedule|result|score|weather|forecast|what|is|how|to)\b",
+        " ",
+        text,
+        flags=re.IGNORECASE,
+    )
+    stripped = re.sub(
+        r"(오늘|내일|이번 주|현재|지금|주가|가격|얼마|알려줘|어때|누구랑|경기|야구|축구|농구|어느|팀|일정|결과|날씨|요약|정의|뭐야|방법|사용법)",
+        " ",
+        stripped,
+    )
+    stripped = re.sub(r"\b(?:해|해줘|알려줘)\b", " ", stripped)
+    tokens = [token.strip(" ?!,.:;") for token in stripped.split() if token.strip(" ?!,.:;")]
+    if not tokens:
+        return ""
+    if domain == "sports" and len(tokens) >= 2:
+        return " ".join(tokens[:2])
+    if answer_type == "definition":
+        return tokens[0]
+    if domain == "weather" and len(tokens) >= 2:
+        return tokens[0]
+    return tokens[0]
+
+
+def _source_domain(url: str) -> str:
+    if not url:
+        return ""
+    parsed = urlparse(url)
+    return (parsed.netloc or "").lower().removeprefix("www.")
+
+
+def _source_text(source: dict[str, Any]) -> str:
+    return " ".join(
+        str(source.get(key) or "").strip()
+        for key in ("title", "snippet")
+        if str(source.get(key) or "").strip()
+    )
+
+
+def _search_result_corpus(search_results: dict[str, Any]) -> str:
+    results = search_results.get("results")
+    if not isinstance(results, list):
+        return ""
+    return " ".join(_source_text(item) for item in results if isinstance(item, dict))
+
+
+def _is_untrusted_numeric_source(source: dict[str, Any]) -> bool:
+    domain = str(source.get("domain") or "").lower()
+    return any(domain == bad or domain.endswith("." + bad) for bad in _UNTRUSTED_NUMERIC_DOMAINS)
+
+
+def _target_matches_text(target: str, text: str) -> bool:
+    target = str(target or "").strip()
+    text = str(text or "")
+    if not target:
+        return True
+    if " " in target:
+        phrase = re.escape(target)
+        if re.search(rf"\b{phrase}\s+(?:preferred|pref)\b", text, flags=re.IGNORECASE):
+            return False
+        if re.search(rf"\b{phrase}\b", text, flags=re.IGNORECASE):
+            return True
+    if re.search(re.escape(target) + r"(?:은|는|이|가|을|를|와|과|의)", text):
+        return True
+    compact_target = re.sub(r"\s+", "", target).lower()
+    compact_text = re.sub(r"\s+", "", text).lower()
+    if compact_target not in compact_text:
+        return False
+    after_match = re.search(re.escape(compact_target) + r"([a-z0-9가-힣])", compact_text)
+    if after_match:
+        return False
+    return True
+
+
+def _extract_money_or_numeric_value(text: str) -> tuple[str | None, str | None]:
+    patterns = (
+        r"([+-]?\d+(?:,\d{3})*(?:\.\d+)?)\s*(원|달러|포인트|pt|p|usd|krw|%|₩|\$)",
+        r"(?:현재가|가격|price|rate|index)[^\d]{0,16}([+-]?\d+(?:,\d{3})*(?:\.\d+)?)\s*([A-Za-z$₩%원달러포인트]*)",
+    )
+    for pattern in patterns:
+        match = re.search(pattern, text, flags=re.IGNORECASE)
+        if not match:
+            continue
+        value = match.group(1)
+        unit = match.group(2).strip() if len(match.groups()) >= 2 else ""
+        return value, _normalize_unit(unit)
+    return None, None
+
+
+def _normalize_unit(unit: str) -> str:
+    lowered = str(unit or "").strip().lower()
+    if lowered in {"$", "usd", "dollar", "dollars", "달러"}:
+        return "USD"
+    if lowered in {"₩", "krw", "원"}:
+        return "원"
+    if lowered in {"pt", "p", "point", "points", "포인트"}:
+        return "포인트"
+    return unit.strip()
+
+
+def _extract_change(text: str) -> str | None:
+    match = re.search(r"([+-]?\d+(?:\.\d+)?\s*%)", text)
+    return match.group(1).replace(" ", "") if match else None
+
+
+def _extract_as_of(text: str, metadata: dict[str, Any]) -> str:
+    date = _extract_date(text) or _request_date(metadata)
+    time_text = _extract_time(text)
+    if date and time_text:
+        return f"{date} {time_text}"
+    return _metadata_value(metadata, "timestamp", "requestedAt") or date or ""
+
+
+def _extract_date(text: str, *, default_year: str | None = None) -> str | None:
+    match = re.search(r"(\d{4})[./-](\d{1,2})[./-](\d{1,2})", text)
+    if match:
+        return f"{int(match.group(1)):04d}-{int(match.group(2)):02d}-{int(match.group(3)):02d}"
+    match = re.search(r"(\d{1,2})\s*[./-]\s*(\d{1,2})", text)
+    if match and default_year:
+        return f"{int(default_year):04d}-{int(match.group(1)):02d}-{int(match.group(2)):02d}"
+    match = re.search(r"(\d{1,2})\s*월\s*(\d{1,2})\s*일", text)
+    if match and default_year:
+        return f"{int(default_year):04d}-{int(match.group(1)):02d}-{int(match.group(2)):02d}"
+    return None
+
+
+def _extract_time(text: str) -> str | None:
+    match = re.search(r"(\d{1,2})\s*[:시]\s*(\d{2})?", text)
+    if not match:
+        return None
+    hour = int(match.group(1))
+    minute = int(match.group(2) or 0)
+    if hour > 24 or minute > 59:
+        return None
+    return f"{hour:02d}:{minute:02d}"
+
+
+def _extract_league(text: str) -> str | None:
+    for league in ("KBO", "MLB", "EPL", "NBA", "K리그", "월드컵", "FIFA"):
+        if league.lower() in text.lower():
+            return league
+    return None
+
+
+def _extract_score(text: str) -> str | None:
+    match = re.search(r"\b\d{1,3}\s*[:\-]\s*\d{1,3}\b", text)
+    return re.sub(r"\s+", "", match.group(0)) if match else None
+
+
+def _extract_opponent(text: str, target: str) -> str | None:
+    patterns = (
+        r"(?:vs\.?|VS|상대는|상대팀은|against)\s*([A-Za-z가-힣0-9 .]+)",
+        r"([A-Za-z가-힣0-9 .]+)\s*(?:vs\.?|VS|대)\s*" + re.escape(target) if target else "",
+        re.escape(target) + r"\s*(?:vs\.?|VS|대)\s*([A-Za-z가-힣0-9 .]+)" if target else "",
+        re.escape(target) + r"(?:은|는)?(?:\s*오늘)?\s*([A-Za-z가-힣0-9 .]+?)(?:와|과)\s*경기" if target else "",
+    )
+    for pattern in patterns:
+        if not pattern:
+            continue
+        match = re.search(pattern, text)
+        if match:
+            opponent = match.group(1).strip(" .,:;")
+            if opponent and not _target_matches_text(target, opponent):
+                return opponent[:40]
+    return None
+
+
+def _extract_weather_condition(text: str) -> str | None:
+    for word in ("맑음", "맑", "흐림", "흐리", "비", "눈", "구름", "소나기", "sunny", "cloudy", "rain", "snow"):
+        if word.lower() in text.lower():
+            return word
+    return None
+
+
+def _extract_temperature(text: str) -> str | None:
+    match = re.search(r"([+-]?\d+(?:\.\d+)?)\s*(?:°?\s*C|도|℃)", text, flags=re.IGNORECASE)
+    return match.group(1) if match else None
+
+
+def _extract_precipitation(text: str) -> str | None:
+    match = re.search(r"(?:강수확률|강수 확률|precipitation)[^\d]{0,12}(\d{1,3}\s*%)", text, flags=re.IGNORECASE)
+    return match.group(1).replace(" ", "") if match else None
+
+
+def _extract_high_low(text: str, kind: str) -> str | None:
+    labels = ("최고|high" if kind == "high" else "최저|low")
+    match = re.search(rf"(?:{labels})[^\d+-]{{0,12}}([+-]?\d+(?:\.\d+)?\s*(?:°?\s*C|도|℃))", text, flags=re.IGNORECASE)
+    return match.group(1).replace(" ", "") if match else None
+
+
+def _asks_precipitation(query: str) -> bool:
+    lowered = query.lower()
+    return any(token in lowered for token in ("비", "눈", "rain", "snow", "강수"))
+
+
+def _looks_like_broad_news_query(query: str) -> bool:
+    lowered = query.lower()
+    return any(token in lowered for token in ("뉴스", "news", "헤드라인", "최신", "주요"))
+
+
+def _is_today_query(query: str) -> bool:
+    lowered = query.lower()
+    return "오늘" in query or "today" in lowered
+
+
+def _request_date(metadata: dict[str, Any]) -> str:
+    raw = _metadata_value(metadata, "timestamp", "requestedAt", "retrievedAt")
+    return _date_part(raw)
+
+
+def _date_part(value: Any) -> str:
+    text = str(value or "")
+    match = re.search(r"\d{4}-\d{2}-\d{2}", text)
+    return match.group(0) if match else ""
+
+
+def _text_mentions_date(text: str, request_date: str) -> bool:
+    if not request_date:
+        return False
+    if request_date in text or request_date.replace("-", ".") in text:
+        return True
+    month = int(request_date[5:7])
+    day = int(request_date[8:10])
+    return bool(re.search(rf"{month}\s*월\s*{day}\s*일", text))
+
+
+def _dedupe_key(text: str) -> str:
+    normalized = re.sub(r"\W+", "", text.lower())
+    return normalized[:60]
+
+
+def _first_sentence(value: Any) -> str:
+    text = _normalize_search_text(value) or ""
+    if not text:
+        return ""
+    pieces = _split_sentences(text)
+    return pieces[0] if pieces else text
+
+
+def _key_points_from_text(value: Any) -> list[str]:
+    text = _normalize_search_text(value) or ""
+    pieces = _split_sentences(text)
+    return pieces[1:4] if len(pieces) > 1 else []
+
+
+def _fact_has_field(fact: dict[str, Any], field: str) -> bool:
+    value = fact.get(field)
+    if isinstance(value, list):
+        return bool(value)
+    return value is not None and str(value).strip() != ""
+
+
+def _join_value_unit(value: Any, unit: Any) -> str:
+    if value is None:
+        return ""
+    return f"{value}{unit}" if unit else str(value)
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
 
 
 def _search_answer(search_results: Any) -> str | None:

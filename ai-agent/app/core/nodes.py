@@ -22,6 +22,7 @@ from app.builders.fast_path_builder import (
 from app.builders.payload_builder import build_payloads
 from app.builders.response_builder import (
     BANNED_COMPLETION_CLAIMS,
+    build_info_evidence,
     build_info_answer_draft,
     build_info_request_fallback_text,
     build_response_text,
@@ -3202,6 +3203,16 @@ class GraphNodes:
             enriched["expectedAnswerType"] = payload.get("expectedAnswerType")
         if payload.get("domainCategory") and not enriched.get("domainCategory"):
             enriched["domainCategory"] = payload.get("domainCategory")
+        evidence = build_info_evidence(
+            enriched,
+            query=self._coerce_optional_string(payload.get("query")),
+            domain_category=self._coerce_optional_string(payload.get("domainCategory")),
+            expected_answer_type=self._coerce_optional_string(payload.get("expectedAnswerType")),
+            target=self._evidence_target_from_payload(payload),
+            metadata=payload.get("metadata") if isinstance(payload.get("metadata"), dict) else None,
+        )
+        if evidence is not None:
+            enriched["evidence"] = evidence
         return enriched
 
     def _deterministic_info_search_assessment(
@@ -3925,6 +3936,21 @@ class GraphNodes:
         if avoid_concepts:
             metadata["avoidConcepts"] = avoid_concepts
         return metadata
+
+    def _evidence_target_from_payload(self, payload: dict[str, Any]) -> str | None:
+        concepts = payload.get("mustIncludeConcepts") or payload.get("must_include_concepts")
+        candidates: list[str] = []
+        if isinstance(concepts, list):
+            for group in concepts:
+                if isinstance(group, list):
+                    candidates.extend(str(item).strip() for item in group if str(item).strip())
+                elif isinstance(group, str) and group.strip():
+                    candidates.append(group.strip())
+        ignored = {"KBO", "MLB", "NBA", "EPL", "FIFA", "KOSPI", "KOSDAQ"}
+        candidates = [item for item in candidates if item.upper() not in ignored]
+        if candidates:
+            return max(candidates, key=len)
+        return None
 
     def _should_try_planned_backup_before_fallback(
         self,
@@ -5625,12 +5651,26 @@ class GraphNodes:
             state.get("search_results"),
             expected_answer_type=expected_answer_type,
         )
+        evidence = search_results.get("evidence") if isinstance(search_results, dict) else None
+        evidence_validation = (
+            evidence.get("validation")
+            if isinstance(evidence, dict) and isinstance(evidence.get("validation"), dict)
+            else {}
+        )
+        evidence_blocks_answer = (
+            isinstance(evidence, dict)
+            and evidence.get("domain") in {"finance", "sports", "weather", "news"}
+            and evidence.get("answerType")
+            in {"numeric_value", "sports_opponent", "schedule", "result", "forecast", "current_status", "summary"}
+            and not (evidence.get("domain") == "sports" and evidence.get("answerType") == "summary")
+            and evidence_validation.get("hasRequiredFacts") is False
+        )
         query_text = self._info_request_query_text(state)
         strict_opponent_request = expected_answer_type in {"schedule", "sports_opponent", "list"} and any(
             hint in query_text
             for hint in ("누구랑", "누구하고", "어느 팀", "상대팀", "상대", "누구와")
         )
-        if deterministic_draft is None and strict_opponent_request:
+        if evidence_blocks_answer or (deterministic_draft is None and strict_opponent_request):
             response_text = build_info_request_fallback_text(
                 SearchFallbackReason.ANSWER_UNSUPPORTED_BY_RESULTS.value
             )
@@ -5645,6 +5685,7 @@ class GraphNodes:
                     "directAnswer": direct_answer,
                     "groundedSummary": grounded_summary,
                     "bestEvidenceText": grounded_summary or direct_answer,
+                    "evidence": evidence,
                 }
             )
             return self._with_latency(
@@ -5665,7 +5706,11 @@ class GraphNodes:
                     "response_timeout_fallback_used": False,
                     "info_polish_used": False,
                     "info_polish_discarded": False,
-                    "info_polish_discard_reason": "missing_deterministic_opponent_answer",
+                    "info_polish_discard_reason": (
+                        "missing_required_evidence_facts"
+                        if evidence_blocks_answer
+                        else "missing_deterministic_opponent_answer"
+                    ),
                     "fallback_to_draft_used": False,
                     "final_answer_input": info_prompt_input,
                     "final_answer_prompt": None,
@@ -5734,6 +5779,7 @@ class GraphNodes:
                     "directAnswer": direct_answer,
                     "groundedSummary": grounded_summary,
                     "bestEvidenceText": grounded_summary or direct_answer or deterministic_draft,
+                    "evidence": evidence,
                 }
             )
             return self._with_latency(
@@ -5776,6 +5822,7 @@ class GraphNodes:
             "directAnswer": direct_answer,
             "groundedSummary": grounded_summary,
             "bestEvidenceText": grounded_summary or direct_answer or deterministic_draft,
+            "evidence": evidence,
         }
         prompt_messages = build_json_messages(
             INFO_ANSWER_POLISH_PROMPT,
