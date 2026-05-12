@@ -5,9 +5,9 @@ from launch_ros.actions import Node
 
 def generate_launch_description():
     return LaunchDescription([
-        DeclareLaunchArgument("spring_grpc_host", default_value="localhost:9090"),
+        DeclareLaunchArgument("spring_grpc_host", default_value="k14a208.p.ssafy.io:443"),
         DeclareLaunchArgument("robot_id", default_value="ROBOT-01"),
-        DeclareLaunchArgument("use_secure_channel", default_value="false"),
+        DeclareLaunchArgument("use_secure_channel", default_value="true"),
         
         Node(
             package="parametric_arm_control",

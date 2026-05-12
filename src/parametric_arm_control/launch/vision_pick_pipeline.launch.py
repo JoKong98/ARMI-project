@@ -54,7 +54,7 @@ def generate_launch_description():
     yolo_launch = os.path.join(package_share, "launch", "yolo_depth_detector.launch.py")
     bridge_launch = os.path.join(package_share, "launch", "detected_object_pick_server.launch.py")
     task_manager_launch = os.path.join(package_share, "launch", "task_manager.launch.py")
-    grpc_task_server_launch = os.path.join(package_share, "launch", "grpc_task_server.launch.py")
+    grpc_spring_bridge_launch = os.path.join(package_share, "launch", "grpc_spring_bridge.launch.py")
     monitor_launch = os.path.join(package_share, "launch", "recognized_object_tf_monitor.launch.py")
     obstacle_monitor_launch = os.path.join(package_share, "launch", "obstacle_monitor.launch.py")
 
@@ -273,15 +273,25 @@ def generate_launch_description():
         default_value="true",
         description="Start the high-level Control Task Manager.",
     )
-    use_grpc_task_server_arg = DeclareLaunchArgument(
-        "use_grpc_task_server",
-        default_value="false",
-        description="Start the Spring/AI Agent gRPC adapter for /control_task.",
+    use_grpc_spring_bridge_arg = DeclareLaunchArgument(
+        "use_grpc_spring_bridge",
+        default_value="true",
+        description="Start the outbound Spring gRPC bridge for /control_task.",
     )
-    grpc_port_arg = DeclareLaunchArgument(
-        "grpc_port",
-        default_value="50051",
-        description="gRPC adapter port.",
+    spring_grpc_host_arg = DeclareLaunchArgument(
+        "spring_grpc_host",
+        default_value="k14a208.p.ssafy.io:443",
+        description="Spring Gateway gRPC host:port.",
+    )
+    use_secure_channel_arg = DeclareLaunchArgument(
+        "use_secure_channel",
+        default_value="true",
+        description="Use TLS for the outbound Spring gRPC bridge.",
+    )
+    robot_id_arg = DeclareLaunchArgument(
+        "robot_id",
+        default_value="ROBOT-01",
+        description="Control PC robot id registered to Spring.",
     )
     obstacle_point_cloud_topic_arg = DeclareLaunchArgument(
         "obstacle_point_cloud_topic",
@@ -381,12 +391,14 @@ def generate_launch_description():
         }.items(),
         condition=IfCondition(LaunchConfiguration("use_task_manager")),
     )
-    grpc_task_server = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(grpc_task_server_launch),
+    grpc_spring_bridge = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(grpc_spring_bridge_launch),
         launch_arguments={
-            "port": LaunchConfiguration("grpc_port"),
+            "spring_grpc_host": LaunchConfiguration("spring_grpc_host"),
+            "use_secure_channel": LaunchConfiguration("use_secure_channel"),
+            "robot_id": LaunchConfiguration("robot_id"),
         }.items(),
-        condition=IfCondition(LaunchConfiguration("use_grpc_task_server")),
+        condition=IfCondition(LaunchConfiguration("use_grpc_spring_bridge")),
     )
     monitor = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(monitor_launch),
@@ -469,8 +481,10 @@ def generate_launch_description():
             use_tf_monitor_arg,
             use_pipeline_obstacle_monitor_arg,
             use_task_manager_arg,
-            use_grpc_task_server_arg,
-            grpc_port_arg,
+            use_grpc_spring_bridge_arg,
+            spring_grpc_host_arg,
+            use_secure_channel_arg,
+            robot_id_arg,
             obstacle_point_cloud_topic_arg,
             obstacle_target_frame_arg,
             obstacle_roi_x_min_arg,
@@ -485,7 +499,7 @@ def generate_launch_description():
             yolo,
             bridge,
             task_manager,
-            grpc_task_server,
+            grpc_spring_bridge,
             monitor,
             viewer,
             obstacle_monitor,

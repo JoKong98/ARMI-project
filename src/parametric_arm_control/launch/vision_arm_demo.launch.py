@@ -201,15 +201,25 @@ def generate_launch_description():
         default_value="true",
         description="Stop/hold execution if critical end-effector links dip below the table guard height.",
     )
-    use_grpc_task_server_arg = DeclareLaunchArgument(
-        "use_grpc_task_server",
-        default_value="false",
-        description="Start the Spring/AI Agent gRPC adapter for /control_task.",
+    use_grpc_spring_bridge_arg = DeclareLaunchArgument(
+        "use_grpc_spring_bridge",
+        default_value="true",
+        description="Start the outbound Spring gRPC bridge for /control_task.",
     )
-    grpc_port_arg = DeclareLaunchArgument(
-        "grpc_port",
-        default_value="50051",
-        description="gRPC adapter port.",
+    spring_grpc_host_arg = DeclareLaunchArgument(
+        "spring_grpc_host",
+        default_value="k14a208.p.ssafy.io:443",
+        description="Spring Gateway gRPC host:port.",
+    )
+    use_secure_channel_arg = DeclareLaunchArgument(
+        "use_secure_channel",
+        default_value="true",
+        description="Use TLS for the outbound Spring gRPC bridge.",
+    )
+    robot_id_arg = DeclareLaunchArgument(
+        "robot_id",
+        default_value="ROBOT-01",
+        description="Control PC robot id registered to Spring.",
     )
     link_z_guard_min_z_arg = DeclareLaunchArgument(
         "link_z_guard_min_z",
@@ -735,8 +745,10 @@ def generate_launch_description():
             "use_image_viewer": LaunchConfiguration("use_image_viewer"),
             "use_tf_monitor": "true",
             "use_pipeline_obstacle_monitor": "false",
-            "use_grpc_task_server": LaunchConfiguration("use_grpc_task_server"),
-            "grpc_port": LaunchConfiguration("grpc_port"),
+            "use_grpc_spring_bridge": LaunchConfiguration("use_grpc_spring_bridge"),
+            "spring_grpc_host": LaunchConfiguration("spring_grpc_host"),
+            "use_secure_channel": LaunchConfiguration("use_secure_channel"),
+            "robot_id": LaunchConfiguration("robot_id"),
         }.items(),
         condition=IfCondition(LaunchConfiguration("use_perception")),
     )
@@ -909,8 +921,10 @@ def generate_launch_description():
             use_obstacle_monitor_arg,
             use_static_obstacle_snapshot_arg,
             use_link_z_guard_arg,
-            use_grpc_task_server_arg,
-            grpc_port_arg,
+            use_grpc_spring_bridge_arg,
+            spring_grpc_host_arg,
+            use_secure_channel_arg,
+            robot_id_arg,
             link_z_guard_min_z_arg,
             model_path_arg,
             target_labels_arg,
