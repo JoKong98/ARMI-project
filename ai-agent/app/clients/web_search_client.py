@@ -312,6 +312,7 @@ class TavilyWebSearchClient:
                 "executedTopic": request_debug["providerTopic"],
                 "topicOverrideReason": request_debug.get("topicOverrideReason"),
                 "countrySkippedReason": request_debug.get("countrySkippedReason"),
+                "timeRangeSkippedReason": request_debug.get("timeRangeSkippedReason"),
                 "providerTopic": request_debug["providerTopic"],
                 "tavilyRequestTopic": request_debug["providerTopic"],
                 "countryIncludedInRequest": request_debug["countryIncludedInRequest"],
@@ -330,6 +331,7 @@ class TavilyWebSearchClient:
                     "mustIncludeConcepts": must_include_concepts or None,
                     "topicOverrideReason": request_debug.get("topicOverrideReason"),
                     "countrySkippedReason": request_debug.get("countrySkippedReason"),
+                    "timeRangeSkippedReason": request_debug.get("timeRangeSkippedReason"),
                     "providerTopic": request_debug["providerTopic"],
                     "tavilyRequestTopic": request_debug["providerTopic"],
                     "countryIncludedInRequest": request_debug["countryIncludedInRequest"],
@@ -432,6 +434,17 @@ def build_tavily_request(search_plan: dict[str, Any]) -> tuple[dict[str, Any], d
     )
     raw_time_range = _clean_text(search_plan.get("timeRange") or search_plan.get("time_range"))
     time_range = _normalize_tavily_time_range(raw_time_range)
+    time_range_skipped_reason = None
+    if _should_omit_time_range_for_event_schedule(
+        provider_topic=provider_topic,
+        domain_category=domain_category,
+        expected_answer_type=expected_answer_type,
+        query=query,
+        search_intent=search_intent,
+    ):
+        if time_range:
+            time_range_skipped_reason = "sports schedule date belongs in query; Tavily time_range filters publish date"
+        time_range = None
     if provider_topic == "news" and not raw_time_range and not time_range:
         time_range = "day"
     search_depth = _normalize_tavily_search_depth(
@@ -497,6 +510,7 @@ def build_tavily_request(search_plan: dict[str, Any]) -> tuple[dict[str, Any], d
         "normalizedCountry": country or None,
         "countryIncludedInRequest": "country" in body,
         "countrySkippedReason": country_skipped_reason,
+        "timeRangeSkippedReason": time_range_skipped_reason,
         "executedQuery": query,
         "providerRequestBodySanitized": dict(body),
     }
@@ -534,6 +548,36 @@ def _looks_like_finance_request(query: str, topic: str, domain_category: str) ->
         return True
     lowered = query.lower()
     return any(hint in lowered for hint in TAVILY_FINANCE_HINTS)
+
+
+def _should_omit_time_range_for_event_schedule(
+    *,
+    provider_topic: str,
+    domain_category: str,
+    expected_answer_type: str,
+    query: str,
+    search_intent: str,
+) -> bool:
+    if provider_topic != "general":
+        return False
+    if domain_category not in {"sports", "esports"}:
+        return False
+    lowered = " ".join(part for part in (query.lower(), search_intent) if part)
+    if expected_answer_type == "schedule":
+        return True
+    schedule_hints = {
+        "schedule",
+        "fixture",
+        "fixtures",
+        "opponent",
+        "vs",
+        "경기 일정",
+        "일정",
+        "상대팀",
+        "누구랑",
+        "몇 시",
+    }
+    return any(hint in lowered for hint in schedule_hints)
 
 
 def _is_numeric_finance_request(

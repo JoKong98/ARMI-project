@@ -2782,7 +2782,7 @@ class GraphNodes:
             "query": normalized_query or state.get("utterance"),
             "metadata": self._search_metadata(state),
         }
-        search_topic = self._coerce_optional_string(
+        search_topic = self._normalize_search_topic(
             entities.get("search_topic") or entities.get("searchTopic")
         )
         if not search_topic and self._looks_like_news_info_request(
@@ -3035,6 +3035,7 @@ class GraphNodes:
                         validation=validation,
                         search_plan=search_plan,
                         candidate_queries=candidate_queries,
+                        result_count=result_count,
                     ):
                         previous_validation = validation
                         continue
@@ -3992,10 +3993,9 @@ class GraphNodes:
         validation: dict[str, Any],
         search_plan: dict[str, Any],
         candidate_queries: list[tuple[str, str]],
+        result_count: int = 0,
     ) -> bool:
         if not candidate_queries:
-            return False
-        if self._normalize_search_topic(search_plan.get("topic")) != "news":
             return False
         needs_clarification = self._coerce_bool(
             validation.get("needs_clarification")
@@ -4007,7 +4007,31 @@ class GraphNodes:
             validation.get("final_fallback_reason")
             or validation.get("finalFallbackReason")
         )
-        if not needs_clarification and final_fallback_reason != SearchFallbackReason.USER_QUERY_UNCLEAR.value:
+        is_news_search = self._normalize_search_topic(search_plan.get("topic")) == "news"
+        if is_news_search:
+            if (
+                not needs_clarification
+                and final_fallback_reason != SearchFallbackReason.USER_QUERY_UNCLEAR.value
+            ):
+                return False
+            return any(source in {"backupQuery", "originalSearchPlan"} for _, source in candidate_queries)
+
+        if needs_clarification or final_fallback_reason == SearchFallbackReason.USER_QUERY_UNCLEAR.value:
+            return False
+        failure_type = self._coerce_optional_string(
+            validation.get("failure_type") or validation.get("failureType")
+        )
+        retryable_failure = failure_type in {
+            "NO_RESULTS",
+            "WRONG_DOMAIN",
+            "TOO_BROAD_QUERY",
+            "INSUFFICIENT_RESULTS",
+        }
+        retryable_fallback = final_fallback_reason in {
+            SearchFallbackReason.SEARCH_NO_RELEVANT_RESULTS.value,
+            SearchFallbackReason.ANSWER_UNSUPPORTED_BY_RESULTS.value,
+        }
+        if result_count > 0 or (not retryable_failure and not retryable_fallback):
             return False
         return any(source in {"backupQuery", "originalSearchPlan"} for _, source in candidate_queries)
 
@@ -4468,17 +4492,17 @@ class GraphNodes:
             and inferred_expected_answer_type == "numeric_value"
         ):
             inferred_country = "south korea"
-        backup_queries = self._normalize_query_candidates(
+        llm_backup_queries = self._normalize_query_candidates(
             entities.get("backup_queries") or entities.get("backupQueries"),
             info_kind=info_kind,
         )
+        heuristic_backup_queries = self._heuristic_backup_queries(
+            state,
+            primary_query=primary_query,
+            info_kind=info_kind,
+        )
         backup_queries = self._dedupe_strings(
-            backup_queries
-            + self._heuristic_backup_queries(
-                state,
-                primary_query=primary_query,
-                info_kind=info_kind,
-            )
+            heuristic_backup_queries + llm_backup_queries
         )
         exact_terms = self._normalize_string_list(
             entities.get("exact_terms") or entities.get("exactTerms")
@@ -4722,9 +4746,34 @@ class GraphNodes:
                 ]
                 if team_terms:
                     team_phrase = " ".join(team_terms[:2]).strip()
+                    if self._looks_like_kbo_team_query(normalized) and "kbo" not in lowered:
+                        backups.append(f"KBO {team_phrase} 경기 일정")
+                        if dated_query:
+                            backups.append(f"{dated_query} KBO")
+                    if "월드컵" in normalized and "한국" in normalized:
+                        backups.append("2026 FIFA World Cup South Korea fixtures")
                     backups.append(f"{team_phrase} 경기 일정")
                     backups.append(f"{team_phrase} 오늘 경기")
         return self._dedupe_strings(backups)
+
+    @staticmethod
+    def _looks_like_kbo_team_query(query: str) -> bool:
+        normalized = str(query or "").lower()
+        kbo_terms = (
+            "kbo",
+            "롯데 자이언츠",
+            "기아 타이거즈",
+            "kia 타이거즈",
+            "두산 베어스",
+            "lg 트윈스",
+            "kt 위즈",
+            "ssg 랜더스",
+            "nc 다이노스",
+            "삼성 라이온즈",
+            "한화 이글스",
+            "키움 히어로즈",
+        )
+        return any(term in normalized for term in kbo_terms)
 
     def _dated_current_query(self, query: str, *, state: dict[str, Any]) -> str:
         lowered = query.lower()

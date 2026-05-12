@@ -174,6 +174,132 @@ def test_external_knowledge_question_does_not_route_to_small_talk() -> None:
     assert "WEB_SEARCH" in data["loopMeta"]["usedTools"]
 
 
+def test_web_search_tries_backup_query_after_no_results_even_without_retry_flag() -> None:
+    reasoning_client = ValidationSequenceReasoningClient(
+        router_response=INFO_REQUEST_ROUTER_RESPONSE,
+        info_slots={
+            "query": "롯데 자이언츠 오늘 경기 상대팀",
+            "infoKind": "SPORTS",
+            "searchTopic": "sports",
+            "searchTimeRange": "day",
+            "backupQueries": ["KBO 롯데 자이언츠 경기 일정"],
+            "country": "south korea",
+            "language": "ko",
+            "domainCategory": "sports",
+            "expectedAnswerType": "schedule",
+            "requiresWebSearch": True,
+            "missingFields": [],
+        },
+        validation_results=[
+            {
+                "isRelevant": False,
+                "isAnswerable": False,
+                "needsClarification": False,
+                "needsContext": False,
+                "failureType": "NO_RESULTS",
+                "shouldRetry": False,
+                "finalFallbackReason": "SEARCH_NO_RELEVANT_RESULTS",
+                "reason": "검색 결과가 없음",
+            },
+            {
+                "isRelevant": True,
+                "isAnswerable": True,
+                "needsClarification": False,
+                "needsContext": False,
+                "shouldRetry": False,
+                "expectedAnswerType": "schedule",
+                "directAnswer": "상대팀은 한화 이글스",
+                "groundedSummary": "롯데 자이언츠는 오늘 한화 이글스와 경기한다.",
+                "reason": "backup query found the schedule",
+            },
+        ],
+    )
+    search_client = CapturingSequentialSearchClient(
+        [
+            {
+                "success": False,
+                "provider": "test",
+                "answer": None,
+                "results": [],
+                "error": None,
+            },
+            {
+                "success": True,
+                "provider": "test",
+                "answer": "롯데 자이언츠는 오늘 한화 이글스와 경기한다.",
+                "results": [
+                    {
+                        "title": "KBO 경기 일정",
+                        "snippet": "롯데 자이언츠는 오늘 한화 이글스와 경기한다.",
+                    }
+                ],
+                "error": None,
+            },
+        ]
+    )
+
+    state = _invoke_state(
+        "오늘 롯데 자이언츠 경기 누구랑 해",
+        reasoning_client=reasoning_client,
+        web_search_client=search_client,
+    )
+
+    assert state["search_attempt_count"] == 2
+    assert search_client.payloads[1]["query"] != search_client.payloads[0]["query"]
+    assert state["search_validation"]["direct_answer"] == "상대팀은 한화 이글스"
+
+
+def test_info_search_payload_does_not_pass_sports_as_tavily_topic() -> None:
+    search_client = CapturingSearchClient(
+        {
+            "success": True,
+            "provider": "test",
+            "answer": "KIA 타이거즈는 두산 베어스와 경기한다.",
+            "results": [
+                {
+                    "title": "KBO 일정",
+                    "snippet": "KIA 타이거즈는 두산 베어스와 경기한다.",
+                }
+            ],
+            "error": None,
+        }
+    )
+    state = _invoke_state(
+        "오늘 기아 타이거즈 경기 누구랑 해",
+        reasoning_client=ValidationSequenceReasoningClient(
+            router_response=INFO_REQUEST_ROUTER_RESPONSE,
+            info_slots={
+                "query": "기아 타이거즈 오늘 경기 상대팀",
+                "infoKind": "SPORTS",
+                "searchTopic": "sports",
+                "searchTimeRange": "day",
+                "country": "south korea",
+                "language": "ko",
+                "domainCategory": "sports",
+                "expectedAnswerType": "schedule",
+                "requiresWebSearch": True,
+                "missingFields": [],
+            },
+            validation_results=[
+                {
+                    "isRelevant": True,
+                    "isAnswerable": True,
+                    "needsClarification": False,
+                    "needsContext": False,
+                    "shouldRetry": False,
+                    "expectedAnswerType": "schedule",
+                    "reason": "sports schedule is answerable",
+                }
+            ],
+        ),
+        web_search_client=search_client,
+    )
+
+    assert state["search_plan"]["domainCategory"] == "sports"
+    assert state["search_plan"].get("topic") != "sports"
+    assert search_client.payloads[0].get("topic") != "sports"
+
+
 def test_info_search_validation_builds_recovery_plan_when_results_are_out_of_domain() -> None:
     state = _invoke_state(
         "롯데 자이언츠 2026년 5월 12일 경기 결과",

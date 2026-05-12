@@ -465,7 +465,8 @@ def test_build_tavily_request_maps_sports_domain_to_general_with_country() -> No
     assert debug["searchPlanDomainCategory"] == "sports"
     assert debug["providerTopic"] == "general"
     assert body["topic"] == "general"
-    assert body["time_range"] == "day"
+    assert "time_range" not in body
+    assert debug["timeRangeSkippedReason"] is not None
     assert body.get("topic") != "sports"
     assert body["country"] == "south korea"
     assert debug["countrySkippedReason"] is None
