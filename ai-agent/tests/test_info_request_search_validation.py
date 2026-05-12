@@ -1843,6 +1843,116 @@ def test_finance_numeric_missing_price_retries_once_with_raw_content_without_que
     assert "실시간 가격" not in state["search_queries_tried"][1]
 
 
+def test_finance_query_retries_with_finance_topic_when_general_attempt_fails() -> None:
+    query = "나스닥 지수 알려줘"
+    search_client = CapturingSequentialSearchClient(
+        [
+            {
+                "success": False,
+                "provider": "test",
+                "answer": None,
+                "results": [],
+                "error": None,
+            },
+            {
+                "success": True,
+                "provider": "test",
+                "answer": "NASDAQ Composite is 17,250.12.",
+                "results": [
+                    {
+                        "title": "NASDAQ Composite",
+                        "snippet": "NASDAQ Composite is 17,250.12.",
+                    }
+                ],
+                "error": None,
+            },
+        ]
+    )
+    state = _invoke_state(
+        query,
+        reasoning_client=ValidationSequenceReasoningClient(
+            router_response=INFO_REQUEST_ROUTER_RESPONSE,
+            info_slots={
+                "query": query,
+                "infoKind": "GENERAL",
+                "searchTopic": "general",
+                "domainCategory": "finance",
+                "expectedAnswerType": "numeric_value",
+                "requiresWebSearch": True,
+                "missingFields": [],
+            },
+            validation_results=[
+                {
+                    "isRelevant": False,
+                    "isAnswerable": False,
+                    "needsClarification": False,
+                    "needsContext": False,
+                    "failureType": "NO_RESULTS",
+                    "shouldRetry": True,
+                    "reason": "general topic returned no finance result",
+                },
+                {
+                    "isRelevant": True,
+                    "isAnswerable": True,
+                    "needsClarification": False,
+                    "needsContext": False,
+                    "expectedAnswerType": "numeric_value",
+                    "directAnswer": "17,250.12",
+                    "groundedSummary": "NASDAQ Composite is 17,250.12.",
+                },
+            ],
+        ),
+        web_search_client=search_client,
+    )
+
+    assert state["search_attempt_count"] == 2
+    assert search_client.payloads[1]["topic"] == "finance"
+    assert state["search_validation"]["direct_answer"] == "17,250.12"
+
+
+def test_search_validation_rejects_result_with_mismatched_requested_date() -> None:
+    state = _invoke_state(
+        "2026년 5월 13일 롯데 자이언츠 경기 상대팀",
+        reasoning_client=ValidationSequenceReasoningClient(
+            router_response=INFO_REQUEST_ROUTER_RESPONSE,
+            info_slots={
+                "query": "2026-05-13 롯데 자이언츠 경기 상대팀",
+                "infoKind": "SPORTS",
+                "domainCategory": "sports",
+                "expectedAnswerType": "schedule",
+                "requiresWebSearch": True,
+                "missingFields": [],
+            },
+            validation_results=[
+                {
+                    "isRelevant": True,
+                    "isAnswerable": True,
+                    "needsClarification": False,
+                    "needsContext": False,
+                    "reason": "should not be used because deterministic date check wins",
+                }
+            ],
+        ),
+        web_search_client=StaticSearchClient(
+            {
+                "success": True,
+                "provider": "test",
+                "answer": "롯데 자이언츠는 5월 12일 한화 이글스와 경기한다.",
+                "results": [
+                    {
+                        "title": "KBO 일정",
+                        "snippet": "롯데 자이언츠는 5월 12일 한화 이글스와 경기한다.",
+                    }
+                ],
+                "error": None,
+            }
+        ),
+    )
+
+    assert state["search_validation"]["failure_type"] == "DATE_MISMATCH"
+    assert state["search_validation"]["is_answerable"] is False
+
+
 def test_today_seoul_weather_query_infers_weather_current_status() -> None:
     query = "오늘 서울 날씨 어때"
     state = _invoke_state(

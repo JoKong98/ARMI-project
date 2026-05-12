@@ -99,6 +99,16 @@ def test_info_polish_guard_discards_changed_stock_price() -> None:
     )
 
 
+def test_info_polish_guard_discards_changed_date() -> None:
+    draft = "롯데 자이언츠는 2026년 5월 13일 한화 이글스와 경기합니다."
+    polished = "롯데 자이언츠는 2026년 5월 12일 한화 이글스와 경기합니다."
+
+    is_valid, reason = validate_polish_preserves_draft_facts(draft, polished)
+
+    assert not is_valid
+    assert reason and reason.startswith("missing_draft_date:")
+
+
 def test_info_polish_guard_discards_changed_nc_opponent() -> None:
     draft = "오늘 롯데 자이언츠의 상대팀은 NC 다이노스입니다."
     polished = "오늘 롯데 자이언츠의 상대팀은 키움 히어로즈예요."

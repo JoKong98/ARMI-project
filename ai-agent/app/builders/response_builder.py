@@ -269,14 +269,6 @@ def validate_polish_preserves_draft_facts(
     draft_facts = _extract_polish_guard_facts(draft_text)
     polished_facts = _extract_polish_guard_facts(polished_text)
 
-    missing_numbers = draft_facts["numbers"] - polished_facts["numbers"]
-    if missing_numbers:
-        return False, f"missing_draft_number:{sorted(missing_numbers)[0]}"
-
-    extra_numbers = polished_facts["numbers"] - draft_facts["numbers"]
-    if extra_numbers and draft_facts["numbers"]:
-        return False, f"new_polished_number:{sorted(extra_numbers)[0]}"
-
     missing_dates = draft_facts["dates"] - polished_facts["dates"]
     if missing_dates:
         return False, f"missing_draft_date:{sorted(missing_dates)[0]}"
@@ -284,6 +276,14 @@ def validate_polish_preserves_draft_facts(
     extra_dates = polished_facts["dates"] - draft_facts["dates"]
     if extra_dates and draft_facts["dates"]:
         return False, f"new_polished_date:{sorted(extra_dates)[0]}"
+
+    missing_numbers = draft_facts["numbers"] - polished_facts["numbers"]
+    if missing_numbers:
+        return False, f"missing_draft_number:{sorted(missing_numbers)[0]}"
+
+    extra_numbers = polished_facts["numbers"] - draft_facts["numbers"]
+    if extra_numbers and draft_facts["numbers"]:
+        return False, f"new_polished_number:{sorted(extra_numbers)[0]}"
 
     missing_teams = draft_facts["kbo_teams"] - polished_facts["kbo_teams"]
     if missing_teams:

@@ -322,14 +322,14 @@ def test_tavily_web_search_client_maps_local_news_to_general_with_country() -> N
     assert result["metadata"]["executedTopic"] == "general"
     assert (
         result["metadata"]["topicOverrideReason"]
-        == "non-global news topic normalized to general"
+        == "non-news query normalized to general"
     )
     assert result["metadata"]["countrySkippedReason"] is None
     assert result["metadata"]["internalMetadata"]["originalTopic"] == "news"
     assert result["metadata"]["internalMetadata"]["executedTopic"] == "general"
     assert (
         result["metadata"]["internalMetadata"]["topicOverrideReason"]
-        == "non-global news topic normalized to general"
+        == "non-news query normalized to general"
     )
     assert result["metadata"]["internalMetadata"]["countrySkippedReason"] is None
 
@@ -372,12 +372,12 @@ def test_tavily_web_search_client_keeps_news_for_news_summary_expected_type() ->
     assert result["metadata"]["executedTopic"] == "general"
     assert (
         result["metadata"]["topicOverrideReason"]
-        == "non-global news topic normalized to general"
+        == "non-news query normalized to general"
     )
     assert result["metadata"]["countrySkippedReason"] is None
 
 
-def test_tavily_web_search_client_uses_news_domains_only_for_news_query() -> None:
+def test_tavily_web_search_client_uses_news_domains_only_for_global_news_query() -> None:
     seen_bodies: list[dict[str, Any]] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -406,13 +406,13 @@ def test_tavily_web_search_client_uses_news_domains_only_for_news_query() -> Non
 
     async def run_queries() -> None:
         await client.search({"query": "today seoul weather"})
-        await client.search({"query": "latest seoul news"})
+        await client.search({"query": "latest international news"})
 
     _run(run_queries())
 
     assert "include_domains" not in seen_bodies[0]
-    assert seen_bodies[1]["topic"] == "general"
-    assert seen_bodies[1]["country"] == "south korea"
+    assert seen_bodies[1]["topic"] == "news"
+    assert "country" not in seen_bodies[1]
     assert seen_bodies[1]["include_domains"] == ["yna.co.kr", "kbs.co.kr"]
 
 
@@ -535,7 +535,7 @@ def test_build_tavily_request_maps_domestic_news_to_general_and_finance_without_
     assert "country" not in finance_body
 
 
-def test_build_tavily_request_routes_finance_numeric_values_to_general_with_country() -> None:
+def test_build_tavily_request_routes_finance_numeric_values_to_finance_without_country() -> None:
     body, debug = build_tavily_request(
         {
             "query": "엔비디아 주가 알려줘",
@@ -546,9 +546,9 @@ def test_build_tavily_request_routes_finance_numeric_values_to_general_with_coun
     )
 
     assert debug["searchPlanDomainCategory"] == "finance"
-    assert debug["providerTopic"] == "general"
-    assert body["topic"] == "general"
-    assert body["country"] == "south korea"
+    assert debug["providerTopic"] == "finance"
+    assert body["topic"] == "finance"
+    assert "country" not in body
 
 
 def test_build_tavily_request_keeps_finance_topic_for_market_news() -> None:
@@ -568,12 +568,27 @@ def test_build_tavily_request_keeps_finance_topic_for_market_news() -> None:
     assert "country" not in body
 
 
-def test_build_tavily_request_routes_kospi_numeric_value_to_general_with_country() -> None:
+def test_build_tavily_request_routes_kospi_numeric_value_to_finance_without_country() -> None:
     body, debug = build_tavily_request(
         {
             "query": "코스피 지수 알려줘",
             "domainCategory": "finance",
             "expectedAnswerType": "numeric_value",
+        }
+    )
+
+    assert debug["providerTopic"] == "finance"
+    assert body["topic"] == "finance"
+    assert "country" not in body
+
+
+def test_build_tavily_request_normalizes_non_finance_topic_to_general() -> None:
+    body, debug = build_tavily_request(
+        {
+            "query": "오늘 롯데 자이언츠 경기 상대팀",
+            "topic": "finance",
+            "domainCategory": "sports",
+            "country": "KR",
         }
     )
 

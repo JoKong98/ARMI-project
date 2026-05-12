@@ -7,7 +7,7 @@ import re
 import threading
 import time
 from collections.abc import Awaitable, Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, TypeVar
 
 from app.builders.action_plan_builder import build_action_plan
@@ -3235,6 +3235,9 @@ class GraphNodes:
             "deterministicCheck": {
                 "anchorTerms": deterministic.get("anchor_terms", []),
                 "matchedAnchorTerms": deterministic.get("matched_anchor_terms", []),
+                "requestedDates": deterministic.get("requested_dates", []),
+                "resultDates": deterministic.get("result_dates", []),
+                "dateMatched": deterministic.get("date_matched"),
                 "weatherLikeQuery": deterministic.get("weather_like_query", False),
                 "financeQuoteQuery": deterministic.get("finance_quote_query", False),
                 "preliminaryReason": deterministic.get("reason"),
@@ -3288,6 +3291,14 @@ class GraphNodes:
         content = self._search_result_corpus(search_results)
         weather_like_query = self._looks_like_weather_query_text(query)
         finance_quote_query = self._looks_like_finance_quote_query(state, query)
+        requested_dates = self._requested_info_dates(state, query=query)
+        requested_at = self._requested_datetime(state)
+        result_dates = self._search_result_dates(
+            content,
+            reference_year=requested_at.year,
+            reference_month=requested_at.month,
+        )
+        date_matched = bool(requested_dates and result_dates and requested_dates & result_dates)
         entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
         anchor_terms = self._info_request_anchor_terms(query)
         exact_anchor_terms = self._info_request_anchor_terms(
@@ -3311,6 +3322,30 @@ class GraphNodes:
                 "decisive": False,
                 "anchor_terms": anchor_terms,
                 "matched_anchor_terms": matched_anchor_terms,
+                "requested_dates": sorted(requested_dates),
+                "result_dates": sorted(result_dates),
+                "date_matched": date_matched if requested_dates and result_dates else None,
+                "weather_like_query": weather_like_query,
+                "finance_quote_query": finance_quote_query,
+            }
+
+        if requested_dates and result_dates and not date_matched:
+            return {
+                "is_relevant": False,
+                "is_answerable": False,
+                "needs_clarification": False,
+                "needs_context": False,
+                "clarification_question": None,
+                "rewrite_query": None,
+                "reason": "search result date does not match the requested date",
+                "failure_type": "DATE_MISMATCH",
+                "should_retry": True,
+                "decisive": True,
+                "anchor_terms": anchor_terms,
+                "matched_anchor_terms": matched_anchor_terms,
+                "requested_dates": sorted(requested_dates),
+                "result_dates": sorted(result_dates),
+                "date_matched": False,
                 "weather_like_query": weather_like_query,
                 "finance_quote_query": finance_quote_query,
             }
@@ -3903,6 +3938,8 @@ class GraphNodes:
             return ""
         if retry_source == "rawContentRetry":
             return f"{key}|raw"
+        if retry_source == "financeTopicRetry":
+            return f"{key}|finance"
         return key
 
     def _rebuild_search_payload(
@@ -3927,6 +3964,8 @@ class GraphNodes:
                 payload["searchDepth"] = "advanced"
                 payload["includeRawContent"] = True
                 payload["chunksPerSource"] = 3
+            if retry_source == "financeTopicRetry":
+                payload["topic"] = "finance"
             return payload
 
         if metadata.get("country"):
@@ -3957,6 +3996,8 @@ class GraphNodes:
             payload["searchDepth"] = "advanced"
             payload["includeRawContent"] = True
             payload["chunksPerSource"] = 3
+        if retry_source == "financeTopicRetry":
+            payload["topic"] = "finance"
         return payload
 
     def _coerce_plan_metadata(self, *, source_plan: dict[str, Any]) -> dict[str, Any]:
@@ -4026,6 +4067,7 @@ class GraphNodes:
             "WRONG_DOMAIN",
             "TOO_BROAD_QUERY",
             "INSUFFICIENT_RESULTS",
+            "DATE_MISMATCH",
         }
         retryable_fallback = final_fallback_reason in {
             SearchFallbackReason.SEARCH_NO_RELEVANT_RESULTS.value,
@@ -4046,6 +4088,12 @@ class GraphNodes:
             return []
 
         candidates: list[tuple[str, str]] = []
+
+        if self._should_retry_with_finance_topic(
+            search_plan=search_plan,
+            validation=validation,
+        ):
+            candidates.append((current_query, "financeTopicRetry"))
 
         if self._should_retry_with_raw_content(
             current_query=current_query,
@@ -4082,7 +4130,7 @@ class GraphNodes:
             )
             key = self._normalize_query_for_retry_key(candidate_query)
             if not key or key == self._normalize_query_for_retry_key(current_query):
-                if candidate_source != "rawContentRetry":
+                if candidate_source not in {"rawContentRetry", "financeTopicRetry"}:
                     continue
             if key in seen:
                 continue
@@ -4115,6 +4163,37 @@ class GraphNodes:
         for noisy_term in ("실시간", "가격"):
             normalized = re.sub(re.escape(noisy_term), " ", normalized, flags=re.IGNORECASE)
         return re.sub(r"\s+", " ", normalized).strip()
+
+    def _should_retry_with_finance_topic(
+        self,
+        *,
+        search_plan: dict[str, Any],
+        validation: dict[str, Any],
+    ) -> bool:
+        if self._coerce_bool(validation.get("is_answerable"), False):
+            return False
+        domain_category = self._coerce_optional_string(
+            search_plan.get("domainCategory") or search_plan.get("domain_category")
+        )
+        if domain_category != "finance":
+            return False
+        if self._coerce_optional_string(search_plan.get("topic")) == "finance":
+            return False
+        failure_type = self._coerce_optional_string(
+            validation.get("failure_type") or validation.get("failureType")
+        )
+        fallback_reason = self._coerce_optional_string(
+            validation.get("final_fallback_reason") or validation.get("finalFallbackReason")
+        )
+        return failure_type in {
+            "NO_RESULTS",
+            "WRONG_DOMAIN",
+            "TOO_BROAD_QUERY",
+            "INSUFFICIENT_RESULTS",
+        } or fallback_reason in {
+            SearchFallbackReason.SEARCH_NO_RELEVANT_RESULTS.value,
+            SearchFallbackReason.ANSWER_UNSUPPORTED_BY_RESULTS.value,
+        }
 
     def _should_retry_with_raw_content(
         self,
@@ -4842,6 +4921,73 @@ class GraphNodes:
                     if isinstance(value, str) and value.strip():
                         pieces.append(value.strip().lower())
         return " ".join(pieces)
+
+    @staticmethod
+    def _requested_info_dates(state: dict[str, Any], *, query: str) -> set[str]:
+        reference = GraphNodes._requested_datetime(state)
+        pieces = [str(query or ""), str(state.get("utterance") or "")]
+        search_plan = state.get("search_plan") if isinstance(state.get("search_plan"), dict) else {}
+        absolute_hint = search_plan.get("absoluteDateHint") or search_plan.get("absolute_date_hint")
+        if absolute_hint:
+            pieces.append(str(absolute_hint))
+        text = " ".join(piece for piece in pieces if piece).lower()
+        dates = GraphNodes._extract_explicit_dates(
+            text,
+            reference_year=reference.year,
+            reference_month=reference.month,
+        )
+        if any(token in text for token in ("오늘", "today")):
+            dates.add(reference.date().isoformat())
+        if any(token in text for token in ("어제", "yesterday")):
+            dates.add((reference - timedelta(days=1)).date().isoformat())
+        if any(token in text for token in ("내일", "tomorrow")):
+            dates.add((reference + timedelta(days=1)).date().isoformat())
+        return dates
+
+    @staticmethod
+    def _search_result_dates(
+        content: str,
+        *,
+        reference_year: int,
+        reference_month: int | None = None,
+    ) -> set[str]:
+        return GraphNodes._extract_explicit_dates(
+            content,
+            reference_year=reference_year,
+            reference_month=reference_month,
+        )
+
+    @staticmethod
+    def _extract_explicit_dates(
+        text: str,
+        *,
+        reference_year: int,
+        reference_month: int | None = None,
+    ) -> set[str]:
+        dates: set[str] = set()
+        value = str(text or "")
+        for match in re.finditer(r"\b(20\d{2})[-./년]\s*(\d{1,2})[-./월]\s*(\d{1,2})", value):
+            GraphNodes._add_iso_date(dates, match.group(1), match.group(2), match.group(3))
+        for match in re.finditer(r"(?<!\d)(\d{1,2})\s*월\s*(\d{1,2})\s*일", value):
+            GraphNodes._add_iso_date(dates, reference_year, match.group(1), match.group(2))
+        for match in re.finditer(r"(?<![\d./:-])(\d{1,2})\s*일(?!\s*(?:전|간|째))", value):
+            if "월" in value[max(0, match.start() - 4) : match.start()]:
+                continue
+            if reference_month:
+                GraphNodes._add_iso_date(dates, reference_year, reference_month, match.group(1))
+        return dates
+
+    @staticmethod
+    def _add_iso_date(dates: set[str], year: Any, month: Any, day: Any) -> None:
+        try:
+            y = int(year)
+            m = int(month)
+            d = int(day)
+            if m == 0:
+                return
+            dates.add(datetime(y, m, d).date().isoformat())
+        except (TypeError, ValueError):
+            return
 
     @staticmethod
     def _info_request_anchor_terms(query: str) -> list[str]:

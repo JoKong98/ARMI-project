@@ -50,15 +50,22 @@ TAVILY_FINANCE_HINTS = {
     "stock",
     "stocks",
     "share price",
+    "stock price",
+    "quote",
     "market",
+    "nasdaq",
+    "s&p",
     "kospi",
     "kosdaq",
     "exchange rate",
     "주식",
     "주가",
+    "현재가",
+    "시세",
     "증시",
     "코스피",
     "코스닥",
+    "나스닥",
     "경제",
     "환율",
     "금리",
@@ -68,8 +75,18 @@ TAVILY_GLOBAL_NEWS_HINTS = {
     "global news",
     "world news",
     "international news",
+    "international affairs",
+    "geopolitics",
+    "foreign policy",
     "worldwide",
     "around the world",
+    "글로벌",
+    "국제",
+    "국제 정세",
+    "국제정세",
+    "세계 정세",
+    "세계정세",
+    "해외 정세",
     "세계 뉴스",
     "세계뉴스",
     "글로벌 뉴스",
@@ -525,28 +542,31 @@ def _normalize_tavily_topic(
 ) -> tuple[str, str | None]:
     if _looks_like_global_news_request(query):
         return "news", None if topic == "news" else "global news query mapped to Tavily topic"
-    if _is_numeric_finance_request(query, domain_category, expected_answer_type):
-        reason = None if topic == "general" else "numeric finance value mapped to Tavily general topic"
-        return "general", reason
-    if _looks_like_finance_news_request(query, topic, domain_category, search_intent):
-        return "finance", None if topic == "finance" else "finance news/analysis mapped to Tavily topic"
+    if _looks_like_finance_request(query, topic, domain_category, search_intent):
+        return "finance", None if topic == "finance" else "finance query mapped to Tavily topic"
     if domain_category in TAVILY_DOMAIN_TOPIC_MAP:
         provider_topic = TAVILY_DOMAIN_TOPIC_MAP[domain_category]
         reason = None if provider_topic == topic else "domainCategory mapped to Tavily topic"
         return provider_topic, reason
     if topic in TAVILY_ALLOWED_TOPICS:
-        if topic == "news":
-            return "general", "non-global news topic normalized to general"
+        if topic in {"news", "finance"}:
+            return "general", f"non-{topic} query normalized to general"
         return topic, None
     if topic in TAVILY_TOPIC_FALLBACK_MAP:
         return TAVILY_TOPIC_FALLBACK_MAP[topic], "unsupported SearchPlan topic normalized"
     return "general", "unsupported SearchPlan topic normalized" if topic else None
 
 
-def _looks_like_finance_request(query: str, topic: str, domain_category: str) -> bool:
-    if topic == "finance" or domain_category == "finance":
+def _looks_like_finance_request(
+    query: str,
+    topic: str,
+    domain_category: str,
+    search_intent: str = "",
+) -> bool:
+    del topic
+    if domain_category == "finance":
         return True
-    lowered = query.lower()
+    lowered = " ".join(part for part in (query.lower(), search_intent) if part)
     return any(hint in lowered for hint in TAVILY_FINANCE_HINTS)
 
 
@@ -615,7 +635,7 @@ def _looks_like_finance_news_request(
     domain_category: str,
     search_intent: str,
 ) -> bool:
-    if not _looks_like_finance_request(query, topic, domain_category):
+    if not _looks_like_finance_request(query, topic, domain_category, search_intent):
         return False
     lowered = " ".join(part for part in (query.lower(), search_intent) if part)
     news_or_analysis_hints = {
@@ -773,8 +793,7 @@ def _list(value: Any) -> list[Any]:
 
 
 def _looks_like_news_query(query: str) -> bool:
-    lowered = query.lower()
-    return any(keyword in lowered for keyword in ("뉴스", "주요 뉴스", "속보", "news"))
+    return _looks_like_global_news_request(query)
 
 
 def _contains_korean(text: str | None) -> bool:
