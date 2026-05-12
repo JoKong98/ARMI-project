@@ -29,9 +29,9 @@ TAVILY_ALLOWED_TOPICS = {"general", "news", "finance"}
 TAVILY_ALLOWED_TIME_RANGES = {"day", "week", "month", "year", "d", "w", "m", "y"}
 TAVILY_ALLOWED_SEARCH_DEPTHS = {"basic", "advanced", "fast", "ultra-fast"}
 TAVILY_DOMAIN_TOPIC_MAP = {
-    "sports": "news",
-    "esports": "news",
-    "news": "news",
+    "sports": "general",
+    "esports": "general",
+    "news": "general",
     "finance": "finance",
     "weather": "general",
     "general": "general",
@@ -39,11 +39,47 @@ TAVILY_DOMAIN_TOPIC_MAP = {
     "unknown": "general",
 }
 TAVILY_TOPIC_FALLBACK_MAP = {
-    "sports": "news",
-    "esports": "news",
+    "sports": "general",
+    "esports": "general",
     "weather": "general",
     "health": "general",
     "unknown": "general",
+}
+TAVILY_FINANCE_HINTS = {
+    "finance",
+    "stock",
+    "stocks",
+    "share price",
+    "market",
+    "kospi",
+    "kosdaq",
+    "exchange rate",
+    "주식",
+    "주가",
+    "증시",
+    "코스피",
+    "코스닥",
+    "경제",
+    "환율",
+    "금리",
+    "삼성전자",
+}
+TAVILY_GLOBAL_NEWS_HINTS = {
+    "global news",
+    "world news",
+    "international news",
+    "worldwide",
+    "around the world",
+    "세계 뉴스",
+    "세계뉴스",
+    "글로벌 뉴스",
+    "글로벌뉴스",
+    "전세계 소식",
+    "전 세계 소식",
+    "국제 뉴스",
+    "국제뉴스",
+    "해외 뉴스",
+    "해외뉴스",
 }
 TAVILY_COUNTRY_ALIASES = {
     "kr": "south korea",
@@ -382,6 +418,7 @@ def build_tavily_request(search_plan: dict[str, Any]) -> tuple[dict[str, Any], d
         search_plan.get("domainCategory") or search_plan.get("domain_category")
     ).lower()
     provider_topic, topic_override_reason = _normalize_tavily_topic(
+        query,
         search_plan_topic,
         domain_category,
     )
@@ -420,6 +457,8 @@ def build_tavily_request(search_plan: dict[str, Any]) -> tuple[dict[str, Any], d
         if image_descriptions is not None:
             body["include_image_descriptions"] = _coerce_bool(image_descriptions, False)
     country = _normalize_tavily_country(search_plan.get("country"))
+    if not country and provider_topic == "general":
+        country = "south korea"
     country_skipped_reason = None
     if country and provider_topic == "general":
         body["country"] = country
@@ -455,16 +494,38 @@ def build_tavily_request(search_plan: dict[str, Any]) -> tuple[dict[str, Any], d
     }
 
 
-def _normalize_tavily_topic(topic: str, domain_category: str) -> tuple[str, str | None]:
+def _normalize_tavily_topic(
+    query: str,
+    topic: str,
+    domain_category: str,
+) -> tuple[str, str | None]:
+    if _looks_like_finance_request(query, topic, domain_category):
+        return "finance", None if topic == "finance" else "finance query mapped to Tavily topic"
+    if _looks_like_global_news_request(query):
+        return "news", None if topic == "news" else "global news query mapped to Tavily topic"
     if domain_category in TAVILY_DOMAIN_TOPIC_MAP:
         provider_topic = TAVILY_DOMAIN_TOPIC_MAP[domain_category]
         reason = None if provider_topic == topic else "domainCategory mapped to Tavily topic"
         return provider_topic, reason
     if topic in TAVILY_ALLOWED_TOPICS:
+        if topic == "news":
+            return "general", "non-global news topic normalized to general"
         return topic, None
     if topic in TAVILY_TOPIC_FALLBACK_MAP:
         return TAVILY_TOPIC_FALLBACK_MAP[topic], "unsupported SearchPlan topic normalized"
     return "general", "unsupported SearchPlan topic normalized" if topic else None
+
+
+def _looks_like_finance_request(query: str, topic: str, domain_category: str) -> bool:
+    if topic == "finance" or domain_category == "finance":
+        return True
+    lowered = query.lower()
+    return any(hint in lowered for hint in TAVILY_FINANCE_HINTS)
+
+
+def _looks_like_global_news_request(query: str) -> bool:
+    lowered = query.lower()
+    return any(hint in lowered for hint in TAVILY_GLOBAL_NEWS_HINTS)
 
 
 def _normalize_tavily_time_range(value: str) -> str | None:
