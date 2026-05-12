@@ -10,11 +10,19 @@ class NativeVerificationResultDto {
   final double threshold;
   final String? reason;
 
+  /// 캡처 기반 검증(verifyCapturedVoiceProfileStub) 시 함께 반환되는 메타데이터.
+  final int? sampleCount;
+  final int? durationMs;
+  final double? rms;
+
   const NativeVerificationResultDto({
     required this.accepted,
     required this.score,
     required this.threshold,
     this.reason,
+    this.sampleCount,
+    this.durationMs,
+    this.rms,
   });
 
   factory NativeVerificationResultDto.fromMap(Map<Object?, Object?> map) {
@@ -23,13 +31,49 @@ class NativeVerificationResultDto {
       score: (map['score'] as num?)?.toDouble() ?? 0.0,
       threshold: (map['threshold'] as num?)?.toDouble() ?? 0.60,
       reason: map['reason'] as String?,
+      sampleCount: (map['sampleCount'] as num?)?.toInt(),
+      durationMs: (map['durationMs'] as num?)?.toInt(),
+      rms: (map['rms'] as num?)?.toDouble(),
     );
   }
 
   @override
   String toString() =>
       'NativeVerificationResultDto(accepted=$accepted, score=$score, '
-      'threshold=$threshold, reason=$reason)';
+      'threshold=$threshold, reason=$reason, '
+      'sampleCount=$sampleCount, durationMs=$durationMs, rms=$rms)';
+}
+
+/// 캡처 기반 등록(enrollCapturedVoiceProfileStub) 결과 DTO.
+class NativeCaptureEnrollResultDto {
+  final bool success;
+  final int sampleCount;
+  final int durationMs;
+  final double rms;
+  final String? error;
+
+  const NativeCaptureEnrollResultDto({
+    required this.success,
+    required this.sampleCount,
+    required this.durationMs,
+    required this.rms,
+    this.error,
+  });
+
+  factory NativeCaptureEnrollResultDto.fromMap(Map<Object?, Object?> map) {
+    return NativeCaptureEnrollResultDto(
+      success: map['success'] as bool? ?? false,
+      sampleCount: (map['sampleCount'] as num?)?.toInt() ?? 0,
+      durationMs: (map['durationMs'] as num?)?.toInt() ?? 0,
+      rms: (map['rms'] as num?)?.toDouble() ?? 0.0,
+      error: map['error'] as String?,
+    );
+  }
+
+  @override
+  String toString() =>
+      'NativeCaptureEnrollResultDto(success=$success, sampleCount=$sampleCount, '
+      'durationMs=${durationMs}ms, rms=${rms.toStringAsFixed(4)}, error=$error)';
 }
 
 /// 오디오 캡처 결과 메타데이터 DTO (samples는 Native 내부용 — Flutter로 전달 안 됨).
@@ -197,5 +241,96 @@ class NativeSpeakerVerificationClient {
       'getNativeAudioCaptureStatus',
     );
     return raw ?? {};
+  }
+
+  /// 마지막 캡처된 오디오로 stub 등록을 수행한다.
+  /// stopNativeAudioCapture() 이후에 호출해야 한다.
+  /// samples는 Kotlin 내부에서만 사용 — Flutter로 전달되지 않는다.
+  Future<NativeCaptureEnrollResultDto> enrollCapturedVoiceProfileStub(
+    String patientId,
+  ) async {
+    if (!Platform.isAndroid) {
+      return const NativeCaptureEnrollResultDto(
+        success: false,
+        sampleCount: 0,
+        durationMs: 0,
+        rms: 0.0,
+        error: 'non_android',
+      );
+    }
+    final raw = await _channel.invokeMethod<Map<Object?, Object?>>(
+      'enrollCapturedVoiceProfileStub',
+      {'patientId': patientId},
+    );
+    final dto = NativeCaptureEnrollResultDto.fromMap(raw ?? {});
+    debugPrint('[NativeSpeakerVerClient] enrollCapturedStub $dto');
+    return dto;
+  }
+
+  /// 마지막 캡처된 오디오로 stub 검증을 수행한다.
+  /// stopNativeAudioCapture() 이후에 호출해야 한다.
+  Future<NativeVerificationResultDto> verifyCapturedVoiceProfileStub(
+    String patientId,
+  ) async {
+    if (!Platform.isAndroid) {
+      return const NativeVerificationResultDto(
+        accepted: false,
+        score: 0.0,
+        threshold: 0.60,
+        reason: 'non_android',
+      );
+    }
+    final raw = await _channel.invokeMethod<Map<Object?, Object?>>(
+      'verifyCapturedVoiceProfileStub',
+      {'patientId': patientId},
+    );
+    final dto = NativeVerificationResultDto.fromMap(raw ?? {});
+    debugPrint('[NativeSpeakerVerClient] verifyCapturedStub $dto');
+    return dto;
+  }
+
+  /// 마지막 캡처된 오디오로 실제 임베딩 기반 등록을 수행한다.
+  /// stopNativeAudioCapture() 이후에 호출해야 한다.
+  Future<NativeCaptureEnrollResultDto> enrollCapturedVoiceProfile(
+    String patientId,
+  ) async {
+    if (!Platform.isAndroid) {
+      return const NativeCaptureEnrollResultDto(
+        success: false,
+        sampleCount: 0,
+        durationMs: 0,
+        rms: 0.0,
+        error: 'non_android',
+      );
+    }
+    final raw = await _channel.invokeMethod<Map<Object?, Object?>>(
+      'enrollCapturedVoiceProfile',
+      {'patientId': patientId},
+    );
+    final dto = NativeCaptureEnrollResultDto.fromMap(raw ?? {});
+    debugPrint('[NativeSpeakerVerClient] enrollCaptured(embedding) $dto');
+    return dto;
+  }
+
+  /// 마지막 캡처된 오디오로 실제 임베딩 기반 검증을 수행한다.
+  /// stopNativeAudioCapture() 이후에 호출해야 한다.
+  Future<NativeVerificationResultDto> verifyCapturedVoiceProfile(
+    String patientId,
+  ) async {
+    if (!Platform.isAndroid) {
+      return const NativeVerificationResultDto(
+        accepted: false,
+        score: 0.0,
+        threshold: 0.60,
+        reason: 'non_android',
+      );
+    }
+    final raw = await _channel.invokeMethod<Map<Object?, Object?>>(
+      'verifyCapturedVoiceProfile',
+      {'patientId': patientId},
+    );
+    final dto = NativeVerificationResultDto.fromMap(raw ?? {});
+    debugPrint('[NativeSpeakerVerClient] verifyCaptured(embedding) $dto');
+    return dto;
   }
 }

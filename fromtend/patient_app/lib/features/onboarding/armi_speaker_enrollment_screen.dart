@@ -281,11 +281,11 @@ class _ArmiSpeakerEnrollmentScreenState
       final hasAfterClear = await _nativeSpeakerVerClient.hasVoiceProfile(patientId);
       debugPrint('$tag hasProfile afterClear=$hasAfterClear');
 
-      // 9~11. 오디오 캡처 테스트 (runNativeAudioCaptureDebugTest 플래그 활성 시)
+      // 9~14. 오디오 캡처 + 캡처 기반 등록/검증 테스트 (runNativeAudioCaptureDebugTest 플래그 활성 시)
       if (VoiceFeatureFlags.runNativeAudioCaptureDebugTest) {
         // 9. startNativeAudioCapture
         final captureStarted = await _nativeSpeakerVerClient.startNativeAudioCapture();
-        debugPrint('$tag startAudioCapture=$captureStarted');
+        debugPrint('$tag capture start=$captureStarted');
 
         if (captureStarted) {
           // 10. 2초 녹음 대기
@@ -293,11 +293,66 @@ class _ArmiSpeakerEnrollmentScreenState
 
           // 11. stopNativeAudioCapture
           final captureResult = await _nativeSpeakerVerClient.stopNativeAudioCapture();
-          debugPrint('$tag stopAudioCapture $captureResult');
+          debugPrint('$tag capture result success=${captureResult.success} durationMs=${captureResult.durationMs} sampleCount=${captureResult.sampleCount} rms=${captureResult.rms.toStringAsFixed(4)}');
 
-          // 캡처 상태 확인
-          final captureStatus = await _nativeSpeakerVerClient.getNativeAudioCaptureStatus();
-          debugPrint('$tag audioCaptureStatus=$captureStatus');
+          // 12. enrollCapturedVoiceProfileStub
+          final enrollResult = await _nativeSpeakerVerClient.enrollCapturedVoiceProfileStub(patientId);
+          debugPrint('$tag enrollCaptured success=${enrollResult.success} sampleCount=${enrollResult.sampleCount} rms=${enrollResult.rms.toStringAsFixed(4)}');
+
+          // 13. verifyCapturedVoiceProfileStub
+          final verifyResult = await _nativeSpeakerVerClient.verifyCapturedVoiceProfileStub(patientId);
+          debugPrint('$tag verifyCaptured accepted=${verifyResult.accepted} score=${verifyResult.score} reason=${verifyResult.reason}');
+
+          // 14. clearVoiceProfile (capture 테스트 프로파일 정리)
+          await _nativeSpeakerVerClient.clearVoiceProfile(patientId);
+          debugPrint('$tag captureTest clear done');
+        }
+      }
+
+      // 15~23. 실제 임베딩 기반 등록/검증 테스트 (runNativeEmbeddingDebugTest 플래그 활성 시)
+      if (VoiceFeatureFlags.runNativeEmbeddingDebugTest) {
+        // 15. 잔여 프로파일 정리
+        await _nativeSpeakerVerClient.clearVoiceProfile(patientId);
+        debugPrint('$tag [embedding] clear before test');
+
+        // 16. 1차 캡처 (등록용)
+        final enroll1Started = await _nativeSpeakerVerClient.startNativeAudioCapture();
+        debugPrint('$tag [embedding] enroll capture start=$enroll1Started');
+
+        if (enroll1Started) {
+          // 17. 2초 녹음 대기
+          await Future<void>.delayed(const Duration(seconds: 2));
+
+          // 18. 캡처 중지
+          final enroll1Result = await _nativeSpeakerVerClient.stopNativeAudioCapture();
+          debugPrint('$tag [embedding] enroll capture durationMs=${enroll1Result.durationMs} sampleCount=${enroll1Result.sampleCount} rms=${enroll1Result.rms.toStringAsFixed(4)}');
+
+          // 19. 실제 임베딩 등록
+          final enrollResult = await _nativeSpeakerVerClient.enrollCapturedVoiceProfile(patientId);
+          debugPrint('$tag [embedding] enroll success=${enrollResult.success} sampleCount=${enrollResult.sampleCount} rms=${enrollResult.rms.toStringAsFixed(4)}');
+
+          if (enrollResult.success) {
+            // 20. 2차 캡처 (검증용)
+            final verify1Started = await _nativeSpeakerVerClient.startNativeAudioCapture();
+            debugPrint('$tag [embedding] verify capture start=$verify1Started');
+
+            if (verify1Started) {
+              // 21. 2초 녹음 대기
+              await Future<void>.delayed(const Duration(seconds: 2));
+
+              // 22. 캡처 중지
+              final verify1Result = await _nativeSpeakerVerClient.stopNativeAudioCapture();
+              debugPrint('$tag [embedding] verify capture durationMs=${verify1Result.durationMs} sampleCount=${verify1Result.sampleCount} rms=${verify1Result.rms.toStringAsFixed(4)}');
+
+              // 23. 실제 임베딩 검증 (cosine similarity)
+              final verifyResult = await _nativeSpeakerVerClient.verifyCapturedVoiceProfile(patientId);
+              debugPrint('$tag [embedding] verify accepted=${verifyResult.accepted} score=${verifyResult.score.toStringAsFixed(4)} threshold=${verifyResult.threshold} reason=${verifyResult.reason}');
+            }
+          }
+
+          // 정리
+          await _nativeSpeakerVerClient.clearVoiceProfile(patientId);
+          debugPrint('$tag [embedding] clear done');
         }
       }
 

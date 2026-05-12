@@ -36,6 +36,10 @@ internal class NativeAudioCaptureService(private val context: Context) {
     private var audioRecord: AudioRecord? = null
     private var captureStartMs = 0L
 
+    // 마지막 캡처 결과 (Bridge의 enrollCaptured/verifyCaptured에서 참조)
+    private val resultLock = Any()
+    private var lastResult: NativeAudioCaptureResult? = null
+
     // ── Public API ────────────────────────────────────────────────
 
     /**
@@ -73,6 +77,8 @@ internal class NativeAudioCaptureService(private val context: Context) {
         }
         bufferedSampleCount = 0
         captureStartMs = System.currentTimeMillis()
+        // 새 캡처 시작 시 이전 결과 초기화
+        synchronized(resultLock) { lastResult = null }
         capturing = true
 
         val readBuf = ShortArray(readChunkBytes / 2)
@@ -139,7 +145,7 @@ internal class NativeAudioCaptureService(private val context: Context) {
         val rms = computeRms(samples)
         Log.d(TAG, "stop durationMs=$durationMs sampleCount=${samples.size} rms=${"%.4f".format(rms)}")
 
-        return NativeAudioCaptureResult(
+        val result = NativeAudioCaptureResult(
             success = true,
             samples = samples,
             sampleRate = SAMPLE_RATE,
@@ -147,7 +153,12 @@ internal class NativeAudioCaptureService(private val context: Context) {
             sampleCount = samples.size,
             rms = rms,
         )
+        synchronized(resultLock) { lastResult = result }
+        return result
     }
+
+    /** 마지막 캡처 결과를 반환한다. startCapture() 호출 시 null로 초기화된다. */
+    fun getLastResult(): NativeAudioCaptureResult? = synchronized(resultLock) { lastResult }
 
     fun isCapturing(): Boolean = capturing
 
@@ -165,6 +176,7 @@ internal class NativeAudioCaptureService(private val context: Context) {
         safeStopRelease()
         synchronized(bufferLock) { buffer.clear() }
         bufferedSampleCount = 0
+        synchronized(resultLock) { lastResult = null }
     }
 
     // ── Private ────────────────────────────────────────────────────

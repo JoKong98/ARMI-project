@@ -22,6 +22,10 @@ import io.flutter.plugin.common.MethodChannel
  *   - startNativeAudioCapture() → Boolean
  *   - stopNativeAudioCapture() → Map (메타데이터; samples 제외)
  *   - getNativeAudioCaptureStatus() → Map
+ *   - enrollCapturedVoiceProfileStub(patientId: String) → Map
+ *   - verifyCapturedVoiceProfileStub(patientId: String) → Map
+ *   - enrollCapturedVoiceProfile(patientId: String) → Map  (실제 임베딩)
+ *   - verifyCapturedVoiceProfile(patientId: String) → Map  (실제 임베딩)
  */
 class NativeSpeakerVerificationBridge(
     private val context: Context,
@@ -110,6 +114,104 @@ class NativeSpeakerVerificationBridge(
 
                     "getNativeAudioCaptureStatus" -> {
                         result.success(audioCapture.getStatus())
+                    }
+
+                    "enrollCapturedVoiceProfileStub" -> {
+                        val patientId = requirePatientId(call.argument("patientId"), result) ?: return@setMethodCallHandler
+                        Log.d(TAG, "enrollCapturedVoiceProfileStub patientId=$patientId")
+                        val captured = audioCapture.getLastResult()
+                        if (captured == null) {
+                            Log.w(TAG, "no captured audio")
+                            result.error("NO_CAPTURED_AUDIO", "No captured audio available", null)
+                            return@setMethodCallHandler
+                        }
+                        service.initialize(patientId)
+                        val success = service.enrollCapturedStub(
+                            patientId = patientId,
+                            samples = captured.samples,
+                            sampleRate = captured.sampleRate,
+                            durationMs = captured.durationMs,
+                            rms = captured.rms,
+                        )
+                        result.success(mapOf(
+                            "success" to success,
+                            "sampleCount" to captured.sampleCount,
+                            "durationMs" to captured.durationMs,
+                            "rms" to captured.rms,
+                        ))
+                    }
+
+                    "verifyCapturedVoiceProfileStub" -> {
+                        val patientId = requirePatientId(call.argument("patientId"), result) ?: return@setMethodCallHandler
+                        Log.d(TAG, "verifyCapturedVoiceProfileStub patientId=$patientId")
+                        val captured = audioCapture.getLastResult()
+                        if (captured == null) {
+                            Log.w(TAG, "no captured audio")
+                            result.error("NO_CAPTURED_AUDIO", "No captured audio available", null)
+                            return@setMethodCallHandler
+                        }
+                        service.initialize(patientId)
+                        val verifyResult = service.verifyCapturedStub(
+                            patientId = patientId,
+                            samples = captured.samples,
+                            sampleRate = captured.sampleRate,
+                            durationMs = captured.durationMs,
+                            rms = captured.rms,
+                        )
+                        result.success(verifyResult.toMap() + mapOf(
+                            "sampleCount" to captured.sampleCount,
+                            "durationMs" to captured.durationMs,
+                            "rms" to captured.rms,
+                        ))
+                    }
+
+                    "enrollCapturedVoiceProfile" -> {
+                        val patientId = requirePatientId(call.argument("patientId"), result) ?: return@setMethodCallHandler
+                        Log.d(TAG, "enrollCapturedVoiceProfile patientId=$patientId")
+                        val captured = audioCapture.getLastResult()
+                        if (captured == null) {
+                            Log.w(TAG, "no captured audio")
+                            result.error("NO_CAPTURED_AUDIO", "No captured audio available", null)
+                            return@setMethodCallHandler
+                        }
+                        service.initialize(patientId)
+                        val success = service.enrollCaptured(
+                            patientId = patientId,
+                            samples = captured.samples,
+                            sampleRate = captured.sampleRate,
+                            durationMs = captured.durationMs,
+                            rms = captured.rms,
+                        )
+                        result.success(mapOf(
+                            "success" to success,
+                            "sampleCount" to captured.sampleCount,
+                            "durationMs" to captured.durationMs,
+                            "rms" to captured.rms,
+                        ))
+                    }
+
+                    "verifyCapturedVoiceProfile" -> {
+                        val patientId = requirePatientId(call.argument("patientId"), result) ?: return@setMethodCallHandler
+                        Log.d(TAG, "verifyCapturedVoiceProfile patientId=$patientId")
+                        val captured = audioCapture.getLastResult()
+                        if (captured == null) {
+                            Log.w(TAG, "no captured audio")
+                            result.error("NO_CAPTURED_AUDIO", "No captured audio available", null)
+                            return@setMethodCallHandler
+                        }
+                        service.initialize(patientId)
+                        val verifyResult = service.verifyCaptured(
+                            patientId = patientId,
+                            samples = captured.samples,
+                            sampleRate = captured.sampleRate,
+                            durationMs = captured.durationMs,
+                            rms = captured.rms,
+                        )
+                        result.success(verifyResult.toMap() + mapOf(
+                            "sampleCount" to captured.sampleCount,
+                            "durationMs" to captured.durationMs,
+                            "rms" to captured.rms,
+                        ))
                     }
 
                     else -> result.notImplemented()

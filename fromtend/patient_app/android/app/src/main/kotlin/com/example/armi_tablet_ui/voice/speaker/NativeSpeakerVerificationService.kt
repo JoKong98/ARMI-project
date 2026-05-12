@@ -2,6 +2,7 @@ package com.example.armi_tablet_ui.voice.speaker
 
 import android.content.Context
 import android.util.Log
+import kotlin.math.sqrt
 
 /**
  * 발화자 검증 서비스 (2단계: 모델 asset 관리 추가).
@@ -19,10 +20,20 @@ internal class NativeSpeakerVerificationService(private val context: Context) {
 
     companion object {
         private const val TAG = "NativeSpeakerVerSvc"
+
+        // ── 오디오 유효성 기준 상수 ───────────────────────────────────
+        private const val REQUIRED_SAMPLE_RATE = 16000
+        private const val MIN_SAMPLE_COUNT = 24000      // 1.5초 @ 16 kHz
+        private const val MIN_DURATION_MS = 1500L
+        private const val MIN_RMS = 0.005f
+
+        // ── 임베딩 검증 임계값 ────────────────────────────────────────
+        private const val THRESHOLD = 0.60
     }
 
     private val store = VoiceProfileStore(context)
     private val modelManager = NativeModelAssetManager(context)
+    private val extractor: NativeSpeakerEmbeddingExtractor = StubSpeakerEmbeddingExtractor()
 
     private var initialized = false
     private var currentPatientId: String? = null
@@ -40,6 +51,10 @@ internal class NativeSpeakerVerificationService(private val context: Context) {
         currentPatientId = patientId
         initialized = true
         Log.d(TAG, "initialize patientId=$patientId")
+
+        if (!extractor.isInitialized()) {
+            extractor.initialize("stub")
+        }
 
         if (modelCopyState == ModelCopyState.IDLE || modelCopyState == ModelCopyState.FAILED) {
             startModelCopyAsync()
@@ -126,7 +141,213 @@ internal class NativeSpeakerVerificationService(private val context: Context) {
         }
     }
 
+    // ── 캡처 기반 Stub API ────────────────────────────────────────────
+
+    /**
+     * 캡처된 오디오 샘플을 유효성 검사한다.
+     *
+     * @return Pair(isValid, failReason) — 성공 시 (true, null), 실패 시 (false, reason)
+     */
+    fun validateCapturedAudio(
+        samples: FloatArray,
+        sampleRate: Int,
+        durationMs: Long,
+        rms: Float,
+    ): Pair<Boolean, String?> {
+        Log.d(TAG, "validate sampleRate=$sampleRate sampleCount=${samples.size} durationMs=$durationMs rms=${"%.4f".format(rms)}")
+        return when {
+            sampleRate != REQUIRED_SAMPLE_RATE -> Pair(false, "invalid_sample_rate")
+            samples.isEmpty()                 -> Pair(false, "empty_samples")
+            samples.size < MIN_SAMPLE_COUNT   -> Pair(false, "too_short")
+            durationMs < MIN_DURATION_MS      -> Pair(false, "too_short")
+            rms < MIN_RMS                     -> Pair(false, "too_quiet")
+            else                              -> Pair(true, null)
+        }
+    }
+
+    /**
+     * 캡처된 오디오로 stub 등록을 수행한다.
+     *
+     * - 유효성 검사 통과 시 VoiceProfileStore에 캡처 메타데이터를 포함한 프로파일 저장.
+     * - samples는 파일/서버에 저장하지 않는다.
+     * - TODO: 다음 단계에서 ONNX embedding 추출로 교체.
+     *
+     * @return true = 등록 성공, false = 유효성 검사 실패 또는 저장 오류
+     */
+    fun enrollCapturedStub(
+        patientId: String,
+        samples: FloatArray,
+        sampleRate: Int,
+        durationMs: Long,
+        rms: Float,
+    ): Boolean {
+        val (valid, reason) = validateCapturedAudio(samples, sampleRate, durationMs, rms)
+        if (!valid) {
+            Log.w(TAG, "enrollCapturedStub patientId=$patientId result=false reason=$reason")
+            return false
+        }
+        val saved = store.saveStubProfile(
+            patientId = patientId,
+            sampleCount = samples.size,
+            durationMs = durationMs,
+            rms = rms,
+        )
+        Log.d(TAG, "enrollCapturedStub patientId=$patientId result=$saved sampleCount=${samples.size} rms=${"%.4f".format(rms)}")
+        return saved
+    }
+
+    /**
+     * 캡처된 오디오로 stub 검증을 수행한다.
+     *
+     * - 유효성 검사 실패 시 accepted=false, reason=<실패 이유>
+     * - 프로파일 없음 시 accepted=false, reason="profile_missing"
+     * - 프로파일 있음 시 accepted=true, score=1.0 (stub)
+     * - TODO: 다음 단계에서 ONNX cosine similarity로 교체.
+     */
+    fun verifyCapturedStub(
+        patientId: String,
+        samples: FloatArray,
+        sampleRate: Int,
+        durationMs: Long,
+        rms: Float,
+    ): NativeVerificationResult {
+        val (valid, reason) = validateCapturedAudio(samples, sampleRate, durationMs, rms)
+        if (!valid) {
+            Log.w(TAG, "verifyCapturedStub patientId=$patientId accepted=false reason=$reason")
+            return NativeVerificationResult(
+                accepted = false,
+                score = 0.0,
+                threshold = 0.60,
+                reason = reason,
+            )
+        }
+        val has = store.hasProfile(patientId)
+        val result = if (has) {
+            NativeVerificationResult(
+                accepted = true,
+                score = 1.0,
+                threshold = 0.60,
+                reason = "stub_capture_accepted",
+            )
+        } else {
+            NativeVerificationResult(
+                accepted = false,
+                score = 0.0,
+                threshold = 0.60,
+                reason = "profile_missing",
+            )
+        }
+        Log.d(TAG, "verifyCapturedStub patientId=$patientId accepted=${result.accepted} score=${result.score} reason=${result.reason}")
+        return result
+    }
+
+    // ── 실제 임베딩 기반 등록/검증 API ─────────────────────────────────────────
+
+    /**
+     * 캡처된 오디오에서 임베딩을 추출하여 프로파일로 저장한다.
+     *
+     * - 오디오 유효성 검사 → 임베딩 추출 → [VoiceProfileStore.saveEmbeddingProfile]
+     * - TODO: 다음 단계에서 실제 ONNX extractor로 교체.
+     *
+     * @return true = 등록 성공, false = 유효성 실패 또는 저장 오류
+     */
+    fun enrollCaptured(
+        patientId: String,
+        samples: FloatArray,
+        sampleRate: Int,
+        durationMs: Long,
+        rms: Float,
+    ): Boolean {
+        val (valid, reason) = validateCapturedAudio(samples, sampleRate, durationMs, rms)
+        if (!valid) {
+            Log.w(TAG, "enrollCaptured patientId=$patientId result=false reason=$reason")
+            return false
+        }
+        val embedding = extractor.extractEmbedding(samples, sampleRate)
+        if (embedding == null) {
+            Log.w(TAG, "enrollCaptured patientId=$patientId extractEmbedding returned null")
+            return false
+        }
+        val saved = store.saveEmbeddingProfile(
+            patientId = patientId,
+            embedding = embedding,
+            sampleCount = samples.size,
+            durationMs = durationMs,
+            rms = rms,
+        )
+        Log.d(TAG, "enrollCaptured patientId=$patientId saved=$saved embeddingDim=${embedding.size}")
+        return saved
+    }
+
+    /**
+     * 캡처된 오디오에서 임베딩을 추출하고 저장된 프로파일과 cosine similarity를 비교한다.
+     *
+     * - 오디오 유효성 검사 → 저장된 임베딩 로드 → 쿼리 임베딩 추출 → cosine similarity
+     * - threshold: [THRESHOLD] = 0.60
+     * - TODO: 다음 단계에서 실제 ONNX extractor로 교체.
+     */
+    fun verifyCaptured(
+        patientId: String,
+        samples: FloatArray,
+        sampleRate: Int,
+        durationMs: Long,
+        rms: Float,
+    ): NativeVerificationResult {
+        val (valid, reason) = validateCapturedAudio(samples, sampleRate, durationMs, rms)
+        if (!valid) {
+            Log.w(TAG, "verifyCaptured patientId=$patientId accepted=false reason=$reason")
+            return NativeVerificationResult(
+                accepted = false, score = 0.0, threshold = THRESHOLD, reason = reason,
+            )
+        }
+
+        val storedEmbedding = store.loadEmbedding(patientId)
+        if (storedEmbedding == null) {
+            Log.w(TAG, "verifyCaptured patientId=$patientId no stored embedding")
+            return NativeVerificationResult(
+                accepted = false, score = 0.0, threshold = THRESHOLD, reason = "profile_missing",
+            )
+        }
+
+        val queryEmbedding = extractor.extractEmbedding(samples, sampleRate)
+        if (queryEmbedding == null) {
+            Log.w(TAG, "verifyCaptured patientId=$patientId extractEmbedding returned null")
+            return NativeVerificationResult(
+                accepted = false, score = 0.0, threshold = THRESHOLD, reason = "embedding_failed",
+            )
+        }
+
+        val score = cosineSimilarity(storedEmbedding, queryEmbedding)
+        val accepted = score >= THRESHOLD
+        val resultReason = if (accepted) "embedding_accepted" else "embedding_rejected"
+        Log.d(TAG, "verifyCaptured patientId=$patientId score=${"%.4f".format(score)} threshold=$THRESHOLD accepted=$accepted")
+        return NativeVerificationResult(
+            accepted = accepted,
+            score = score,
+            threshold = THRESHOLD,
+            reason = resultReason,
+        )
+    }
+
     // ── Private ────────────────────────────────────────────────────
+
+    /**
+     * 두 벡터의 cosine similarity를 계산한다. 범위: -1.0 ~ 1.0.
+     * 길이가 다르거나 비어있으면 0.0 반환.
+     */
+    private fun cosineSimilarity(a: FloatArray, b: FloatArray): Double {
+        if (a.size != b.size || a.isEmpty()) return 0.0
+        var dot = 0.0
+        var normA = 0.0
+        var normB = 0.0
+        for (i in a.indices) {
+            dot += a[i] * b[i]
+            normA += a[i] * a[i]
+            normB += b[i] * b[i]
+        }
+        val denom = sqrt(normA) * sqrt(normB)
+        return if (denom < 1e-9) 0.0 else dot / denom
+    }
 
     private fun startModelCopyAsync() {
         modelCopyState = ModelCopyState.COPYING
