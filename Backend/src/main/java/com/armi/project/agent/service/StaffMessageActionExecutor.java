@@ -12,6 +12,9 @@ import com.armi.project.agent.exception.AgentClientFailureType;
 import com.armi.project.common.websocket.enums.WebSocketEventType;
 import com.armi.project.domain.bedstation.dto.response.BedStationHomeContext;
 import com.armi.project.domain.bedstation.service.BedStationService;
+import com.armi.project.domain.mission.entity.Mission;
+import com.armi.project.domain.mission.entity.MissionStatus;
+import com.armi.project.domain.mission.service.MissionService;
 import com.armi.project.domain.patientinquiry.entity.InquiryCategory;
 import com.armi.project.domain.patientinquiry.entity.PatientInquiry;
 import com.armi.project.domain.patientinquiry.service.PatientInquiryService;
@@ -27,6 +30,7 @@ import lombok.RequiredArgsConstructor;
 public class StaffMessageActionExecutor implements AgentPlanActionExecutor {
 
 	private final PatientInquiryService patientInquiryService;
+	private final MissionService missionService;
 	private final SessionService sessionService;
 	private final BedStationService bedStationService;
 	private final RealtimePublisher realtimePublisher;
@@ -76,6 +80,9 @@ public class StaffMessageActionExecutor implements AgentPlanActionExecutor {
 			"문의가 생성되었습니다."
 		);
 		realtimePublisher.publishInquiryEvent(inquiryEvent);
+
+		Mission mission = missionService.getMission(missionId);
+		missionService.changeStatus(mission, MissionStatus.COMPLETED);
 
 		return AgentPlanActionExecutionResult.success(
 			action.actionId(),

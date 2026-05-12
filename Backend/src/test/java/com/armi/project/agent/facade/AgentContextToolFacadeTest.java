@@ -1,8 +1,9 @@
-package com.armi.project.agent.service;
+package com.armi.project.agent.facade;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.util.ReflectionTestUtils.setField;
@@ -17,10 +18,13 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.data.domain.Pageable;
 
+import com.armi.project.agent.converter.AgentContextToolConverter;
 import com.armi.project.agent.dto.request.AgentContextToolRequest;
 import com.armi.project.agent.dto.response.AgentContextToolResponse;
+import com.armi.project.agent.dto.response.AgentContextToolResponse.ActiveMissionContext;
+import com.armi.project.agent.dto.response.AgentContextToolResponse.ActiveNurseCallContext;
+import com.armi.project.agent.dto.response.AgentContextToolResponse.ConversationMessage;
 import com.armi.project.agent.exception.AgentToolErrorCode;
 import com.armi.project.common.exception.BusinessException;
 import com.armi.project.common.runtime.model.MissionRuntimeState;
@@ -30,37 +34,37 @@ import com.armi.project.common.runtime.store.MissionRuntimeStateStore;
 import com.armi.project.common.runtime.store.NurseCallRuntimeStateStore;
 import com.armi.project.common.runtime.store.TabletRuntimeStateStore;
 import com.armi.project.domain.chatmessage.entity.ChatMessage;
-import com.armi.project.domain.chatmessage.repository.ChatMessageRepository;
+import com.armi.project.domain.chatmessage.service.ChatMessageService;
 import com.armi.project.domain.mission.entity.InputType;
 import com.armi.project.domain.mission.entity.Intent;
 import com.armi.project.domain.mission.entity.Mission;
 import com.armi.project.domain.mission.entity.MissionStatus;
 import com.armi.project.domain.mission.entity.TaskType;
-import com.armi.project.domain.mission.repository.MissionRepository;
+import com.armi.project.domain.mission.service.MissionService;
 import com.armi.project.domain.nursecall.entity.NurseCallPriority;
 import com.armi.project.domain.nursecall.entity.NurseCallStatus;
-import com.armi.project.domain.nursecall.repository.NurseCallRepository;
-import com.armi.project.domain.patient.repository.PatientRepository;
+import com.armi.project.domain.nursecall.service.NurseCallService;
+import com.armi.project.domain.patient.service.PatientService;
 import com.armi.project.domain.session.entity.Session;
-import com.armi.project.domain.session.repository.SessionRepository;
+import com.armi.project.domain.session.service.SessionService;
 
 @ExtendWith(MockitoExtension.class)
-class AgentContextToolServiceImplTest {
+class AgentContextToolFacadeTest {
 
 	@Mock
-	private SessionRepository sessionRepository;
+	private SessionService sessionService;
 
 	@Mock
-	private PatientRepository patientRepository;
+	private PatientService patientService;
 
 	@Mock
-	private ChatMessageRepository chatMessageRepository;
+	private ChatMessageService chatMessageService;
 
 	@Mock
-	private MissionRepository missionRepository;
+	private MissionService missionService;
 
 	@Mock
-	private NurseCallRepository nurseCallRepository;
+	private NurseCallService nurseCallService;
 
 	@Mock
 	private ObjectProvider<TabletRuntimeStateStore> tabletRuntimeStateStoreProvider;
@@ -80,29 +84,30 @@ class AgentContextToolServiceImplTest {
 	@Mock
 	private NurseCallRuntimeStateStore nurseCallRuntimeStateStore;
 
+	private final AgentContextToolConverter converter = new AgentContextToolConverter();
+
 	@Test
 	@DisplayName("요청 옵션에 맞춰 Agent 문맥 정보를 조회한다")
 	void getContext_success() {
-		AgentContextToolServiceImpl service = createService();
+		AgentContextToolFacade facade = createFacade();
 		AgentContextToolRequest request = createRequest();
 		ChatMessage chatMessage = createChatMessage();
 		TabletRuntimeState tabletRuntimeState = createTabletRuntimeState();
 		MissionRuntimeState missionRuntimeState = createMissionRuntimeState();
 		NurseCallRuntimeState nurseCallRuntimeState = createNurseCallRuntimeState();
 
-		when(sessionRepository.findById(3001L)).thenReturn(Optional.of(createSession("TAB-05", 101L)));
-		when(patientRepository.existsById(101L)).thenReturn(true);
-		when(chatMessageRepository.findCompletedContextMessages(any(), any(), any(Pageable.class)))
+		when(sessionService.getSession(3001L)).thenReturn(createSession("TAB-05", 101L));
+		when(chatMessageService.findContextMessages(any(), any(), any(int.class)))
 			.thenReturn(List.of(chatMessage));
 		when(tabletRuntimeStateStoreProvider.getIfAvailable()).thenReturn(tabletRuntimeStateStore);
 		when(tabletRuntimeStateStore.findByTabletId("TAB-05")).thenReturn(Optional.of(tabletRuntimeState));
 		when(missionRuntimeStateStoreProvider.getIfAvailable()).thenReturn(missionRuntimeStateStore);
 		when(missionRuntimeStateStore.findByMissionId(4998L)).thenReturn(Optional.of(missionRuntimeState));
-		when(missionRepository.findById(4998L)).thenReturn(Optional.of(createMission()));
+		when(missionService.findMission(4998L)).thenReturn(Optional.of(createMission()));
 		when(nurseCallRuntimeStateStoreProvider.getIfAvailable()).thenReturn(nurseCallRuntimeStateStore);
 		when(nurseCallRuntimeStateStore.findByNurseCallId(9001L)).thenReturn(Optional.of(nurseCallRuntimeState));
 
-		AgentContextToolResponse response = service.getContext(request);
+		AgentContextToolResponse response = facade.getContext(request);
 
 		assertThat(response.success()).isTrue();
 		assertThat(response.data().requestId()).isEqualTo(7001L);
@@ -119,24 +124,15 @@ class AgentContextToolServiceImplTest {
 	@Test
 	@DisplayName("include 옵션이 false이면 해당 문맥을 기본값으로 반환한다")
 	void getContext_includeOptionsFalse() {
-		AgentContextToolServiceImpl service = createService();
+		AgentContextToolFacade facade = createFacade();
 		AgentContextToolRequest request = new AgentContextToolRequest(
-			7001L,
-			3001L,
-			"TAB-05",
-			101L,
-			5,
-			false,
-			false,
-			false,
-			false
+			7001L, 3001L, "TAB-05", 101L, 5, false, false, false, false
 		);
 
-		when(sessionRepository.findById(3001L)).thenReturn(Optional.of(createSession("TAB-05", 101L)));
-		when(patientRepository.existsById(101L)).thenReturn(true);
+		when(sessionService.getSession(3001L)).thenReturn(createSession("TAB-05", 101L));
 		when(tabletRuntimeStateStoreProvider.getIfAvailable()).thenReturn(null);
 
-		AgentContextToolResponse response = service.getContext(request);
+		AgentContextToolResponse response = facade.getContext(request);
 
 		assertThat(response.data().conversationHistory()).isEmpty();
 		assertThat(response.data().activeMission().hasActiveMission()).isFalse();
@@ -147,11 +143,11 @@ class AgentContextToolServiceImplTest {
 	@Test
 	@DisplayName("세션과 요청 환자/태블릿이 다르면 접근 거부 예외가 발생한다")
 	void getContext_accessDenied() {
-		AgentContextToolServiceImpl service = createService();
+		AgentContextToolFacade facade = createFacade();
 
-		when(sessionRepository.findById(3001L)).thenReturn(Optional.of(createSession("TAB-99", 101L)));
+		when(sessionService.getSession(3001L)).thenReturn(createSession("TAB-99", 101L));
 
-		assertThatThrownBy(() -> service.getContext(createRequest()))
+		assertThatThrownBy(() -> facade.getContext(createRequest()))
 			.isInstanceOf(BusinessException.class)
 			.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 				.isEqualTo(AgentToolErrorCode.CONTEXT_ACCESS_DENIED));
@@ -160,20 +156,12 @@ class AgentContextToolServiceImplTest {
 	@Test
 	@DisplayName("contextWindowSize가 상한을 넘으면 요청 형식 예외가 발생한다")
 	void getContext_invalidContextWindowSize() {
-		AgentContextToolServiceImpl service = createService();
+		AgentContextToolFacade facade = createFacade();
 		AgentContextToolRequest request = new AgentContextToolRequest(
-			7001L,
-			3001L,
-			"TAB-05",
-			101L,
-			11,
-			true,
-			true,
-			true,
-			true
+			7001L, 3001L, "TAB-05", 101L, 11, true, true, true, true
 		);
 
-		assertThatThrownBy(() -> service.getContext(request))
+		assertThatThrownBy(() -> facade.getContext(request))
 			.isInstanceOf(BusinessException.class)
 			.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 				.isEqualTo(AgentToolErrorCode.INVALID_CONTEXT_REQUEST));
@@ -182,34 +170,27 @@ class AgentContextToolServiceImplTest {
 	@Test
 	@DisplayName("대화 이력 조회 시 현재 처리 중인 requestId를 제외한다")
 	void getContext_excludesCurrentRequestFromConversationHistory() {
-		AgentContextToolServiceImpl service = createService();
+		AgentContextToolFacade facade = createFacade();
 
-		when(sessionRepository.findById(3001L)).thenReturn(Optional.of(createSession("TAB-05", 101L)));
-		when(patientRepository.existsById(101L)).thenReturn(true);
-		when(chatMessageRepository.findCompletedContextMessages(any(), any(), any(Pageable.class)))
-			.thenReturn(List.of());
+		when(sessionService.getSession(3001L)).thenReturn(createSession("TAB-05", 101L));
+		when(chatMessageService.findContextMessages(any(), any(), any(int.class))).thenReturn(List.of());
 		when(tabletRuntimeStateStoreProvider.getIfAvailable()).thenReturn(null);
-		when(missionRepository.findTopBySessionIdAndMissionStatusInOrderByUpdatedAtDesc(any(), any()))
-			.thenReturn(Optional.empty());
-		when(nurseCallRepository.findTopByPatientIdAndNurseCallStatusInOrderByCreatedAtDesc(any(), any()))
-			.thenReturn(Optional.empty());
+		when(missionService.findLatestActiveMission(any())).thenReturn(Optional.empty());
+		when(nurseCallService.findLatestActiveNurseCall(any())).thenReturn(Optional.empty());
 
-		service.getContext(createRequest());
+		facade.getContext(createRequest());
 
-		verify(chatMessageRepository).findCompletedContextMessages(
-			org.mockito.ArgumentMatchers.eq(3001L),
-			org.mockito.ArgumentMatchers.eq(7001L),
-			any(Pageable.class)
-		);
+		verify(chatMessageService).findContextMessages(eq(3001L), eq(7001L), any(int.class));
 	}
 
-	private AgentContextToolServiceImpl createService() {
-		return new AgentContextToolServiceImpl(
-			sessionRepository,
-			patientRepository,
-			chatMessageRepository,
-			missionRepository,
-			nurseCallRepository,
+	private AgentContextToolFacade createFacade() {
+		return new AgentContextToolFacade(
+			sessionService,
+			patientService,
+			chatMessageService,
+			missionService,
+			nurseCallService,
+			converter,
 			tabletRuntimeStateStoreProvider,
 			missionRuntimeStateStoreProvider,
 			nurseCallRuntimeStateStoreProvider
@@ -218,15 +199,7 @@ class AgentContextToolServiceImplTest {
 
 	private AgentContextToolRequest createRequest() {
 		return new AgentContextToolRequest(
-			7001L,
-			3001L,
-			"TAB-05",
-			101L,
-			5,
-			true,
-			true,
-			true,
-			true
+			7001L, 3001L, "TAB-05", 101L, 5, true, true, true, true
 		);
 	}
 
@@ -246,57 +219,25 @@ class AgentContextToolServiceImplTest {
 
 	private TabletRuntimeState createTabletRuntimeState() {
 		return new TabletRuntimeState(
-			"TAB-05",
-			101L,
-			12L,
-			"ROBOT-01",
-			3001L,
-			4998L,
-			9001L,
-			true,
-			true,
-			true,
+			"TAB-05", 101L, 12L, "ROBOT-01", 3001L, 4998L, 9001L, true, true, true,
 			OffsetDateTime.parse("2026-04-24T10:30:00+09:00")
 		);
 	}
 
 	private MissionRuntimeState createMissionRuntimeState() {
 		return new MissionRuntimeState(
-			4998L,
-			7000L,
-			3001L,
-			101L,
-			"TAB-05",
-			12L,
-			"ROBOT-01",
-			Intent.DELIVER_OBJECT,
-			MissionStatus.IN_PROGRESS,
-			"주스",
-			null,
-			null,
-			null,
-			List.of(),
-			null,
-			null,
-			null,
-			null,
-			null,
+			4998L, 7000L, 3001L, 101L, "TAB-05", 12L, "ROBOT-01",
+			Intent.DELIVER_OBJECT, MissionStatus.IN_PROGRESS, "주스",
+			null, null, null, List.of(), null, null, null, null, null,
 			OffsetDateTime.parse("2026-04-24T10:30:00+09:00")
 		);
 	}
 
 	private NurseCallRuntimeState createNurseCallRuntimeState() {
 		return new NurseCallRuntimeState(
-			9001L,
-			4998L,
-			101L,
-			12L,
-			NurseCallPriority.NORMAL,
-			NurseCallStatus.PENDING,
-			null,
-			OffsetDateTime.parse("2026-04-24T10:28:00+09:00"),
-			null,
-			OffsetDateTime.parse("2026-04-24T10:30:00+09:00")
+			9001L, 4998L, 101L, 12L, NurseCallPriority.NORMAL, NurseCallStatus.PENDING,
+			null, OffsetDateTime.parse("2026-04-24T10:28:00+09:00"),
+			null, OffsetDateTime.parse("2026-04-24T10:30:00+09:00")
 		);
 	}
 
