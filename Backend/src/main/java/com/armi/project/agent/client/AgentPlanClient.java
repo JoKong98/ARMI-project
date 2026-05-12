@@ -21,7 +21,10 @@ import com.armi.project.agent.exception.AgentClientException;
 import com.armi.project.agent.exception.AgentClientFailureType;
 import com.armi.project.common.security.internalapi.InternalApiConstants;
 
+import lombok.extern.slf4j.Slf4j;
+
 @Component
+@Slf4j
 public class AgentPlanClient {
 
 	private static final String PLAN_PATH = "/internal/api/v1/agent/plan";
@@ -85,6 +88,7 @@ public class AgentPlanClient {
 				.body(AgentPlanResponse.class);
 
 			validateResponse(response);
+			log.debug("AgentPlanResponse: {}", response.data());
 			return response;
 		} catch (ResourceAccessException e) {
 			throw handleResourceAccessFailure(e);

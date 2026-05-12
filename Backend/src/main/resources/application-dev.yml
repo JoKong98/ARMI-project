@@ -30,6 +30,10 @@ app:
   tablet-setup:
     setup-password: ${TABLET_SETUP_PASSWORD:change-me}
 
+logging:
+  level:
+    com.armi.project.agent: DEBUG
+
 management:
   endpoints:
     web:
