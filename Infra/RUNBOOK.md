@@ -36,6 +36,8 @@ docker compose --env-file .env.dev ps
 - `armi-backend` : `Up`, `healthy`
 - `armi-postgres` : `Up`, `healthy`
 - `armi-redis` : `Up`, `healthy`
+- `armi-pgadmin` : `Up`
+- `armi-redisinsight` : `Up`
 
 ---
 
@@ -46,7 +48,13 @@ Compose config 출력은 길기 때문에 파일로 저장한 뒤 핵심만 확�
 ```bash
 cd ~/armi-dev/app/Infra
 docker compose --env-file .env.dev config > /tmp/armi-compose-config.yml
-grep -nE "container_name|image:|build:|ports:|expose:|volumes:|depends_on|healthcheck|networks:|nginx:|backend:|postgres:|redis:" /tmp/armi-compose-config.yml
+grep -nE "container_name|image:|build:|ports:|expose:|volumes:|depends_on|healthcheck|networks:|nginx:|backend:|postgres:|redis:|pgadmin:|redisinsight:" /tmp/armi-compose-config.yml
+```
+
+PostgreSQL, Redis, pgAdmin, Redis Insight가 host port를 공개하지 않는지 확인한다.
+
+```bash
+grep -nA8 -E "^  (postgres|redis|pgadmin|redisinsight):" /tmp/armi-compose-config.yml
 ```
 
 ---
@@ -55,7 +63,7 @@ grep -nE "container_name|image:|build:|ports:|expose:|volumes:|depends_on|health
 
 ```bash
 cd ~/armi-dev/app/Infra
-grep -nE "server_name|listen|ssl_certificate|ssl_certificate_key|location|proxy_pass|grpc_pass|Upgrade|Connection|try_files|root|actuator|ws|api" nginx/conf.d/default.conf
+grep -nE "server_name|listen|ssl_certificate|ssl_certificate_key|location|proxy_pass|grpc_pass|Upgrade|Connection|try_files|root|actuator|ws|api|pgadmin|redisinsight|auth_basic" nginx/conf.d/default.conf
 ```
 
 ---
@@ -225,6 +233,8 @@ docker compose --env-file .env.dev logs --tail=100 backend
 docker compose --env-file .env.dev logs --tail=100 nginx
 docker compose --env-file .env.dev logs --tail=100 postgres
 docker compose --env-file .env.dev logs --tail=100 redis
+docker compose --env-file .env.dev logs --tail=100 pgadmin
+docker compose --env-file .env.dev logs --tail=100 redisinsight
 ```
 
 ---
@@ -338,7 +348,83 @@ sudo du -h -d 2 /var/lib/docker 2>/dev/null | sort -h | tail -20
 
 ---
 
-## 28. 관련 문서
+## 28. dev 관리 UI 확인
+
+pgAdmin과 Redis Insight는 외부 host port를 열지 않고 Nginx HTTPS로만 접근한다.
+
+| 도구 | URL | 내부 연결 |
+|---|---|---|
+| pgAdmin | `https://k14a208.p.ssafy.io/pgadmin/` | PostgreSQL `postgres:5432` |
+| Redis Insight | `https://k14a208.p.ssafy.io/redisinsight/` | Redis `redis:6379` |
+
+Basic Auth 파일 생성:
+
+```bash
+cd ~/armi-dev/app/Infra
+mkdir -p nginx/auth
+docker run --rm httpd:2.4-alpine htpasswd -nbB armi-admin 'change-this-password' > nginx/auth/.htpasswd
+chmod 640 nginx/auth/.htpasswd
+```
+
+`.env.dev`에는 실제 pgAdmin 관리자 계정을 둔다.
+
+```bash
+PGADMIN_DEFAULT_EMAIL=팀_공용_관리자_이메일
+PGADMIN_DEFAULT_PASSWORD=팀_공용_관리자_비밀번호
+```
+
+컨테이너 기동 및 상태 확인:
+
+```bash
+cd ~/armi-dev/app/Infra
+docker compose --env-file .env.dev config
+docker compose --env-file .env.dev up -d
+docker compose --env-file .env.dev ps
+docker compose --env-file .env.dev exec nginx nginx -t
+```
+
+Basic Auth 동작 확인:
+
+```bash
+curl -I https://k14a208.p.ssafy.io/pgadmin/
+curl -I https://k14a208.p.ssafy.io/redisinsight/
+```
+
+인증 정보를 주지 않으면 `401 Unauthorized`가 나와야 한다.
+
+pgAdmin PostgreSQL 연결값:
+
+| 항목 | 값 |
+|---|---|
+| Host name/address | `postgres` |
+| Port | `5432` |
+| Maintenance database | `.env.dev`의 `POSTGRES_DB` |
+| Username | `.env.dev`의 `POSTGRES_USER` |
+| Password | `.env.dev`의 `POSTGRES_PASSWORD` |
+
+Redis Insight Redis 연결값:
+
+| 항목 | 값 |
+|---|---|
+| Host | `redis` |
+| Port | `6379` |
+| Password | `.env.dev`의 `REDIS_PASSWORD` |
+
+기존 라우팅 회귀 확인:
+
+```bash
+curl -i https://k14a208.p.ssafy.io/actuator/health
+curl -I https://k14a208.p.ssafy.io/
+```
+
+주의사항:
+- 두 관리 UI는 dev DB/Redis 데이터 조회, 수정, 삭제가 가능하다.
+- 테이블 삭제, bulk update, Redis key 삭제/flush 작업은 실행 전 대상 환경과 key prefix를 다시 확인한다.
+- 캡처나 로그 공유 시 개인정보와 민감 데이터를 가린다.
+
+---
+
+## 29. 관련 문서
 
 | 문서 | 설명 |
 |---|---|

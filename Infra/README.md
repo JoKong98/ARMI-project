@@ -50,6 +50,8 @@ EC2 dev 서버의 애플리케이션 기준 경로는 다음과 같다.
 | `armi-backend` | `backend` | Spring Boot API 서버 |
 | `armi-postgres` | `postgres` | PostgreSQL 데이터베이스 |
 | `armi-redis` | `redis` | Redis runtime/cache 저장소 |
+| `armi-pgadmin` | `pgadmin` | PostgreSQL dev DB 관리 UI |
+| `armi-redisinsight` | `redisinsight` | Redis dev 데이터 관리 UI |
 
 전체 요청 흐름은 다음과 같다.
 
@@ -136,6 +138,8 @@ S14P31A208
 | `backend` | `armi-backend` | Spring Boot API 서버 | `infra-backend` |
 | `postgres` | `armi-postgres` | PostgreSQL DB | `postgres:16-alpine` |
 | `redis` | `armi-redis` | Redis runtime/cache 저장소 | `redis:7-alpine` |
+| `pgadmin` | `armi-pgadmin` | PostgreSQL dev DB 관리 UI | `dpage/pgadmin4:latest` |
+| `redisinsight` | `armi-redisinsight` | Redis dev 데이터 관리 UI | `redis/redisinsight:latest` |
 
 ---
 
@@ -225,7 +229,60 @@ Infra 환경 변수 파일은 다음 2개를 기준으로 관리한다.
 
 ---
 
-## 12. 관련 문서
+## 12. dev 관리 UI 구조
+
+dev 서버는 PostgreSQL과 Redis를 브라우저에서 조회/수정/삭제할 수 있도록 관리 UI를 제공한다.
+
+| 도구 | 외부 접근 경로 | 내부 연결 대상 | 권한 정책 |
+|---|---|---|---|
+| pgAdmin | `https://k14a208.p.ssafy.io/pgadmin/` | `postgres:5432` | 팀 공용 관리자 계정 |
+| Redis Insight | `https://k14a208.p.ssafy.io/redisinsight/` | `redis:6379` | 팀 공용 접근 |
+
+접근 원칙은 다음과 같다.
+
+- PostgreSQL `5432`와 Redis `6379`는 외부 host port로 공개하지 않는다.
+- pgAdmin과 Redis Insight도 host port를 공개하지 않는다.
+- 외부 접근은 기존 Nginx HTTPS `443`을 통해서만 허용한다.
+- Nginx의 `/pgadmin/`, `/redisinsight/` location에는 Basic Auth를 적용한다.
+- Basic Auth 계정은 팀 공용 접근 제한용이며, 도구 내부의 DB/Redis 권한 분리는 별도로 하지 않는다.
+- pgAdmin 관리자 계정의 실제 `PGADMIN_DEFAULT_EMAIL`, `PGADMIN_DEFAULT_PASSWORD` 값은 `Infra/.env.dev`에서만 관리한다.
+
+Basic Auth 파일은 dev 서버에서 다음 방식으로 생성한다. 생성된 파일은 Git에 커밋하지 않는다.
+
+```bash
+cd ~/armi-dev/app/Infra
+mkdir -p nginx/auth
+docker run --rm httpd:2.4-alpine htpasswd -nbB armi-admin 'change-this-password' > nginx/auth/.htpasswd
+chmod 640 nginx/auth/.htpasswd
+```
+
+pgAdmin에서 PostgreSQL 서버를 추가할 때는 다음 값을 사용한다.
+
+| 항목 | 값 |
+|---|---|
+| Host name/address | `postgres` |
+| Port | `5432` |
+| Maintenance database | `.env.dev`의 `POSTGRES_DB` |
+| Username | `.env.dev`의 `POSTGRES_USER` |
+| Password | `.env.dev`의 `POSTGRES_PASSWORD` |
+
+Redis Insight에서 Redis DB를 추가할 때는 다음 값을 사용한다.
+
+| 항목 | 값 |
+|---|---|
+| Host | `redis` |
+| Port | `6379` |
+| Password | `.env.dev`의 `REDIS_PASSWORD` |
+
+주의사항:
+
+- pgAdmin과 Redis Insight는 dev 데이터에 대한 수정/삭제 권한을 제공한다.
+- 삭제, bulk update, Redis key flush 작업은 복구가 어려울 수 있으므로 실행 전 대상 DB와 key prefix를 확인한다.
+- 화면 캡처나 로그 공유 시 개인정보와 민감 데이터를 가린다.
+
+---
+
+## 13. 관련 문서
 
 | 문서 | 설명 |
 |---|---|
