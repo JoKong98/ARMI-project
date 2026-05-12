@@ -83,6 +83,9 @@ def build_response_text(state: dict[str, Any]) -> str:
             return "약은 제가 직접 가져다드릴 수 없어요. 필요하시면 의료진을 호출해드릴게요."
         return "그 요청은 제가 직접 수행할 수 없어요. 필요하시면 의료진을 호출해드릴게요."
 
+    if state.get("error_code") == "OBJECT_POLICY_LOOKUP_FAILED":
+        return "\ubb3c\ud488 \uc815\ucc45\uc744 \ud655\uc778\ud558\uc9c0 \ubabb\ud574 \uc9c0\uae08\uc740 \uc804\ub2ec \uc694\uccad\uc744 \ucc98\ub9ac\ud560 \uc218 \uc5c6\uc5b4\uc694. \uc7a0\uc2dc \ud6c4 \ub2e4\uc2dc \ub9d0\uc500\ud574 \uc8fc\uc138\uc694."
+
     if state.get("error_code") == "OBJECT_NOT_REGISTERED":
         return (
             "요청하신 물품이 등록된 전달 가능 물품인지 확인이 필요해요. "

@@ -275,6 +275,19 @@ def _policy_decision(state: dict[str, Any]) -> str | None:
 def _final_reason_from_state(state: dict[str, Any]) -> FinalReason:
     if state.get("final_reason"):
         return FinalReason(state["final_reason"])
+    error_code = state.get("error_code")
+    if error_code in {
+        FinalReason.LOW_INTENT_CONFIDENCE.value,
+        FinalReason.UNKNOWN_INTENT.value,
+        FinalReason.PAYLOAD_BUILD_FAILED.value,
+        FinalReason.OBJECT_NOT_REGISTERED.value,
+        FinalReason.OBJECT_POLICY_BLOCKED.value,
+        FinalReason.OBJECT_POLICY_LOOKUP_FAILED.value,
+        FinalReason.OBJECT_POLICY_INVALID_RESPONSE.value,
+        FinalReason.TOOL_TIMEOUT.value,
+        FinalReason.TOOL_UNAVAILABLE.value,
+    }:
+        return FinalReason(error_code)
     if state.get("loop_count", 0) >= 3 and state.get("agent_state") == AgentStateStatus.FALLBACK:
         return FinalReason.LOOP_LIMIT
 

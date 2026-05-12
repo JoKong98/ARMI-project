@@ -672,13 +672,15 @@ class GraphNodes:
                 validation=policy_update.get("target_object_validation") or "ERROR",
             ),
             **common_update,
-            "task_type": TaskType.FALLBACK.value,
-            "intent": Intent.UNKNOWN.value,
+            "agent_state": AgentStateStatus.ERROR.value,
+            "task_type": TaskType.ROBOT_ACTION.value,
+            "intent": Intent.DELIVER_OBJECT.value,
             "response_text": build_response_text(
                 {
                     **state,
-                    "agent_state": AgentStateStatus.FALLBACK.value,
-                    "error_code": "OBJECT_NOT_REGISTERED",
+                    "agent_state": AgentStateStatus.ERROR.value,
+                    "error_code": policy_update.get("error_code")
+                    or "OBJECT_POLICY_LOOKUP_FAILED",
                 }
             ),
             "fast_path_reason": "object_delivery_policy_error",
@@ -2479,18 +2481,27 @@ class GraphNodes:
             return {
                 **update,
                 "object_policy_error": str(exc),
-                "task_type": TaskType.FALLBACK.value,
-                "intent": Intent.UNKNOWN.value,
+                "task_type": TaskType.ROBOT_ACTION.value,
+                "intent": Intent.DELIVER_OBJECT.value,
                 **self._fallback_update(
                     state,
                     "OBJECT_POLICY_LOOKUP_FAILED",
                     "물품 정책을 확인하지 못했습니다.",
                     validation="ERROR",
                 ),
+                "agent_state": AgentStateStatus.ERROR.value,
+                "detected_intent": Intent.DELIVER_OBJECT.value,
+                "error_message": "\ubb3c\ud488 \uc815\ucc45\uc744 \ud655\uc778\ud558\uc9c0 \ubabb\ud588\uc2b5\ub2c8\ub2e4.",
+                "robot_task_payload": None,
+                "request_record_payload": None,
+                "staff_payload": None,
+                "nurse_call_payload": None,
+                "system_control_payload": None,
             }
 
         validation = validate_object_policy_response(policy_response)
-        policy_objects = self._policy_objects(policy_response)
+        safe_policy_response = policy_response if isinstance(policy_response, dict) else {}
+        policy_objects = self._policy_objects(safe_policy_response)
         base_policy_update = {
             "object_policy": policy_response,
             "tool_results": self._tool_result_update(
@@ -2498,7 +2509,7 @@ class GraphNodes:
                 RuntimeTool.GET_OBJECT_POLICY.value,
                 policy_response,
             ),
-            "object_policy_loaded": bool(policy_response.get("success")),
+            "object_policy_loaded": bool(safe_policy_response.get("success")),
             "allowed_objects": policy_objects["allowed"],
             "dangerous_objects": policy_objects["dangerous"],
             "object_aliases": [
@@ -2528,7 +2539,7 @@ class GraphNodes:
                 ),
             }
 
-        if validation.status == AgentStateStatus.FALLBACK:
+        if validation.status in {AgentStateStatus.FALLBACK, AgentStateStatus.ERROR}:
             return {
                 **update,
                 **base_policy_update,
@@ -2538,8 +2549,15 @@ class GraphNodes:
                     validation.error_message or "물품 정책을 확인할 수 없습니다.",
                     validation=validation.validation,
                 ),
-                "task_type": TaskType.FALLBACK.value,
-                "intent": Intent.UNKNOWN.value,
+                "agent_state": validation.status.value,
+                "task_type": TaskType.ROBOT_ACTION.value,
+                "intent": Intent.DELIVER_OBJECT.value,
+                "detected_intent": Intent.DELIVER_OBJECT.value,
+                "robot_task_payload": None,
+                "request_record_payload": None,
+                "staff_payload": None,
+                "nurse_call_payload": None,
+                "system_control_payload": None,
             }
 
         matched_object = validation.matched_object or {}
@@ -2582,7 +2600,8 @@ class GraphNodes:
             }
 
         validation = validate_object_policy_response(policy_response)
-        policy_objects = self._policy_objects(policy_response)
+        safe_policy_response = policy_response if isinstance(policy_response, dict) else {}
+        policy_objects = self._policy_objects(safe_policy_response)
         return {
             "object_policy": policy_response,
             "tool_results": self._tool_result_update(
@@ -2590,7 +2609,7 @@ class GraphNodes:
                 RuntimeTool.GET_OBJECT_POLICY.value,
                 policy_response,
             ),
-            "object_policy_loaded": bool(policy_response.get("success")),
+            "object_policy_loaded": bool(safe_policy_response.get("success")),
             "allowed_objects": policy_objects["allowed"],
             "dangerous_objects": policy_objects["dangerous"],
             "object_aliases": [
@@ -6208,6 +6227,19 @@ class GraphNodes:
 
     @staticmethod
     def _final_reason(state: dict[str, Any]) -> str:
+        error_code = state.get("error_code")
+        if error_code in {
+            FinalReason.LOW_INTENT_CONFIDENCE.value,
+            FinalReason.UNKNOWN_INTENT.value,
+            FinalReason.PAYLOAD_BUILD_FAILED.value,
+            FinalReason.OBJECT_NOT_REGISTERED.value,
+            FinalReason.OBJECT_POLICY_BLOCKED.value,
+            FinalReason.OBJECT_POLICY_LOOKUP_FAILED.value,
+            FinalReason.OBJECT_POLICY_INVALID_RESPONSE.value,
+            FinalReason.TOOL_TIMEOUT.value,
+            FinalReason.TOOL_UNAVAILABLE.value,
+        }:
+            return error_code
         if state.get("agent_state") == AgentStateStatus.POLICY_BLOCKED.value:
             return FinalReason.POLICY_BLOCKED.value
         if state.get("agent_state") == AgentStateStatus.FALLBACK.value:
