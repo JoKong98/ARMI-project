@@ -2902,6 +2902,13 @@ class GraphNodes:
                     previous_failure_type = previous_validation.get("failure_type")
                     previous_bad_matches = previous_validation.get("bad_matches") or []
                     previous_missing_concepts = previous_validation.get("missing_concepts") or []
+                provider_metadata = result.get("metadata") if isinstance(result, dict) else {}
+                provider_internal_metadata = (
+                    provider_metadata.get("internalMetadata")
+                    if isinstance(provider_metadata, dict)
+                    and isinstance(provider_metadata.get("internalMetadata"), dict)
+                    else {}
+                )
                 search_debug.append(
                     {
                         "attempt": search_attempt_count,
@@ -2928,6 +2935,7 @@ class GraphNodes:
                             "bad_matches": validation.get("bad_matches", []),
                         },
                         "internalMetadata": {
+                            **provider_internal_metadata,
                             "retrySource": retry_source,
                             "recoveryApplied": retry_source == "recoverySearchPlan",
                             "previousFailureType": previous_failure_type,

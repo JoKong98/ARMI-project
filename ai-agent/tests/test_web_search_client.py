@@ -12,6 +12,7 @@ from app.clients.web_search_client import (
     TAVILY_SEARCH_URL,
     CachingWebSearchClient,
     TavilyWebSearchClient,
+    build_tavily_request,
 )
 from app.config import Settings, _build_web_search_client
 
@@ -88,7 +89,7 @@ def test_tavily_web_search_client_ignores_domain_category_in_request_body() -> N
             {
                 "query": "kbo 경기 결과",
                 "topic": "general",
-                "country": "south korea",
+                "country": "KR",
                 "language": "en",
                 "domainCategory": "korean_baseball",
             }
@@ -285,7 +286,7 @@ def test_tavily_web_search_client_adds_country_only_for_general_topic() -> None:
     )
 
 
-def test_tavily_web_search_client_overrides_news_to_general_for_country_and_local_expected_type() -> None:
+def test_tavily_web_search_client_keeps_news_and_skips_country_for_local_expected_type() -> None:
     seen_bodies: list[dict[str, Any]] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -317,22 +318,22 @@ def test_tavily_web_search_client_overrides_news_to_general_for_country_and_loca
         )
     )
 
-    assert seen_bodies[0]["topic"] == "general"
-    assert seen_bodies[0]["country"] == "south korea"
+    assert seen_bodies[0]["topic"] == "news"
+    assert "country" not in seen_bodies[0]
     assert result["metadata"]["originalTopic"] == "news"
-    assert result["metadata"]["executedTopic"] == "general"
+    assert result["metadata"]["executedTopic"] == "news"
+    assert result["metadata"]["topicOverrideReason"] is None
     assert (
-        result["metadata"]["topicOverrideReason"]
-        == "country requires topic=general for Tavily search"
+        result["metadata"]["countrySkippedReason"]
+        == "country is only supported when topic=general"
     )
-    assert result["metadata"]["countrySkippedReason"] is None
     assert result["metadata"]["internalMetadata"]["originalTopic"] == "news"
-    assert result["metadata"]["internalMetadata"]["executedTopic"] == "general"
+    assert result["metadata"]["internalMetadata"]["executedTopic"] == "news"
+    assert result["metadata"]["internalMetadata"]["topicOverrideReason"] is None
     assert (
-        result["metadata"]["internalMetadata"]["topicOverrideReason"]
-        == "country requires topic=general for Tavily search"
+        result["metadata"]["internalMetadata"]["countrySkippedReason"]
+        == "country is only supported when topic=general"
     )
-    assert result["metadata"]["internalMetadata"]["countrySkippedReason"] is None
 
 
 def test_tavily_web_search_client_keeps_news_for_news_summary_expected_type() -> None:
@@ -447,6 +448,119 @@ def test_tavily_web_search_client_uses_payload_topic_and_time_range() -> None:
 
     assert seen_bodies[0]["topic"] == "news"
     assert seen_bodies[0]["time_range"] == "month"
+
+
+def test_build_tavily_request_maps_sports_domain_to_news_without_country() -> None:
+    body, debug = build_tavily_request(
+        {
+            "query": "오늘 롯데 자이언츠 경기 누구랑 해",
+            "topic": "sports",
+            "domainCategory": "sports",
+            "country": "KR",
+            "timeRange": "today",
+        }
+    )
+
+    assert debug["searchPlanDomainCategory"] == "sports"
+    assert debug["providerTopic"] == "news"
+    assert body["topic"] == "news"
+    assert body["time_range"] == "day"
+    assert body.get("topic") != "sports"
+    assert "country" not in body
+    assert debug["countrySkippedReason"] == "country is only supported when topic=general"
+
+
+def test_build_tavily_request_maps_esports_domain_to_news_without_country() -> None:
+    body, debug = build_tavily_request(
+        {
+            "query": "티원이랑 디케이 가장 최근 경기 결과 알려줘",
+            "topic": "esports",
+            "domainCategory": "esports",
+            "country": "KR",
+            "timeRange": "recent",
+        }
+    )
+
+    assert debug["searchPlanDomainCategory"] == "esports"
+    assert debug["providerTopic"] == "news"
+    assert body["topic"] == "news"
+    assert body["time_range"] == "week"
+    assert body.get("topic") != "esports"
+    assert "country" not in body
+
+
+def test_build_tavily_request_keeps_country_for_general_weather() -> None:
+    body, debug = build_tavily_request(
+        {
+            "query": "오늘 서울 날씨 알려줘",
+            "topic": "weather",
+            "domainCategory": "weather",
+            "country": "KR",
+            "timeRange": "today",
+        }
+    )
+
+    assert debug["searchPlanDomainCategory"] == "weather"
+    assert debug["providerTopic"] == "general"
+    assert body["topic"] == "general"
+    assert body["country"] == "south korea"
+    assert body["time_range"] == "day"
+
+
+def test_build_tavily_request_maps_news_and_finance_without_country() -> None:
+    news_body, news_debug = build_tavily_request(
+        {
+            "query": "오늘 주요 뉴스 알려줘",
+            "topic": "news",
+            "domainCategory": "news",
+            "country": "KR",
+        }
+    )
+    finance_body, finance_debug = build_tavily_request(
+        {
+            "query": "삼성전자 오늘 주가 알려줘",
+            "topic": "finance",
+            "domainCategory": "finance",
+            "country": "KR",
+        }
+    )
+
+    assert news_debug["providerTopic"] == "news"
+    assert news_body["topic"] == "news"
+    assert "country" not in news_body
+    assert finance_debug["providerTopic"] == "finance"
+    assert finance_body["topic"] == "finance"
+    assert "country" not in finance_body
+
+
+def test_build_tavily_request_sanitizes_invalid_controls() -> None:
+    body, debug = build_tavily_request(
+        {
+            "query": "bad controls",
+            "topic": "sports",
+            "country": "KR",
+            "timeRange": "unsupported",
+            "searchDepth": "deep",
+            "chunksPerSource": 3,
+            "maxResults": -1,
+            "includeDomains": [],
+            "excludeDomains": [""],
+            "includeImages": False,
+            "includeImageDescriptions": True,
+            "safe_search": True,
+        }
+    )
+
+    assert debug["providerTopic"] in {"general", "news", "finance"}
+    assert body["topic"] == "news"
+    assert body["search_depth"] == "basic"
+    assert body["max_results"] == 5
+    assert "time_range" not in body
+    assert "chunks_per_source" not in body
+    assert "include_domains" not in body
+    assert "exclude_domains" not in body
+    assert "include_image_descriptions" not in body
+    assert "safe_search" not in body
 
 
 def test_caching_web_search_client_reuses_successful_result() -> None:
