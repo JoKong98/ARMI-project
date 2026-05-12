@@ -805,7 +805,7 @@ Color get _micColor {
                 min(h * 0.028, w * 0.020).clamp(14.0, 30.0);
             final micAreaSize = h * 0.17;
             final micButtonSize = h * 0.125;
-            final statusTop = h * 0.56;
+            final statusTop = h * 0.54;
             // 등록 문장 글씨 크기 — 침대에서도 잘 보이도록 크게
             final sentenceFontSize =
                 (h * 0.040).clamp(30.0, 46.0);
@@ -884,11 +884,15 @@ Color get _micColor {
                 ),
 
                 // ── 상태 텍스트 영역 ──────────────────────────────────────
+                // bottom 제한: 마이크 패널(h*0.73) 위로만 표시
                 Positioned(
                   left: hPad,
                   right: hPad,
                   top: statusTop,
-                  child: Column(
+                  bottom: h * 0.27,
+                  child: SingleChildScrollView(
+                    physics: const NeverScrollableScrollPhysics(),
+                    child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       // 제목: 등록 문장 읽기 단계에서는 숨김
@@ -913,20 +917,7 @@ Color get _micColor {
                         SizedBox(height: h * 0.010),
                       ],
 
-                      // ── n / 3 카운터 ──────────────────────────────────────
-                      if (_showSentenceCard) ...[
-                        Text(
-                          '${_currentSample + 1} / 3',
-                          style: TextStyle(
-                            fontSize: bodySize * 0.85,
-                            fontWeight: FontWeight.w600,
-                            color: ArmiColors.textSecondary,
-                          ),
-                        ),
-                        SizedBox(height: h * 0.006),
-                      ],
-
-                      // ── 등록 문장 카드 ────────────────────────────────────
+                      // ── 등록 문장 카드 (우측에 n/3 카운터 포함) ──────────
                       if (_showSentenceCard)
                         Container(
                           width: double.infinity,
@@ -960,16 +951,34 @@ Color get _micColor {
                               ),
                             ],
                           ),
-                          child: Text(
-                            _sentences[_currentSample],
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: sentenceFontSize,
-                              fontWeight: FontWeight.w800,
-                              color: ArmiColors.primaryDeep,
-                              height: 1.50,
-                              letterSpacing: -0.4,
-                            ),
+                          child: Stack(
+                            children: [
+                              Center(
+                                child: Text(
+                                  _sentences[_currentSample],
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: sentenceFontSize,
+                                    fontWeight: FontWeight.w800,
+                                    color: ArmiColors.primaryDeep,
+                                    height: 1.50,
+                                    letterSpacing: -0.4,
+                                  ),
+                                ),
+                              ),
+                              Positioned(
+                                right: 0,
+                                top: 0,
+                                child: Text(
+                                  '${_currentSample + 1} / 3',
+                                  style: TextStyle(
+                                    fontSize: titleSize * 0.60,
+                                    fontWeight: FontWeight.w800,
+                                    color: ArmiColors.textPrimary,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
 
@@ -1007,6 +1016,7 @@ Color get _micColor {
                       ],
                     ],
                   ),
+                  ),
                 ),
 
                 // ── 하단 컨트롤 ────────────────────────────────────────────
@@ -1016,7 +1026,7 @@ Color get _micColor {
                   bottom: 0,
                   child: Container(
                     padding: EdgeInsets.fromLTRB(
-                        hPad, h * 0.048, hPad, h * 0.004),
+                        hPad, h * 0.012, hPad, h * 0.004),
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
                         begin: Alignment.topCenter,
