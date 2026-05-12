@@ -40,3 +40,7 @@ app:
     address: ${CONTROL_PC_ADDRESS}
     connect-timeout: ${CONTROL_PC_CONNECT_TIMEOUT:3s}
     robot-id: ${CONTROL_PC_ROBOT_ID}
+    grpc:
+      auth:
+        enabled: ${CONTROL_PC_GRPC_AUTH_ENABLED:true}
+        token: ${CONTROL_PC_GRPC_TOKEN:}

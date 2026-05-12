@@ -40,7 +40,7 @@ class RequestTest {
 	void changeStatus_invalidTransition_throwsBusinessException() {
 		Request request = createRequest();
 
-		assertThatThrownBy(() -> request.changeStatus(RequestStatus.COMPLETED))
+		assertThatThrownBy(() -> request.changeStatus(RequestStatus.PARSED))
 			.isInstanceOf(BusinessException.class)
 			.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
 				.isEqualTo(RequestErrorCode.INVALID_STATUS_TRANSITION));

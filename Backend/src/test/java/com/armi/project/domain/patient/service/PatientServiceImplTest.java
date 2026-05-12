@@ -15,7 +15,6 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import com.armi.project.common.exception.BusinessException;
-import com.armi.project.domain.bedstation.exception.BedStationErrorCode;
 import com.armi.project.domain.patient.entity.Patient;
 import com.armi.project.domain.patient.entity.Sex;
 import com.armi.project.domain.patient.exception.PatientErrorCode;
@@ -58,13 +57,13 @@ class PatientServiceImplTest {
 	}
 
 	@Test
-	@DisplayName("Missing patient raises PATIENT_MAPPING_NOT_FOUND")
+	@DisplayName("Missing patient raises PATIENT_NOT_FOUND")
 	void completeVoiceRegistration_patientNotFound() {
 		when(patientRepository.findById(999L)).thenReturn(Optional.empty());
 
 		assertThatThrownBy(() -> patientService.completeVoiceRegistration(999L))
 			.isInstanceOf(BusinessException.class)
 			.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
-				.isEqualTo(BedStationErrorCode.PATIENT_MAPPING_NOT_FOUND));
+				.isEqualTo(PatientErrorCode.PATIENT_NOT_FOUND));
 	}
 }

@@ -306,12 +306,12 @@ Response Fields:
 
 | HTTP Status | Error Code | Message | 발생 조건 |
 | --- | --- | --- | --- |
-| `400` | `MISSION_400_INVALID_STATUS` | 취소할 수 없는 미션 상태입니다. | 취소 불가능 상태인 경우 |
+| `409` | `MISSION_409_INVALID_STATUS` | 취소할 수 없는 미션 상태입니다. | 취소 불가능 상태인 경우 |
 | `401` | `AUTH_001` | 인증이 필요합니다. | Authorization Header가 없거나 토큰이 없는 경우 |
-| `403` | `AUTH_403_FORBIDDEN` | 접근 권한이 없습니다. | 해당 태블릿/의료진이 취소 권한이 없는 경우 |
+| `403` | `AUTH_002` | 접근 권한이 없습니다. | 해당 태블릿/의료진이 취소 권한이 없는 경우 |
 | `404` | `MISSION_404_NOT_FOUND` | 미션을 찾을 수 없습니다. | `missionId`에 해당하는 미션이 없는 경우 |
 | `409` | `MISSION_409_ALREADY_FINISHED` | 이미 종료된 미션입니다. | 이미 종료 상태인 미션을 다시 취소하려는 경우 |
-| `500` | `COMMON_500_INTERNAL_SERVER_ERROR` | 서버 내부 오류가 발생했습니다. | DB/Redis/WebSocket 처리 중 예상하지 못한 오류 |
+| `500` | `COMMON_500` | 서버 내부 오류가 발생했습니다. | DB/Redis/WebSocket 처리 중 예상하지 못한 오류 |
 
 내부 비즈니스 로직:
 

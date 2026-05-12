@@ -1,4 +1,13 @@
 services:
+  frontend-web:
+    build:
+      context: ../fromtend/medical-dashboard-web
+      dockerfile: Dockerfile
+    container_name: frontend-web
+    restart: unless-stopped
+    networks:
+      - armi-dev-network
+
   nginx:
     image: nginx:1.27-alpine
     container_name: nginx
@@ -8,12 +17,18 @@ services:
       - "443:443"
     volumes:
       - ./nginx/conf.d/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./nginx/auth:/etc/nginx/auth:ro
       - ./certbot/conf:/etc/letsencrypt:ro
       - ./certbot/www:/var/www/certbot:ro
-      - ../fromtend/medical-dashboard-web/dist:/usr/share/nginx/html:ro
     depends_on:
       backend:
         condition: service_healthy
+      frontend-web:
+        condition: service_started
+      pgadmin:
+        condition: service_started
+      redisinsight:
+        condition: service_started
     networks:
       - armi-dev-network
 
@@ -23,8 +38,6 @@ services:
       dockerfile: Dockerfile
     container_name: armi-backend
     restart: unless-stopped
-    ports:
-      - "9090:9090"
     environment:
       SPRING_PROFILES_ACTIVE: dev
       DB_HOST: postgres
@@ -45,6 +58,8 @@ services:
       AGENT_INBOUND_TOKEN: ${AGENT_INBOUND_TOKEN}
       AGENT_READ_TIMEOUT: ${AGENT_READ_TIMEOUT:-60s}
       AGENT_CONNECT_TIMEOUT: ${AGENT_CONNECT_TIMEOUT:-5s}
+      CONTROL_PC_GRPC_AUTH_ENABLED: ${CONTROL_PC_GRPC_AUTH_ENABLED:-true}
+      CONTROL_PC_GRPC_TOKEN: ${CONTROL_PC_GRPC_TOKEN}
       SWAGGER_PROD_URL: ${SWAGGER_PROD_URL}
       LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_WEB_CLIENT: DEBUG
     depends_on:
@@ -97,6 +112,35 @@ services:
       timeout: 5s
       retries: 5
 
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: armi-pgadmin
+    restart: unless-stopped
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD}
+    volumes:
+      - pgadmin_data:/var/lib/pgadmin
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - armi-dev-network
+
+  redisinsight:
+    image: redis/redisinsight:latest
+    container_name: armi-redisinsight
+    restart: unless-stopped
+    environment:
+      RI_PROXY_PATH: /redisinsight
+    volumes:
+      - redisinsight_data:/data
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - armi-dev-network
+
   certbot:
     image: certbot/certbot:latest
     container_name: armi-certbot
@@ -115,3 +159,5 @@ networks:
 volumes:
   postgres_data:
   redis_data:
+  pgadmin_data:
+  redisinsight_data:

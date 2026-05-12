@@ -21,6 +21,7 @@ import com.armi.project.common.runtime.model.UpdateMissionRuntimeStateCommand;
 import com.armi.project.common.runtime.model.UpdateRobotRuntimeStateCommand;
 import com.armi.project.common.runtime.store.MissionRuntimeStateStore;
 import com.armi.project.common.runtime.store.RobotRuntimeStateStore;
+import com.armi.project.common.runtime.store.TabletRuntimeStateStore;
 import com.armi.project.common.websocket.dto.payload.MissionProgressEventPayload;
 import com.armi.project.common.websocket.dto.payload.SafetyStopEventPayload;
 import com.armi.project.common.websocket.publisher.MissionWebSocketPublisher;
@@ -48,6 +49,9 @@ class ControlPcTaskEventProcessorTest {
 
 	@Mock
 	private ObjectProvider<RobotRuntimeStateStore> robotRuntimeStateStoreProvider;
+
+	@Mock
+	private ObjectProvider<TabletRuntimeStateStore> tabletRuntimeStateStoreProvider;
 
 	@Mock
 	private ObjectProvider<RobotActionLogRepository> robotActionLogRepositoryProvider;
@@ -189,6 +193,7 @@ class ControlPcTaskEventProcessorTest {
 			controlRequestMapStoreProvider,
 			missionRuntimeStateStoreProvider,
 			robotRuntimeStateStoreProvider,
+			tabletRuntimeStateStoreProvider,
 			robotActionLogRepositoryProvider,
 			new ControlPcMissionWebSocketMapper(),
 			missionWebSocketPublisher,

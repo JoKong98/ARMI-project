@@ -29,7 +29,7 @@ class MissionTest {
 	void changeStatus_invalidTransition_throwsBusinessException() {
 		Mission mission = createMission();
 
-		assertThatThrownBy(() -> mission.changeStatus(MissionStatus.COMPLETED))
+		assertThatThrownBy(() -> mission.changeStatus(MissionStatus.IN_PROGRESS))
 			.isInstanceOf(BusinessException.class)
 			.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
 				.isEqualTo(MissionErrorCode.INVALID_STATUS_TRANSITION));

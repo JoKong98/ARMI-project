@@ -39,7 +39,17 @@
       "Bash(JAVA_HOME=\"/c/Program Files/Microsoft/jdk-21.0.5.11-hotspot\" ./gradlew test --tests \"com.armi.project.controlpc.*\" --no-daemon)",
       "Bash(JAVA_HOME=\"C:\\\\\\\\Users\\\\\\\\SSAFY\\\\\\\\.jdks\\\\\\\\temurin-21.0.10\" ./gradlew compileJava -Dorg.gradle.java.home=\"C:\\\\\\\\Users\\\\\\\\SSAFY\\\\\\\\.jdks\\\\\\\\temurin-21.0.10\")",
       "Bash(git status *)",
-      "Bash(where java *)"
+      "Bash(where java *)",
+      "Bash(git *)",
+      "Bash(./gradlew compileJava -x test --quiet)",
+      "PowerShell(.\\\\gradlew compileJava -x test --quiet 2>&1 | Select-Object -Last 50)",
+      "PowerShell($out = .\\\\gradlew compileJava -x test 2>&1; $out | Select-Object -Last 40; \"EXITCODE=$LASTEXITCODE\")",
+      "PowerShell($out = .\\\\gradlew compileTestJava 2>&1; $out | Select-Object -Last 60; \"EXITCODE=$LASTEXITCODE\")",
+      "PowerShell($out = .\\\\gradlew test 2>&1; $out | Select-String -Pattern \"FAILED|BUILD|Tests run\" | Select-Object -Last 30; \"EXITCODE=$LASTEXITCODE\")",
+      "Bash(JAVA_HOME=\"C:\\\\Users\\\\SSAFY\\\\.jdks\\\\temurin-21.0.10\" ./gradlew compileJava compileTestJava --no-daemon -q)",
+      "Bash(JAVA_HOME=\"C:\\\\Users\\\\SSAFY\\\\.jdks\\\\temurin-21.0.10\" ./gradlew test --no-daemon -q)",
+      "Bash(JAVA_HOME=\"C:\\\\Users\\\\SSAFY\\\\.jdks\\\\temurin-21.0.10\" ./gradlew test --no-daemon)",
+      "Bash(./gradlew compileJava compileTestJava)"
     ]
   }
 }

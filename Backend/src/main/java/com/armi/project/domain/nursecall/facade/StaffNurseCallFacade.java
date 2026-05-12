@@ -14,6 +14,7 @@ import com.armi.project.common.runtime.store.TabletRuntimeStateStore;
 import com.armi.project.common.security.jwt.JwtAuthenticationPrincipal;
 import com.armi.project.common.security.jwt.TokenType;
 import com.armi.project.common.websocket.enums.WebSocketEventType;
+import com.armi.project.domain.mission.entity.Mission;
 import com.armi.project.domain.mission.service.MissionService;
 import com.armi.project.domain.nursecall.converter.NurseCallConverter;
 import com.armi.project.domain.nursecall.dto.request.NurseCallStatusUpdateRequest;
@@ -82,7 +83,7 @@ public class StaffNurseCallFacade {
 		missionService.findMission(nurseCall.getMissionId()).ifPresent(mission -> {
 			Session session = sessionService.getSession(mission.getSessionId());
 			updateNurseCallRuntimeState(nurseCall, session.getBedStationId());
-			updateTabletRuntimeState(session, mission.getMissionId(), nurseCall);
+			updateTabletRuntimeState(session, mission, nurseCall);
 			realtimePublisher.publishNurseCallEvent(new NurseCallEvent(
 				WebSocketEventType.NURSE_CALL_STATUS_CHANGED.name(),
 				session.getTabletId(),
@@ -159,24 +160,25 @@ public class StaffNurseCallFacade {
 		)));
 	}
 
-	private void updateTabletRuntimeState(Session session, Long missionId, NurseCall nurseCall) {
+	private void updateTabletRuntimeState(Session session, Mission mission, NurseCall nurseCall) {
 		TabletRuntimeStateStore store = tabletRuntimeStateStoreProvider.getIfAvailable();
 		if (store == null) {
 			return;
 		}
-		boolean terminal = nurseCall.getNurseCallStatus() == NurseCallStatus.RESOLVED
+		boolean nurseCallTerminal = nurseCall.getNurseCallStatus() == NurseCallStatus.RESOLVED
 			|| nurseCall.getNurseCallStatus() == NurseCallStatus.CANCELED;
+		boolean missionActive = !mission.getMissionStatus().isTerminal();
 		safeRuntimeUpdate("staff nurse call tablet runtime update", () -> store.update(new UpdateTabletRuntimeStateCommand(
 			session.getTabletId(),
 			session.getPatientId(),
 			session.getBedStationId(),
 			null,
 			session.getSessionId(),
-			missionId,
-			terminal ? null : nurseCall.getNurseCallId(),
+			missionActive ? mission.getMissionId() : null,
+			nurseCallTerminal ? null : nurseCall.getNurseCallId(),
 			true,
-			true,
-			!terminal,
+			missionActive,
+			!nurseCallTerminal,
 			OffsetDateTime.now()
 		)));
 	}

@@ -37,7 +37,10 @@ import com.armi.project.domain.bedstation.dto.response.BedStationHomeContext;
 import com.armi.project.domain.bedstation.service.BedStationService;
 import com.armi.project.domain.mission.entity.InputType;
 import com.armi.project.domain.mission.entity.Intent;
+import com.armi.project.domain.mission.entity.Mission;
+import com.armi.project.domain.mission.entity.MissionStatus;
 import com.armi.project.domain.mission.entity.TaskType;
+import com.armi.project.domain.mission.service.MissionService;
 import com.armi.project.domain.nursecall.entity.NurseCall;
 import com.armi.project.domain.nursecall.entity.NurseCallPriority;
 import com.armi.project.domain.nursecall.service.NurseCallService;
@@ -53,6 +56,8 @@ class NurseCallActionExecutorTest {
 	@Mock
 	private NurseCallService nurseCallService;
 	@Mock
+	private MissionService missionService;
+	@Mock
 	private SessionService sessionService;
 	@Mock
 	private BedStationService bedStationService;
@@ -67,6 +72,7 @@ class NurseCallActionExecutorTest {
 	void setUp() {
 		executor = new NurseCallActionExecutor(
 			nurseCallService,
+			missionService,
 			sessionService,
 			bedStationService,
 			realtimePublisher,
@@ -79,6 +85,7 @@ class NurseCallActionExecutorTest {
 	void execute_success() {
 		AgentPlanActionExecutionContext context = createContextWithMissionResult();
 		NurseCall nurseCall = createNurseCall(9001L, 5008L, 101L, NurseCallPriority.HIGH);
+		Mission mission = createMission(5008L);
 		Session session = createSession();
 		BedStationHomeContext bedContext = new BedStationHomeContext(10L, "R101", "1", 101L, "ROBOT-01");
 
@@ -86,6 +93,8 @@ class NurseCallActionExecutorTest {
 		when(nurseCallService.createNurseCall(5008L, 101L, NurseCallPriority.HIGH)).thenReturn(nurseCall);
 		when(sessionService.getSession(3001L)).thenReturn(session);
 		when(bedStationService.getHomeContextByTabletId("TAB-05")).thenReturn(bedContext);
+		when(missionService.getMission(5008L)).thenReturn(mission);
+		when(missionService.changeStatus(mission, MissionStatus.COMPLETED)).thenReturn(mission);
 
 		AgentPlanActionExecutionResult result = executor.execute(
 			createData(createNurseCallPayload(Urgency.HIGH)),
@@ -231,5 +240,11 @@ class NurseCallActionExecutorTest {
 		Session session = Session.create(101L, "TAB-05", 10L);
 		setField(session, "sessionId", 3001L);
 		return session;
+	}
+
+	private Mission createMission(Long missionId) {
+		Mission mission = Mission.create(7001L, 3001L, TaskType.NURSE_CALL, Intent.CALL_NURSE, InputType.VOICE);
+		setField(mission, "missionId", missionId);
+		return mission;
 	}
 }
