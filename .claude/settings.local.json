@@ -12,7 +12,9 @@
       "Bash(flutter build *)",
       "Bash(flutter clean *)",
       "Bash(dir /b \"C:\\\\Users\\\\SSAFY\\\\Desktop\\\\S14P31A208\\\\fromtend\\\\patient_app\\\\assets\")",
-      "Bash(dir /b \"C:\\\\Users\\\\SSAFY\\\\Desktop\\\\S14P31A208\\\\fromtend\\\\patient_app\\\\assets\\\\models\")"
+      "Bash(dir /b \"C:\\\\Users\\\\SSAFY\\\\Desktop\\\\S14P31A208\\\\fromtend\\\\patient_app\\\\assets\\\\models\")",
+      "PowerShell(head -50)",
+      "PowerShell(\\(Get-Item \"C:\\\\Users\\\\SSAFY\\\\Desktop\\\\S14P31A208\\\\fromtend\\\\patient_app\\\\assets\\\\models\\\\3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx\"\\).Length)"
     ]
   }
 }
