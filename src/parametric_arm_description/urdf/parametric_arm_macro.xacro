@@ -2,6 +2,7 @@
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
   <xacro:property name="MESH_DIR" value="package://parametric_arm_description/meshes/fusion_raw" />
   <xacro:property name="MESH_SCALE" value="0.001 0.001 0.001" />
+  <xacro:property name="FUSION_FLIP_RPY" value="0 0 3.141592653589793" />
 
   <xacro:macro name="arm_inertial" params="mass:=0.1 ixx:=0.001 iyy:=0.001 izz:=0.001 xyz:='0 0 0'">
     <inertial>
@@ -90,8 +91,10 @@
     initial_tool_roll:=0.0
     initial_gripper_finger:=0.0
     include_gripper:=true
-    gripper_opening:=0.70
-    gripper_pregrasp:=0.35
+    gripper_opening:=-0.785398
+    gripper_min_position:=-1.570796
+    gripper_max_position:=0.174533
+    gripper_pregrasp:=-0.523599
     gripper_palm_length:=0.060
     gripper_palm_width:=0.070
     gripper_palm_height:=0.026
@@ -99,18 +102,55 @@
     gripper_finger_width:=0.012
     gripper_finger_height:=0.022
     gripper_finger_base_y:=0.018
+    base_yaw_joint_x:=0.01425
+    base_yaw_joint_y:=-0.02
+    base_yaw_joint_z:=-0.006
+    wrist_yaw_joint_x:=0.0
+    wrist_yaw_joint_y:=-0.024
+    wrist_yaw_joint_z:=-0.019
+    wrist_pitch_joint_y_shortening:=0.0
+    tool_roll_joint_x:=0.0
+    tool_roll_joint_y:=-0.0375
+    tool_roll_joint_z:=0.0
+    gripper_body_x:=0.0
+    gripper_body_y:=-0.038
+    gripper_body_z:=0.0
+    gripper_gear_center_x:=-0.024
+    gripper_gear_center_y:=-0.019
+    gripper_gear_center_z:=0.019
+    gripper_right_gear_center_x:=0.024
+    gripper_right_gear_center_y:=0.01825
+    gripper_right_gear_center_z:=0.02025
+    gripper_tcp_x:=0.0
+    gripper_tcp_y:=-0.070
+    gripper_tcp_z:=0.020
     include_camera:=true
     camera_parent_link:=gripper_mount_link
-    camera_mount_x:=0.0
-    camera_mount_y:=0.0
-    camera_mount_z:=0.060
+    camera_mount_x:=0.0225
+    camera_mount_y:=-0.0105
+    camera_mount_z:=0.04625
     camera_mount_roll:=0.0
     camera_mount_pitch:=0.0
-    camera_mount_yaw:=1.5707
+    camera_mount_yaw:=0.0
     realsense_base_link:=camera_link
+    realsense_base_x:=0.0
+    realsense_base_y:=-0.042
+    realsense_base_z:=0.0
+    realsense_base_roll:=0.0
+    realsense_base_pitch:=0.0
+    realsense_base_yaw:=-1.570796
     base_height:=0.080
     upper_arm_radius:=0.025
     forearm_radius:=0.020">
+    <!-- The D435i mount pose is the camera bottom screw frame. The camera root
+         below follows the RealSense D435 model geometry. -->
+    <xacro:property name="d435_cam_mount_from_center_offset" value="0.0149" />
+    <xacro:property name="d435_glass_to_front" value="0.0001" />
+    <xacro:property name="d435_zero_depth_to_glass" value="0.0042" />
+    <xacro:property name="d435_cam_depth_py" value="0.0175" />
+    <xacro:property name="d435_cam_depth_pz" value="0.0125" />
+    <xacro:property name="d435_mesh_x_offset" value="${d435_cam_mount_from_center_offset - d435_glass_to_front - d435_zero_depth_to_glass}" />
+
 
     <material name="hardware_silver">
       <color rgba="0.72 0.74 0.76 1.0" />
@@ -138,222 +178,234 @@
     </joint>
 
     <link name="base_motor_link">
-      <xacro:mesh_visual_collision mesh="XM430_XH430_raw_v1_1.stl" origin_xyz="0.01445 -0.008 -0.029" />
-      <xacro:box_collision xyz="0.01445 -0.008 -0.005" size="0.030 0.048 0.042" />
+      <xacro:mesh_visual_collision mesh="XM430_XH430_raw_v1_2_1.stl" origin_xyz="0.01445 -0.008 -0.029" collision_mesh="true" />
       <xacro:arm_inertial mass="0.360" ixx="0.000101" iyy="0.000061" izz="0.000088" xyz="0.01445 -0.00768 -0.005958" />
     </link>
 
     <joint name="base_yaw_joint" type="revolute">
       <parent link="base_motor_link" />
-      <child link="shoulder_link" />
-      <!-- Keep the visual CAD placement, but make the first yaw axis pass through the base center. -->
-      <origin xyz="0.01445 -0.008 -0.006" rpy="0 0 0" />
+      <child link="base_yaw_axis_link" />
+      <origin xyz="${base_yaw_joint_x} ${base_yaw_joint_y} ${base_yaw_joint_z}" rpy="0 0 0" />
       <axis xyz="0 0 1" />
       <limit lower="-3.14159" upper="3.14159" effort="20.0" velocity="1.5" />
     </joint>
 
+    <link name="base_yaw_axis_link" />
+
+    <joint name="base_yaw_axis_to_shoulder_fixed_joint" type="fixed">
+      <parent link="base_yaw_axis_link" />
+      <child link="shoulder_link" />
+      <origin
+        xyz="${0.02645 - base_yaw_joint_x} ${-0.0642 - base_yaw_joint_y} ${-0.006 - base_yaw_joint_z}"
+        rpy="0 0 0" />
+    </joint>
+
     <link name="shoulder_link">
-      <xacro:mesh_visual_collision mesh="1dof_holder_v1_1.stl" origin_xyz="0 0 -0.023" />
-      <xacro:box_collision xyz="0 -0.004 0.042" size="0.056 0.090 0.040" />
+      <xacro:mesh_visual_collision mesh="1dof_holder_v1_1.stl" origin_xyz="-0.012 0.0562 -0.023" collision_mesh="true" />
       <xacro:arm_inertial mass="0.525" ixx="0.000538" iyy="0.000198" izz="0.000588" xyz="0 -0.005113 0.038582" />
     </link>
 
     <joint name="shoulder_motor_fixed_joint" type="fixed">
       <parent link="shoulder_link" />
       <child link="shoulder_motor_link" />
-      <origin xyz="0.008 -0.026 0.028" rpy="0 0 0" />
+      <origin xyz="-0.02 0.0822 0.028" rpy="0 0 0" />
     </joint>
 
     <link name="shoulder_motor_link">
-      <xacro:mesh_visual_collision mesh="XM540_raw_v1_1.stl" origin_xyz="-0.008 0.026 -0.051" />
-      <xacro:box_collision xyz="-0.007 0.023 0.017" size="0.052 0.060 0.036" />
+      <xacro:mesh_visual_collision mesh="XM540_raw_v1_1.stl" origin_xyz="0.008 -0.026 -0.051" collision_mesh="true" />
       <xacro:arm_inertial mass="0.692" ixx="0.000256" iyy="0.000183" izz="0.000314" xyz="-0.007952 0.022999 0.01675" />
     </link>
 
     <joint name="shoulder_pitch_joint" type="revolute">
       <parent link="shoulder_motor_link" />
       <child link="upper_arm_link" />
-      <origin xyz="0.0166 0.038 0.01675" rpy="0 0 0" />
-      <axis xyz="-1 0 0" />
+      <origin xyz="-0.0166 -0.038 0.01675" rpy="0 0 0" />
+      <axis xyz="1 0 0" />
       <limit lower="0" upper="3.14159" effort="28.0" velocity="1.5" />
     </joint>
 
     <link name="upper_arm_link">
-      <xacro:mesh_visual_collision mesh="2dof_link_v1_1.stl" origin_xyz="-0.0246 -0.012 -0.06775" />
-      <xacro:box_collision xyz="-0.025 -0.100 -0.027" size="0.062 0.205 0.064" />
+      <xacro:mesh_visual_collision mesh="2dof_link_v1_1.stl" origin_xyz="0.0246 0.012 -0.06775" collision_mesh="true" />
       <xacro:arm_inertial mass="1.556" ixx="0.006296" iyy="0.001377" izz="0.006961" xyz="-0.0247 -0.128272 -0.004692" />
     </link>
 
     <joint name="upper_arm_motor_fixed_joint" type="fixed">
       <parent link="upper_arm_link" />
       <child link="upper_arm_motor_link" />
-      <origin xyz="-0.01015 0.17255 0.03975" rpy="0 0 0" />
+      <origin xyz="0.03925 0.17255 0.03975" rpy="0 0 0" />
     </joint>
 
     <link name="upper_arm_motor_link">
-      <xacro:mesh_visual_collision mesh="XM430_XH430_raw_v1_1_1.stl" origin_xyz="-0.01445 -0.18455 -0.1075" />
-      <xacro:box_collision xyz="-0.0145 -0.364 -0.052" size="0.030 0.042 0.048" />
+      <xacro:mesh_visual_collision mesh="XM430_XH430_raw_v1_3_1.stl" origin_xyz="-0.01465 -0.16055 -0.1075" collision_mesh="true" />
       <xacro:arm_inertial mass="0.360" ixx="0.000101" iyy="0.000088" izz="0.000061" xyz="-0.01455 -0.363142 -0.05143" />
     </link>
 
     <joint name="upper_arm_roll_joint" type="revolute">
       <parent link="upper_arm_motor_link" />
       <child link="elbow_link" />
-      <origin xyz="-0.01455 -0.3821 -0.03975" rpy="0 0 0" />
-      <axis xyz="0 1 0" />
+      <origin xyz="-0.01455 0.037 -0.03975" rpy="0 0 0" />
+      <axis xyz="0 -1 0" />
       <limit lower="-3.14159" upper="3.14159" effort="12.0" velocity="2.0" />
     </joint>
 
     <link name="elbow_link">
-      <xacro:mesh_visual_collision mesh="3dof_1link_v1_1.stl" origin_xyz="0.0001 0.19755 -0.06775" />
-      <xacro:box_collision xyz="0 -0.028 -0.011" size="0.064 0.052 0.046" />
+      <xacro:mesh_visual_collision mesh="3dof_1link_v1_1.stl" origin_xyz="-0.0001 -0.19755 -0.06775" collision_mesh="true" />
       <xacro:arm_inertial mass="0.609" ixx="0.000242" iyy="0.000359" izz="0.000398" xyz="0 -0.019089 -0.010479" />
     </link>
 
     <joint name="elbow_motor_fixed_joint" type="fixed">
       <parent link="elbow_link" />
       <child link="elbow_motor_link" />
-      <origin xyz="-0.006 -0.01245 -0.01425" rpy="0 0 0" />
+      <origin xyz="0.006 0.01245 -0.01425" rpy="0 0 0" />
     </joint>
 
     <link name="elbow_motor_link">
-      <xacro:mesh_visual_collision mesh="XM430_XH430_raw_v1_2_1.stl" origin_xyz="0.0061 0.21 -0.0535" />
-      <xacro:box_collision xyz="0.005 -0.016 0.014" size="0.042 0.048 0.030" />
+      <xacro:mesh_visual_collision mesh="XM430_XH430_raw_v1_1.stl" origin_xyz="-0.0061 -0.21 -0.0535" collision_mesh="true" />
       <xacro:arm_inertial mass="0.360" ixx="0.000088" iyy="0.000061" izz="0.000101" xyz="0.005958 -0.01632 0.01425" />
     </link>
 
     <joint name="elbow_pitch_joint" type="revolute">
       <parent link="elbow_motor_link" />
       <child link="forearm_link" />
-      <origin xyz="-0.013 -0.028 0.01425" rpy="0 0 0" />
-      <axis xyz="1 0 0" />
+      <origin xyz="0.013 0.028 0.01425" rpy="0 0 0" />
+      <axis xyz="-1 0 0" />
       <limit lower="0" upper="3.14159" effort="18.0" velocity="1.5" />
     </joint>
 
     <link name="forearm_link">
-      <xacro:mesh_visual_collision mesh="4dof_joint_v1_1.stl" origin_xyz="0.0191 0.238 -0.06775" />
-      <xacro:box_collision xyz="0.019 0.015 0.037" size="0.056 0.046 0.082" />
+      <xacro:mesh_visual_collision mesh="4dof_joint_v1_1.stl" origin_xyz="-0.0191 -0.238 -0.06775" collision_mesh="true" />
       <xacro:arm_inertial mass="0.630" ixx="0.0004" iyy="0.000501" izz="0.00038" xyz="0.019 0.014666 0.056101" />
     </link>
 
     <joint name="forearm_roll_joint" type="revolute">
       <parent link="forearm_link" />
       <child link="forearm_motor_link" />
-      <origin xyz="0.019 0.04 0.0525" rpy="0 0 0" />
-      <axis xyz="0 -1 0" />
+      <origin xyz="-0.019 -0.04 0.0525" rpy="0 0 0" />
+      <axis xyz="0 1 0" />
       <limit lower="-3.14159" upper="3.14159" effort="10.0" velocity="2.0" />
     </joint>
 
     <link name="forearm_motor_link">
-      <xacro:mesh_visual_collision mesh="XM430_XH430_raw_v1_3_1.stl" origin_xyz="0.0001 0.198 -0.12025" />
-      <xacro:box_collision xyz="0 0.018 -0.012" size="0.030 0.042 0.048" />
+      <xacro:mesh_visual_collision mesh="XM430_XH430_raw_v1_1_1.stl" origin_xyz="-0.0001 -0.198 -0.12025" collision_mesh="true" />
       <xacro:arm_inertial mass="0.360" ixx="0.000101" iyy="0.000088" izz="0.000061" xyz="0 0.018958 -0.01168" />
     </link>
 
     <joint name="distal_forearm_fixed_joint" type="fixed">
       <parent link="forearm_motor_link" />
       <child link="distal_forearm_link" />
-      <origin xyz="-0.185 0.03335 0.11625" rpy="0 0 0" />
+      <origin xyz="-0.185 -0.00465 0.11625" rpy="0 0 0" />
     </joint>
 
     <link name="distal_forearm_link">
-      <xacro:mesh_visual_collision mesh="5dof_2link_v1_1.stl" origin_xyz="0.1851 0.16465 -0.2365" />
-      <xacro:box_collision xyz="0.185 0.043 -0.120" size="0.056 0.136 0.058" />
+      <xacro:mesh_visual_collision mesh="5dof_2link_v1_1.stl" origin_xyz="0.1849 -0.19335 -0.2365" collision_mesh="true" />
       <xacro:arm_inertial mass="1.234" ixx="0.001878" iyy="0.000752" izz="0.001699" xyz="0.1854 0.016383 -0.114413" />
     </link>
 
     <joint name="wrist_pitch_joint" type="revolute">
       <parent link="distal_forearm_link" />
       <child link="wrist_pitch_link" />
-      <origin xyz="0.1854 0.10465 -0.1048" rpy="0 0 0" />
+      <origin xyz="0.1846 ${-0.13335 + wrist_pitch_joint_y_shortening} -0.1048" rpy="0 0 0" />
       <axis xyz="0 0 1" />
-      <limit lower="-2.09439" upper="2.09439" effort="10.0" velocity="2.0" />
+      <limit lower="-1.39626" upper="1.39626" effort="10.0" velocity="2.0" />
     </joint>
 
     <link name="wrist_pitch_link">
-      <xacro:mesh_visual_collision mesh="2XC_430_raw_v1_1.stl" origin_xyz="-0.0003 0.06 -0.1317" />
-      <xacro:box_collision xyz="0 0.012 -0.020" size="0.040 0.048 0.040" />
+      <xacro:mesh_visual_collision mesh="2XC_430_raw_v1_1.stl" origin_xyz="0.0003 -0.06 -0.1317" collision_mesh="true" />
       <xacro:arm_inertial mass="0.489" ixx="0.000141" iyy="0.000108" izz="0.000141" xyz="0 0.012 -0.020" />
     </link>
 
     <joint name="wrist_yaw_joint" type="revolute">
       <parent link="wrist_pitch_link" />
       <child link="wrist_yaw_link" />
-      <origin xyz="0.02 0.024 -0.02" rpy="0 0 0" />
-      <axis xyz="1 0 0" />
+      <origin xyz="${wrist_yaw_joint_x} ${wrist_yaw_joint_y} ${wrist_yaw_joint_z}" rpy="0 0 0" />
+      <axis xyz="-1 0 0" />
       <limit lower="-1.57079" upper="1.57079" effort="8.0" velocity="2.0" />
     </joint>
-
     <link name="wrist_yaw_link">
-      <xacro:mesh_visual_collision mesh="6dof_joint_dummy_v1_1.stl" origin_xyz="-0.0203 0.036 -0.1117" />
-      <xacro:box_collision xyz="-0.020 0.010 0" size="0.050 0.040 0.022" />
-      <xacro:arm_inertial mass="0.087" ixx="0.000015" iyy="0.000036" izz="0.000045" xyz="-0.020 0.017198 0" />
+      <xacro:mesh_visual_collision mesh="6dof_joint_v1_1.stl" origin_xyz="0.0003 -0.036 -0.1127" collision_mesh="true" />
+      <xacro:arm_inertial mass="0.105" ixx="0.000020" iyy="0.000037" izz="0.000049" xyz="0.0 -0.019098 0.0" />
     </link>
 
     <joint name="tool_roll_joint" type="revolute">
       <parent link="wrist_yaw_link" />
       <child link="tool_roll_link" />
-      <origin xyz="-0.02 0.03 0.0" rpy="0 0 0" />
-      <axis xyz="0 -1 0" />
+      <origin xyz="${tool_roll_joint_x} ${tool_roll_joint_y} ${tool_roll_joint_z}" rpy="0 0 0" />
+      <axis xyz="0 1 0" />
       <limit lower="-3.14159" upper="3.14159" effort="8.0" velocity="2.0" />
     </joint>
 
     <link name="tool_roll_link">
-      <xacro:mesh_visual_collision mesh="2XC_430_raw_v1_1_1.stl" origin_xyz="-0.0003 0.006 -0.1117" />
-      <xacro:box_collision xyz="0.012 0.020 0" size="0.048 0.040 0.040" />
+      <xacro:mesh_visual_collision mesh="2XC_430_raw_v1_1_1.stl" origin_xyz="0.0003 0.0015 -0.1127" collision_mesh="true" />
       <xacro:arm_inertial mass="0.489" ixx="0.000108" iyy="0.000141" izz="0.000141" xyz="0.012 0.020 0" />
     </link>
 
     <joint name="gripper_mount_fixed_joint" type="fixed">
       <parent link="tool_roll_link" />
       <child link="gripper_mount_link" />
-      <origin xyz="0.0 0.038 0.0" rpy="0 0 0" />
+      <origin xyz="${gripper_body_x} ${gripper_body_y} ${gripper_body_z}" rpy="0 0 0" />
     </joint>
 
     <link name="gripper_mount_link">
-      <xacro:mesh_visual_collision mesh="7dof_gripper_dummy_v1_1.stl" origin_xyz="-0.0003 -0.032 -0.1117" />
-      <!-- The gripper-side CAD is still a placeholder. Keep its visual full-size,
-           but use a compact collision envelope so the dummy tool adapter does
-           not dominate arm self-collision checks before the real gripper exists. -->
-      <xacro:box_collision xyz="-0.009 0.025 0" size="0.060 0.075 0.032" />
-      <xacro:arm_inertial mass="0.536" ixx="0.000447" iyy="0.000459" izz="0.000816" xyz="-0.014647 0.00701 0" />
+      <xacro:mesh_visual_collision mesh="gripper_body_v1_1.stl" origin_xyz="0.0003 0.0395 -0.1127" collision_mesh="true" />
+      <xacro:arm_inertial mass="0.332" ixx="0.000177" iyy="0.000253" izz="0.000216" xyz="0.0094 0.0104 0.0055" />
     </link>
 
     <xacro:if value="${include_gripper}">
       <joint name="gripper_finger_joint" type="revolute">
         <parent link="gripper_mount_link" />
-        <child link="gripper_palm_link" />
-        <origin xyz="0.024 0.02 0.02" rpy="0 0 0" />
+        <child link="left_finger_link" />
+        <origin
+          xyz="${gripper_gear_center_x - gripper_body_x} ${gripper_gear_center_y - gripper_body_y} ${gripper_gear_center_z - gripper_body_z}"
+          rpy="0 0 0" />
         <axis xyz="0 0 1" />
-        <limit lower="0.0" upper="${gripper_opening}" effort="4.0" velocity="1.0" />
+        <limit lower="${gripper_min_position}" upper="${gripper_max_position}" effort="4.0" velocity="1.0" />
       </joint>
 
-      <link name="gripper_palm_link">
-        <xacro:mesh_visual_collision mesh="8dof_gripper_v1_1.stl" origin_xyz="-0.0243 -0.014 -0.1317" />
-        <xacro:box_collision xyz="0.012 0.044 -0.018" size="0.032 0.080 0.032" />
-        <xacro:arm_inertial mass="0.120" ixx="0.000181" iyy="0.000059" izz="0.000142" xyz="0.015574 0.036882 -0.018" />
+      <link name="left_finger_link">
+        <xacro:mesh_visual_collision mesh="gripper_gear_l_2.stl" origin_xyz="0.0243 0.0205 -0.1317" collision_mesh="true" />
+        <xacro:arm_inertial mass="0.231" ixx="0.000153" iyy="0.000153" izz="0.000106" xyz="-0.164 0.013 -0.013" />
       </link>
 
-      <joint name="left_finger_fixed_joint" type="fixed">
-        <parent link="gripper_palm_link" />
-        <child link="left_finger_link" />
-        <origin xyz="0.060 0.018 0" rpy="0 0 0" />
+      <joint name="left_finger_tip_fixed_joint" type="fixed">
+        <parent link="left_finger_link" />
+        <child link="left_finger_tip_link" />
+        <origin xyz="0.005315 -0.040618 -0.01775" rpy="0 0 0" />
       </joint>
 
-      <link name="left_finger_link" />
+      <link name="left_finger_tip_link">
+        <xacro:mesh_visual_collision mesh="flexible_gripper_v2_1.stl" origin_xyz="0.018985 0.061118 -0.11395" material="gripper_finger_green" collision_mesh="true" />
+        <xacro:arm_inertial mass="0.160" ixx="0.000103" iyy="0.000059" izz="0.000130" xyz="-0.023 -0.016 0.000" />
+      </link>
 
-      <joint name="right_finger_fixed_joint" type="fixed">
-        <parent link="gripper_palm_link" />
+      <joint name="right_gripper_finger_joint" type="revolute">
+        <parent link="gripper_mount_link" />
         <child link="right_finger_link" />
-        <origin xyz="0.060 -0.018 0" rpy="0 0 0" />
+        <origin xyz="${gripper_right_gear_center_x} ${gripper_right_gear_center_y} ${gripper_right_gear_center_z}" rpy="0 0 0" />
+        <axis xyz="0 0 -1" />
+        <limit lower="${gripper_min_position}" upper="${gripper_max_position}" effort="4.0" velocity="1.0" />
+        <mimic joint="gripper_finger_joint" multiplier="1.0" offset="0.0" />
       </joint>
 
-      <link name="right_finger_link" />
+      <link name="right_finger_link">
+        <xacro:mesh_visual_collision mesh="gripper_gear_r_2.stl" origin_xyz="-0.0237 0.02125 -0.13295" collision_mesh="true" />
+        <xacro:arm_inertial mass="0.237" ixx="0.000158" iyy="0.000158" izz="0.000107" xyz="0.011 -0.035 -0.121" />
+      </link>
+
+      <joint name="right_finger_tip_fixed_joint" type="fixed">
+        <parent link="right_finger_link" />
+        <child link="right_finger_tip_link" />
+        <origin xyz="-0.005315 -0.040618 -0.019" rpy="0 0 0" />
+      </joint>
+
+      <link name="right_finger_tip_link">
+        <xacro:mesh_visual_collision mesh="flexible_gripper_v2_1_1.stl" origin_xyz="-0.018385 0.061868 -0.11395" material="gripper_finger_green" collision_mesh="true" />
+        <xacro:arm_inertial mass="0.160" ixx="0.000103" iyy="0.000059" izz="0.000130" xyz="0.023 -0.016 0.000" />
+      </link>
 
       <joint name="gripper_tcp_joint" type="fixed">
         <parent link="gripper_mount_link" />
         <child link="gripper_tcp_link" />
-        <origin xyz="0.095 0 0" rpy="0 0 0" />
+        <origin xyz="${gripper_tcp_x} ${gripper_tcp_y} ${gripper_tcp_z}" rpy="0 0 0" />
       </joint>
 
       <link name="gripper_tcp_link" />
@@ -363,7 +415,7 @@
       <joint name="gripper_tcp_joint" type="fixed">
         <parent link="gripper_mount_link" />
         <child link="gripper_tcp_link" />
-        <origin xyz="0.095 0 0" rpy="0 0 0" />
+        <origin xyz="${gripper_tcp_x} ${gripper_tcp_y} ${gripper_tcp_z}" rpy="0 0 0" />
       </joint>
       <link name="gripper_tcp_link" />
     </xacro:unless>
@@ -374,23 +426,10 @@
         <child link="d435if_mount_link" />
         <origin
           xyz="${camera_mount_x} ${camera_mount_y} ${camera_mount_z}"
-          rpy="${camera_mount_roll} ${camera_mount_pitch} 1.5707" />
+          rpy="${camera_mount_roll} ${camera_mount_pitch} ${camera_mount_yaw}" />
       </joint>
 
       <link name="d435if_mount_link">
-        <visual>
-          <origin xyz="0 0 0" rpy="0 0 0" />
-          <geometry>
-            <box size="0.090 0.026 0.026" />
-          </geometry>
-          <material name="camera_gray" />
-        </visual>
-        <collision>
-          <origin xyz="0 0 0" rpy="0 0 0" />
-          <geometry>
-            <box size="0.090 0.026 0.026" />
-          </geometry>
-        </collision>
         <xacro:arm_inertial mass="0.080" />
       </link>
 
@@ -400,15 +439,69 @@
         <origin xyz="0 0 0" rpy="0 0 0" />
       </joint>
 
-      <link name="d435if_camera_link" />
+      <link name="d435if_camera_link">
+        <xacro:mesh_visual_collision mesh="Intel_Realsense_D435_v1_1.stl" origin_xyz="-0.0222 0.05 -0.15895" collision_mesh="true" />
+        <xacro:arm_inertial mass="0.378" ixx="0.000035" iyy="0.000238" izz="0.000240" xyz="-0.0225 -0.01217 0.0" />
+      </link>
 
       <joint name="d435if_realsense_base_joint" type="fixed">
         <parent link="d435if_camera_link" />
         <child link="${realsense_base_link}" />
-        <origin xyz="0 0 0" rpy="0 0 0" />
+        <origin
+          xyz="${realsense_base_x} ${realsense_base_y} ${realsense_base_z}"
+          rpy="${realsense_base_roll} ${realsense_base_pitch} ${realsense_base_yaw}" />
       </joint>
 
       <link name="${realsense_base_link}" />
+
+      <joint name="d435if_depth_origin_joint" type="fixed">
+        <parent link="${realsense_base_link}" />
+        <child link="d435if_depth_origin_link" />
+        <origin xyz="0 0 0" rpy="0 0 0" />
+      </joint>
+      <link name="d435if_depth_origin_link" />
+
+      <joint name="camera_depth_frame_joint" type="fixed">
+        <parent link="${realsense_base_link}" />
+        <child link="camera_depth_frame" />
+        <origin xyz="0 0 0" rpy="0 0 0" />
+      </joint>
+      <link name="camera_depth_frame" />
+
+      <joint name="camera_depth_optical_joint" type="fixed">
+        <parent link="camera_depth_frame" />
+        <child link="camera_depth_optical_frame" />
+        <origin xyz="0 0 0" rpy="-1.57079632679 0 -1.57079632679" />
+      </joint>
+      <link name="camera_depth_optical_frame" />
+
+      <joint name="d435if_front_glass_joint" type="fixed">
+        <parent link="d435if_depth_origin_link" />
+        <child link="d435if_front_glass_link" />
+        <origin xyz="${d435_zero_depth_to_glass + d435_glass_to_front} 0 0" rpy="0 0 0" />
+      </joint>
+      <link name="d435if_front_glass_link" />
+
+      <joint name="d435if_color_origin_joint" type="fixed">
+        <parent link="${realsense_base_link}" />
+        <child link="d435if_color_origin_link" />
+        <origin xyz="0 0.015 0" rpy="0 0 0" />
+      </joint>
+      <link name="d435if_color_origin_link" />
+
+      <joint name="camera_color_frame_joint" type="fixed">
+        <parent link="${realsense_base_link}" />
+        <child link="camera_color_frame" />
+        <origin xyz="0 0.015 0" rpy="0 0 0" />
+      </joint>
+      <link name="camera_color_frame" />
+
+      <joint name="camera_color_optical_joint" type="fixed">
+        <parent link="camera_color_frame" />
+        <child link="camera_color_optical_frame" />
+        <origin xyz="0 0 0" rpy="-1.57079632679 0 -1.57079632679" />
+      </joint>
+      <link name="camera_color_optical_frame" />
     </xacro:if>
 
     <ros2_control name="ParametricArmSystem" type="system">
@@ -426,11 +519,11 @@
       <xacro:controlled_revolute_joint name="upper_arm_roll_joint" motor_id="3" motor_model="XH430-W350-T" initial_value="${initial_upper_arm_roll}" min_position="-3.14159" max_position="3.14159" />
       <xacro:controlled_revolute_joint name="elbow_pitch_joint" motor_id="4" motor_model="XH430-W350-T" initial_value="${initial_elbow_pitch}" min_position="0" max_position="3.14159" />
       <xacro:controlled_revolute_joint name="forearm_roll_joint" motor_id="5" motor_model="XH430-W350-T" initial_value="${initial_forearm_roll}" min_position="-3.14159" max_position="3.14159" />
-      <xacro:controlled_revolute_joint name="wrist_pitch_joint" motor_id="6" motor_model="2XC430-W250-T axis 1" initial_value="${initial_wrist_pitch}" min_position="-2.09439" max_position="2.09439" />
+      <xacro:controlled_revolute_joint name="wrist_pitch_joint" motor_id="6" motor_model="2XC430-W250-T axis 1" initial_value="${initial_wrist_pitch}" min_position="-1.39626" max_position="1.39626" />
       <xacro:controlled_revolute_joint name="wrist_yaw_joint" motor_id="7" motor_model="2XC430-W250-T dummy axis" initial_value="${initial_wrist_yaw}" min_position="-1.57079" max_position="1.57079" />
       <xacro:controlled_revolute_joint name="tool_roll_joint" motor_id="8" motor_model="2XC430-W250-T dummy/tool axis" initial_value="${initial_tool_roll}" min_position="-3.14159" max_position="3.14159" />
       <xacro:if value="${include_gripper}">
-        <xacro:controlled_revolute_joint name="gripper_finger_joint" motor_id="9" motor_model="2XC430-W250-T gripper axis" initial_value="${initial_gripper_finger}" min_position="0.0" max_position="${gripper_opening}" />
+        <xacro:controlled_revolute_joint name="gripper_finger_joint" motor_id="9" motor_model="2XC430-W250-T gripper axis" initial_value="${initial_gripper_finger}" min_position="${gripper_min_position}" max_position="${gripper_max_position}" />
       </xacro:if>
     </ros2_control>
   </xacro:macro>

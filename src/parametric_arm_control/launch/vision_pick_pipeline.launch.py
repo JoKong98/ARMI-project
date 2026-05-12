@@ -103,6 +103,11 @@ def generate_launch_description():
         default_value="true",
         description="Publish rule-based grasp candidates from YOLO/depth results.",
     )
+    grasp_mode_arg = DeclareLaunchArgument(
+        "grasp_mode",
+        default_value="front",
+        description="Preferred grasp mode for pick attempts: front, top_down, or custom.",
+    )
     use_exact_grasp_pose_arg = DeclareLaunchArgument(
         "use_exact_grasp_pose",
         default_value="true",
@@ -120,7 +125,7 @@ def generate_launch_description():
     )
     active_view_pose_duration_arg = DeclareLaunchArgument(
         "active_view_pose_duration",
-        default_value="5.0",
+        default_value="8.0",
         description="Seconds to wait for each named view pose motion.",
     )
     active_view_detection_timeout_arg = DeclareLaunchArgument(
@@ -145,7 +150,7 @@ def generate_launch_description():
     )
     fallback_grasp_modes_arg = DeclareLaunchArgument(
         "fallback_grasp_modes",
-        default_value="front,top_down",
+        default_value="top_down",
         description="Comma-separated fallback grasp modes after the requested mode.",
     )
     fallback_to_sampled_grasps_arg = DeclareLaunchArgument(
@@ -155,8 +160,13 @@ def generate_launch_description():
     )
     max_grasp_attempts_arg = DeclareLaunchArgument(
         "max_grasp_attempts",
-        default_value="3",
+        default_value="5",
         description="Maximum grasp planning attempts per detected object request.",
+    )
+    angle_delta_arg = DeclareLaunchArgument(
+        "angle_delta",
+        default_value="0.523599",
+        description="Yaw sampling step forwarded to MTC sampled grasps, in radians.",
     )
     min_detection_hits_arg = DeclareLaunchArgument(
         "min_detection_hits",
@@ -187,6 +197,21 @@ def generate_launch_description():
         "publish_rate_hz",
         default_value="5.0",
         description="Maximum YOLO inference publish rate.",
+    )
+    yolo_detection_enabled_arg = DeclareLaunchArgument(
+        "yolo_detection_enabled",
+        default_value="false",
+        description="Start YOLO inference enabled before a task requests detection.",
+    )
+    manage_yolo_detection_arg = DeclareLaunchArgument(
+        "manage_yolo_detection",
+        default_value="true",
+        description="Enable YOLO only while the task manager is actively detecting.",
+    )
+    yolo_detection_enable_service_arg = DeclareLaunchArgument(
+        "yolo_detection_enable_service",
+        default_value="/yolo_detection/set_enabled",
+        description="std_srvs/SetBool service used to enable or disable YOLO inference.",
     )
     max_depth_m_arg = DeclareLaunchArgument(
         "max_depth_m",
@@ -299,6 +324,8 @@ def generate_launch_description():
             "publish_grasp_candidates": LaunchConfiguration("publish_grasp_candidates"),
             "confidence_threshold": LaunchConfiguration("confidence_threshold"),
             "publish_rate_hz": LaunchConfiguration("publish_rate_hz"),
+            "detection_enabled": LaunchConfiguration("yolo_detection_enabled"),
+            "enable_service_name": LaunchConfiguration("yolo_detection_enable_service"),
             "max_depth_m": LaunchConfiguration("max_depth_m"),
         }.items(),
     )
@@ -319,6 +346,7 @@ def generate_launch_description():
             "fallback_grasp_modes": LaunchConfiguration("fallback_grasp_modes"),
             "fallback_to_sampled_grasps": LaunchConfiguration("fallback_to_sampled_grasps"),
             "max_grasp_attempts": LaunchConfiguration("max_grasp_attempts"),
+            "angle_delta": LaunchConfiguration("angle_delta"),
             "min_detection_hits": LaunchConfiguration("min_detection_hits"),
             "detection_settle_time": LaunchConfiguration("detection_settle_time"),
             "grasp_dataset_log_enabled": LaunchConfiguration("grasp_dataset_log_enabled"),
@@ -331,8 +359,11 @@ def generate_launch_description():
             "detection_topic": LaunchConfiguration("detection_topic"),
             "grasp_candidate_topic": LaunchConfiguration("grasp_candidate_topic"),
             "snapshot_image_topic": LaunchConfiguration("annotated_image_topic"),
+            "manage_yolo_detection": LaunchConfiguration("manage_yolo_detection"),
+            "yolo_detection_enable_service": LaunchConfiguration("yolo_detection_enable_service"),
             "use_grasp_candidates": LaunchConfiguration("publish_grasp_candidates"),
             "use_exact_grasp_pose": LaunchConfiguration("use_exact_grasp_pose"),
+            "grasp_mode": LaunchConfiguration("grasp_mode"),
             "enable_active_perception": LaunchConfiguration("enable_active_perception"),
             "active_view_pose_names": LaunchConfiguration("active_view_pose_names"),
             "active_view_pose_duration": LaunchConfiguration("active_view_pose_duration"),
@@ -404,6 +435,7 @@ def generate_launch_description():
             annotated_image_topic_arg,
             grasp_candidate_topic_arg,
             publish_grasp_candidates_arg,
+            grasp_mode_arg,
             use_exact_grasp_pose_arg,
             enable_active_perception_arg,
             active_view_pose_names_arg,
@@ -415,12 +447,16 @@ def generate_launch_description():
             fallback_grasp_modes_arg,
             fallback_to_sampled_grasps_arg,
             max_grasp_attempts_arg,
+            angle_delta_arg,
             min_detection_hits_arg,
             detection_settle_time_arg,
             grasp_dataset_log_enabled_arg,
             grasp_dataset_dir_arg,
             confidence_threshold_arg,
             publish_rate_hz_arg,
+            yolo_detection_enabled_arg,
+            manage_yolo_detection_arg,
+            yolo_detection_enable_service_arg,
             max_depth_m_arg,
             use_realsense_arg,
             realsense_color_profile_arg,

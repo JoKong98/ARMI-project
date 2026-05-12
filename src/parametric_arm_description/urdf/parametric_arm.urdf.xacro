@@ -18,17 +18,32 @@
   <xacro:arg name="initial_tool_roll" default="0.0" />
   <xacro:arg name="initial_gripper_finger" default="0.0" />
   <xacro:arg name="include_gripper" default="true" />
-  <xacro:arg name="gripper_opening" default="0.70" />
-  <xacro:arg name="gripper_pregrasp" default="0.35" />
+  <xacro:arg name="gripper_opening" default="-0.785398" />
+  <xacro:arg name="gripper_min_position" default="-1.570796" />
+  <xacro:arg name="gripper_max_position" default="0.174533" />
+  <xacro:arg name="gripper_pregrasp" default="-0.523599" />
+  <xacro:arg name="gripper_tcp_x" default="0.0" />
+  <xacro:arg name="gripper_tcp_y" default="-0.070" />
+  <xacro:arg name="gripper_tcp_z" default="0.020" />
   <xacro:arg name="include_camera" default="true" />
   <xacro:arg name="camera_parent_link" default="gripper_mount_link" />
-  <xacro:arg name="camera_mount_x" default="0.0" />
-  <xacro:arg name="camera_mount_y" default="0.0" />
-  <xacro:arg name="camera_mount_z" default="0.060" />
+  <xacro:arg name="camera_mount_x" default="0.0225" />
+  <xacro:arg name="camera_mount_y" default="-0.0105" />
+  <xacro:arg name="camera_mount_z" default="0.04625" />
   <xacro:arg name="camera_mount_roll" default="0.0" />
   <xacro:arg name="camera_mount_pitch" default="0.0" />
   <xacro:arg name="camera_mount_yaw" default="0.0" />
   <xacro:arg name="realsense_base_link" default="camera_link" />
+  <xacro:arg name="realsense_base_x" default="0.0" />
+  <xacro:arg name="realsense_base_y" default="-0.042" />
+  <xacro:arg name="realsense_base_z" default="0.0" />
+  <xacro:arg name="realsense_base_roll" default="0.0" />
+  <xacro:arg name="realsense_base_pitch" default="0.0" />
+  <xacro:arg name="realsense_base_yaw" default="-1.570796" />
+  <xacro:arg name="base_yaw_joint_x" default="0.01425" />
+  <xacro:arg name="base_yaw_joint_y" default="-0.02" />
+  <xacro:arg name="base_yaw_joint_z" default="-0.006" />
+  <xacro:arg name="wrist_pitch_joint_y_shortening" default="0.0" />
 
   <xacro:include filename="$(find parametric_arm_description)/urdf/parametric_arm_macro.xacro" />
 
@@ -52,7 +67,12 @@
     initial_gripper_finger="$(arg initial_gripper_finger)"
     include_gripper="$(arg include_gripper)"
     gripper_opening="$(arg gripper_opening)"
+    gripper_min_position="$(arg gripper_min_position)"
+    gripper_max_position="$(arg gripper_max_position)"
     gripper_pregrasp="$(arg gripper_pregrasp)"
+    gripper_tcp_x="$(arg gripper_tcp_x)"
+    gripper_tcp_y="$(arg gripper_tcp_y)"
+    gripper_tcp_z="$(arg gripper_tcp_z)"
     include_camera="$(arg include_camera)"
     camera_parent_link="$(arg camera_parent_link)"
     camera_mount_x="$(arg camera_mount_x)"
@@ -61,5 +81,15 @@
     camera_mount_roll="$(arg camera_mount_roll)"
     camera_mount_pitch="$(arg camera_mount_pitch)"
     camera_mount_yaw="$(arg camera_mount_yaw)"
-    realsense_base_link="$(arg realsense_base_link)" />
+    realsense_base_link="$(arg realsense_base_link)"
+    realsense_base_x="$(arg realsense_base_x)"
+    realsense_base_y="$(arg realsense_base_y)"
+    realsense_base_z="$(arg realsense_base_z)"
+    realsense_base_roll="$(arg realsense_base_roll)"
+    realsense_base_pitch="$(arg realsense_base_pitch)"
+    realsense_base_yaw="$(arg realsense_base_yaw)"
+    base_yaw_joint_x="$(arg base_yaw_joint_x)"
+    base_yaw_joint_y="$(arg base_yaw_joint_y)"
+    base_yaw_joint_z="$(arg base_yaw_joint_z)"
+    wrist_pitch_joint_y_shortening="$(arg wrist_pitch_joint_y_shortening)" />
 </robot>

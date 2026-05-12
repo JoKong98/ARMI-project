@@ -17,6 +17,8 @@
   <depend>parametric_arm_interfaces</depend>
   <depend>rclcpp</depend>
   <depend>shape_msgs</depend>
+  <depend>std_msgs</depend>
+  <depend>visualization_msgs</depend>
 
   <exec_depend>parametric_arm_moveit_config</exec_depend>
 

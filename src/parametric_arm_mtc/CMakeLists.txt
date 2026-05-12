@@ -18,6 +18,8 @@ find_package(moveit_task_constructor_core REQUIRED)
 find_package(parametric_arm_interfaces REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(shape_msgs REQUIRED)
+find_package(std_msgs REQUIRED)
+find_package(visualization_msgs REQUIRED)
 
 add_executable(parametric_pick_place_task src/parametric_pick_place_task.cpp)
 ament_target_dependencies(
@@ -30,6 +32,8 @@ ament_target_dependencies(
   parametric_arm_interfaces
   rclcpp
   shape_msgs
+  std_msgs
+  visualization_msgs
 )
 target_link_libraries(parametric_pick_place_task ${moveit_task_constructor_core_TARGETS})
 

@@ -29,26 +29,63 @@ def generate_launch_description():
         default_value="0.220",
         description="Distance from elbow pitch joint to end-effector center, in meters.",
     )
+    base_yaw_joint_x_arg = DeclareLaunchArgument(
+        "base_yaw_joint_x",
+        default_value="0.01425",
+        description="Base yaw joint x origin relative to base_motor_link, in meters.",
+    )
+    base_yaw_joint_y_arg = DeclareLaunchArgument(
+        "base_yaw_joint_y",
+        default_value="-0.02",
+        description="Base yaw joint y origin relative to base_motor_link, in meters.",
+    )
+    base_yaw_joint_z_arg = DeclareLaunchArgument(
+        "base_yaw_joint_z",
+        default_value="-0.006",
+        description="Base yaw joint z origin relative to base_motor_link, in meters.",
+    )
+    wrist_pitch_joint_y_shortening_arg = DeclareLaunchArgument(
+        "wrist_pitch_joint_y_shortening",
+        default_value="0.0",
+        description=(
+            "Temporary reach-study offset that moves joint 6 toward joint 5, in meters. "
+            "Set to 0.070 to preview a 7 cm shorter link before changing CAD."
+        ),
+    )
     include_camera_arg = DeclareLaunchArgument(
         "include_camera",
         default_value="true",
         description="Add the D435if placeholder links to the robot description.",
     )
-    camera_parent_link_arg = DeclareLaunchArgument(
-        "camera_parent_link",
-        default_value="gripper_mount_link",
-        description="Parent link for the placeholder camera mount.",
+    realsense_base_x_arg = DeclareLaunchArgument(
+        "realsense_base_x",
+        default_value="0.0",
+        description="Fine-tune RealSense data frame x offset from camera mesh, in meters.",
     )
-    camera_mount_x_arg = DeclareLaunchArgument("camera_mount_x", default_value="0.0")
-    camera_mount_y_arg = DeclareLaunchArgument("camera_mount_y", default_value="0.0")
-    camera_mount_z_arg = DeclareLaunchArgument("camera_mount_z", default_value="0.060")
-    camera_mount_roll_arg = DeclareLaunchArgument("camera_mount_roll", default_value="0.0")
-    camera_mount_pitch_arg = DeclareLaunchArgument("camera_mount_pitch", default_value="0.0")
-    camera_mount_yaw_arg = DeclareLaunchArgument("camera_mount_yaw", default_value="0.0")
-    realsense_base_link_arg = DeclareLaunchArgument(
-        "realsense_base_link",
-        default_value="camera_link",
-        description="URDF link that matches the RealSense driver's root TF.",
+    realsense_base_y_arg = DeclareLaunchArgument(
+        "realsense_base_y",
+        default_value="-0.042",
+        description="Fine-tune RealSense data frame y offset from camera mesh, in meters.",
+    )
+    realsense_base_z_arg = DeclareLaunchArgument(
+        "realsense_base_z",
+        default_value="0.0",
+        description="Fine-tune RealSense data frame z offset from camera mesh, in meters.",
+    )
+    realsense_base_roll_arg = DeclareLaunchArgument(
+        "realsense_base_roll",
+        default_value="0.0",
+        description="Fine-tune RealSense data frame roll, in radians.",
+    )
+    realsense_base_pitch_arg = DeclareLaunchArgument(
+        "realsense_base_pitch",
+        default_value="0.0",
+        description="Fine-tune RealSense data frame pitch, in radians.",
+    )
+    realsense_base_yaw_arg = DeclareLaunchArgument(
+        "realsense_base_yaw",
+        default_value="-1.570796",
+        description="Fine-tune RealSense data frame yaw, in radians.",
     )
     planner_logic_plugin_name_arg = DeclareLaunchArgument(
         "planner_logic_plugin_name",
@@ -77,15 +114,19 @@ def generate_launch_description():
     mappings = {
         "upper_arm_length": LaunchConfiguration("upper_arm_length"),
         "forearm_to_ee_length": LaunchConfiguration("forearm_to_ee_length"),
+        "base_yaw_joint_x": LaunchConfiguration("base_yaw_joint_x"),
+        "base_yaw_joint_y": LaunchConfiguration("base_yaw_joint_y"),
+        "base_yaw_joint_z": LaunchConfiguration("base_yaw_joint_z"),
+        "wrist_pitch_joint_y_shortening": LaunchConfiguration(
+            "wrist_pitch_joint_y_shortening"
+        ),
         "include_camera": LaunchConfiguration("include_camera"),
-        "camera_parent_link": LaunchConfiguration("camera_parent_link"),
-        "camera_mount_x": LaunchConfiguration("camera_mount_x"),
-        "camera_mount_y": LaunchConfiguration("camera_mount_y"),
-        "camera_mount_z": LaunchConfiguration("camera_mount_z"),
-        "camera_mount_roll": LaunchConfiguration("camera_mount_roll"),
-        "camera_mount_pitch": LaunchConfiguration("camera_mount_pitch"),
-        "camera_mount_yaw": LaunchConfiguration("camera_mount_yaw"),
-        "realsense_base_link": LaunchConfiguration("realsense_base_link"),
+        "realsense_base_x": LaunchConfiguration("realsense_base_x"),
+        "realsense_base_y": LaunchConfiguration("realsense_base_y"),
+        "realsense_base_z": LaunchConfiguration("realsense_base_z"),
+        "realsense_base_roll": LaunchConfiguration("realsense_base_roll"),
+        "realsense_base_pitch": LaunchConfiguration("realsense_base_pitch"),
+        "realsense_base_yaw": LaunchConfiguration("realsense_base_yaw"),
     }
 
     moveit_config = (
@@ -101,7 +142,6 @@ def generate_launch_description():
         .joint_limits(file_path="config/joint_limits.yaml")
         .planning_pipelines(pipelines=["ompl"])
         .trajectory_execution(file_path="config/moveit_controllers.yaml")
-        .sensors_3d(file_path="config/sensors_3d.yaml")
         .planning_scene_monitor(
             publish_robot_description=True,
             publish_robot_description_semantic=True,
@@ -171,15 +211,17 @@ def generate_launch_description():
         [
             upper_arm_length_arg,
             forearm_to_ee_length_arg,
+            base_yaw_joint_x_arg,
+            base_yaw_joint_y_arg,
+            base_yaw_joint_z_arg,
+            wrist_pitch_joint_y_shortening_arg,
             include_camera_arg,
-            camera_parent_link_arg,
-            camera_mount_x_arg,
-            camera_mount_y_arg,
-            camera_mount_z_arg,
-            camera_mount_roll_arg,
-            camera_mount_pitch_arg,
-            camera_mount_yaw_arg,
-            realsense_base_link_arg,
+            realsense_base_x_arg,
+            realsense_base_y_arg,
+            realsense_base_z_arg,
+            realsense_base_roll_arg,
+            realsense_base_pitch_arg,
+            realsense_base_yaw_arg,
             planner_logic_plugin_name_arg,
             local_planning_frequency_arg,
             local_solution_topic_arg,

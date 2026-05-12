@@ -35,6 +35,8 @@
 #include <parametric_arm_interfaces/srv/pick_place_to_pose.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <shape_msgs/msg/solid_primitive.hpp>
+#include <std_msgs/msg/color_rgba.hpp>
+#include <visualization_msgs/msg/marker_array.hpp>
 
 namespace mtc = moveit::task_constructor;
 using namespace std::chrono_literals;
@@ -81,22 +83,31 @@ struct TaskParams
   double execute_delay = 3.0;
   bool publish_solution = false;
   bool service_mode = false;
-  int max_solutions = 8;
-  double planning_timeout = 3.0;
-  double connect_timeout = 3.0;
-  double ik_timeout = 1.0;
+  bool pick_only = false;
+  bool publish_debug_markers = true;
+  std::string debug_marker_topic = "/mtc_debug_markers";
+  int debug_grasp_sample_limit = 36;
+  int max_solutions = 1;
+  double planning_timeout = 1.2;
+  double connect_timeout = 1.0;
+  double ik_timeout = 0.3;
 
   std::string arm_group_name = "arm";
   std::string eef_name = "gripper";
   std::string hand_group_name = "gripper";
   std::string hand_frame = "gripper_tcp_link";
+  std::string attach_object_link = "gripper_tcp_link";
   std::string hand_open_pose = "open";
   std::string hand_pregrasp_pose = "pregrasp";
   std::string hand_close_pose = "closed";
   bool plan_gripper_motion = false;
   std::string arm_home_pose = "ready";
   std::vector<std::string> hand_collision_links = {
-    "gripper_palm_link", "left_finger_link", "right_finger_link", "gripper_tcp_link"
+    "left_finger_link",
+    "left_finger_tip_link",
+    "right_finger_link",
+    "right_finger_tip_link",
+    "gripper_tcp_link"
   };
   bool forbid_gripper_object_collision_after_place = false;
   bool allow_placeholder_support_surface_collisions = false;
@@ -120,7 +131,7 @@ struct TaskParams
   std::vector<double> place_pose = { 0.320, 0.300, 0.035, 0.0, 0.0, 0.0 };
   double place_surface_offset = 0.0;
   std::string grasp_mode = "top_down";
-  std::vector<double> top_down_grasp_frame_transform = { 0.0, 0.0, 0.0, 0.0, -1.5708, 0.0 };
+  std::vector<double> top_down_grasp_frame_transform = { 0.0, 0.0, 0.0, 0.0, -1.5708, 1.5708 };
   std::vector<double> front_grasp_frame_transform = { 0.0, 0.0, 0.0, 0.0, 0.0, 3.14159 };
   std::vector<double> grasp_frame_transform = top_down_grasp_frame_transform;
   bool override_grasp_pose = false;
@@ -129,7 +140,8 @@ struct TaskParams
   bool use_pre_grasp_approach = false;
 
   double angle_delta = 6.283185;
-  int max_ik_solutions = 8;
+  double front_angle_delta = 0.0;
+  int max_ik_solutions = 2;
   bool ignore_grasp_ik_collisions = true;
   bool ignore_place_ik_collisions = true;
   double approach_object_min_dist = 0.025;
@@ -200,6 +212,94 @@ geometry_msgs::msg::Pose vectorToPose(const std::vector<double>& values)
   return pose;
 }
 
+geometry_msgs::msg::Point eigenPoint(const Eigen::Vector3d& vector)
+{
+  geometry_msgs::msg::Point point;
+  point.x = vector.x();
+  point.y = vector.y();
+  point.z = vector.z();
+  return point;
+}
+
+std_msgs::msg::ColorRGBA color(float red, float green, float blue, float alpha)
+{
+  std_msgs::msg::ColorRGBA value;
+  value.r = red;
+  value.g = green;
+  value.b = blue;
+  value.a = alpha;
+  return value;
+}
+
+visualization_msgs::msg::Marker makeMarker(const TaskParams& params, const std::string& ns, int id, int type)
+{
+  visualization_msgs::msg::Marker marker;
+  marker.header.frame_id = params.world_frame;
+  marker.header.stamp = rclcpp::Clock().now();
+  marker.ns = ns;
+  marker.id = id;
+  marker.type = type;
+  marker.action = visualization_msgs::msg::Marker::ADD;
+  marker.pose.orientation.w = 1.0;
+  return marker;
+}
+
+void appendSphere(visualization_msgs::msg::MarkerArray& markers, const TaskParams& params,
+                  const std::string& ns, int id, const Eigen::Vector3d& position,
+                  double radius, const std_msgs::msg::ColorRGBA& marker_color)
+{
+  auto marker = makeMarker(params, ns, id, visualization_msgs::msg::Marker::SPHERE);
+  marker.pose.position = eigenPoint(position);
+  marker.scale.x = radius;
+  marker.scale.y = radius;
+  marker.scale.z = radius;
+  marker.color = marker_color;
+  markers.markers.push_back(marker);
+}
+
+void appendArrow(visualization_msgs::msg::MarkerArray& markers, const TaskParams& params,
+                 const std::string& ns, int id, const Eigen::Vector3d& start,
+                 const Eigen::Vector3d& end, double shaft_diameter,
+                 const std_msgs::msg::ColorRGBA& marker_color)
+{
+  auto marker = makeMarker(params, ns, id, visualization_msgs::msg::Marker::ARROW);
+  marker.points.push_back(eigenPoint(start));
+  marker.points.push_back(eigenPoint(end));
+  marker.scale.x = shaft_diameter;
+  marker.scale.y = shaft_diameter * 2.5;
+  marker.scale.z = shaft_diameter * 2.5;
+  marker.color = marker_color;
+  markers.markers.push_back(marker);
+}
+
+void appendText(visualization_msgs::msg::MarkerArray& markers, const TaskParams& params,
+                const std::string& ns, int id, const std::string& text,
+                const Eigen::Vector3d& position, const std_msgs::msg::ColorRGBA& marker_color)
+{
+  auto marker = makeMarker(params, ns, id, visualization_msgs::msg::Marker::TEXT_VIEW_FACING);
+  marker.pose.position = eigenPoint(position);
+  marker.scale.z = 0.025;
+  marker.color = marker_color;
+  marker.text = text;
+  markers.markers.push_back(marker);
+}
+
+void appendPoseAxes(visualization_msgs::msg::MarkerArray& markers, const TaskParams& params,
+                    const std::string& ns, int id_base, const Eigen::Isometry3d& pose,
+                    double axis_length, double shaft_diameter)
+{
+  const Eigen::Vector3d origin = pose.translation();
+  appendArrow(markers, params, ns, id_base + 0, origin,
+              origin + pose.rotation() * Eigen::Vector3d::UnitX() * axis_length,
+              shaft_diameter, color(1.0F, 0.08F, 0.05F, 0.95F));
+  appendArrow(markers, params, ns, id_base + 1, origin,
+              origin + pose.rotation() * Eigen::Vector3d::UnitY() * axis_length,
+              shaft_diameter, color(0.1F, 0.9F, 0.1F, 0.95F));
+  appendArrow(markers, params, ns, id_base + 2, origin,
+              origin + pose.rotation() * Eigen::Vector3d::UnitZ() * axis_length,
+              shaft_diameter, color(0.08F, 0.25F, 1.0F, 0.95F));
+}
+
 bool validQuaternion(const geometry_msgs::msg::Quaternion& quaternion)
 {
   const double norm = quaternion.x * quaternion.x + quaternion.y * quaternion.y +
@@ -238,6 +338,11 @@ TaskParams loadParams(const rclcpp::Node::SharedPtr& node)
   params.execute_delay = declareAndGet(node, "execute_delay", params.execute_delay);
   params.publish_solution = declareAndGet(node, "publish_solution", params.publish_solution);
   params.service_mode = declareAndGet(node, "service_mode", params.service_mode);
+  params.pick_only = declareAndGet(node, "pick_only", params.pick_only);
+  params.publish_debug_markers = declareAndGet(node, "publish_debug_markers", params.publish_debug_markers);
+  params.debug_marker_topic = declareAndGet(node, "debug_marker_topic", params.debug_marker_topic);
+  params.debug_grasp_sample_limit =
+    declareAndGet(node, "debug_grasp_sample_limit", params.debug_grasp_sample_limit);
   params.max_solutions = declareAndGet(node, "max_solutions", params.max_solutions);
   params.planning_timeout = declareAndGet(node, "planning_timeout", params.planning_timeout);
   params.connect_timeout = declareAndGet(node, "connect_timeout", params.connect_timeout);
@@ -246,6 +351,7 @@ TaskParams loadParams(const rclcpp::Node::SharedPtr& node)
   params.eef_name = declareAndGet(node, "eef_name", params.eef_name);
   params.hand_group_name = declareAndGet(node, "hand_group_name", params.hand_group_name);
   params.hand_frame = declareAndGet(node, "hand_frame", params.hand_frame);
+  params.attach_object_link = declareAndGet(node, "attach_object_link", params.attach_object_link);
   params.hand_open_pose = declareAndGet(node, "hand_open_pose", params.hand_open_pose);
   params.hand_pregrasp_pose = declareAndGet(node, "hand_pregrasp_pose", params.hand_pregrasp_pose);
   params.hand_close_pose = declareAndGet(node, "hand_close_pose", params.hand_close_pose);
@@ -280,6 +386,7 @@ TaskParams loadParams(const rclcpp::Node::SharedPtr& node)
   params.grasp_frame_transform = declareAndGet(node, "grasp_frame_transform", params.grasp_frame_transform);
   params.use_pre_grasp_approach = declareAndGet(node, "use_pre_grasp_approach", params.use_pre_grasp_approach);
   params.angle_delta = declareAndGet(node, "angle_delta", params.angle_delta);
+  params.front_angle_delta = declareAndGet(node, "front_angle_delta", params.front_angle_delta);
   params.max_ik_solutions = declareAndGet(node, "max_ik_solutions", params.max_ik_solutions);
   params.ignore_grasp_ik_collisions =
     declareAndGet(node, "ignore_grasp_ik_collisions", params.ignore_grasp_ik_collisions);
@@ -313,6 +420,34 @@ std::vector<double> resolveGraspFrameTransform(const TaskParams& params)
     return params.grasp_frame_transform;
   }
   throw std::runtime_error("grasp_mode must be one of: top_down, front, custom");
+}
+
+double resolveGraspAngleDelta(const TaskParams& params)
+{
+  if (params.grasp_mode == "front" && params.front_angle_delta > 0.0)
+  {
+    return params.front_angle_delta;
+  }
+  return params.angle_delta;
+}
+
+std::vector<double> sampledGraspAngles(const TaskParams& params)
+{
+  const double two_pi = 2.0 * M_PI;
+  const double angle_delta = resolveGraspAngleDelta(params);
+  if (!std::isfinite(angle_delta) || angle_delta <= 0.0 || angle_delta >= two_pi - 1e-6)
+  {
+    return { 0.0 };
+  }
+
+  const int limit = std::max(1, params.debug_grasp_sample_limit);
+  std::vector<double> angles;
+  for (double angle = 0.0; angle < two_pi - 1e-6 && static_cast<int>(angles.size()) < limit;
+       angle += angle_delta)
+  {
+    angles.push_back(angle);
+  }
+  return angles.empty() ? std::vector<double>{ 0.0 } : angles;
 }
 
 double objectCenterZ(double z, bool z_is_surface, const TaskParams& params)
@@ -396,6 +531,100 @@ void setupPlanningScene(const TaskParams& params)
   colors.push_back(makeObjectColor(params.object_name, 0.08F, 0.34F, 0.92F, 1.00F));
   psi.applyCollisionObjects(objects, colors);
   rclcpp::sleep_for(300ms);
+}
+
+void publishDebugMarkers(const rclcpp::Node::SharedPtr& node, const TaskParams& params)
+{
+  if (!params.publish_debug_markers)
+  {
+    return;
+  }
+
+  auto publisher = node->create_publisher<visualization_msgs::msg::MarkerArray>(
+    params.debug_marker_topic, rclcpp::QoS(1).transient_local().reliable());
+
+  visualization_msgs::msg::MarkerArray markers;
+  {
+    visualization_msgs::msg::Marker clear;
+    clear.action = visualization_msgs::msg::Marker::DELETEALL;
+    markers.markers.push_back(clear);
+  }
+
+  const Eigen::Isometry3d object_pose = vectorToEigen(params.object_pose);
+  const Eigen::Isometry3d place_pose = vectorToEigen(params.place_pose);
+
+  int id = 1;
+  appendPoseAxes(markers, params, "object_pose", id, object_pose, 0.050, 0.006);
+  id += 10;
+  appendSphere(markers, params, "object_pose", id++, object_pose.translation(), 0.022,
+               color(0.05F, 0.35F, 1.0F, 0.75F));
+  appendText(markers, params, "object_pose", id++, "object", object_pose.translation() + Eigen::Vector3d(0, 0, 0.055),
+             color(0.85F, 0.92F, 1.0F, 1.0F));
+
+  appendPoseAxes(markers, params, "place_pose", id, place_pose, 0.045, 0.005);
+  id += 10;
+  appendText(markers, params, "place_pose", id++, "place", place_pose.translation() + Eigen::Vector3d(0, 0, 0.050),
+             color(0.85F, 1.0F, 0.85F, 1.0F));
+
+  if (params.override_grasp_pose)
+  {
+    const geometry_msgs::msg::PoseStamped grasp_pose = normalizePoseStamped(params.grasp_pose, params.world_frame);
+    const Eigen::Isometry3d grasp_tcp_pose = poseToEigen(grasp_pose.pose);
+    appendPoseAxes(markers, params, "grasp_tcp_goal", id, grasp_tcp_pose, 0.060, 0.006);
+    id += 10;
+    appendSphere(markers, params, "grasp_tcp_goal", id++, grasp_tcp_pose.translation(), 0.018,
+                 color(0.1F, 1.0F, 0.2F, 0.85F));
+
+    if (params.use_pre_grasp_approach)
+    {
+      const geometry_msgs::msg::PoseStamped pre_grasp_pose =
+        normalizePoseStamped(params.pre_grasp_pose, params.world_frame);
+      const Eigen::Isometry3d pre_grasp_tcp_pose = poseToEigen(pre_grasp_pose.pose);
+      appendPoseAxes(markers, params, "pre_grasp_tcp_goal", id, pre_grasp_tcp_pose, 0.045, 0.005);
+      id += 10;
+      appendArrow(markers, params, "approach_vector", id++, pre_grasp_tcp_pose.translation(),
+                  grasp_tcp_pose.translation(), 0.006, color(1.0F, 0.82F, 0.05F, 0.90F));
+    }
+  }
+  else
+  {
+    const Eigen::Isometry3d grasp_frame_transform = vectorToEigen(resolveGraspFrameTransform(params));
+    const Eigen::Isometry3d grasp_frame_inverse = grasp_frame_transform.inverse();
+    const double approach_distance = std::max(params.approach_object_min_dist, params.approach_object_max_dist);
+    const std::vector<double> angles = sampledGraspAngles(params);
+    RCLCPP_INFO(kLogger,
+                "Publishing %zu debug grasp TCP candidate(s) to %s. Object xyz=(%.3f, %.3f, %.3f), hand_frame=%s",
+                angles.size(), params.debug_marker_topic.c_str(),
+                object_pose.translation().x(), object_pose.translation().y(), object_pose.translation().z(),
+                params.hand_frame.c_str());
+
+    for (const double angle : angles)
+    {
+      const Eigen::Isometry3d sampled_object_pose =
+        object_pose * Eigen::AngleAxisd(angle, Eigen::Vector3d::UnitZ());
+      const Eigen::Isometry3d tcp_goal_pose = sampled_object_pose * grasp_frame_inverse;
+      const Eigen::Vector3d tcp_goal = tcp_goal_pose.translation();
+      appendPoseAxes(markers, params, "grasp_tcp_goal", id, tcp_goal_pose, 0.050, 0.0045);
+      id += 10;
+      appendSphere(markers, params, "grasp_tcp_goal", id++, tcp_goal, 0.014,
+                   color(0.05F, 0.95F, 0.25F, 0.75F));
+
+      if (params.use_pre_grasp_approach && approach_distance > 0.0)
+      {
+        // In the current gripper convention, MoveRelative approaches along
+        // hand-frame -Y, so the estimated approach start is +Y from the final TCP.
+        const Eigen::Vector3d pre_grasp =
+          tcp_goal + tcp_goal_pose.rotation() * Eigen::Vector3d::UnitY() * approach_distance;
+        appendSphere(markers, params, "pre_grasp_tcp_goal", id++, pre_grasp, 0.010,
+                     color(1.0F, 0.78F, 0.05F, 0.65F));
+        appendArrow(markers, params, "approach_vector", id++, pre_grasp, tcp_goal, 0.004,
+                    color(1.0F, 0.78F, 0.05F, 0.75F));
+      }
+    }
+  }
+
+  publisher->publish(markers);
+  rclcpp::sleep_for(100ms);
 }
 
 mtc::Task createPickPlaceTask(const rclcpp::Node::SharedPtr& node, const TaskParams& params)
@@ -530,7 +759,7 @@ mtc::Task createPickPlaceTask(const rclcpp::Node::SharedPtr& node, const TaskPar
       generator->setPreGraspPose(params.hand_pregrasp_pose);
       generator->setGraspPose(params.hand_close_pose);
       generator->setObject(params.object_name);
-      generator->setAngleDelta(params.angle_delta);
+      generator->setAngleDelta(resolveGraspAngleDelta(params));
       generator->setMonitoredStage(current_state_ptr);
 
       auto wrapper = std::make_unique<mtc::stages::ComputeIK>("grasp pose IK", std::move(generator));
@@ -569,15 +798,21 @@ mtc::Task createPickPlaceTask(const rclcpp::Node::SharedPtr& node, const TaskPar
         else
         {
           direction.header.frame_id = params.hand_frame;
-          direction.vector.x = 1.0;
+          direction.vector.y = -1.0;
         }
       }
       else
       {
         direction.header.frame_id = params.hand_frame;
-        direction.vector.x = 1.0;
+        direction.vector.y = -1.0;
       }
       stage->setDirection(direction);
+      pick->insert(std::move(stage));
+    }
+
+    {
+      auto stage = std::make_unique<mtc::stages::ModifyPlanningScene>("allow grasp contact collision");
+      stage->allowCollisions(params.object_name, hand_collision_links, true);
       pick->insert(std::move(stage));
     }
 
@@ -590,14 +825,8 @@ mtc::Task createPickPlaceTask(const rclcpp::Node::SharedPtr& node, const TaskPar
     }
 
     {
-      auto stage = std::make_unique<mtc::stages::ModifyPlanningScene>("allow grasp contact collision");
-      stage->allowCollisions(params.object_name, hand_collision_links, true);
-      pick->insert(std::move(stage));
-    }
-
-    {
       auto stage = std::make_unique<mtc::stages::ModifyPlanningScene>("attach object");
-      stage->attachObject(params.object_name, params.hand_frame);
+      stage->attachObject(params.object_name, params.attach_object_link);
       pick->insert(std::move(stage));
     }
 
@@ -617,6 +846,12 @@ mtc::Task createPickPlaceTask(const rclcpp::Node::SharedPtr& node, const TaskPar
 
     pick_stage_ptr = pick.get();
     task.add(std::move(pick));
+  }
+
+  if (params.pick_only)
+  {
+    task.init();
+    return task;
   }
 
   {
@@ -692,7 +927,7 @@ mtc::Task createPickPlaceTask(const rclcpp::Node::SharedPtr& node, const TaskPar
       stage->setMinMaxDistance(params.retreat_min_dist, params.retreat_max_dist);
       geometry_msgs::msg::Vector3Stamped direction;
       direction.header.frame_id = params.hand_frame;
-      direction.vector.x = -1.0;
+      direction.vector.y = 1.0;
       stage->setDirection(direction);
       place->insert(std::move(stage));
     }
@@ -722,6 +957,7 @@ mtc::Task createPickPlaceTask(const rclcpp::Node::SharedPtr& node, const TaskPar
 TaskRunResult runPickPlaceTask(const rclcpp::Node::SharedPtr& node, const TaskParams& params)
 {
   setupPlanningScene(params);
+  publishDebugMarkers(node, params);
 
   mtc::Task task = createPickPlaceTask(node, params);
   RCLCPP_INFO(kLogger, "Searching for up to %d MTC solution(s)", params.max_solutions);
@@ -729,6 +965,13 @@ TaskRunResult runPickPlaceTask(const rclcpp::Node::SharedPtr& node, const TaskPa
   {
     RCLCPP_ERROR(kLogger, "MTC pick/place planning failed");
     logTaskFailure(task);
+
+    RCLCPP_ERROR(kLogger, "Keeping task node alive for RViz/MTC introspection.");
+    while (rclcpp::ok())
+    {
+      rclcpp::sleep_for(500ms);
+    }
+
     const std::string explanation = summarizeTaskFailure(task);
     const std::string message =
       explanation.empty() ? "MTC pick/place planning failed"

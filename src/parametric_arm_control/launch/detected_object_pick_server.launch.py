@@ -43,7 +43,7 @@ def generate_launch_description():
     )
     active_view_pose_duration_arg = DeclareLaunchArgument(
         "active_view_pose_duration",
-        default_value="5.0",
+        default_value="8.0",
         description="Seconds to wait for each named view pose motion.",
     )
     active_view_detection_timeout_arg = DeclareLaunchArgument(
@@ -63,7 +63,7 @@ def generate_launch_description():
     )
     fallback_grasp_modes_arg = DeclareLaunchArgument(
         "fallback_grasp_modes",
-        default_value="front,top_down",
+        default_value="top_down",
         description="Comma-separated fallback grasp modes after the requested mode.",
     )
     fallback_to_sampled_grasps_arg = DeclareLaunchArgument(

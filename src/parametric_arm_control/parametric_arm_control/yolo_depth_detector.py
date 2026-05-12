@@ -16,6 +16,7 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.time import Time
 from sensor_msgs.msg import CameraInfo, Image
+from std_srvs.srv import SetBool
 from tf2_ros import Buffer, TransformException, TransformListener
 from visualization_msgs.msg import Marker, MarkerArray
 
@@ -59,6 +60,14 @@ def quaternion_from_euler(roll: float, pitch: float, yaw: float):
     )
 
 
+def parse_bool(value) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().lower() in {"1", "true", "yes", "on"}
+    return bool(value)
+
+
 def quaternion_from_matrix(matrix: np.ndarray):
     trace = float(np.trace(matrix))
     if trace > 0.0:
@@ -97,19 +106,27 @@ def quaternion_from_approach(
     approach_z: float,
     up_hint: tuple[float, float, float] = (0.0, 0.0, 1.0),
 ):
-    x_axis = np.array([approach_x, approach_y, approach_z], dtype=np.float64)
-    x_norm = np.linalg.norm(x_axis)
-    if x_norm <= 1e-9:
+    # The physical gripper TCP points forward along local -Y. Build candidate
+    # poses so -Y follows the approach vector while local Z stays as close as
+    # possible to world up for stable cup grasps.
+    approach = np.array([approach_x, approach_y, approach_z], dtype=np.float64)
+    approach_norm = np.linalg.norm(approach)
+    if approach_norm <= 1e-9:
         return 0.0, 0.0, 0.0, 1.0
-    x_axis /= x_norm
+    approach /= approach_norm
 
+    y_axis = -approach
     z_hint = np.array(up_hint, dtype=np.float64)
-    if np.linalg.norm(np.cross(z_hint, x_axis)) <= 1e-6:
+    z_axis = z_hint - y_axis * float(np.dot(z_hint, y_axis))
+    if np.linalg.norm(z_axis) <= 1e-6:
+        z_hint = np.array([1.0, 0.0, 0.0], dtype=np.float64)
+        z_axis = z_hint - y_axis * float(np.dot(z_hint, y_axis))
+    if np.linalg.norm(z_axis) <= 1e-6:
         z_hint = np.array([0.0, 1.0, 0.0], dtype=np.float64)
-    y_axis = np.cross(z_hint, x_axis)
-    y_axis /= np.linalg.norm(y_axis)
-    z_axis = np.cross(x_axis, y_axis)
+        z_axis = z_hint - y_axis * float(np.dot(z_hint, y_axis))
     z_axis /= np.linalg.norm(z_axis)
+    x_axis = np.cross(y_axis, z_axis)
+    x_axis /= np.linalg.norm(x_axis)
     return quaternion_from_matrix(np.column_stack((x_axis, y_axis, z_axis)))
 
 
@@ -155,19 +172,25 @@ class YoloDepthDetector(Node):
         self.confidence_threshold = float(self.declare_parameter("confidence_threshold", 0.40).value)
         self.image_size = int(self.declare_parameter("image_size", 640).value)
         self.publish_rate_hz = float(self.declare_parameter("publish_rate_hz", 5.0).value)
-        self.publish_annotated_image = bool(
+        self.detection_enabled = parse_bool(
+            self.declare_parameter("detection_enabled", True).value
+        )
+        self.enable_service_name = self.declare_parameter(
+            "enable_service_name", "/yolo_detection/set_enabled"
+        ).value
+        self.publish_annotated_image = parse_bool(
             self.declare_parameter("publish_annotated_image", True).value
         )
         self.depth_roi_scale = float(self.declare_parameter("depth_roi_scale", 0.35).value)
         self.mask_min_pixels = int(self.declare_parameter("mask_min_pixels", 25).value)
         self.mask_erode_pixels = int(self.declare_parameter("mask_erode_pixels", 2).value)
-        self.mask_fallback_to_box = bool(
+        self.mask_fallback_to_box = parse_bool(
             self.declare_parameter("mask_fallback_to_box", True).value
         )
         self.mask_overlay_alpha = float(
             self.declare_parameter("mask_overlay_alpha", 0.35).value
         )
-        self.publish_grasp_candidates = bool(
+        self.publish_grasp_candidates = parse_bool(
             self.declare_parameter("publish_grasp_candidates", True).value
         )
         self.max_grasp_candidates_per_object = int(
@@ -180,7 +203,7 @@ class YoloDepthDetector(Node):
             self.declare_parameter("top_down_height_offset", 0.08).value
         )
         self.side_grasp_offset = float(
-            self.declare_parameter("side_grasp_offset", 0.04).value
+            self.declare_parameter("side_grasp_offset", 0.0).value
         )
         self.side_grasp_height_bias = float(
             self.declare_parameter("side_grasp_height_bias", 0.0).value
@@ -229,6 +252,9 @@ class YoloDepthDetector(Node):
         self.annotated_image_publisher = self.create_publisher(
             Image, self.annotated_image_topic, 10
         )
+        self.enable_service = self.create_service(
+            SetBool, self.enable_service_name, self._handle_set_enabled
+        )
 
         self.get_logger().info(f"Loading YOLO model: {self.model_path}")
         from ultralytics import YOLO
@@ -237,7 +263,7 @@ class YoloDepthDetector(Node):
         self.get_logger().info(
             f"Listening on color={self.color_topic}, depth={self.depth_topic}, "
             f"camera_info={self.camera_info_topic}; publishing {self.output_topic}; "
-            f"detection_mode={self.detection_mode}"
+            f"detection_mode={self.detection_mode}, enabled={self.detection_enabled}"
         )
 
     def _handle_depth(self, depth: Image) -> None:
@@ -247,6 +273,9 @@ class YoloDepthDetector(Node):
         self.latest_camera_info = camera_info
 
     def _handle_color(self, color: Image) -> None:
+        if not self.detection_enabled:
+            return
+
         now = self.get_clock().now()
 
         try:
@@ -339,6 +368,57 @@ class YoloDepthDetector(Node):
                 f"YOLO raw={raw_detection_count}, published={len(detections.objects)}"
                 + (f" [{labels}]" if labels else "")
             )
+
+    def _handle_set_enabled(
+        self, request: SetBool.Request, response: SetBool.Response
+    ) -> SetBool.Response:
+        requested = bool(request.data)
+        if requested == self.detection_enabled:
+            response.success = True
+            response.message = (
+                "YOLO detection already enabled."
+                if requested
+                else "YOLO detection already disabled."
+            )
+            return response
+
+        self.detection_enabled = requested
+        if requested:
+            self.last_publish_time = self.get_clock().now() - Duration(seconds=10.0)
+            response.message = "YOLO detection enabled."
+        else:
+            self._clear_outputs()
+            response.message = "YOLO detection disabled."
+        response.success = True
+        self.get_logger().info(response.message)
+        return response
+
+    def _clear_outputs(self) -> None:
+        self.last_result = None
+        self.last_result_depth_image = None
+
+        stamp = self.get_clock().now().to_msg()
+        detections = DetectedObjectArray()
+        detections.header.stamp = stamp
+        detections.header.frame_id = self.target_frame
+        self.detection_publisher.publish(detections)
+
+        markers = MarkerArray()
+        for marker_id in range(self.last_marker_count):
+            markers.markers.append(self._delete_marker(marker_id, stamp))
+        self.marker_publisher.publish(markers)
+        self.last_marker_count = 0
+
+        if self.publish_grasp_candidates:
+            candidates = GraspCandidateArray()
+            candidates.header = detections.header
+            self.grasp_candidate_publisher.publish(candidates)
+
+            grasp_markers = MarkerArray()
+            for marker_id in range(self.last_grasp_marker_count):
+                grasp_markers.markers.append(self._delete_grasp_marker(marker_id, stamp))
+            self.grasp_marker_publisher.publish(grasp_markers)
+            self.last_grasp_marker_count = 0
 
     def _make_overlay_from_latest(self, image: np.ndarray, source: Image) -> Image:
         if self.last_result is None:

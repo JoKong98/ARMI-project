@@ -50,17 +50,38 @@ and Arduino bridge are already running:
 ros2 run parametric_arm_control arm_agent_client named ready --duration 5.0
 ros2 launch parametric_arm_moveit_config servo.launch.py
 ros2 run parametric_arm_control servo_twist_keyboard \
-  --linear-speed 0.025 \
-  --angular-speed 0.20 \
-  --pulse-sec 0.20
+  --linear-speed 0.08 \
+  --angular-speed 0.45 \
+  --joint-speed 0.80 \
+  --pulse-sec 0.35
 ```
+
+The teleop node prints a ROS graph check before accepting keys. For real
+hardware, `/arm_controller/joint_trajectory` must have at least one subscriber
+from `arduino_trajectory_bridge` or `ros2_control`; if the subscriber count is
+zero, Servo can receive keyboard input but no hardware command will be executed.
+For real hardware, upload the Arduino sketch version that supports
+`profile,move_ms,acc_ms`: the bridge switches action trajectories to the smooth
+profile and Servo topic trajectories to a short, responsive profile.
+For keyboard bring-up, start the demo with obstacle monitor, static obstacle
+snapshot, planning pointcloud filter, and link-z guard disabled. Those safety
+layers can intentionally hold `/arm_controller/joint_trajectory` and make Servo
+look unresponsive while the collision model is still being tuned.
 
 This publishes `geometry_msgs/msg/TwistStamped` to
 `/servo_node/delta_twist_cmds`. Servo converts the endpoint jog into
 `/arm_controller/joint_trajectory`, so the same Arduino bridge can execute it.
-Use `w/s`, `a/d`, `r/f` for XYZ translation, `u/j`, `i/k`, `o/l` for endpoint
+Use `w/s` for Y translation, `a/d` for X translation, `r/f` for Z translation,
+`u/j`, `i/k`, `o/l` for endpoint
 rotation, `c` to toggle the command frame between `base_link` and
-`gripper_tcp_link`, space for zero twist, and `Q` to quit.
+`gripper_tcp_link`, space for zero command, and `Q` to quit. The same tool also
+publishes `control_msgs/msg/JointJog` to `/servo_node/delta_joint_cmds`: press
+`1` through `8` to jog individual arm joints, and `R` to reverse the joint jog
+direction. Use this joint jog escape mode when Cartesian endpoint jogs are
+blocked by singularity warnings.
+Very small Servo jogs can be visible in RViz but too small for the Dynamixel
+tick resolution. If hardware does not visibly move, increase `--joint-speed` or
+`--pulse-sec` first.
 Avoid starting Servo from the all-zero `home` pose; it is close to a straight-arm
 singularity and Servo will decelerate heavily or refuse motion.
 

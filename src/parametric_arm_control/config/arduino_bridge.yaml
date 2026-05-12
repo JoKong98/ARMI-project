@@ -4,11 +4,34 @@ arduino_trajectory_bridge:
     serial_baudrate: 115200
     serial_timeout_sec: 0.10
     serial_write_timeout_sec: 1.0
+    # Initial USB CDC connection is the flaky part on some Arduino boards. Retry
+    # opening the port and let the device settle before sending stream_on.
+    serial_connect_attempts: 5
+    serial_connect_retry_delay_sec: 1.0
+    serial_open_settle_sec: 0.25
+    serial_reset_input_on_connect: true
+    serial_reset_output_on_connect: true
     post_connect_delay_sec: 10.0
     connect_on_start: true
     auto_reconnect: true
     dry_run: false
     auto_stream_on: true
+    # USB/Arduino reset timing can occasionally leave the bridge connected but
+    # without state packets. Retry stream_on, but do not close/reopen the serial
+    # port from the watchdog by default: closing a handle while the reader thread
+    # is blocked in readline() can produce Bad file descriptor errors.
+    stream_on_retry_sec: 1.0
+    state_stream_watchdog_sec: 3.0
+    state_stream_reconnect_sec: 8.0
+    state_stream_auto_reopen: false
+    # Optional hardware bring-up warmup. Keep this disabled by default because
+    # it moves the real arm as soon as the bridge connects. Enable from launch
+    # only when the arm is clear and you want Arduino to home before MoveIt use.
+    startup_home_on_connect: false
+    startup_home_delay_sec: 0.50
+    startup_home_response_timeout_sec: 1.50
+    startup_home_settle_sec: 0.50
+    startup_home_ready_timeout_sec: 8.0
     ready_state_packets_required: 3
     # Hardware bring-up mode: treat a MoveIt execution as successful once the
     # sampled Arduino commands have been sent. Set this back to true when every
@@ -20,9 +43,31 @@ arduino_trajectory_bridge:
     topic_latest_only: true
     topic_trajectory_mode: final_point
     topic_respect_trajectory_timing: false
+    # MoveIt Servo publishes many tiny topic trajectories. Use a short
+    # time-based Dynamixel profile for topic commands so keyboard jogs react
+    # immediately, while keeping action trajectories smooth and slower.
+    action_profile_move_time_ms: 5000
+    action_profile_acc_time_ms: 3000
+    topic_profile_move_time_ms: 250
+    topic_profile_acc_time_ms: 80
+    # 2XC/XXC430-class gripper motors do not support current-based position
+    # mode. Keep the legacy current values for sketches that support them, but
+    # the current hardware uses PWM mode and angle-based stop logic.
+    gripper_open_current_raw: 60
+    gripper_close_current_raw: 120
+    gripper_hold_current_raw: 80
+    gripper_pwm_limit_raw: 885
+    gripper_open_pwm_raw: 180
+    gripper_close_pwm_raw: 400
+    gripper_hold_pwm_raw: 80
+    gripper_open_position_rad: -0.785398
+    gripper_home_position_rad: 0.0
+    gripper_close_position_rad: 0.174533
+    gripper_home_tolerance_rad: 0.087266
     response_collect_timeout_sec: 1.50
 
     controller_action: /arm_controller/follow_joint_trajectory
+    gripper_controller_action: /gripper_controller/follow_joint_trajectory
     trajectory_topic: /arm_controller/joint_trajectory
 
     # Send MoveIt action trajectories densely enough that small-motion joints do
@@ -31,22 +76,30 @@ arduino_trajectory_bridge:
     command_interval_sec: 0.2
     respect_trajectory_timing: true
     goal_position_tolerance_rad: 0.10
+    # The gripper uses Arduino-side PWM mode. When it successfully grasps an
+    # object, it may stop before reaching the commanded closed angle, so do not
+    # require exact final-position feedback for this joint.
+    goal_feedback_ignored_joints:
+      - gripper_finger_joint
     # Must be longer than the Arduino RUN_MOVE_TIME_MS profile. With a 5 s
     # time-based profile, the final command can keep moving after MoveIt's
     # last sampled point has already been sent.
     goal_completion_timeout_sec: 6.0
     joint_state_publish_rate_hz: 20.0
     ignored_hardware_error_codes: [-1]
+    # 2XC gripper can report hardware error bit 32 while it is intentionally
+    # pressing against an object. Treat that as OK only for the gripper; keep
+    # the same error visible on arm joints.
+    ignored_hardware_error_codes_by_joint:
+      - "gripper_finger_joint:32"
     # Keep MoveIt's current robot state tied to Arduino state packets for all
     # connected motors. Missing/dummy joints below still follow commands so the
     # full joint state remains complete.
     open_loop_joint_state_tracking: false
-    # Temporarily treat missing hardware as if it follows commands. ID8/ID9 are
-    # not installed in the current hardware bring-up. Remove joints from this
-    # list as each Dynamixel is connected and verified.
+    # Temporarily treat missing hardware as if it follows commands. Leave blank
+    # now that the gripper Dynamixel is installed and should report real state.
     simulated_feedback_joint_names:
-      - tool_roll_joint
-      - gripper_finger_joint
+      - ""
     use_joint_offsets: true
 
     moveit_joint_names:
@@ -82,8 +135,10 @@ arduino_trajectory_bridge:
       - tool_roll_joint
       - gripper_finger_joint
 
-    # Hardware zero and MoveIt zero are unified: all zeros mean the assembled
-    # ready/home posture baked into the URDF joint origins.
+    # Arm zeros mean the assembled ready/home posture baked into the URDF joint
+    # origins. The gripper closed/home posture is 0 deg.
+    # The gripper home/closed posture is 0 deg, can close harder to +10 deg,
+    # and opens down to -90 deg.
     initial_robot_positions: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
     default_output_degrees: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 
@@ -102,17 +157,19 @@ arduino_trajectory_bridge:
     # motor_deg = offset + direction * ros_position * scale
     # Keep offsets at zero during the first build; use them later only for real
     # assembly/calibration error correction.
+    # J8/tool_roll is mechanically 90 deg left from the MoveIt zero at motor
+    # command 0 deg, so command -90 deg when MoveIt asks for 0 deg.
     joint_offsets_degrees: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
-    joint_directions: [-1.0, 1.0, 1.0, 1.0, 1.0, -1.0, 1.0, 1.0, 1.0]
+    joint_directions: [-1.0, 1.0, 1.0, 1.0, 1.0, -1.0, -1.0, -1.0, 1.0]
     # Per-motor hard command limits in Arduino degree units.
     # J2 shoulder_pitch and J4 elbow_pitch are physically assembled as
     # one-sided joints, so negative motor-degree commands are blocked here
     # before they ever reach the Arduino.
-    min_degrees: [-180.0, 0.0, -180.0, 0.0, -180.0, -120.0, -90.0, -180.0, 0.0]
-    max_degrees: [180.0, 180.0, 180.0, 180.0, 180.0, 120.0, 90.0, 180.0, 40.0]
+    min_degrees: [-180.0, 0.0, -180.0, 0.0, -180.0, -80.0, -90.0, -180.0, -90.0]
+    max_degrees: [180.0, 180.0, 180.0, 180.0, 180.0, 80.0, 90.0, 180.0, 10.0]
 
     # Clamp published /joint_states slightly inside URDF limits. Dynamixel degree
     # quantization can otherwise report e.g. -150.03 deg for a -150 deg joint.
-    joint_state_min_positions: [-3.14159, 0.0, -3.14159, 0.0, -3.14159, -2.09439, -1.57079, -3.14159, 0.0]
-    joint_state_max_positions: [3.14159, 3.14159, 3.14159, 3.14159, 3.14159, 2.09439, 1.57079, 3.14159, 0.70]
+    joint_state_min_positions: [-3.14159, 0.0, -3.14159, 0.0, -3.14159, -1.39626, -1.57079, -3.14159, -1.570796]
+    joint_state_max_positions: [3.14159, 3.14159, 3.14159, 3.14159, 3.14159, 1.39626, 1.57079, 3.14159, 0.174533]
     joint_state_limit_margin_rad: 0.001

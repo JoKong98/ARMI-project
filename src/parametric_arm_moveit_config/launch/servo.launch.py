@@ -23,7 +23,6 @@ def generate_launch_description():
         .robot_description_semantic(file_path="config/parametric_arm.srdf")
         .robot_description_kinematics(file_path="config/kinematics.yaml")
         .joint_limits(file_path="config/joint_limits.yaml")
-        .sensors_3d(file_path="config/sensors_3d.yaml")
         .to_moveit_configs()
     )
 
@@ -46,7 +45,6 @@ def generate_launch_description():
             moveit_config.robot_description_semantic,
             moveit_config.robot_description_kinematics,
             moveit_config.joint_limits,
-            moveit_config.sensors_3d,
         ],
     )
 

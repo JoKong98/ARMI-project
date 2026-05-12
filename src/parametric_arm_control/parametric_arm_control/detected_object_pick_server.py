@@ -78,7 +78,7 @@ class DetectedObjectPickServer(Node):
             self.declare_parameter("enable_grasp_fallback", True).value
         )
         self.fallback_grasp_modes = str(
-            self.declare_parameter("fallback_grasp_modes", "front,top_down").value
+            self.declare_parameter("fallback_grasp_modes", "top_down").value
         )
         self.fallback_to_sampled_grasps = bool(
             self.declare_parameter("fallback_to_sampled_grasps", True).value
@@ -332,7 +332,9 @@ class DetectedObjectPickServer(Node):
         view_request.name = pose_name
         view_request.duration = duration
         view_request.wait = True
-        return self._call_service(self.named_pose_client, view_request, view_request.duration + 10.0)
+        return self._call_service(
+            self.named_pose_client, view_request, max(view_request.duration + 18.0, 25.0)
+        )
 
     def _select_detection_for_request(
         self,

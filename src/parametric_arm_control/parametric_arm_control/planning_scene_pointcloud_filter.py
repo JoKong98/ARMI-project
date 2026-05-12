@@ -75,6 +75,15 @@ class PlanningScenePointcloudFilter(Node):
         self.roi_z_max = float(self.declare_parameter("roi_z_max", 0.65).value)
         self.max_xy_radius = float(self.declare_parameter("max_xy_radius", 0.65).value)
         self.max_3d_radius = float(self.declare_parameter("max_3d_radius", 0.75).value)
+        self.near_self_filter_enabled = bool(
+            self.declare_parameter("near_self_filter_enabled", True).value
+        )
+        self.near_self_y_min = float(
+            self.declare_parameter("near_self_y_min", 0.055).value
+        )
+        self.near_self_z_max = float(
+            self.declare_parameter("near_self_z_max", 0.350).value
+        )
 
         self.max_points = int(self.declare_parameter("max_points", 60000).value)
         self.voxel_size = float(self.declare_parameter("voxel_size", 0.015).value)
@@ -159,6 +168,8 @@ class PlanningScenePointcloudFilter(Node):
             step = max(1, xyz.shape[0] // self.max_points)
             xyz = xyz[::step]
 
+        before_near_self = xyz.shape[0]
+        xyz = self._filter_camera_near_self(xyz)
         points = self._transform_points(xyz, transform.transform)
         before_roi = points.shape[0]
         points = self._filter_roi(points)
@@ -171,7 +182,8 @@ class PlanningScenePointcloudFilter(Node):
 
         self._publish_filtered(points.astype(np.float32, copy=False), cloud.header.stamp)
         text = (
-            f"planning cloud: raw={before_roi}, roi={before_exclusion}, "
+            f"planning cloud: raw={before_near_self}, near_self={before_roi}, "
+            f"roi={before_exclusion}, "
             f"after_exclusion={before_voxel}, published={points.shape[0]}, "
             f"excluded_objects={len(exclusions)}"
         )
@@ -188,6 +200,19 @@ class PlanningScenePointcloudFilter(Node):
                 np.float64, copy=False
             )
         return np.asarray(points, dtype=np.float64)
+
+    def _filter_camera_near_self(self, points: np.ndarray) -> np.ndarray:
+        if not self.near_self_filter_enabled or points.size == 0:
+            return points
+        # RealSense optical point clouds use x=right, y=down, z=forward. The
+        # wrist-mounted gripper appears in the lower image band and very close
+        # to the camera, so remove only that near-bottom region before
+        # transforming into base_link.
+        keep = ~(
+            (points[:, 1] >= self.near_self_y_min)
+            & (points[:, 2] <= self.near_self_z_max)
+        )
+        return points[keep]
 
     @staticmethod
     def _transform_points(points: np.ndarray, transform) -> np.ndarray:

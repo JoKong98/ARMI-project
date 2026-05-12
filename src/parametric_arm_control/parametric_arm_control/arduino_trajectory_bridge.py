@@ -4,7 +4,7 @@ import threading
 import time
 from collections import deque
 from dataclasses import dataclass
-from typing import Deque, Dict, List, Optional, Sequence, Tuple
+from typing import Deque, Dict, List, Optional, Sequence, Set, Tuple
 
 try:
     import serial
@@ -45,20 +45,21 @@ MOVEIT_JOINT_NAMES = ARM_JOINT_NAMES + ["gripper_finger_joint"]
 JOINT_NAMES_BY_ID = MOVEIT_JOINT_NAMES
 
 DEFAULT_OUTPUT_NAMES = JOINT_NAMES_BY_ID
-DEFAULT_INITIAL_POSITIONS = [0.0] * len(JOINT_NAMES_BY_ID)
+DEFAULT_INITIAL_POSITIONS = [0.0] * 9
+DEFAULT_OUTPUT_DEGREES = [0.0] * 9
 DEG_TO_RAD = math.pi / 180.0
-DEFAULT_MIN_DEGREES = [-180.0, 0.0, -180.0, 0.0, -180.0, -120.0, -90.0, -180.0, 0.0]
-DEFAULT_MAX_DEGREES = [180.0, 180.0, 180.0, 180.0, 180.0, 120.0, 90.0, 180.0, 40.0]
+DEFAULT_MIN_DEGREES = [-180.0, 0.0, -180.0, 0.0, -180.0, -80.0, -90.0, -180.0, -90.0]
+DEFAULT_MAX_DEGREES = [180.0, 180.0, 180.0, 180.0, 180.0, 80.0, 90.0, 180.0, 10.0]
 DEFAULT_JOINT_STATE_MIN_POSITIONS = [
     -math.pi,
     0.0,
     -math.pi,
     0.0,
     -math.pi,
-    -2.09439,
+    -1.39626,
     -1.57079,
     -math.pi,
-    0.0,
+    -1.570796,
 ]
 DEFAULT_JOINT_STATE_MAX_POSITIONS = [
     math.pi,
@@ -66,10 +67,10 @@ DEFAULT_JOINT_STATE_MAX_POSITIONS = [
     math.pi,
     math.pi,
     math.pi,
-    2.09439,
+    1.39626,
     1.57079,
     math.pi,
-    0.70,
+    0.174533,
 ]
 
 
@@ -99,6 +100,16 @@ def normalize_string_vector(
     return result[:expected_len]
 
 
+def parse_int_set(value: str) -> Set[int]:
+    result: Set[int] = set()
+    for token in value.replace(",", " ").split():
+        token = token.strip()
+        if not token:
+            continue
+        result.add(int(token))
+    return result
+
+
 @dataclass
 class StateSnapshot:
     t_ms: int
@@ -116,30 +127,67 @@ class ArduinoTrajectoryBridge(Node):
         self.declare_parameter("serial_baudrate", 115200)
         self.declare_parameter("serial_timeout_sec", 0.10)
         self.declare_parameter("serial_write_timeout_sec", 1.0)
+        self.declare_parameter("serial_connect_attempts", 5)
+        self.declare_parameter("serial_connect_retry_delay_sec", 1.0)
+        self.declare_parameter("serial_open_settle_sec", 0.25)
+        self.declare_parameter("serial_reset_input_on_connect", True)
+        self.declare_parameter("serial_reset_output_on_connect", True)
         self.declare_parameter("post_connect_delay_sec", 10.0)
         self.declare_parameter("connect_on_start", True)
         self.declare_parameter("auto_reconnect", True)
         self.declare_parameter("dry_run", False)
         self.declare_parameter("auto_stream_on", True)
+        self.declare_parameter("stream_on_retry_sec", 1.0)
+        self.declare_parameter("state_stream_watchdog_sec", 3.0)
+        self.declare_parameter("state_stream_reconnect_sec", 8.0)
+        self.declare_parameter("state_stream_auto_reopen", False)
+        self.declare_parameter("startup_home_on_connect", False)
+        self.declare_parameter("startup_home_delay_sec", 0.50)
+        self.declare_parameter("startup_home_response_timeout_sec", 1.50)
+        self.declare_parameter("startup_home_settle_sec", 0.50)
+        self.declare_parameter("startup_home_ready_timeout_sec", 8.0)
         self.declare_parameter("ready_state_packets_required", 3)
         self.declare_parameter("state_feedback_required", True)
         self.declare_parameter("topic_state_feedback_required", False)
         self.declare_parameter("topic_latest_only", True)
         self.declare_parameter("topic_trajectory_mode", "final_point")
         self.declare_parameter("topic_respect_trajectory_timing", False)
+        self.declare_parameter("action_profile_move_time_ms", 5000)
+        self.declare_parameter("action_profile_acc_time_ms", 3000)
+        self.declare_parameter("topic_profile_move_time_ms", 250)
+        self.declare_parameter("topic_profile_acc_time_ms", 80)
+        self.declare_parameter("gripper_open_current_raw", 60)
+        self.declare_parameter("gripper_close_current_raw", 120)
+        self.declare_parameter("gripper_hold_current_raw", 80)
+        self.declare_parameter("gripper_pwm_limit_raw", 885)
+        self.declare_parameter("gripper_open_pwm_raw", 180)
+        self.declare_parameter("gripper_close_pwm_raw", 400)
+        self.declare_parameter("gripper_hold_pwm_raw", 80)
+        self.declare_parameter("gripper_open_position_rad", -0.785398)
+        self.declare_parameter("gripper_home_position_rad", 0.0)
+        self.declare_parameter("gripper_close_position_rad", 0.174533)
+        self.declare_parameter("gripper_home_tolerance_rad", 0.087266)
         self.declare_parameter("response_collect_timeout_sec", 1.50)
 
         self.declare_parameter(
             "controller_action", "/arm_controller/follow_joint_trajectory"
+        )
+        self.declare_parameter(
+            "gripper_controller_action", "/gripper_controller/follow_joint_trajectory"
         )
         self.declare_parameter("trajectory_topic", "/arm_controller/joint_trajectory")
         self.declare_parameter("trajectory_mode", "sampled")
         self.declare_parameter("command_interval_sec", 0.10)
         self.declare_parameter("respect_trajectory_timing", True)
         self.declare_parameter("goal_position_tolerance_rad", 0.10)
+        self.declare_parameter("goal_feedback_ignored_joints", ["gripper_finger_joint"])
         self.declare_parameter("goal_completion_timeout_sec", 2.0)
         self.declare_parameter("joint_state_publish_rate_hz", 20.0)
         self.declare_parameter("ignored_hardware_error_codes", [-1])
+        self.declare_parameter(
+            "ignored_hardware_error_codes_by_joint",
+            ["gripper_finger_joint:32"],
+        )
         self.declare_parameter("open_loop_joint_state_tracking", True)
         self.declare_parameter("simulated_feedback_joint_names", [""])
         self.declare_parameter("use_joint_offsets", True)
@@ -148,7 +196,7 @@ class ArduinoTrajectoryBridge(Node):
         self.declare_parameter("joint_names_by_id", JOINT_NAMES_BY_ID)
         self.declare_parameter("arduino_output_names", DEFAULT_OUTPUT_NAMES)
         self.declare_parameter("initial_robot_positions", DEFAULT_INITIAL_POSITIONS)
-        self.declare_parameter("default_output_degrees", [0.0] * 9)
+        self.declare_parameter("default_output_degrees", DEFAULT_OUTPUT_DEGREES)
         self.declare_parameter(
             "joint_position_scales_to_degrees",
             [180.0 / math.pi] * 9,
@@ -175,6 +223,21 @@ class ArduinoTrajectoryBridge(Node):
         self.serial_write_timeout_sec = float(
             self.get_parameter("serial_write_timeout_sec").value
         )
+        self.serial_connect_attempts = max(
+            1, int(self.get_parameter("serial_connect_attempts").value)
+        )
+        self.serial_connect_retry_delay_sec = max(
+            0.0, float(self.get_parameter("serial_connect_retry_delay_sec").value)
+        )
+        self.serial_open_settle_sec = max(
+            0.0, float(self.get_parameter("serial_open_settle_sec").value)
+        )
+        self.serial_reset_input_on_connect = bool(
+            self.get_parameter("serial_reset_input_on_connect").value
+        )
+        self.serial_reset_output_on_connect = bool(
+            self.get_parameter("serial_reset_output_on_connect").value
+        )
         self.post_connect_delay_sec = float(
             self.get_parameter("post_connect_delay_sec").value
         )
@@ -182,6 +245,33 @@ class ArduinoTrajectoryBridge(Node):
         self.auto_reconnect = bool(self.get_parameter("auto_reconnect").value)
         self.dry_run = bool(self.get_parameter("dry_run").value)
         self.auto_stream_on = bool(self.get_parameter("auto_stream_on").value)
+        self.stream_on_retry_sec = float(
+            self.get_parameter("stream_on_retry_sec").value
+        )
+        self.state_stream_watchdog_sec = float(
+            self.get_parameter("state_stream_watchdog_sec").value
+        )
+        self.state_stream_reconnect_sec = float(
+            self.get_parameter("state_stream_reconnect_sec").value
+        )
+        self.state_stream_auto_reopen = bool(
+            self.get_parameter("state_stream_auto_reopen").value
+        )
+        self.startup_home_on_connect = bool(
+            self.get_parameter("startup_home_on_connect").value
+        )
+        self.startup_home_delay_sec = float(
+            self.get_parameter("startup_home_delay_sec").value
+        )
+        self.startup_home_response_timeout_sec = float(
+            self.get_parameter("startup_home_response_timeout_sec").value
+        )
+        self.startup_home_settle_sec = float(
+            self.get_parameter("startup_home_settle_sec").value
+        )
+        self.startup_home_ready_timeout_sec = float(
+            self.get_parameter("startup_home_ready_timeout_sec").value
+        )
         self.ready_state_packets_required = int(
             self.get_parameter("ready_state_packets_required").value
         )
@@ -200,11 +290,59 @@ class ArduinoTrajectoryBridge(Node):
         self.topic_respect_trajectory_timing = bool(
             self.get_parameter("topic_respect_trajectory_timing").value
         )
+        self.action_profile_move_time_ms = int(
+            self.get_parameter("action_profile_move_time_ms").value
+        )
+        self.action_profile_acc_time_ms = int(
+            self.get_parameter("action_profile_acc_time_ms").value
+        )
+        self.topic_profile_move_time_ms = int(
+            self.get_parameter("topic_profile_move_time_ms").value
+        )
+        self.topic_profile_acc_time_ms = int(
+            self.get_parameter("topic_profile_acc_time_ms").value
+        )
+        self.gripper_open_current_raw = int(
+            self.get_parameter("gripper_open_current_raw").value
+        )
+        self.gripper_close_current_raw = int(
+            self.get_parameter("gripper_close_current_raw").value
+        )
+        self.gripper_hold_current_raw = int(
+            self.get_parameter("gripper_hold_current_raw").value
+        )
+        self.gripper_pwm_limit_raw = int(
+            self.get_parameter("gripper_pwm_limit_raw").value
+        )
+        self.gripper_open_pwm_raw = int(
+            self.get_parameter("gripper_open_pwm_raw").value
+        )
+        self.gripper_close_pwm_raw = int(
+            self.get_parameter("gripper_close_pwm_raw").value
+        )
+        self.gripper_hold_pwm_raw = int(
+            self.get_parameter("gripper_hold_pwm_raw").value
+        )
+        self.gripper_open_position_rad = float(
+            self.get_parameter("gripper_open_position_rad").value
+        )
+        self.gripper_home_position_rad = float(
+            self.get_parameter("gripper_home_position_rad").value
+        )
+        self.gripper_close_position_rad = float(
+            self.get_parameter("gripper_close_position_rad").value
+        )
+        self.gripper_home_tolerance_rad = max(
+            0.0, float(self.get_parameter("gripper_home_tolerance_rad").value)
+        )
         self.response_collect_timeout_sec = float(
             self.get_parameter("response_collect_timeout_sec").value
         )
 
         self.controller_action = str(self.get_parameter("controller_action").value)
+        self.gripper_controller_action = str(
+            self.get_parameter("gripper_controller_action").value
+        )
         self.trajectory_topic = str(self.get_parameter("trajectory_topic").value)
         self.trajectory_mode = str(self.get_parameter("trajectory_mode").value)
         self.command_interval_sec = float(
@@ -216,6 +354,11 @@ class ArduinoTrajectoryBridge(Node):
         self.goal_position_tolerance_rad = float(
             self.get_parameter("goal_position_tolerance_rad").value
         )
+        self.goal_feedback_ignored_joints = {
+            str(name)
+            for name in self.get_parameter("goal_feedback_ignored_joints").value
+            if str(name)
+        }
         self.goal_completion_timeout_sec = float(
             self.get_parameter("goal_completion_timeout_sec").value
         )
@@ -226,6 +369,11 @@ class ArduinoTrajectoryBridge(Node):
             int(value)
             for value in self.get_parameter("ignored_hardware_error_codes").value
         }
+        self.ignored_hardware_error_codes_by_joint = (
+            self._parse_joint_hardware_error_ignores(
+                self.get_parameter("ignored_hardware_error_codes_by_joint").value
+            )
+        )
         self.open_loop_joint_state_tracking = bool(
             self.get_parameter("open_loop_joint_state_tracking").value
         )
@@ -333,16 +481,31 @@ class ArduinoTrajectoryBridge(Node):
         self._active_topic_worker: Optional[threading.Thread] = None
         self._topic_worker_lock = threading.Lock()
         self._pending_topic_trajectory: Optional[JointTrajectory] = None
+        self._active_profile: Optional[Tuple[int, int]] = None
 
         self._state_packets_received = 0
         self._ready = False
         self._last_state_t_ms = 0
         self._last_state_ros_time = self.get_clock().now()
+        self._last_state_monotonic = 0.0
+        self._last_serial_line_monotonic = 0.0
+        self._serial_connected_monotonic = 0.0
+        self._last_stream_on_attempt_monotonic = 0.0
+        self._last_reconnect_attempt_monotonic = 0.0
 
         self.action_server = ActionServer(
             self,
             FollowJointTrajectory,
             self.controller_action,
+            execute_callback=self._execute_action,
+            goal_callback=self._goal_callback,
+            cancel_callback=self._cancel_callback,
+            callback_group=self.callback_group,
+        )
+        self.gripper_action_server = ActionServer(
+            self,
+            FollowJointTrajectory,
+            self.gripper_controller_action,
             execute_callback=self._execute_action,
             goal_callback=self._goal_callback,
             cancel_callback=self._cancel_callback,
@@ -366,6 +529,11 @@ class ArduinoTrajectoryBridge(Node):
         self.joint_state_timer = self.create_timer(
             publish_period,
             self._publish_current_joint_state,
+            callback_group=self.callback_group,
+        )
+        self.state_stream_watchdog_timer = self.create_timer(
+            1.0,
+            self._watch_state_stream,
             callback_group=self.callback_group,
         )
 
@@ -397,6 +565,24 @@ class ArduinoTrajectoryBridge(Node):
             Trigger,
             "arduino_status",
             self._handle_status,
+            callback_group=self.callback_group,
+        )
+        self.create_service(
+            Trigger,
+            "arduino_grip_open",
+            self._handle_grip_open,
+            callback_group=self.callback_group,
+        )
+        self.create_service(
+            Trigger,
+            "arduino_grip_close",
+            self._handle_grip_close,
+            callback_group=self.callback_group,
+        )
+        self.create_service(
+            Trigger,
+            "arduino_grip_home",
+            self._handle_grip_home,
             callback_group=self.callback_group,
         )
         self.create_service(
@@ -436,42 +622,219 @@ class ArduinoTrajectoryBridge(Node):
             )
             return False
 
-        with self._serial_lock:
-            if self._serial and self._serial.is_open:
-                return True
+        for attempt in range(1, self.serial_connect_attempts + 1):
+            with self._serial_lock:
+                if self._serial and self._serial.is_open:
+                    return True
+
+            serial_handle = None
             try:
-                self._serial = serial.Serial(
+                serial_handle = serial.Serial(
                     self.serial_port,
                     self.serial_baudrate,
                     timeout=self.serial_timeout_sec,
                     write_timeout=self.serial_write_timeout_sec,
                 )
-                self._state_packets_received = 0
-                self._ready = False
-                self._start_reader_thread()
+                if self.serial_open_settle_sec > 0.0:
+                    time.sleep(self.serial_open_settle_sec)
+                if self.serial_reset_output_on_connect:
+                    serial_handle.reset_output_buffer()
                 if self.post_connect_delay_sec > 0.0:
                     self.get_logger().info(
                         "Waiting %.1f sec for Arduino setup/home sequence."
                         % self.post_connect_delay_sec
                     )
                     time.sleep(self.post_connect_delay_sec)
-                self._serial.reset_input_buffer()
-                self.get_logger().info(f"Connected to Arduino on {self.serial_port}")
-            except SerialException as exc:
-                self._disconnect_serial()
-                self.get_logger().error(
-                    f"Failed to open Arduino serial port {self.serial_port}: {exc}"
+                if self.serial_reset_input_on_connect:
+                    serial_handle.reset_input_buffer()
+
+                with self._serial_lock:
+                    self._serial = serial_handle
+                    self._serial_connected_monotonic = time.monotonic()
+                    self._last_serial_line_monotonic = 0.0
+                    self._last_state_monotonic = 0.0
+                    self._state_packets_received = 0
+                    self._ready = False
+
+                self._start_reader_thread()
+                self.get_logger().info(
+                    f"Connected to Arduino on {self.serial_port} "
+                    f"(attempt {attempt}/{self.serial_connect_attempts})"
                 )
-                return False
+                break
+            except (SerialException, OSError, TypeError, ValueError) as exc:
+                if serial_handle is not None:
+                    try:
+                        serial_handle.close()
+                    except Exception:
+                        pass
+                self.get_logger().warn(
+                    "Failed to open Arduino serial port %s "
+                    "(attempt %d/%d): %s"
+                    % (
+                        self.serial_port,
+                        attempt,
+                        self.serial_connect_attempts,
+                        exc,
+                    )
+                )
+                if attempt < self.serial_connect_attempts:
+                    time.sleep(self.serial_connect_retry_delay_sec)
+        else:
+            self.get_logger().error(
+                f"Failed to open Arduino serial port {self.serial_port} "
+                f"after {self.serial_connect_attempts} attempt(s)."
+            )
+            return False
 
         if self.auto_stream_on:
             try:
-                self._send_serial_command("stream_on")
+                self._send_stream_on()
             except SerialException as exc:
                 self._disconnect_serial()
                 self.get_logger().error(f"Failed to enable Arduino state stream: {exc}")
                 return False
+        self._send_gripper_current_config()
+        self._send_gripper_pwm_limit_config()
+        self._send_gripper_pwm_config()
+        if self.startup_home_on_connect:
+            self._run_startup_home_sequence()
         return True
+
+    def _send_gripper_current_config(self):
+        if (
+            self.gripper_open_current_raw <= 0
+            or self.gripper_close_current_raw <= 0
+            or self.gripper_hold_current_raw <= 0
+        ):
+            self.get_logger().warn(
+                "Skipping gripper current config because one or more values are <= 0."
+            )
+            return
+
+        command = (
+            "grip_current,%d,%d,%d"
+            % (
+                self.gripper_open_current_raw,
+                self.gripper_close_current_raw,
+                self.gripper_hold_current_raw,
+            )
+        )
+        try:
+            self._collect_nonstate_response(
+                command, timeout_sec=min(0.50, self.response_collect_timeout_sec)
+            )
+            self.get_logger().info(
+                "Configured gripper currents raw: open=%d close=%d hold=%d"
+                % (
+                    self.gripper_open_current_raw,
+                    self.gripper_close_current_raw,
+                    self.gripper_hold_current_raw,
+                )
+            )
+        except SerialException as exc:
+            self.get_logger().warn(f"Failed to configure gripper currents: {exc}")
+
+    def _send_gripper_pwm_limit_config(self):
+        if self.gripper_pwm_limit_raw <= 0:
+            self.get_logger().warn("Skipping gripper PWM limit because value is <= 0.")
+            return
+
+        command = "grip_pwm_limit,%d" % self.gripper_pwm_limit_raw
+        try:
+            self._collect_nonstate_response(
+                command, timeout_sec=min(0.50, self.response_collect_timeout_sec)
+            )
+            self.get_logger().info(
+                "Configured gripper PWM limit raw: %d" % self.gripper_pwm_limit_raw
+            )
+        except SerialException as exc:
+            self.get_logger().warn(f"Failed to configure gripper PWM limit: {exc}")
+
+    def _send_gripper_pwm_config(self):
+        if (
+            self.gripper_open_pwm_raw <= 0
+            or self.gripper_close_pwm_raw <= 0
+            or self.gripper_hold_pwm_raw < 0
+        ):
+            self.get_logger().warn(
+                "Skipping gripper PWM config because one or more values are out of range."
+            )
+            return
+
+        command = (
+            "grip_pwm,%d,%d,%d"
+            % (
+                self.gripper_open_pwm_raw,
+                self.gripper_close_pwm_raw,
+                self.gripper_hold_pwm_raw,
+            )
+        )
+        try:
+            self._collect_nonstate_response(
+                command, timeout_sec=min(0.50, self.response_collect_timeout_sec)
+            )
+            self.get_logger().info(
+                "Configured gripper PWM raw: open=-%d close=%d hold=%d"
+                % (
+                    self.gripper_open_pwm_raw,
+                    self.gripper_close_pwm_raw,
+                    self.gripper_hold_pwm_raw,
+                )
+            )
+        except SerialException as exc:
+            self.get_logger().warn(f"Failed to configure gripper PWM values: {exc}")
+
+    def _send_stream_on(self):
+        self._last_stream_on_attempt_monotonic = time.monotonic()
+        self._send_serial_command("stream_on")
+
+    def _run_startup_home_sequence(self):
+        if self.startup_home_delay_sec > 0.0:
+            self.get_logger().info(
+                "Waiting %.2f sec before startup home command."
+                % self.startup_home_delay_sec
+            )
+            time.sleep(self.startup_home_delay_sec)
+
+        self.get_logger().warn(
+            "Sending startup home command to Arduino. "
+            "Use startup_home_on_connect:=false if this motion is not desired."
+        )
+        try:
+            with self._state_lock:
+                self._ready = False
+                self._state_packets_received = 0
+            response_text = self._collect_nonstate_response(
+                "home", timeout_sec=self.startup_home_response_timeout_sec
+            )
+            if response_text:
+                self.get_logger().info(f"Arduino startup home response: {response_text}")
+            self.last_output_degrees = list(self.default_output_degrees)
+            if self.auto_stream_on:
+                self._send_stream_on()
+            if self.startup_home_settle_sec > 0.0:
+                time.sleep(self.startup_home_settle_sec)
+            if self._wait_until_ready(self.startup_home_ready_timeout_sec):
+                self.get_logger().info(
+                    "Arduino state stream is ready after startup home."
+                )
+            else:
+                self.get_logger().warn(
+                    "Timed out waiting for Arduino state stream after startup home."
+                )
+        except SerialException as exc:
+            self.get_logger().error(f"Startup home command failed: {exc}")
+
+    def _wait_until_ready(self, timeout_sec: float) -> bool:
+        deadline = time.monotonic() + max(0.0, timeout_sec)
+        while time.monotonic() < deadline:
+            with self._state_lock:
+                if self._ready:
+                    return True
+            time.sleep(0.05)
+        with self._state_lock:
+            return self._ready
 
     def _start_reader_thread(self):
         if self._reader_thread and self._reader_thread.is_alive():
@@ -502,7 +865,7 @@ class ArduinoTrajectoryBridge(Node):
                 line = serial_handle.readline()
             except (SerialException, OSError, TypeError, ValueError, AttributeError) as exc:
                 self.get_logger().error(f"Serial read error: {exc}")
-                self._disconnect_serial()
+                self._disconnect_serial(close_handle=serial_handle)
                 time.sleep(0.5)
                 continue
 
@@ -512,6 +875,7 @@ class ArduinoTrajectoryBridge(Node):
             decoded = line.decode("utf-8", "replace").strip()
             if not decoded:
                 continue
+            self._last_serial_line_monotonic = time.monotonic()
             self._handle_serial_line(decoded)
 
     def _handle_serial_line(self, line: str):
@@ -559,6 +923,7 @@ class ArduinoTrajectoryBridge(Node):
         with self._state_lock:
             self._last_state_t_ms = snapshot.t_ms
             self._last_state_ros_time = self.get_clock().now()
+            self._last_state_monotonic = time.monotonic()
             self._state_packets_received += 1
             if self._state_packets_received >= self.ready_state_packets_required:
                 self._ready = True
@@ -578,7 +943,8 @@ class ArduinoTrajectoryBridge(Node):
                     joint_name, position_rad
                 )
                 self.current_velocities[joint_name] = velocity_rad_s
-                self.last_output_degrees[index] = snapshot.positions_deg[index]
+                if joint_name != "gripper_finger_joint":
+                    self.last_output_degrees[index] = snapshot.positions_deg[index]
 
         self._publish_current_joint_state()
         self.diagnostic_pub.publish(
@@ -616,7 +982,11 @@ class ArduinoTrajectoryBridge(Node):
             status.name = f"dynamixel_bridge/{joint_name}"
             status.hardware_id = f"motor_id_{index + 1}"
             error_code = self.current_errors[joint_name]
-            ignored = self._is_ignored_hardware_error(error_code)
+            ignored = self._is_ignored_hardware_error(
+                error_code,
+                joint_name=joint_name,
+                motor_id=index + 1,
+            )
             if error_code == 0:
                 status.level = DiagnosticStatus.OK
                 status.message = "OK"
@@ -644,8 +1014,61 @@ class ArduinoTrajectoryBridge(Node):
         array.status = statuses
         return array
 
-    def _is_ignored_hardware_error(self, error_code: int) -> bool:
-        return error_code in self.ignored_hardware_error_codes
+    def _parse_joint_hardware_error_ignores(
+        self, entries: Sequence[str]
+    ) -> Dict[str, Set[int]]:
+        ignored: Dict[str, Set[int]] = {}
+        for raw_entry in entries:
+            entry = str(raw_entry).strip()
+            if not entry:
+                continue
+            if ":" not in entry:
+                self.get_logger().warn(
+                    "Ignoring malformed joint hardware-error ignore entry "
+                    f"{entry!r}; expected 'joint_name:code[,code...]'."
+                )
+                continue
+
+            joint_name, raw_codes = entry.split(":", 1)
+            joint_name = joint_name.strip()
+            if not joint_name:
+                self.get_logger().warn(
+                    "Ignoring hardware-error ignore entry with empty joint name."
+                )
+                continue
+
+            try:
+                codes = parse_int_set(raw_codes)
+            except ValueError:
+                self.get_logger().warn(
+                    "Ignoring malformed hardware-error code list in entry "
+                    f"{entry!r}; codes must be integers."
+                )
+                continue
+
+            if codes:
+                ignored.setdefault(joint_name, set()).update(codes)
+        return ignored
+
+    def _is_ignored_hardware_error(
+        self,
+        error_code: int,
+        joint_name: Optional[str] = None,
+        motor_id: Optional[int] = None,
+    ) -> bool:
+        if error_code in self.ignored_hardware_error_codes:
+            return True
+
+        candidate_keys = []
+        if joint_name:
+            candidate_keys.append(joint_name)
+        if motor_id is not None:
+            candidate_keys.extend((str(motor_id), f"motor_id_{motor_id}"))
+
+        return any(
+            error_code in self.ignored_hardware_error_codes_by_joint.get(key, set())
+            for key in candidate_keys
+        )
 
     def _send_serial_command(self, command: str):
         if self.dry_run:
@@ -693,6 +1116,75 @@ class ArduinoTrajectoryBridge(Node):
 
         self._ready = False
         self._state_packets_received = 0
+        self._serial_connected_monotonic = 0.0
+
+    def _watch_state_stream(self):
+        if self.dry_run or not self.auto_reconnect:
+            return
+
+        now = time.monotonic()
+        with self._serial_lock:
+            serial_handle = self._serial
+            serial_open = bool(serial_handle and serial_handle.is_open)
+
+        if not serial_open:
+            if now - self._last_reconnect_attempt_monotonic >= 1.0:
+                self._last_reconnect_attempt_monotonic = now
+                self.get_logger().warn(
+                    f"Arduino serial port is closed. Reconnecting to {self.serial_port}."
+                )
+                self._connect()
+            return
+
+        if self._state_packets_received > 0:
+            state_age = now - self._last_state_monotonic
+            if state_age <= self.state_stream_watchdog_sec:
+                return
+        else:
+            state_age = now - self._serial_connected_monotonic
+            if state_age < self.state_stream_watchdog_sec:
+                return
+
+        if (
+            self.auto_stream_on
+            and now - self._last_stream_on_attempt_monotonic
+            >= self.stream_on_retry_sec
+        ):
+            try:
+                self.get_logger().warn(
+                    "Arduino state stream is stale or missing "
+                    f"(age={state_age:.1f}s). Retrying stream_on."
+                )
+                self._send_stream_on()
+            except SerialException as exc:
+                self.get_logger().error(f"Failed to retry stream_on: {exc}")
+
+        if state_age < self.state_stream_reconnect_sec:
+            return
+        if now - self._last_reconnect_attempt_monotonic < self.state_stream_reconnect_sec:
+            return
+        self._last_reconnect_attempt_monotonic = now
+        if not self.state_stream_auto_reopen:
+            self.get_logger().error(
+                "Arduino state stream did not recover, but automatic serial reopen "
+                "is disabled to avoid closing the port while the reader thread is "
+                "active. Restart the bridge or run arduino_stream_on after checking "
+                f"{self.serial_port}."
+            )
+            return
+        if self._trajectory_lock.locked():
+            self.get_logger().warn(
+                "Arduino state stream is stale, but a trajectory is executing; "
+                "deferring serial reconnect."
+            )
+            return
+
+        self.get_logger().error(
+            "Arduino state stream did not recover. Reopening serial port "
+            f"{self.serial_port}."
+        )
+        self._disconnect_serial()
+        self._connect()
 
     def _collect_nonstate_response(self, command: str, timeout_sec: float) -> str:
         marker_time = time.monotonic()
@@ -828,6 +1320,13 @@ class ArduinoTrajectoryBridge(Node):
         if unknown:
             return False, f"Trajectory contains unknown joints: {unknown}"
 
+        if self._is_gripper_only_trajectory(joint_names):
+            return self._execute_gripper_only_trajectory(
+                trajectory,
+                source=source,
+                goal_handle=goal_handle,
+            )
+
         samples = self._build_samples(trajectory, trajectory_mode=trajectory_mode)
         if not samples:
             return False, "No trajectory samples selected for execution."
@@ -840,6 +1339,7 @@ class ArduinoTrajectoryBridge(Node):
                 wait_for_feedback = self.state_feedback_required
             if respect_trajectory_timing is None:
                 respect_trajectory_timing = self.respect_trajectory_timing
+            self._select_motion_profile(source)
             start_time = time.monotonic()
             for sample_index, (sample_time, point) in enumerate(samples, start=1):
                 if goal_handle and goal_handle.is_cancel_requested:
@@ -910,6 +1410,118 @@ class ArduinoTrajectoryBridge(Node):
             return False, f"Arduino serial error: {exc}"
         finally:
             self._trajectory_lock.release()
+
+    def _is_gripper_only_trajectory(self, joint_names: Sequence[str]) -> bool:
+        return bool(joint_names) and set(joint_names) == {"gripper_finger_joint"}
+
+    def _execute_gripper_only_trajectory(
+        self,
+        trajectory: JointTrajectory,
+        source: str,
+        goal_handle=None,
+    ) -> Tuple[bool, str]:
+        if not self._trajectory_lock.acquire(blocking=False):
+            return False, "Another trajectory is already executing."
+
+        try:
+            joint_names = list(trajectory.joint_names)
+            gripper_index = joint_names.index("gripper_finger_joint")
+            final_point = trajectory.points[-1]
+            if len(final_point.positions) <= gripper_index:
+                return False, "Gripper trajectory final point has no gripper position."
+
+            target = float(final_point.positions[gripper_index])
+            command = self._gripper_command_for_position(target)
+            self.get_logger().info(
+                "Sending %s gripper-only trajectory target %.3f rad -> %s"
+                % (source, target, command)
+            )
+            self._collect_nonstate_response(
+                command, timeout_sec=min(0.50, self.response_collect_timeout_sec)
+            )
+
+            output_index = self.arduino_output_names.index("gripper_finger_joint")
+            with self._state_lock:
+                self.last_output_degrees[output_index] = min(
+                    self.max_degrees[output_index],
+                    max(
+                        self.min_degrees[output_index],
+                        self._ros_position_to_degrees(output_index, target),
+                    ),
+                )
+            self._apply_open_loop_joint_state(
+                ["gripper_finger_joint"],
+                [target],
+                duration_to_seconds(final_point.time_from_start),
+            )
+
+            if goal_handle:
+                feedback = FollowJointTrajectory.Feedback()
+                feedback.joint_names = ["gripper_finger_joint"]
+                feedback.desired = final_point
+                feedback.actual = self._make_feedback_point(["gripper_finger_joint"])
+                feedback.error = self._make_error_point(
+                    ["gripper_finger_joint"],
+                    [target],
+                )
+                goal_handle.publish_feedback(feedback)
+
+            return True, f"Sent direct Arduino {command} command for gripper trajectory."
+        except SerialException as exc:
+            return False, f"Arduino serial error: {exc}"
+        finally:
+            self._trajectory_lock.release()
+
+    def _gripper_command_for_position(self, target_rad: float) -> str:
+        if abs(target_rad - self.gripper_home_position_rad) <= self.gripper_home_tolerance_rad:
+            return "grip_home"
+        midpoint = (self.gripper_open_position_rad + self.gripper_close_position_rad) / 2.0
+        if target_rad >= midpoint:
+            return "grip_close"
+        return "grip_open"
+
+    def _set_gripper_output_intent(self, command: str) -> None:
+        if "gripper_finger_joint" not in self.arduino_output_names:
+            return
+
+        if command == "grip_open":
+            target = self.gripper_open_position_rad
+        elif command == "grip_close":
+            target = self.gripper_close_position_rad
+        elif command == "grip_home":
+            target = self.gripper_home_position_rad
+        else:
+            return
+
+        output_index = self.arduino_output_names.index("gripper_finger_joint")
+        degrees = self._ros_position_to_degrees(output_index, target)
+        with self._state_lock:
+            self.last_output_degrees[output_index] = min(
+                self.max_degrees[output_index],
+                max(self.min_degrees[output_index], degrees),
+            )
+
+    def _select_motion_profile(self, source: str) -> None:
+        if source == "topic":
+            move_time_ms = self.topic_profile_move_time_ms
+            acc_time_ms = self.topic_profile_acc_time_ms
+        else:
+            move_time_ms = self.action_profile_move_time_ms
+            acc_time_ms = self.action_profile_acc_time_ms
+
+        if move_time_ms <= 0 or acc_time_ms <= 0:
+            return
+
+        profile = (move_time_ms, acc_time_ms)
+        if self._active_profile == profile:
+            return
+
+        self._send_serial_command(f"profile,{move_time_ms},{acc_time_ms}")
+        self._active_profile = profile
+        self.get_logger().info(
+            "Selected Arduino %s profile: move=%dms acc=%dms"
+            % (source, move_time_ms, acc_time_ms)
+        )
 
     def _build_samples(
         self, trajectory: JointTrajectory, trajectory_mode: Optional[str] = None
@@ -1121,6 +1733,8 @@ class ArduinoTrajectoryBridge(Node):
                 if ready:
                     max_error = 0.0
                     for name, desired in zip(joint_names, desired_positions):
+                        if name in self.goal_feedback_ignored_joints:
+                            continue
                         actual = self.current_positions.get(name, 0.0)
                         max_error = max(max_error, abs(desired - actual))
                     if max_error <= self.goal_position_tolerance_rad:
@@ -1199,9 +1813,31 @@ class ArduinoTrajectoryBridge(Node):
             response.message = str(exc)
         return response
 
+    def _handle_grip_open(self, request, response):
+        return self._handle_grip_command("grip_open", "Sent grip_open command.", response)
+
+    def _handle_grip_close(self, request, response):
+        return self._handle_grip_command("grip_close", "Sent grip_close command.", response)
+
+    def _handle_grip_home(self, request, response):
+        return self._handle_grip_command("grip_home", "Sent grip_home command.", response)
+
+    def _handle_grip_command(self, command: str, default_message: str, response):
+        try:
+            text = self._collect_nonstate_response(
+                command, timeout_sec=self.response_collect_timeout_sec
+            )
+            self._set_gripper_output_intent(command)
+            response.success = True
+            response.message = text or default_message
+        except SerialException as exc:
+            response.success = False
+            response.message = str(exc)
+        return response
+
     def _handle_stream_on(self, request, response):
         try:
-            self._send_serial_command("stream_on")
+            self._send_stream_on()
             response.success = True
             response.message = "Sent stream_on command."
         except SerialException as exc:

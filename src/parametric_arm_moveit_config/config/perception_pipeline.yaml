@@ -3,6 +3,9 @@ camera:
   mount_link: d435if_mount_link
   camera_body_link: d435if_camera_link
   realsense_base_link: camera_link
+  depth_origin_link: d435if_depth_origin_link
+  front_glass_link: d435if_front_glass_link
+  color_origin_link: d435if_color_origin_link
   realsense_camera_name: camera
   realsense_camera_namespace: camera
   realsense_base_frame_id: link
@@ -11,6 +14,9 @@ camera:
 
 notes:
   - Update camera_mount_x/y/z and camera_mount_roll/pitch/yaw in the launch arguments after the physical bracket is designed.
+  - camera_mount_* is the D435i bottom screw frame. The URDF then applies the D435 model offset to camera_link.
+  - d435if_depth_origin_link is the left imager depth origin; d435if_front_glass_link is 4.3 mm forward of it.
+  - d435if_color_origin_link is the nominal RGB sensor origin, 15 mm from the depth origin in the camera model.
   - The RealSense wrapper default root TF is camera_link because camera_name is camera and base_frame_id is link.
   - The URDF attaches camera_link under d435if_camera_link so the point cloud can transform into base_link.
   - If the RealSense driver publishes a different point cloud topic, update sensors_3d.yaml.

@@ -13,6 +13,7 @@ moveit_controller_manager: moveit_simple_controller_manager/MoveItSimpleControll
 moveit_simple_controller_manager:
   controller_names:
     - arm_controller
+    - gripper_controller
 
   arm_controller:
     action_ns: follow_joint_trajectory
@@ -27,4 +28,10 @@ moveit_simple_controller_manager:
       - wrist_pitch_joint
       - wrist_yaw_joint
       - tool_roll_joint
+
+  gripper_controller:
+    action_ns: follow_joint_trajectory
+    type: FollowJointTrajectory
+    default: false
+    joints:
       - gripper_finger_joint

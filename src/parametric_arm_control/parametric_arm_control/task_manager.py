@@ -16,7 +16,7 @@ from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.duration import Duration
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
-from std_srvs.srv import Trigger
+from std_srvs.srv import SetBool, Trigger
 
 from parametric_arm_control.grasp_dataset_logger import GraspDatasetLogger
 from parametric_arm_control.grasp_candidate_selector import GraspCandidateSelector
@@ -64,6 +64,12 @@ class TaskManager(Node):
         self.grasp_candidate_topic = self.declare_parameter(
             "grasp_candidate_topic", "/grasp_candidates"
         ).value
+        self.manage_yolo_detection = bool(
+            self.declare_parameter("manage_yolo_detection", True).value
+        )
+        self.yolo_detection_enable_service = self.declare_parameter(
+            "yolo_detection_enable_service", "/yolo_detection/set_enabled"
+        ).value
         self.pick_place_service = self.declare_parameter(
             "pick_place_service", "/pick_place_to_pose"
         ).value
@@ -98,7 +104,10 @@ class TaskManager(Node):
 
         self.view_pose_name = self.declare_parameter("view_pose_name", "ready").value
         self.view_pose_duration = float(
-            self.declare_parameter("view_pose_duration", 5.0).value
+            self.declare_parameter("view_pose_duration", 8.0).value
+        )
+        self.retry_stop_settle_sec = max(
+            0.0, float(self.declare_parameter("retry_stop_settle_sec", 1.0).value)
         )
         self.enable_active_perception = bool(
             self.declare_parameter("enable_active_perception", False).value
@@ -107,7 +116,7 @@ class TaskManager(Node):
             self.declare_parameter("active_view_pose_names", "").value
         )
         self.active_view_pose_duration = float(
-            self.declare_parameter("active_view_pose_duration", 5.0).value
+            self.declare_parameter("active_view_pose_duration", 8.0).value
         )
         self.active_view_detection_timeout = float(
             self.declare_parameter("active_view_detection_timeout", 1.5).value
@@ -120,7 +129,7 @@ class TaskManager(Node):
         )
         self.home_pose_name = self.declare_parameter("home_pose_name", "ready").value
         self.home_pose_duration = float(
-            self.declare_parameter("home_pose_duration", 5.0).value
+            self.declare_parameter("home_pose_duration", 8.0).value
         )
         self.detection_timeout = float(
             self.declare_parameter("detection_timeout", 3.0).value
@@ -158,7 +167,7 @@ class TaskManager(Node):
             self.declare_parameter("enable_grasp_fallback", True).value
         )
         self.fallback_grasp_modes = str(
-            self.declare_parameter("fallback_grasp_modes", "front,top_down").value
+            self.declare_parameter("fallback_grasp_modes", "top_down").value
         )
         self.fallback_to_sampled_grasps = bool(
             self.declare_parameter("fallback_to_sampled_grasps", True).value
@@ -251,6 +260,11 @@ class TaskManager(Node):
         )
         self.recover_client = self.create_client(
             Trigger, self.recover_service, callback_group=self.callback_group
+        )
+        self.yolo_detection_enable_client = self.create_client(
+            SetBool,
+            self.yolo_detection_enable_service,
+            callback_group=self.callback_group,
         )
         self.safety_monitor = SafetyMonitor(
             self,
@@ -430,60 +444,64 @@ class TaskManager(Node):
                         continue
                     break
 
-            selection, request_time, detection_message, detection_error_code = self._select_target_for_context(
-                context
-            )
-            failure = self._blocking_failure(context, TaskStep.DETECT_TARGET)
-            if failure is not None:
-                return failure
-            if selection is None or selection.selected is None:
-                last_message = detection_message
-                last_error_code = detection_error_code
-                if self._retry_or_stop(context, attempt, last_error_code, last_message):
-                    continue
-                break
+            self._set_yolo_detection_enabled(True)
+            try:
+                selection, request_time, detection_message, detection_error_code = self._select_target_for_context(
+                    context
+                )
+                failure = self._blocking_failure(context, TaskStep.DETECT_TARGET)
+                if failure is not None:
+                    return failure
+                if selection is None or selection.selected is None:
+                    last_message = detection_message
+                    last_error_code = detection_error_code
+                    if self._retry_or_stop(context, attempt, last_error_code, last_message):
+                        continue
+                    break
 
-            if selection.ambiguous and self.fail_on_ambiguous_target:
+                if selection.ambiguous and self.fail_on_ambiguous_target:
+                    context.selected_target = selection.selected
+                    context.alternative_targets = selection.alternatives
+                    self._publish_event(
+                        context,
+                        TaskState.PENDING,
+                        TaskStep.TARGET_AMBIGUOUS,
+                        45.0,
+                        selection.reason,
+                        ErrorCode.TARGET_AMBIGUOUS,
+                    )
+                    return context.make_result(False, selection.reason, ErrorCode.TARGET_AMBIGUOUS, TaskState.PENDING)
+
                 context.selected_target = selection.selected
                 context.alternative_targets = selection.alternatives
                 self._publish_event(
                     context,
-                    TaskState.PENDING,
-                    TaskStep.TARGET_AMBIGUOUS,
+                    TaskState.TARGET_SELECTED,
+                    TaskStep.TARGET_SELECTED,
                     45.0,
                     selection.reason,
-                    ErrorCode.TARGET_AMBIGUOUS,
                 )
-                return context.make_result(False, selection.reason, ErrorCode.TARGET_AMBIGUOUS, TaskState.PENDING)
 
-            context.selected_target = selection.selected
-            context.alternative_targets = selection.alternatives
-            self._publish_event(
-                context,
-                TaskState.TARGET_SELECTED,
-                TaskStep.TARGET_SELECTED,
-                45.0,
-                selection.reason,
-            )
-
-            grasp_result = self._select_grasp_candidate(context, request_time)
-            attempts = self._build_grasp_attempts(context, grasp_result)
-            if grasp_result.selected is not None:
-                self._publish_event(
-                    context,
-                    TaskState.TARGET_SELECTED,
-                    TaskStep.GRASP_CANDIDATE_SELECTED,
-                    52.0,
-                    grasp_result.reason,
-                )
-            elif self.use_grasp_candidates:
-                self._publish_event(
-                    context,
-                    TaskState.TARGET_SELECTED,
-                    TaskStep.GRASP_CANDIDATE_FALLBACK,
-                    52.0,
-                    f"{grasp_result.reason} Falling back to grasp_mode={self.grasp_mode}.",
-                )
+                grasp_result = self._select_grasp_candidate(context, request_time)
+                attempts = self._build_grasp_attempts(context, grasp_result)
+                if grasp_result.selected is not None:
+                    self._publish_event(
+                        context,
+                        TaskState.TARGET_SELECTED,
+                        TaskStep.GRASP_CANDIDATE_SELECTED,
+                        52.0,
+                        grasp_result.reason,
+                    )
+                elif self.use_grasp_candidates:
+                    self._publish_event(
+                        context,
+                        TaskState.TARGET_SELECTED,
+                        TaskStep.GRASP_CANDIDATE_FALLBACK,
+                        52.0,
+                        f"{grasp_result.reason} Falling back to grasp_mode={self.grasp_mode}.",
+                    )
+            finally:
+                self._set_yolo_detection_enabled(False)
 
             attempt_failures = []
             attempt_error_codes = []
@@ -744,7 +762,34 @@ class TaskManager(Node):
         request.name = name
         request.duration = duration
         request.wait = True
-        return self._call_service(self.named_pose_client, request, duration + 10.0, None)
+        return self._call_service(self.named_pose_client, request, max(duration + 18.0, 25.0), None)
+
+    def _set_yolo_detection_enabled(self, enabled: bool) -> bool:
+        if not self.manage_yolo_detection:
+            return True
+        if not self.yolo_detection_enable_client.wait_for_service(timeout_sec=0.2):
+            self.get_logger().warn(
+                f"YOLO enable service is not available: {self.yolo_detection_enable_service}",
+                throttle_duration_sec=5.0,
+            )
+            return False
+
+        request = SetBool.Request()
+        request.data = bool(enabled)
+        response = self._call_service(
+            self.yolo_detection_enable_client,
+            request,
+            1.0,
+            None,
+        )
+        if response is None or not response.success:
+            message = response.message if response is not None else "no response"
+            self.get_logger().warn(
+                f"Failed to {'enable' if enabled else 'disable'} YOLO detection: {message}",
+                throttle_duration_sec=5.0,
+            )
+            return False
+        return True
 
     def _select_target_for_context(self, context: TaskContext):
         timeout_sec = min(
@@ -1125,6 +1170,7 @@ class TaskManager(Node):
         if not has_more_attempts or not strategy.retryable:
             return False
         self._reset_task_selection_state(context)
+        self._settle_before_retry(error_code)
         self._publish_event(
             context,
             TaskState.DETECTING,
@@ -1134,6 +1180,29 @@ class TaskManager(Node):
             error_code,
         )
         return True
+
+    def _settle_before_retry(self, error_code: ErrorCode) -> None:
+        if error_code in {
+            ErrorCode.COLLISION_RISK,
+            ErrorCode.MOTION_FAILED,
+            ErrorCode.ROBOT_NOT_READY,
+            ErrorCode.CONTROL_TIMEOUT,
+            ErrorCode.ROS_ERROR,
+        }:
+            self._request_motion_stop_for_retry()
+        if self.retry_stop_settle_sec > 0.0:
+            time.sleep(self.retry_stop_settle_sec)
+
+    def _request_motion_stop_for_retry(self) -> None:
+        if not self.stop_client.wait_for_service(timeout_sec=0.5):
+            self.get_logger().warning(
+                f"Cannot settle retry; stop service unavailable: {self.stop_service}"
+            )
+            return
+        response = self._call_service(self.stop_client, Trigger.Request(), 2.0, None)
+        if response is None or not response.success:
+            message = response.message if response is not None else "timeout"
+            self.get_logger().warning(f"Retry stop request did not complete: {message}")
 
     @staticmethod
     def _reset_task_selection_state(context: TaskContext) -> None:

@@ -102,6 +102,21 @@ def generate_launch_description():
         default_value="115200",
         description="USB serial baudrate for the Arduino command console.",
     )
+    arduino_serial_connect_attempts_arg = DeclareLaunchArgument(
+        "arduino_serial_connect_attempts",
+        default_value="5",
+        description="How many times to retry opening the Arduino serial port.",
+    )
+    arduino_serial_connect_retry_delay_sec_arg = DeclareLaunchArgument(
+        "arduino_serial_connect_retry_delay_sec",
+        default_value="1.0",
+        description="Seconds to wait between Arduino serial open attempts.",
+    )
+    arduino_serial_open_settle_sec_arg = DeclareLaunchArgument(
+        "arduino_serial_open_settle_sec",
+        default_value="0.25",
+        description="Seconds to wait after serial open before sending commands.",
+    )
     arduino_dry_run_arg = DeclareLaunchArgument(
         "arduino_dry_run",
         default_value="false",
@@ -114,10 +129,11 @@ def generate_launch_description():
     )
     arduino_command_interval_sec_arg = DeclareLaunchArgument(
         "arduino_command_interval_sec",
-        default_value="0.2",
+        default_value="0.1",
         description=(
             "Minimum interval between Arduino angles commands. Lower values make "
-            "MoveIt trajectories smoother by reducing stop-and-go waypoint motion."
+            "MoveIt trajectories denser, but can make real Dynamixels buzz if each "
+            "small waypoint resets the motor's time-based profile."
         ),
     )
     arduino_goal_completion_timeout_sec_arg = DeclareLaunchArgument(
@@ -140,6 +156,19 @@ def generate_launch_description():
         "arduino_ready_state_packets_required",
         default_value="3",
         description="How many valid Arduino state packets are required before the bridge reports ready.",
+    )
+    arduino_startup_home_on_connect_arg = DeclareLaunchArgument(
+        "arduino_startup_home_on_connect",
+        default_value="false",
+        description=(
+            "Send Arduino home once after serial connect and wait for state packets. "
+            "This moves real hardware, so keep false unless the arm is clear."
+        ),
+    )
+    arduino_startup_home_ready_timeout_sec_arg = DeclareLaunchArgument(
+        "arduino_startup_home_ready_timeout_sec",
+        default_value="8.0",
+        description="Seconds to wait for state packets after startup home.",
     )
     arduino_use_joint_offsets_arg = DeclareLaunchArgument(
         "arduino_use_joint_offsets",
@@ -224,7 +253,7 @@ def generate_launch_description():
     )
     active_view_pose_duration_arg = DeclareLaunchArgument(
         "active_view_pose_duration",
-        default_value="5.0",
+        default_value="8.0",
         description="Seconds to wait for each named view pose motion.",
     )
     active_view_detection_timeout_arg = DeclareLaunchArgument(
@@ -249,7 +278,7 @@ def generate_launch_description():
     )
     fallback_grasp_modes_arg = DeclareLaunchArgument(
         "fallback_grasp_modes",
-        default_value="front,top_down",
+        default_value="top_down",
         description="Comma-separated fallback grasp modes after the requested mode.",
     )
     fallback_to_sampled_grasps_arg = DeclareLaunchArgument(
@@ -259,7 +288,7 @@ def generate_launch_description():
     )
     max_grasp_attempts_arg = DeclareLaunchArgument(
         "max_grasp_attempts",
-        default_value="3",
+        default_value="5",
         description="Maximum grasp planning attempts per detected object request.",
     )
     min_detection_hits_arg = DeclareLaunchArgument(
@@ -297,6 +326,21 @@ def generate_launch_description():
         default_value="3.0",
         description="Maximum YOLO inference publish rate.",
     )
+    yolo_detection_enabled_arg = DeclareLaunchArgument(
+        "yolo_detection_enabled",
+        default_value="false",
+        description="Start YOLO inference enabled before a task requests detection.",
+    )
+    manage_yolo_detection_arg = DeclareLaunchArgument(
+        "manage_yolo_detection",
+        default_value="true",
+        description="Enable YOLO only while the task manager is actively detecting.",
+    )
+    yolo_detection_enable_service_arg = DeclareLaunchArgument(
+        "yolo_detection_enable_service",
+        default_value="/yolo_detection/set_enabled",
+        description="std_srvs/SetBool service used to enable or disable YOLO inference.",
+    )
     execute_arg = DeclareLaunchArgument(
         "execute",
         default_value="false",
@@ -309,13 +353,23 @@ def generate_launch_description():
     )
     grasp_mode_arg = DeclareLaunchArgument(
         "grasp_mode",
-        default_value="top_down",
+        default_value="front",
         description="Default MTC grasp mode.",
     )
     max_solutions_arg = DeclareLaunchArgument(
         "max_solutions",
         default_value="1",
         description="Default maximum number of MTC solutions.",
+    )
+    angle_delta_arg = DeclareLaunchArgument(
+        "angle_delta",
+        default_value="0.523599",
+        description="Yaw sampling step for sampled grasp candidates, in radians.",
+    )
+    front_angle_delta_arg = DeclareLaunchArgument(
+        "front_angle_delta",
+        default_value="0.523599",
+        description="Yaw sampling step used by MTC when grasp_mode is front, in radians.",
     )
     realsense_color_profile_arg = DeclareLaunchArgument(
         "realsense_color_profile",
@@ -331,6 +385,36 @@ def generate_launch_description():
         "realsense_ordered_pointcloud",
         default_value="false",
         description="Publish an ordered RealSense point cloud.",
+    )
+    realsense_base_x_arg = DeclareLaunchArgument(
+        "realsense_base_x",
+        default_value="0.0",
+        description="Fine-tune RealSense data frame x offset from camera mesh, in meters.",
+    )
+    realsense_base_y_arg = DeclareLaunchArgument(
+        "realsense_base_y",
+        default_value="-0.042",
+        description="Fine-tune RealSense data frame y offset from camera mesh, in meters.",
+    )
+    realsense_base_z_arg = DeclareLaunchArgument(
+        "realsense_base_z",
+        default_value="0.0",
+        description="Fine-tune RealSense data frame z offset from camera mesh, in meters.",
+    )
+    realsense_base_roll_arg = DeclareLaunchArgument(
+        "realsense_base_roll",
+        default_value="0.0",
+        description="Fine-tune RealSense data frame roll, in radians.",
+    )
+    realsense_base_pitch_arg = DeclareLaunchArgument(
+        "realsense_base_pitch",
+        default_value="0.0",
+        description="Fine-tune RealSense data frame pitch, in radians.",
+    )
+    realsense_base_yaw_arg = DeclareLaunchArgument(
+        "realsense_base_yaw",
+        default_value="-1.570796",
+        description="Fine-tune RealSense data frame yaw, in radians.",
     )
     use_workspace_table_arg = DeclareLaunchArgument(
         "use_workspace_table",
@@ -370,6 +454,44 @@ def generate_launch_description():
         default_value="0.220",
         description="Distance from elbow pitch joint to end-effector center, in meters.",
     )
+    base_yaw_joint_x_arg = DeclareLaunchArgument(
+        "base_yaw_joint_x",
+        default_value="0.01425",
+        description="Base yaw joint x origin relative to base_motor_link, in meters.",
+    )
+    base_yaw_joint_y_arg = DeclareLaunchArgument(
+        "base_yaw_joint_y",
+        default_value="-0.02",
+        description="Base yaw joint y origin relative to base_motor_link, in meters.",
+    )
+    base_yaw_joint_z_arg = DeclareLaunchArgument(
+        "base_yaw_joint_z",
+        default_value="-0.006",
+        description="Base yaw joint z origin relative to base_motor_link, in meters.",
+    )
+    wrist_pitch_joint_y_shortening_arg = DeclareLaunchArgument(
+        "wrist_pitch_joint_y_shortening",
+        default_value="0.0",
+        description=(
+            "Temporary reach-study offset that moves joint 6 toward joint 5, in meters. "
+            "Set to 0.070 to preview a 7 cm shorter link before changing CAD."
+        ),
+    )
+    gripper_tcp_x_arg = DeclareLaunchArgument(
+        "gripper_tcp_x",
+        default_value="0.0",
+        description="Gripper TCP x offset from the gripper motor/mount frame, in meters.",
+    )
+    gripper_tcp_y_arg = DeclareLaunchArgument(
+        "gripper_tcp_y",
+        default_value="-0.070",
+        description="Gripper TCP y offset from the gripper motor/mount frame, in meters.",
+    )
+    gripper_tcp_z_arg = DeclareLaunchArgument(
+        "gripper_tcp_z",
+        default_value="0.020",
+        description="Gripper TCP z offset from the gripper motor/mount frame, in meters.",
+    )
     hybrid_planner_logic_arg = DeclareLaunchArgument(
         "hybrid_planner_logic",
         default_value="moveit_hybrid_planning/ReplanInvalidatedTrajectory",
@@ -387,16 +509,16 @@ def generate_launch_description():
     )
     use_planning_pointcloud_filter_arg = DeclareLaunchArgument(
         "use_planning_pointcloud_filter",
-        default_value="true",
+        default_value="false",
         description=(
             "Publish a filtered planning cloud that removes recognized target objects "
-            "before MoveIt Octomap consumes it."
+            "before MoveIt Octomap consumes it. Keep this off when MoveIt Octomap is disabled."
         ),
     )
     planning_point_cloud_topic_arg = DeclareLaunchArgument(
         "planning_point_cloud_topic",
         default_value="/d435if/planning_points",
-        description="Filtered point cloud topic consumed by MoveIt sensors_3d.yaml.",
+        description="Filtered point cloud topic for optional MoveIt Octomap input.",
     )
     pointcloud_filter_exclusion_radius_arg = DeclareLaunchArgument(
         "pointcloud_filter_exclusion_radius",
@@ -412,6 +534,27 @@ def generate_launch_description():
         "pointcloud_filter_exclusion_z_above",
         default_value="0.100",
         description="Upper z margin around recognized objects removed from planning cloud.",
+    )
+    pointcloud_filter_near_self_enabled_arg = DeclareLaunchArgument(
+        "pointcloud_filter_near_self_enabled",
+        default_value="true",
+        description=(
+            "Remove the close lower image band from the planning cloud so the "
+            "wrist gripper does not enter MoveIt's Octomap."
+        ),
+    )
+    pointcloud_filter_near_self_y_min_arg = DeclareLaunchArgument(
+        "pointcloud_filter_near_self_y_min",
+        default_value="0.055",
+        description=(
+            "Camera optical-frame y threshold for near self filtering. Positive y "
+            "is down in the image."
+        ),
+    )
+    pointcloud_filter_near_self_z_max_arg = DeclareLaunchArgument(
+        "pointcloud_filter_near_self_z_max",
+        default_value="0.350",
+        description="Camera optical-frame forward distance for near self filtering.",
     )
     pointcloud_filter_voxel_size_arg = DeclareLaunchArgument(
         "pointcloud_filter_voxel_size",
@@ -474,6 +617,15 @@ def generate_launch_description():
             "use_arduino_bridge": LaunchConfiguration("use_arduino_bridge"),
             "arduino_serial_port": LaunchConfiguration("arduino_serial_port"),
             "arduino_serial_baudrate": LaunchConfiguration("arduino_serial_baudrate"),
+            "arduino_serial_connect_attempts": LaunchConfiguration(
+                "arduino_serial_connect_attempts"
+            ),
+            "arduino_serial_connect_retry_delay_sec": LaunchConfiguration(
+                "arduino_serial_connect_retry_delay_sec"
+            ),
+            "arduino_serial_open_settle_sec": LaunchConfiguration(
+                "arduino_serial_open_settle_sec"
+            ),
             "arduino_dry_run": LaunchConfiguration("arduino_dry_run"),
             "arduino_trajectory_mode": LaunchConfiguration("arduino_trajectory_mode"),
             "arduino_command_interval_sec": LaunchConfiguration("arduino_command_interval_sec"),
@@ -482,10 +634,31 @@ def generate_launch_description():
             ),
             "arduino_state_feedback_required": LaunchConfiguration("arduino_state_feedback_required"),
             "arduino_ready_state_packets_required": LaunchConfiguration("arduino_ready_state_packets_required"),
+            "arduino_startup_home_on_connect": LaunchConfiguration(
+                "arduino_startup_home_on_connect"
+            ),
+            "arduino_startup_home_ready_timeout_sec": LaunchConfiguration(
+                "arduino_startup_home_ready_timeout_sec"
+            ),
             "arduino_use_joint_offsets": LaunchConfiguration("arduino_use_joint_offsets"),
             "arduino_open_loop_joint_state_tracking": LaunchConfiguration("arduino_open_loop_joint_state_tracking"),
             "upper_arm_length": LaunchConfiguration("upper_arm_length"),
             "forearm_to_ee_length": LaunchConfiguration("forearm_to_ee_length"),
+            "base_yaw_joint_x": LaunchConfiguration("base_yaw_joint_x"),
+            "base_yaw_joint_y": LaunchConfiguration("base_yaw_joint_y"),
+            "base_yaw_joint_z": LaunchConfiguration("base_yaw_joint_z"),
+            "wrist_pitch_joint_y_shortening": LaunchConfiguration(
+                "wrist_pitch_joint_y_shortening"
+            ),
+            "gripper_tcp_x": LaunchConfiguration("gripper_tcp_x"),
+            "gripper_tcp_y": LaunchConfiguration("gripper_tcp_y"),
+            "gripper_tcp_z": LaunchConfiguration("gripper_tcp_z"),
+            "realsense_base_x": LaunchConfiguration("realsense_base_x"),
+            "realsense_base_y": LaunchConfiguration("realsense_base_y"),
+            "realsense_base_z": LaunchConfiguration("realsense_base_z"),
+            "realsense_base_roll": LaunchConfiguration("realsense_base_roll"),
+            "realsense_base_pitch": LaunchConfiguration("realsense_base_pitch"),
+            "realsense_base_yaw": LaunchConfiguration("realsense_base_yaw"),
             "realsense_color_profile": LaunchConfiguration("realsense_color_profile"),
             "realsense_depth_profile": LaunchConfiguration("realsense_depth_profile"),
             "realsense_ordered_pointcloud": LaunchConfiguration("realsense_ordered_pointcloud"),
@@ -506,6 +679,25 @@ def generate_launch_description():
             "publish_solution": "false",
             "grasp_mode": LaunchConfiguration("grasp_mode"),
             "max_solutions": LaunchConfiguration("max_solutions"),
+            "angle_delta": LaunchConfiguration("angle_delta"),
+            "front_angle_delta": LaunchConfiguration("front_angle_delta"),
+            "upper_arm_length": LaunchConfiguration("upper_arm_length"),
+            "forearm_to_ee_length": LaunchConfiguration("forearm_to_ee_length"),
+            "base_yaw_joint_x": LaunchConfiguration("base_yaw_joint_x"),
+            "base_yaw_joint_y": LaunchConfiguration("base_yaw_joint_y"),
+            "base_yaw_joint_z": LaunchConfiguration("base_yaw_joint_z"),
+            "wrist_pitch_joint_y_shortening": LaunchConfiguration(
+                "wrist_pitch_joint_y_shortening"
+            ),
+            "gripper_tcp_x": LaunchConfiguration("gripper_tcp_x"),
+            "gripper_tcp_y": LaunchConfiguration("gripper_tcp_y"),
+            "gripper_tcp_z": LaunchConfiguration("gripper_tcp_z"),
+            "realsense_base_x": LaunchConfiguration("realsense_base_x"),
+            "realsense_base_y": LaunchConfiguration("realsense_base_y"),
+            "realsense_base_z": LaunchConfiguration("realsense_base_z"),
+            "realsense_base_roll": LaunchConfiguration("realsense_base_roll"),
+            "realsense_base_pitch": LaunchConfiguration("realsense_base_pitch"),
+            "realsense_base_yaw": LaunchConfiguration("realsense_base_yaw"),
         }.items(),
         condition=IfCondition(LaunchConfiguration("use_mtc")),
     )
@@ -517,6 +709,7 @@ def generate_launch_description():
             "target_labels": LaunchConfiguration("target_labels"),
             "detection_mode": LaunchConfiguration("detection_mode"),
             "publish_grasp_candidates": LaunchConfiguration("publish_grasp_candidates"),
+            "grasp_mode": LaunchConfiguration("grasp_mode"),
             "use_exact_grasp_pose": LaunchConfiguration("use_exact_grasp_pose"),
             "enable_active_perception": LaunchConfiguration("enable_active_perception"),
             "active_view_pose_names": LaunchConfiguration("active_view_pose_names"),
@@ -528,6 +721,7 @@ def generate_launch_description():
             "fallback_grasp_modes": LaunchConfiguration("fallback_grasp_modes"),
             "fallback_to_sampled_grasps": LaunchConfiguration("fallback_to_sampled_grasps"),
             "max_grasp_attempts": LaunchConfiguration("max_grasp_attempts"),
+            "angle_delta": LaunchConfiguration("angle_delta"),
             "min_detection_hits": LaunchConfiguration("min_detection_hits"),
             "detection_settle_time": LaunchConfiguration("detection_settle_time"),
             "grasp_dataset_log_enabled": LaunchConfiguration("grasp_dataset_log_enabled"),
@@ -535,6 +729,9 @@ def generate_launch_description():
             "target_frame": LaunchConfiguration("target_frame"),
             "confidence_threshold": LaunchConfiguration("confidence_threshold"),
             "publish_rate_hz": LaunchConfiguration("publish_rate_hz"),
+            "yolo_detection_enabled": LaunchConfiguration("yolo_detection_enabled"),
+            "manage_yolo_detection": LaunchConfiguration("manage_yolo_detection"),
+            "yolo_detection_enable_service": LaunchConfiguration("yolo_detection_enable_service"),
             "use_image_viewer": LaunchConfiguration("use_image_viewer"),
             "use_tf_monitor": "true",
             "use_pipeline_obstacle_monitor": "false",
@@ -552,6 +749,21 @@ def generate_launch_description():
         launch_arguments={
             "upper_arm_length": LaunchConfiguration("upper_arm_length"),
             "forearm_to_ee_length": LaunchConfiguration("forearm_to_ee_length"),
+            "base_yaw_joint_x": LaunchConfiguration("base_yaw_joint_x"),
+            "base_yaw_joint_y": LaunchConfiguration("base_yaw_joint_y"),
+            "base_yaw_joint_z": LaunchConfiguration("base_yaw_joint_z"),
+            "wrist_pitch_joint_y_shortening": LaunchConfiguration(
+                "wrist_pitch_joint_y_shortening"
+            ),
+            "gripper_tcp_x": LaunchConfiguration("gripper_tcp_x"),
+            "gripper_tcp_y": LaunchConfiguration("gripper_tcp_y"),
+            "gripper_tcp_z": LaunchConfiguration("gripper_tcp_z"),
+            "realsense_base_x": LaunchConfiguration("realsense_base_x"),
+            "realsense_base_y": LaunchConfiguration("realsense_base_y"),
+            "realsense_base_z": LaunchConfiguration("realsense_base_z"),
+            "realsense_base_roll": LaunchConfiguration("realsense_base_roll"),
+            "realsense_base_pitch": LaunchConfiguration("realsense_base_pitch"),
+            "realsense_base_yaw": LaunchConfiguration("realsense_base_yaw"),
             "planner_logic_plugin_name": LaunchConfiguration("hybrid_planner_logic"),
         }.items(),
         condition=IfCondition(LaunchConfiguration("use_hybrid_planning")),
@@ -590,6 +802,18 @@ def generate_launch_description():
                 ),
                 "exclusion_z_above": ParameterValue(
                     LaunchConfiguration("pointcloud_filter_exclusion_z_above"), value_type=float
+                ),
+                "near_self_filter_enabled": ParameterValue(
+                    LaunchConfiguration("pointcloud_filter_near_self_enabled"),
+                    value_type=bool,
+                ),
+                "near_self_y_min": ParameterValue(
+                    LaunchConfiguration("pointcloud_filter_near_self_y_min"),
+                    value_type=float,
+                ),
+                "near_self_z_max": ParameterValue(
+                    LaunchConfiguration("pointcloud_filter_near_self_z_max"),
+                    value_type=float,
                 ),
                 "exclude_labels": LaunchConfiguration("target_labels"),
             }
@@ -669,12 +893,17 @@ def generate_launch_description():
             use_arduino_bridge_arg,
             arduino_serial_port_arg,
             arduino_serial_baudrate_arg,
+            arduino_serial_connect_attempts_arg,
+            arduino_serial_connect_retry_delay_sec_arg,
+            arduino_serial_open_settle_sec_arg,
             arduino_dry_run_arg,
             arduino_trajectory_mode_arg,
             arduino_command_interval_sec_arg,
             arduino_goal_completion_timeout_sec_arg,
             arduino_state_feedback_required_arg,
             arduino_ready_state_packets_required_arg,
+            arduino_startup_home_on_connect_arg,
+            arduino_startup_home_ready_timeout_sec_arg,
             arduino_use_joint_offsets_arg,
             arduino_open_loop_joint_state_tracking_arg,
             use_obstacle_monitor_arg,
@@ -705,13 +934,24 @@ def generate_launch_description():
             target_frame_arg,
             confidence_threshold_arg,
             publish_rate_hz_arg,
+            yolo_detection_enabled_arg,
+            manage_yolo_detection_arg,
+            yolo_detection_enable_service_arg,
             execute_arg,
             execute_delay_arg,
             grasp_mode_arg,
             max_solutions_arg,
+            angle_delta_arg,
+            front_angle_delta_arg,
             realsense_color_profile_arg,
             realsense_depth_profile_arg,
             realsense_ordered_pointcloud_arg,
+            realsense_base_x_arg,
+            realsense_base_y_arg,
+            realsense_base_z_arg,
+            realsense_base_roll_arg,
+            realsense_base_pitch_arg,
+            realsense_base_yaw_arg,
             use_workspace_table_arg,
             workspace_floor_enabled_arg,
             workspace_floor_z_arg,
@@ -719,6 +959,13 @@ def generate_launch_description():
             workspace_floor_size_y_arg,
             upper_arm_length_arg,
             forearm_to_ee_length_arg,
+            base_yaw_joint_x_arg,
+            base_yaw_joint_y_arg,
+            base_yaw_joint_z_arg,
+            wrist_pitch_joint_y_shortening_arg,
+            gripper_tcp_x_arg,
+            gripper_tcp_y_arg,
+            gripper_tcp_z_arg,
             hybrid_planner_logic_arg,
             obstacle_point_cloud_topic_arg,
             use_planning_pointcloud_filter_arg,
@@ -726,6 +973,9 @@ def generate_launch_description():
             pointcloud_filter_exclusion_radius_arg,
             pointcloud_filter_exclusion_z_below_arg,
             pointcloud_filter_exclusion_z_above_arg,
+            pointcloud_filter_near_self_enabled_arg,
+            pointcloud_filter_near_self_y_min_arg,
+            pointcloud_filter_near_self_z_max_arg,
             pointcloud_filter_voxel_size_arg,
             obstacle_roi_x_min_arg,
             obstacle_roi_x_max_arg,

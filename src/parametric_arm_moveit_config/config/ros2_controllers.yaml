@@ -4,6 +4,8 @@ controller_manager:
 
     arm_controller:
       type: joint_trajectory_controller/JointTrajectoryController
+    gripper_controller:
+      type: joint_trajectory_controller/JointTrajectoryController
 
     joint_state_broadcaster:
       type: joint_state_broadcaster/JointStateBroadcaster
@@ -24,6 +26,17 @@ arm_controller:
       - wrist_pitch_joint
       - wrist_yaw_joint
       - tool_roll_joint
+    allow_partial_joints_goal: true
+    allow_nonzero_velocity_at_trajectory_end: true
+
+gripper_controller:
+  ros__parameters:
+    command_interfaces:
+      - position
+    state_interfaces:
+      - position
+      - velocity
+    joints:
       - gripper_finger_joint
     allow_partial_joints_goal: true
     allow_nonzero_velocity_at_trajectory_end: true

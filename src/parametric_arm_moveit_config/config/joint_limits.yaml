@@ -1,3 +1,6 @@
+default_velocity_scaling_factor: 1.0
+default_acceleration_scaling_factor: 1.0
+
 joint_limits:
   base_yaw_joint:
     has_velocity_limits: true
@@ -25,6 +28,9 @@ joint_limits:
     has_acceleration_limits: true
     max_acceleration: 4.0
   wrist_pitch_joint:
+    has_position_limits: true
+    min_position: -1.39626
+    max_position: 1.39626
     has_velocity_limits: true
     max_velocity: 2.0
     has_acceleration_limits: true

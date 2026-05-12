@@ -22,6 +22,16 @@ def generate_launch_description():
         default_value="/grasp_candidates",
         description="GraspCandidateArray topic from the Vision Manager.",
     )
+    manage_yolo_detection_arg = DeclareLaunchArgument(
+        "manage_yolo_detection",
+        default_value="true",
+        description="Enable YOLO only while the task manager is actively detecting.",
+    )
+    yolo_detection_enable_service_arg = DeclareLaunchArgument(
+        "yolo_detection_enable_service",
+        default_value="/yolo_detection/set_enabled",
+        description="std_srvs/SetBool service used to enable or disable YOLO inference.",
+    )
     service_name_arg = DeclareLaunchArgument(
         "service_name",
         default_value="/control_task",
@@ -41,6 +51,11 @@ def generate_launch_description():
         "min_score",
         default_value="0.40",
         description="Minimum score for target selection.",
+    )
+    grasp_mode_arg = DeclareLaunchArgument(
+        "grasp_mode",
+        default_value="front",
+        description="Preferred grasp mode for task-manager pick attempts: front, top_down, or custom.",
     )
     use_grasp_candidates_arg = DeclareLaunchArgument(
         "use_grasp_candidates",
@@ -64,7 +79,7 @@ def generate_launch_description():
     )
     active_view_pose_duration_arg = DeclareLaunchArgument(
         "active_view_pose_duration",
-        default_value="5.0",
+        default_value="8.0",
         description="Seconds to wait for each named view pose motion.",
     )
     active_view_detection_timeout_arg = DeclareLaunchArgument(
@@ -89,7 +104,7 @@ def generate_launch_description():
     )
     fallback_grasp_modes_arg = DeclareLaunchArgument(
         "fallback_grasp_modes",
-        default_value="front,top_down",
+        default_value="top_down",
         description="Comma-separated fallback grasp modes after the requested mode.",
     )
     fallback_to_sampled_grasps_arg = DeclareLaunchArgument(
@@ -99,13 +114,18 @@ def generate_launch_description():
     )
     max_grasp_attempts_arg = DeclareLaunchArgument(
         "max_grasp_attempts",
-        default_value="3",
+        default_value="5",
         description="Maximum grasp planning attempts per detected object request.",
     )
     grasp_candidate_timeout_arg = DeclareLaunchArgument(
         "grasp_candidate_timeout",
         default_value="0.5",
         description="Seconds to wait for a fresh grasp candidate after target detection.",
+    )
+    angle_delta_arg = DeclareLaunchArgument(
+        "angle_delta",
+        default_value="0.523599",
+        description="Yaw sampling step forwarded to MTC sampled grasps, in radians.",
     )
     min_detection_hits_arg = DeclareLaunchArgument(
         "min_detection_hits",
@@ -150,12 +170,19 @@ def generate_launch_description():
                 "event_topic": LaunchConfiguration("event_topic"),
                 "detection_topic": LaunchConfiguration("detection_topic"),
                 "grasp_candidate_topic": LaunchConfiguration("grasp_candidate_topic"),
+                "manage_yolo_detection": ParameterValue(
+                    LaunchConfiguration("manage_yolo_detection"), value_type=bool
+                ),
+                "yolo_detection_enable_service": LaunchConfiguration(
+                    "yolo_detection_enable_service"
+                ),
                 "execute_delay": ParameterValue(
                     LaunchConfiguration("execute_delay"), value_type=float
                 ),
                 "min_score": ParameterValue(
                     LaunchConfiguration("min_score"), value_type=float
                 ),
+                "grasp_mode": LaunchConfiguration("grasp_mode"),
                 "use_grasp_candidates": ParameterValue(
                     LaunchConfiguration("use_grasp_candidates"), value_type=bool
                 ),
@@ -191,6 +218,9 @@ def generate_launch_description():
                 "grasp_candidate_timeout": ParameterValue(
                     LaunchConfiguration("grasp_candidate_timeout"), value_type=float
                 ),
+                "angle_delta": ParameterValue(
+                    LaunchConfiguration("angle_delta"), value_type=float
+                ),
                 "min_detection_hits": ParameterValue(
                     LaunchConfiguration("min_detection_hits"), value_type=int
                 ),
@@ -211,10 +241,13 @@ def generate_launch_description():
         [
             detection_topic_arg,
             grasp_candidate_topic_arg,
+            manage_yolo_detection_arg,
+            yolo_detection_enable_service_arg,
             service_name_arg,
             event_topic_arg,
             execute_delay_arg,
             min_score_arg,
+            grasp_mode_arg,
             use_grasp_candidates_arg,
             use_exact_grasp_pose_arg,
             enable_active_perception_arg,
@@ -228,6 +261,7 @@ def generate_launch_description():
             fallback_to_sampled_grasps_arg,
             max_grasp_attempts_arg,
             grasp_candidate_timeout_arg,
+            angle_delta_arg,
             min_detection_hits_arg,
             detection_settle_time_arg,
             snapshot_image_topic_arg,

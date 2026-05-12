@@ -33,10 +33,10 @@ JOINT_LIMITS = {
     "upper_arm_roll_joint": (-math.pi, math.pi),
     "elbow_pitch_joint": (0.0, math.pi),
     "forearm_roll_joint": (-math.pi, math.pi),
-    "wrist_pitch_joint": (-2.09439, 2.09439),
+    "wrist_pitch_joint": (-1.39626, 1.39626),
     "wrist_yaw_joint": (-1.57079, 1.57079),
     "tool_roll_joint": (-math.pi, math.pi),
-    "gripper_finger_joint": (0.0, 0.70),
+    "gripper_finger_joint": (-1.570796, 0.087266),
 }
 
 KEY_BINDINGS = {

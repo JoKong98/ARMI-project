@@ -91,6 +91,16 @@ def generate_launch_description():
         default_value="5.0",
         description="Maximum inference publish rate.",
     )
+    detection_enabled_arg = DeclareLaunchArgument(
+        "detection_enabled",
+        default_value="false",
+        description="Start YOLO inference enabled. Task manager can enable it on demand.",
+    )
+    enable_service_name_arg = DeclareLaunchArgument(
+        "enable_service_name",
+        default_value="/yolo_detection/set_enabled",
+        description="std_srvs/SetBool service used to enable or disable YOLO inference.",
+    )
     publish_annotated_image_arg = DeclareLaunchArgument(
         "publish_annotated_image",
         default_value="true",
@@ -148,7 +158,7 @@ def generate_launch_description():
     )
     side_grasp_offset_arg = DeclareLaunchArgument(
         "side_grasp_offset",
-        default_value="0.04",
+        default_value="0.0",
         description="XY offset from object center for side/front grasp candidates.",
     )
     side_grasp_height_bias_arg = DeclareLaunchArgument(
@@ -193,6 +203,8 @@ def generate_launch_description():
             *_ros_param("confidence_threshold"),
             *_ros_param("image_size"),
             *_ros_param("publish_rate_hz"),
+            *_ros_param("detection_enabled"),
+            *_ros_param("enable_service_name"),
             *_ros_param("publish_annotated_image"),
             *_ros_param("target_labels"),
             *_ros_param("depth_roi_scale"),
@@ -231,6 +243,8 @@ def generate_launch_description():
             confidence_threshold_arg,
             image_size_arg,
             publish_rate_hz_arg,
+            detection_enabled_arg,
+            enable_service_name_arg,
             publish_annotated_image_arg,
             target_labels_arg,
             depth_roi_scale_arg,

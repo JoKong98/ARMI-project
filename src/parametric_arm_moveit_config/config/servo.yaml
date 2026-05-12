@@ -45,7 +45,11 @@ joint_topic: /joint_states
 status_topic: ~/status
 command_out_topic: /arm_controller/joint_trajectory
 
-check_collisions: true
+# Keyboard Servo is currently used as a short-range hardware bring-up tool.
+# The CAD-derived collision geometry and temporary obstacle layers are still
+# conservative enough to halt all jog commands. Keep this off for teleop demos;
+# re-enable after the simplified collision model is tuned.
+check_collisions: false
 collision_check_rate: 10.0
 self_collision_proximity_threshold: 0.01
 scene_collision_proximity_threshold: 0.03

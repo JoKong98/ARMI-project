@@ -11,7 +11,7 @@ joint_names:
 
 poses:
   ready:
-    positions: [0.0, 0.8727, 0.0, 0.8727, 0.0, 0.0, -0.6109, 0.0, 0.0]
+    positions: [0.0, 0.523599, 0.0, 1.047198, 0.0, 0.0, -1.0472, 0.0, 0.0]
   home:
     positions: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
   stow:
@@ -21,17 +21,17 @@ poses:
   folded:
     positions: [0.0, 0.35, 0.0, 0.55, 0.0, -0.20, 0.0, 0.0, 0.0]
   sweep_left:
-    positions: [1.15, 0.20, 0.35, 0.25, 0.0, 0.15, 0.25, 0.0, 0.35]
+    positions: [1.15, 0.20, 0.35, 0.25, 0.0, 0.15, 0.25, 0.0, 0.785398]
   sweep_center_high:
-    positions: [0.0, 0.30, 0.0, 0.30, 0.0, -0.15, 0.0, 0.0, 0.35]
+    positions: [0.0, 0.30, 0.0, 0.30, 0.0, -0.15, 0.0, 0.0, 0.785398]
   sweep_right:
-    positions: [-1.15, 0.20, -0.35, 0.25, 0.0, 0.15, -0.25, 0.0, 0.35]
+    positions: [-1.15, 0.20, -0.35, 0.25, 0.0, 0.15, -0.25, 0.0, 0.785398]
   open:
     joint_names: [gripper_finger_joint]
-    positions: [0.70]
+    positions: [-0.785398]
   pregrasp:
     joint_names: [gripper_finger_joint]
-    positions: [0.35]
+    positions: [-0.523599]
   closed:
     joint_names: [gripper_finger_joint]
-    positions: [0.0]
+    positions: [0.174533]

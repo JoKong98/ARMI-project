@@ -47,9 +47,18 @@ def generate_launch_description():
         default_value="false",
         description="Keep the MTC node alive and serve repeated /pick_place_to_pose requests.",
     )
+    pick_place_config_arg = DeclareLaunchArgument(
+        "pick_place_config",
+        default_value=os.path.join(
+            get_package_share_directory("parametric_arm_mtc"),
+            "config",
+            "pick_place.yaml",
+        ),
+        description="YAML config file for the MTC pick/place task.",
+    )
     max_solutions_arg = DeclareLaunchArgument(
         "max_solutions",
-        default_value="8",
+        default_value="1",
         description="Maximum number of MTC solutions to search for.",
     )
     grasp_mode_arg = DeclareLaunchArgument(
@@ -62,6 +71,14 @@ def generate_launch_description():
         default_value="6.283185",
         description="Grasp yaw sampling step in radians. 6.283185 keeps one candidate.",
     )
+    front_angle_delta_arg = DeclareLaunchArgument(
+        "front_angle_delta",
+        default_value="0.0",
+        description=(
+            "Yaw sampling step used only for grasp_mode:=front. "
+            "Set <= 0 to reuse angle_delta from the config."
+        ),
+    )
     upper_arm_length_arg = DeclareLaunchArgument(
         "upper_arm_length",
         default_value="0.280",
@@ -72,19 +89,87 @@ def generate_launch_description():
         default_value="0.220",
         description="Distance from elbow pitch joint to end-effector center, in meters.",
     )
+    base_yaw_joint_x_arg = DeclareLaunchArgument(
+        "base_yaw_joint_x",
+        default_value="0.01425",
+        description="Base yaw joint x origin relative to base_motor_link, in meters.",
+    )
+    base_yaw_joint_y_arg = DeclareLaunchArgument(
+        "base_yaw_joint_y",
+        default_value="-0.02",
+        description="Base yaw joint y origin relative to base_motor_link, in meters.",
+    )
+    base_yaw_joint_z_arg = DeclareLaunchArgument(
+        "base_yaw_joint_z",
+        default_value="-0.006",
+        description="Base yaw joint z origin relative to base_motor_link, in meters.",
+    )
+    wrist_pitch_joint_y_shortening_arg = DeclareLaunchArgument(
+        "wrist_pitch_joint_y_shortening",
+        default_value="0.0",
+        description=(
+            "Temporary reach-study offset that moves joint 6 toward joint 5, in meters. "
+            "Set to 0.070 to preview a 7 cm shorter link before changing CAD."
+        ),
+    )
+    realsense_base_x_arg = DeclareLaunchArgument(
+        "realsense_base_x",
+        default_value="0.0",
+        description="Fine-tune RealSense data frame x offset from camera mesh, in meters.",
+    )
+    realsense_base_y_arg = DeclareLaunchArgument(
+        "realsense_base_y",
+        default_value="-0.042",
+        description="Fine-tune RealSense data frame y offset from camera mesh, in meters.",
+    )
+    realsense_base_z_arg = DeclareLaunchArgument(
+        "realsense_base_z",
+        default_value="0.0",
+        description="Fine-tune RealSense data frame z offset from camera mesh, in meters.",
+    )
+    realsense_base_roll_arg = DeclareLaunchArgument(
+        "realsense_base_roll",
+        default_value="0.0",
+        description="Fine-tune RealSense data frame roll, in radians.",
+    )
+    realsense_base_pitch_arg = DeclareLaunchArgument(
+        "realsense_base_pitch",
+        default_value="0.0",
+        description="Fine-tune RealSense data frame pitch, in radians.",
+    )
+    realsense_base_yaw_arg = DeclareLaunchArgument(
+        "realsense_base_yaw",
+        default_value="-1.570796",
+        description="Fine-tune RealSense data frame yaw, in radians.",
+    )
     gripper_opening_arg = DeclareLaunchArgument(
         "gripper_opening",
-        default_value="0.70",
-        description="Maximum commanded travel of the actuated gripper finger joint, in radians.",
+        default_value="-0.785398",
+        description="Default open command for the actuated gripper finger joint, in radians.",
     )
     gripper_pregrasp_arg = DeclareLaunchArgument(
         "gripper_pregrasp",
-        default_value="0.35",
-        description="Default pregrasp opening for the placeholder gripper, in radians.",
+        default_value="-0.523599",
+        description="Default pregrasp opening for the gripper, in radians.",
+    )
+    gripper_tcp_x_arg = DeclareLaunchArgument(
+        "gripper_tcp_x",
+        default_value="0.0",
+        description="Gripper TCP x offset from the gripper motor/mount frame, in meters.",
+    )
+    gripper_tcp_y_arg = DeclareLaunchArgument(
+        "gripper_tcp_y",
+        default_value="-0.070",
+        description="Gripper TCP y offset from the gripper motor/mount frame, in meters.",
+    )
+    gripper_tcp_z_arg = DeclareLaunchArgument(
+        "gripper_tcp_z",
+        default_value="0.020",
+        description="Gripper TCP z offset from the gripper motor/mount frame, in meters.",
     )
     initial_base_yaw_arg = DeclareLaunchArgument(
         "initial_base_yaw",
-        default_value="0.0",
+        default_value="0.261799",
         description="Initial dummy-hardware base yaw position, in radians.",
     )
     initial_shoulder_pitch_arg = DeclareLaunchArgument(
@@ -172,8 +257,23 @@ def generate_launch_description():
     mappings = {
         "upper_arm_length": LaunchConfiguration("upper_arm_length"),
         "forearm_to_ee_length": LaunchConfiguration("forearm_to_ee_length"),
+        "base_yaw_joint_x": LaunchConfiguration("base_yaw_joint_x"),
+        "base_yaw_joint_y": LaunchConfiguration("base_yaw_joint_y"),
+        "base_yaw_joint_z": LaunchConfiguration("base_yaw_joint_z"),
+        "wrist_pitch_joint_y_shortening": LaunchConfiguration(
+            "wrist_pitch_joint_y_shortening"
+        ),
+        "realsense_base_x": LaunchConfiguration("realsense_base_x"),
+        "realsense_base_y": LaunchConfiguration("realsense_base_y"),
+        "realsense_base_z": LaunchConfiguration("realsense_base_z"),
+        "realsense_base_roll": LaunchConfiguration("realsense_base_roll"),
+        "realsense_base_pitch": LaunchConfiguration("realsense_base_pitch"),
+        "realsense_base_yaw": LaunchConfiguration("realsense_base_yaw"),
         "gripper_opening": LaunchConfiguration("gripper_opening"),
         "gripper_pregrasp": LaunchConfiguration("gripper_pregrasp"),
+        "gripper_tcp_x": LaunchConfiguration("gripper_tcp_x"),
+        "gripper_tcp_y": LaunchConfiguration("gripper_tcp_y"),
+        "gripper_tcp_z": LaunchConfiguration("gripper_tcp_z"),
         "initial_base_yaw": LaunchConfiguration("initial_base_yaw"),
         "initial_shoulder_pitch": LaunchConfiguration("initial_shoulder_pitch"),
         "initial_upper_arm_roll": LaunchConfiguration("initial_upper_arm_roll"),
@@ -214,8 +314,23 @@ def generate_launch_description():
             "use_realsense_camera": LaunchConfiguration("use_realsense_camera"),
             "upper_arm_length": LaunchConfiguration("upper_arm_length"),
             "forearm_to_ee_length": LaunchConfiguration("forearm_to_ee_length"),
+            "base_yaw_joint_x": LaunchConfiguration("base_yaw_joint_x"),
+            "base_yaw_joint_y": LaunchConfiguration("base_yaw_joint_y"),
+            "base_yaw_joint_z": LaunchConfiguration("base_yaw_joint_z"),
+            "wrist_pitch_joint_y_shortening": LaunchConfiguration(
+                "wrist_pitch_joint_y_shortening"
+            ),
+            "realsense_base_x": LaunchConfiguration("realsense_base_x"),
+            "realsense_base_y": LaunchConfiguration("realsense_base_y"),
+            "realsense_base_z": LaunchConfiguration("realsense_base_z"),
+            "realsense_base_roll": LaunchConfiguration("realsense_base_roll"),
+            "realsense_base_pitch": LaunchConfiguration("realsense_base_pitch"),
+            "realsense_base_yaw": LaunchConfiguration("realsense_base_yaw"),
             "gripper_opening": LaunchConfiguration("gripper_opening"),
             "gripper_pregrasp": LaunchConfiguration("gripper_pregrasp"),
+            "gripper_tcp_x": LaunchConfiguration("gripper_tcp_x"),
+            "gripper_tcp_y": LaunchConfiguration("gripper_tcp_y"),
+            "gripper_tcp_z": LaunchConfiguration("gripper_tcp_z"),
             "initial_base_yaw": LaunchConfiguration("initial_base_yaw"),
             "initial_shoulder_pitch": LaunchConfiguration("initial_shoulder_pitch"),
             "initial_upper_arm_roll": LaunchConfiguration("initial_upper_arm_roll"),
@@ -236,18 +351,13 @@ def generate_launch_description():
         condition=IfCondition(LaunchConfiguration("start_demo")),
     )
 
-    pick_place_config = os.path.join(
-        get_package_share_directory("parametric_arm_mtc"),
-        "config",
-        "pick_place.yaml",
-    )
     mtc_node = Node(
         package="parametric_arm_mtc",
         executable="parametric_pick_place_task",
         name="parametric_pick_place_task",
         output="screen",
         parameters=[
-            pick_place_config,
+            LaunchConfiguration("pick_place_config"),
             {"execute": ParameterValue(LaunchConfiguration("execute"), value_type=bool)},
             {"execute_delay": ParameterValue(LaunchConfiguration("execute_delay"), value_type=float)},
             {"publish_solution": ParameterValue(LaunchConfiguration("publish_solution"), value_type=bool)},
@@ -259,6 +369,11 @@ def generate_launch_description():
             },
             {"grasp_mode": LaunchConfiguration("grasp_mode")},
             {"angle_delta": ParameterValue(LaunchConfiguration("angle_delta"), value_type=float)},
+            {
+                "front_angle_delta": ParameterValue(
+                    LaunchConfiguration("front_angle_delta"), value_type=float
+                )
+            },
             moveit_config.to_dict(),
         ],
     )
@@ -274,13 +389,28 @@ def generate_launch_description():
             execute_delay_arg,
             publish_solution_arg,
             service_mode_arg,
+            pick_place_config_arg,
             max_solutions_arg,
             grasp_mode_arg,
             angle_delta_arg,
+            front_angle_delta_arg,
             upper_arm_length_arg,
             forearm_to_ee_length_arg,
+            base_yaw_joint_x_arg,
+            base_yaw_joint_y_arg,
+            base_yaw_joint_z_arg,
+            wrist_pitch_joint_y_shortening_arg,
+            realsense_base_x_arg,
+            realsense_base_y_arg,
+            realsense_base_z_arg,
+            realsense_base_roll_arg,
+            realsense_base_pitch_arg,
+            realsense_base_yaw_arg,
             gripper_opening_arg,
             gripper_pregrasp_arg,
+            gripper_tcp_x_arg,
+            gripper_tcp_y_arg,
+            gripper_tcp_z_arg,
             initial_base_yaw_arg,
             initial_shoulder_pitch_arg,
             initial_upper_arm_roll_arg,

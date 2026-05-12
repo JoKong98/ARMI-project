@@ -48,8 +48,8 @@ class ArmCommandServer(Node):
         self.declare_parameter("default_duration", 3.0)
         self.declare_parameter("min_duration", 1.0)
         self.declare_parameter("max_safe_velocity", 0.5)
-        self.declare_parameter("max_velocity_scaling_factor", 0.35)
-        self.declare_parameter("max_acceleration_scaling_factor", 0.35)
+        self.declare_parameter("max_velocity_scaling_factor", 1.0)
+        self.declare_parameter("max_acceleration_scaling_factor", 1.0)
         self.declare_parameter("allowed_planning_time", 5.0)
         self.declare_parameter("position_tolerance", 0.01)
         self.declare_parameter("orientation_tolerance", 0.10)
@@ -362,7 +362,7 @@ class ArmCommandServer(Node):
 
         result_future = goal_handle.get_result_async()
         if not self._wait_for_future(
-            result_future, timeout_sec=max(duration + 5.0, 8.0)
+            result_future, timeout_sec=max(duration + 12.0, 15.0)
         ):
             return False, "Timed out while waiting for trajectory result"
 

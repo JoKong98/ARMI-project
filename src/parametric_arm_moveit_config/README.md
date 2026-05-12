@@ -107,7 +107,11 @@ The D435if placeholder is included by default. Until the bracket is designed, tu
 ros2 launch parametric_arm_moveit_config demo.launch.py camera_mount_x:=0.0 camera_mount_y:=0.0 camera_mount_z:=0.060
 ```
 
-The URDF also adds `camera_link` under `d435if_camera_link`. This matches the RealSense wrapper default root frame when `camera_name:=camera` and `base_frame_id:=link`, while keeping the physical bracket location adjustable through the `camera_mount_*` launch arguments.
+The `camera_mount_*` launch arguments locate the D435i bottom screw frame. The
+URDF then applies the RealSense D435 model offset to `camera_link`, so the driver
+root frame matches the depth-origin model while the physical bracket remains easy
+to tune. Helper links `d435if_depth_origin_link`, `d435if_front_glass_link`, and
+`d435if_color_origin_link` mark the nominal depth, front-glass, and RGB origins.
 
 The Fusion gripper is included by default. It has one actuated revolute joint,
 `gripper_finger_joint`, and `gripper_tcp_link` as the tool frame:
