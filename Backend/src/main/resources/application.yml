@@ -56,6 +56,11 @@ app:
     inbound-token: ${AGENT_INBOUND_TOKEN:local-inbound-token}
     connect-timeout: ${AGENT_CONNECT_TIMEOUT:2s}
     read-timeout: ${AGENT_READ_TIMEOUT:5s}
+  session:
+    idle-timeout: ${SESSION_IDLE_TIMEOUT:15m}
+    absolute-timeout: ${SESSION_ABSOLUTE_TIMEOUT:12h}
+    cleanup-interval: ${SESSION_CLEANUP_INTERVAL:5m}
+    cleanup-enabled: ${SESSION_CLEANUP_ENABLED:true}
   control-pc:
     address: ${CONTROL_PC_ADDRESS:192.168.0.25:50051}
     connect-timeout: ${CONTROL_PC_CONNECT_TIMEOUT:3s}
