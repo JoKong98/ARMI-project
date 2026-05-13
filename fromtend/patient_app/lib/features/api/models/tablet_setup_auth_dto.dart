@@ -19,6 +19,7 @@ class TabletSetupAuthResDto {
   const TabletSetupAuthResDto({
     required this.tabletId,
     required this.patientId,
+    this.patientName,
     required this.bedStationId,
     required this.robotId,
     required this.accessToken,
@@ -28,6 +29,7 @@ class TabletSetupAuthResDto {
 
   final String tabletId;
   final int patientId;
+  final String? patientName;
   final int bedStationId;
   final String robotId;
   final String accessToken;
@@ -38,6 +40,7 @@ class TabletSetupAuthResDto {
     return TabletSetupAuthResDto(
       tabletId: json['tabletId'] as String,
       patientId: json['patientId'] as int,
+      patientName: json['patientName'] as String?,
       bedStationId: json['bedStationId'] as int,
       robotId: json['robotId'] as String,
       accessToken: json['accessToken'] as String,

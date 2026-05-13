@@ -192,6 +192,7 @@ class _PatientTesseractHomeScreenState
   bool _isRobotMissionFlowActive = false;
   bool _isNurseCallFlowActive = false;
   bool _isNightMode = false;
+  bool _isSendingEmergencyStop = false;
 
   // ── Realtime (WebSocket/STOMP) ─────────────────────────────────────────────
   final ArmiRealtimeService _realtimeService = ArmiRealtimeService();
@@ -204,6 +205,7 @@ class _PatientTesseractHomeScreenState
   void initState() {
     super.initState();
     _activeSessionId = ArmiTabletSessionStore.sessionId;
+    _statusTitle = _homePromptTitle;
     _hudController = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 18),
@@ -353,6 +355,30 @@ class _PatientTesseractHomeScreenState
       _activeMissionId != null &&
       _isCancelableMissionStatus(_activeMissionStatus) &&
       !_isCancelingMission;
+
+  String? get _patientName {
+    final name = ArmiTabletSessionStore.patientName?.trim();
+    if (name == null || name.isEmpty) {
+      return null;
+    }
+    return name;
+  }
+
+  String get _patientDisplayName {
+    final name = _patientName;
+    if (name != null) {
+      return '$name 환자님';
+    }
+    return '환자님';
+  }
+
+  String get _homePromptTitle {
+    final name = _patientName;
+    if (name != null) {
+      return '$_patientDisplayName, 무엇을 도와드릴까요?';
+    }
+    return '무엇을 도와드릴까요?';
+  }
 
   // ── Realtime helpers ───────────────────────────────────────────────────────
 
@@ -805,7 +831,7 @@ class _PatientTesseractHomeScreenState
     _textFocusNode.unfocus();
     await _switchState(
       avatarState: ArmiAvatarState.idle,
-      title: '무엇을 도와드릴까요?',
+      title: _homePromptTitle,
       subtitle: '필요한 항목을 선택하거나 말씀해 주세요.',
       panelMode: _PanelMode.actions,
     );
@@ -868,6 +894,100 @@ class _PatientTesseractHomeScreenState
         });
       } else {
         _isCancelingMission = false;
+      }
+    }
+  }
+
+  Future<void> _sendRobotEmergencyStop() async {
+    final missionId = _activeMissionId;
+    final robotId = ArmiTabletSessionStore.robotId;
+
+    debugPrint('[EmergencyStop] button pressed');
+    debugPrint('[EmergencyStop] robotId=${robotId ?? ''}');
+
+    if (robotId == null || robotId.isEmpty) {
+      _appendConversationMessage(
+        isUser: false,
+        text: '로봇 정보를 확인할 수 없어요.',
+      );
+      await _switchState(
+        avatarState: ArmiAvatarState.confused,
+        title: '로봇 정보를 확인할 수 없어요.',
+        subtitle: '잠시 후 다시 시도해 주세요.',
+      );
+      return;
+    }
+
+    if (missionId == null) {
+      return;
+    }
+
+    debugPrint('[EmergencyStop] button pressed missionId=$missionId');
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('로봇을 즉시 정지할까요?'),
+          content: const Text('현재 수행 중인 로봇 동작을 중지합니다.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('취소'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFFD92D20),
+              ),
+              child: const Text('정지'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmed != true || !mounted) {
+      return;
+    }
+
+    debugPrint('[EmergencyStop] confirm accepted');
+
+    setState(() {
+      _isSendingEmergencyStop = true;
+    });
+
+    try {
+      await _repository.emergencyStopRobot(robotId: robotId);
+      debugPrint('[EmergencyStop] rest fallback success');
+      _appendConversationMessage(
+        isUser: false,
+        text: '로봇 정지 명령을 보냈어요.',
+      );
+      await _switchState(
+        avatarState: ArmiAvatarState.alert,
+        title: '로봇 정지 명령을 보냈어요.',
+        subtitle: '안전을 위해 로봇 동작을 멈추고 있어요.',
+      );
+    } catch (error, stackTrace) {
+      debugPrint('[EmergencyStop] rest fallback failed error=$error');
+      debugPrintStack(stackTrace: stackTrace);
+      _appendConversationMessage(
+        isUser: false,
+        text: '정지 명령 전송에 실패했어요. 다시 시도해 주세요.',
+      );
+      await _switchState(
+        avatarState: ArmiAvatarState.confused,
+        title: '정지 명령 전송에 실패했어요.',
+        subtitle: '잠시 후 다시 시도해 주세요.',
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSendingEmergencyStop = false;
+        });
+      } else {
+        _isSendingEmergencyStop = false;
       }
     }
   }
@@ -1639,6 +1759,7 @@ class _PatientTesseractHomeScreenState
   Future<void> _triggerEmergency() async {
     if (_isBusy) return;
     _isBusy = true;
+    debugPrint('[EmergencyActionUI] emergency call pressed');
     debugPrint('[UI FLOW] nurse call started');
     try {
       await _switchState(
@@ -2359,7 +2480,7 @@ class _PatientTesseractHomeScreenState
           _panelLabel('대기 중', labelSize),
           const SizedBox(height: 10),
           Text(
-            '무엇이 필요하세요?',
+            _homePromptTitle,
             style: TextStyle(
               fontSize: titleSize,
               fontWeight: FontWeight.w900,
@@ -2672,19 +2793,19 @@ class _PatientTesseractHomeScreenState
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(18),
           color: _isNightMode
-              ? const Color(0xFF1E3A5F)
-              : const Color(0xFFEAF2FF),
+              ? Colors.white
+              : const Color(0xFFDCE8F8),
           border: Border.all(
             color: _isNightMode
-                ? const Color(0xFF2D5A8E)
-                : const Color(0xFFBDD7F5),
+                ? const Color(0xFFD6E4F2)
+                : const Color(0xFF7FA4CC),
             width: 1.4,
           ),
           boxShadow: [
             BoxShadow(
               color: _isNightMode
-                  ? const Color(0x661E3A5F)
-                  : const Color(0x22BDD7F5),
+                  ? const Color(0x1A0F172A)
+                  : const Color(0x227FA4CC),
               blurRadius: 12,
               offset: const Offset(0, 4),
             ),
@@ -2693,12 +2814,12 @@ class _PatientTesseractHomeScreenState
         child: Center(
           child: Icon(
             _isNightMode
-                ? Icons.nightlight_round
+                ? Icons.wb_sunny_rounded
                 : Icons.nightlight_outlined,
-            size: btnSize * 0.46,
+            size: btnSize * 0.60,
             color: _isNightMode
-                ? const Color(0xFF93C5FD)
-                : const Color(0xFF5C7DA8),
+                ? const Color(0xFF2F5B88)
+                : const Color(0xFF2F5B88),
           ),
         ),
       ),
@@ -2714,15 +2835,20 @@ class _PatientTesseractHomeScreenState
   }) {
     return GestureDetector(
       onTap: _triggerEmergency,
-      child: Container(
-        width: width,
-        height: height,
-        decoration: BoxDecoration(
-          color: const Color(0xFFE53935),
-          borderRadius: BorderRadius.circular(30),
-          boxShadow: const [
+        child: Container(
+          width: width,
+          height: height,
+          padding: const EdgeInsets.symmetric(horizontal: 11),
+          decoration: BoxDecoration(
+            color: const Color(0x99E53935),
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(
+              color: const Color(0xFFE53935),
+              width: 1.6,
+            ),
+            boxShadow: const [
             BoxShadow(
-              color: Color(0x55E53935),
+              color: Color(0x33E53935),
               blurRadius: 20,
               spreadRadius: -4,
               offset: Offset(0, 8),
@@ -2735,9 +2861,9 @@ class _PatientTesseractHomeScreenState
             Icon(
               Icons.notifications_active_rounded,
               color: Colors.white,
-              size: textSize + 4,
+              size: textSize + 3.2,
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 8),
             Text(
               '긴급 호출',
               style: TextStyle(
@@ -2748,6 +2874,65 @@ class _PatientTesseractHomeScreenState
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRobotEmergencyStopButton({
+    required double width,
+    required double height,
+    required double textSize,
+  }) {
+    return GestureDetector(
+      onTap: _isSendingEmergencyStop
+          ? null
+          : () {
+              unawaited(_sendRobotEmergencyStop());
+            },
+        child: AnimatedOpacity(
+          duration: const Duration(milliseconds: 180),
+          opacity: _isSendingEmergencyStop ? 0.72 : 1.0,
+            child: Container(
+              width: width,
+              height: height,
+              padding: const EdgeInsets.symmetric(horizontal: 11),
+              decoration: BoxDecoration(
+                color: const Color(0x99B45309),
+                borderRadius: BorderRadius.circular(19),
+                border: Border.all(
+                  color: const Color(0xFFB45309),
+                  width: 1.6,
+                ),
+                boxShadow: const [
+              BoxShadow(
+                color: Color(0x33B45309),
+                blurRadius: 18,
+                spreadRadius: -4,
+                offset: Offset(0, 8),
+              ),
+            ],
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                Icons.stop_circle_rounded,
+                color: Colors.white,
+                size: textSize + 2.4,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                '로봇 정지',
+                style: TextStyle(
+                  fontSize: textSize,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.white,
+                  letterSpacing: -0.2,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -2826,10 +3011,14 @@ class _PatientTesseractHomeScreenState
 
             // ── Emergency button ─────────────────────────────────────────────
             // 우상단 빨간 솔리드 긴급 호출 버튼 크기
-            final emergencyBtnWidth =
-                (contentWidth * 0.16).clamp(200.0, 250.0);
-            final emergencyBtnHeight =
-                (contentHeight * 0.085).clamp(70.0, 88.0);
+            final emergencyActionsGap =
+                (contentWidth * 0.01).clamp(10.0, 13.0);
+            final emergencyActionWidth =
+                ((contentWidth * 0.115).clamp(132.0, 168.0) + 15.0) * 0.8;
+            final emergencyCallActionWidth =
+                (emergencyActionWidth + 35.688283) * 0.8;
+            final emergencyActionHeight =
+                (contentHeight * 0.064).clamp(54.0, 68.0) * 0.8;
 
             // ── Text sizes ──────────────────────────────────────────────────
             final titleSize = (width * 0.028).clamp(34.0, 44.0);
@@ -3033,9 +3222,17 @@ class _PatientTesseractHomeScreenState
                                 logoSize: logoSize,
                                 pillHeight: connectionPillHeight,
                               ),
-                              const SizedBox(width: 14),
-                              _buildNightModeToggle(
-                                btnSize: connectionPillHeight * 1.5,
+                              const SizedBox(width: 20.3),
+                                _buildEmergencyButton(
+                              width: emergencyCallActionWidth,
+                              height: emergencyActionHeight,
+                              textSize: buttonTextSize.clamp(20.0, 22.0) * 0.8,
+                            ),
+                              SizedBox(width: emergencyActionsGap),
+                            _buildRobotEmergencyStopButton(
+                                width: emergencyActionWidth + 0.15,
+                                height: emergencyActionHeight,
+                                textSize: buttonTextSize.clamp(20.0, 22.0) * 0.8,
                               ),
                             ],
                           ),
@@ -3047,10 +3244,8 @@ class _PatientTesseractHomeScreenState
                       Positioned(
                         top: 28,
                         right: 34,
-                        child: _buildEmergencyButton(
-                          width: emergencyBtnWidth,
-                          height: emergencyBtnHeight,
-                          textSize: buttonTextSize,
+                        child: _buildNightModeToggle(
+                          btnSize: connectionPillHeight * 1.5,
                         ),
                       ),
                       if (_isConversationMode)
@@ -3070,12 +3265,15 @@ class _PatientTesseractHomeScreenState
                             messageCount: _conversationMessageCount,
                             canCancelMission: _canCancelActiveMission,
                             isCancelingMission: _isCancelingMission,
+                            canEmergencyStopRobot: false,
+                            isSendingEmergencyStop: _isSendingEmergencyStop,
                             onClose: () => unawaited(_handleConversationClose()),
                             onCancelMission: _canCancelActiveMission
                                 ? () {
                                     unawaited(_cancelActiveMission());
                                   }
                                 : null,
+                            onEmergencyStopRobot: null,
                             onExtentChanged: _onConversationSheetDragChanged,
                             collapseRequestId: _conversationCollapseRequestId,
                             expandRequestId: _conversationExpandRequestId,

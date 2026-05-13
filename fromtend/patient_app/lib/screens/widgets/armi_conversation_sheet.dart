@@ -27,8 +27,11 @@ class ArmiConversationSheet extends StatefulWidget {
     required this.messageCount,
     required this.canCancelMission,
     required this.isCancelingMission,
+    required this.canEmergencyStopRobot,
+    required this.isSendingEmergencyStop,
     required this.onClose,
     this.onCancelMission,
+    this.onEmergencyStopRobot,
     required this.onExtentChanged,
     required this.showDirectInputComposer,
     required this.inputController,
@@ -57,8 +60,11 @@ class ArmiConversationSheet extends StatefulWidget {
   final List<ArmiConversationMessage> messages;
   final bool canCancelMission;
   final bool isCancelingMission;
+  final bool canEmergencyStopRobot;
+  final bool isSendingEmergencyStop;
   final VoidCallback onClose;
   final VoidCallback? onCancelMission;
+  final VoidCallback? onEmergencyStopRobot;
   final ValueChanged<double> onExtentChanged;
   final bool showDirectInputComposer;
   final TextEditingController inputController;
@@ -345,44 +351,88 @@ class _ArmiConversationSheetState extends State<ArmiConversationSheet> {
                           ),
                         ),
                         // ── 고정: 요청 취소 버튼 (있을 때만) ─────────────
-                        if (widget.canCancelMission)
+                        if (widget.canEmergencyStopRobot ||
+                            widget.canCancelMission)
                           Padding(
                             padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
-                            child: SizedBox(
-                              height: 48,
-                              width: double.infinity,
-                              child: OutlinedButton.icon(
-                                onPressed: widget.isCancelingMission
-                                    ? null
-                                    : widget.onCancelMission,
-                                style: OutlinedButton.styleFrom(
-                                  side: BorderSide(
-                                    color: const Color(0xFFD85C5C)
-                                        .withValues(alpha: 0.28),
+                            child: Column(
+                              children: [
+                                if (widget.canEmergencyStopRobot)
+                                  SizedBox(
+                                    height: 48,
+                                    width: double.infinity,
+                                    child: FilledButton.icon(
+                                      onPressed: widget.isSendingEmergencyStop
+                                          ? null
+                                          : widget.onEmergencyStopRobot,
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor: const Color(0xFFD92D20),
+                                        disabledBackgroundColor:
+                                            const Color(0xFFF0A9A4),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(18),
+                                        ),
+                                      ),
+                                      icon: const Icon(
+                                        Icons.stop_circle_outlined,
+                                        size: 24,
+                                        color: Colors.white,
+                                      ),
+                                      label: Text(
+                                        widget.isSendingEmergencyStop
+                                            ? '\uC815\uC9C0 \uC804\uC1A1 \uC911...'
+                                            : '\uB85C\uBD07 \uAE34\uAE09\uC815\uC9C0',
+                                        style: const TextStyle(
+                                          fontSize: 24,
+                                          fontWeight: FontWeight.w800,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                    ),
                                   ),
-                                  backgroundColor: Colors.white.withValues(
-                                    alpha: 0.18,
+                                if (widget.canEmergencyStopRobot &&
+                                    widget.canCancelMission)
+                                  const SizedBox(height: 10),
+                                if (widget.canCancelMission)
+                                  SizedBox(
+                                    height: 48,
+                                    width: double.infinity,
+                                    child: OutlinedButton.icon(
+                                      onPressed: widget.isCancelingMission
+                                          ? null
+                                          : widget.onCancelMission,
+                                      style: OutlinedButton.styleFrom(
+                                        side: BorderSide(
+                                          color: const Color(0xFFD85C5C)
+                                              .withValues(alpha: 0.28),
+                                        ),
+                                        backgroundColor: Colors.white.withValues(
+                                          alpha: 0.18,
+                                        ),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(18),
+                                        ),
+                                      ),
+                                      icon: const Icon(
+                                        Icons.close_rounded,
+                                        size: 24,
+                                        color: Color(0xFFD85C5C),
+                                      ),
+                                      label: Text(
+                                        widget.isCancelingMission
+                                            ? '취소 중...'
+                                            : '요청 취소',
+                                        style: const TextStyle(
+                                          fontSize: 24,
+                                          fontWeight: FontWeight.w800,
+                                          color: Color(0xFFD85C5C),
+                                        ),
+                                      ),
+                                    ),
                                   ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(18),
-                                  ),
-                                ),
-                                icon: const Icon(
-                                  Icons.close_rounded,
-                                  size: 24,
-                                  color: Color(0xFFD85C5C),
-                                ),
-                                label: Text(
-                                  widget.isCancelingMission
-                                      ? '취소 중...'
-                                      : '요청 취소',
-                                  style: const TextStyle(
-                                    fontSize: 24,
-                                    fontWeight: FontWeight.w800,
-                                    color: Color(0xFFD85C5C),
-                                  ),
-                                ),
-                              ),
+                              ],
                             ),
                           ),
                         // ── 스크롤 가능한 메시지 영역 ─────────────────────

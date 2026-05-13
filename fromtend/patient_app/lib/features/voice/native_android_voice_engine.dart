@@ -6,9 +6,10 @@ import 'package:flutter/services.dart';
 
 import 'armi_voice_engine.dart';
 
-/// Android 네이티브 SpeechRecognizer + TextToSpeech를 MethodChannel로 연결한 엔진.
+/// Android 네이티브 SpeechRecognizer + Android TextToSpeech를 사용하는 음성 엔진.
 ///
-/// Channel: armi/native_voice
+/// - TTS: Android 네이티브 TextToSpeech (MethodChannel)
+/// - STT: Android 네이티브 SpeechRecognizer (MethodChannel)
 /// Android 이외 플랫폼에서는 각 메서드가 즉시 반환(no-op)된다.
 class NativeAndroidVoiceEngine implements ArmiVoiceEngine {
   static const MethodChannel _channel = MethodChannel('armi/native_voice');

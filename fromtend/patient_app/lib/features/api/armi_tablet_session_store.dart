@@ -9,6 +9,7 @@ class ArmiTabletSessionStore {
 
   static String? tabletId;
   static int? patientId;
+  static String? patientName;
   static int? bedStationId;
   static String? robotId;
 
@@ -32,6 +33,7 @@ class ArmiTabletSessionStore {
   static void saveAuth(TabletSetupAuthResDto auth) {
     tabletId = auth.tabletId;
     patientId = auth.patientId;
+    patientName = auth.patientName;
     bedStationId = auth.bedStationId;
     robotId = auth.robotId;
 
@@ -43,6 +45,7 @@ class ArmiTabletSessionStore {
   static void saveHomeSnapshot(ArmiHomeSnapshotDto snapshot) {
     tabletId = snapshot.tabletId;
     patientId = snapshot.patientId;
+    patientName = snapshot.patientName ?? patientName;
     bedStationId = snapshot.bedStationId;
     robotId = snapshot.robotId;
 
@@ -55,6 +58,7 @@ class ArmiTabletSessionStore {
   static void clear() {
     tabletId = null;
     patientId = null;
+    patientName = null;
     bedStationId = null;
     robotId = null;
 

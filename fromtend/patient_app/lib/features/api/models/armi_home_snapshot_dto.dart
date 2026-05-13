@@ -1,6 +1,7 @@
 class ArmiHomeSnapshotDto {
   const ArmiHomeSnapshotDto({
     required this.patientId,
+    this.patientName,
     required this.bedStationId,
     required this.tabletId,
     required this.robotId,
@@ -13,6 +14,7 @@ class ArmiHomeSnapshotDto {
   });
 
   final int patientId;
+  final String? patientName;
   final int bedStationId;
   final String tabletId;
   final String? robotId;
@@ -26,6 +28,7 @@ class ArmiHomeSnapshotDto {
   factory ArmiHomeSnapshotDto.fromJson(Map<String, dynamic> json) {
     return ArmiHomeSnapshotDto(
       patientId: json['patientId'] as int? ?? 0,
+      patientName: json['patientName'] as String?,
       bedStationId: json['bedStationId'] as int? ?? 0,
       tabletId: json['tabletId'] as String,
       robotId: json['robotId'] as String?,
@@ -43,6 +46,7 @@ class ArmiHomeSnapshotDto {
   Map<String, dynamic> toJson() {
     return {
       'patientId': patientId,
+      'patientName': patientName,
       'bedStationId': bedStationId,
       'tabletId': tabletId,
       'robotId': robotId,

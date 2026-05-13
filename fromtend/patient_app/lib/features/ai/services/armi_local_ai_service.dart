@@ -48,11 +48,18 @@ class ArmiLocalAiService {
       return buildFallbackAnalysis(text);
     }
 
+    debugPrint('[ARMI AI] ▶ 질문: $trimmed');
+
     try {
       final model = await _resolveModelName();
       if (model == null) {
-        return buildFallbackAnalysis(trimmed);
+        debugPrint('[ARMI AI] 모델 없음 → fallback');
+        final fallback = buildFallbackAnalysis(trimmed);
+        debugPrint('[ARMI AI] ◀ 응답(fallback): ${fallback.replyText}');
+        return fallback;
       }
+
+      debugPrint('[ARMI AI] 모델: $model');
 
       final response = await _client.post(
         Uri.parse('$_baseUrl/api/generate'),
@@ -72,23 +79,34 @@ class ArmiLocalAiService {
       );
 
       if (response.statusCode != 200) {
-        debugPrint('Ollama generate failed: ${response.statusCode}');
-        return buildFallbackAnalysis(trimmed);
+        debugPrint('[ARMI AI] Ollama generate failed: ${response.statusCode}');
+        final fallback = buildFallbackAnalysis(trimmed);
+        debugPrint('[ARMI AI] ◀ 응답(fallback): ${fallback.replyText}');
+        return fallback;
       }
 
       final payload = jsonDecode(response.body) as Map<String, dynamic>;
       final raw = (payload['response'] as String? ?? '').trim();
+      debugPrint('[ARMI AI] raw JSON: $raw');
+
       final jsonText = _extractJsonObject(raw);
       if (jsonText == null) {
-        debugPrint('Ollama response did not contain JSON.');
-        return buildFallbackAnalysis(trimmed);
+        debugPrint('[ARMI AI] JSON 파싱 실패 → fallback');
+        final fallback = buildFallbackAnalysis(trimmed);
+        debugPrint('[ARMI AI] ◀ 응답(fallback): ${fallback.replyText}');
+        return fallback;
       }
 
       final parsed = jsonDecode(jsonText) as Map<String, dynamic>;
-      return PatientAiAnalysis.fromJson(parsed, modelName: model).normalized();
+      final result = PatientAiAnalysis.fromJson(parsed, modelName: model).normalized();
+      debugPrint('[ARMI AI] ◀ 응답: ${result.replyText}');
+      debugPrint('[ARMI AI]   intent=${result.intent} targetCode=${result.targetCode} needsMission=${result.needsMission}');
+      return result;
     } catch (error) {
-      debugPrint('Ollama analyze error: $error');
-      return buildFallbackAnalysis(trimmed);
+      debugPrint('[ARMI AI] 오류: $error');
+      final fallback = buildFallbackAnalysis(trimmed);
+      debugPrint('[ARMI AI] ◀ 응답(fallback): ${fallback.replyText}');
+      return fallback;
     }
   }
 

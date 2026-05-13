@@ -2,6 +2,7 @@ import 'dart:math' show min;
 
 import 'package:flutter/material.dart';
 
+import '../api/armi_tablet_session_store.dart';
 import '../../constants/armi_avatar_state.dart';
 import '../../screens/patient_tesseract_home_screen.dart';
 import '../../theme/armi_colors.dart';
@@ -135,9 +136,19 @@ class _SuccessBody extends StatelessWidget {
   final String name;
   final VoidCallback onProceed;
 
+  String get _resolvedName {
+    final storedName = ArmiTabletSessionStore.patientName?.trim();
+    if (storedName != null && storedName.isNotEmpty) {
+      return storedName;
+    }
+    return name.trim();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final greeting = name.isEmpty ? '인식 성공!' : '$name 님\n반갑습니다.';
+    final resolvedName = _resolvedName;
+    final greeting =
+        resolvedName.isEmpty ? '인식 성공!' : '$resolvedName 님\n반갑습니다.';
 
     // 성공 화면은 안정감 있게 중앙보다 약간 위
     final avatarCY = h * 0.36;
