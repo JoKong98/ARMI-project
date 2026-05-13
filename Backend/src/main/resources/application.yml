@@ -27,6 +27,7 @@ app:
       - /error
       - /actuator/health
       - /actuator/health/**
+      - /actuator/prometheus
       - /swagger-ui.html
       - /swagger-ui/**
       - /v3/api-docs
@@ -66,3 +67,14 @@ app:
         token: ${CONTROL_PC_GRPC_TOKEN:}
   grpc:
     server-port: ${GRPC_SERVER_PORT:9090}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
