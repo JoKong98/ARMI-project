@@ -1,6 +1,10 @@
 package com.example.armi_tablet_ui
 
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -10,8 +14,6 @@ import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
-import com.example.armi_tablet_ui.voice.WakeWordDetector
-import com.example.armi_tablet_ui.voice.WakeWordParseResult
 import com.example.armi_tablet_ui.voice.WakeWordService
 import com.example.armi_tablet_ui.voice.speaker.NativeSpeakerVerificationBridge
 import io.flutter.embedding.android.FlutterActivity
@@ -31,7 +33,7 @@ class MainActivity : FlutterActivity() {
     }
 
     // ── Wake Word ─────────────────────────────────────────────────
-    private var wakeWordDetector: WakeWordDetector? = null
+    private var wakeWordReceiver: BroadcastReceiver? = null
     private var wakeWordEventSink: EventChannel.EventSink? = null
     private var wakeWordServiceStarted = false
 
@@ -540,49 +542,63 @@ class MainActivity : FlutterActivity() {
 
     private fun startWakeWord(result: MethodChannel.Result) {
         Log.d(TAG, "[WakeWord] startWakeWord")
-        if (wakeWordDetector == null) {
-            wakeWordDetector = WakeWordDetector(applicationContext) { result: WakeWordParseResult ->
-                mainHandler.post {
-                    Log.d(TAG, "[WakeWord] onDetected commandText='${result.commandText}'")
+
+        // BroadcastReceiver 등록 (최초 1회)
+        if (wakeWordReceiver == null) {
+            wakeWordReceiver = object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) {
+                    if (intent.action != WakeWordService.BROADCAST_ACTION) return
+                    Log.d(TAG, "[WakeWord] broadcast received")
                     val payload = mapOf(
                         "type" to "wakeWordDetected",
-                        "text" to result.rawText,
-                        "wakeWord" to (result.wakeWord ?: ""),
-                        "commandText" to (result.commandText ?: ""),
-                        // PCM 16-bit 오디오 바이트 (없으면 null)
-                        // Flutter 쪽에서 Uint8List 로 수신됨
-                        "audioBytes" to result.audioBytes,
+                        "text" to (intent.getStringExtra(WakeWordService.EXTRA_RAW_TEXT) ?: ""),
+                        "wakeWord" to (intent.getStringExtra(WakeWordService.EXTRA_WAKE_WORD) ?: ""),
+                        "commandText" to (intent.getStringExtra(WakeWordService.EXTRA_COMMAND_TEXT) ?: ""),
+                        "audioBytes" to intent.getByteArrayExtra(WakeWordService.EXTRA_AUDIO_BYTES),
                     )
                     wakeWordEventSink?.success(payload)
                 }
             }
+            val filter = IntentFilter(WakeWordService.BROADCAST_ACTION)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(wakeWordReceiver, filter, RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                registerReceiver(wakeWordReceiver, filter)
+            }
         }
-        wakeWordDetector?.start()
 
-        if (!wakeWordServiceStarted) {
-            startService(Intent(this, WakeWordService::class.java))
-            wakeWordServiceStarted = true
-        }
+        // 서비스 기동 + ACTION_START
+        startService(Intent(this, WakeWordService::class.java).apply {
+            action = WakeWordService.ACTION_START
+        })
+        wakeWordServiceStarted = true
 
         result.success(null)
     }
 
     private fun pauseWakeWord(result: MethodChannel.Result) {
         Log.d(TAG, "[WakeWord] pauseWakeWord")
-        wakeWordDetector?.pause()
+        startService(Intent(this, WakeWordService::class.java).apply {
+            action = WakeWordService.ACTION_PAUSE
+        })
         result.success(null)
     }
 
     private fun resumeWakeWord(result: MethodChannel.Result) {
         Log.d(TAG, "[WakeWord] resumeWakeWord")
-        wakeWordDetector?.resume()
+        startService(Intent(this, WakeWordService::class.java).apply {
+            action = WakeWordService.ACTION_RESUME
+        })
         result.success(null)
     }
 
     private fun stopWakeWord(result: MethodChannel.Result) {
         Log.d(TAG, "[WakeWord] stopWakeWord")
-        wakeWordDetector?.stop()
-        wakeWordDetector = null
+        startService(Intent(this, WakeWordService::class.java).apply {
+            action = WakeWordService.ACTION_STOP
+        })
+        unregisterWakeWordReceiver()
 
         if (wakeWordServiceStarted) {
             stopService(Intent(this, WakeWordService::class.java))
@@ -590,6 +606,15 @@ class MainActivity : FlutterActivity() {
         }
 
         result.success(null)
+    }
+
+    private fun unregisterWakeWordReceiver() {
+        wakeWordReceiver?.let {
+            try { unregisterReceiver(it) } catch (e: Exception) {
+                Log.w(TAG, "[WakeWord] unregisterReceiver failed: $e")
+            }
+            wakeWordReceiver = null
+        }
     }
 
     // ── Activity 생명주기 ─────────────────────────────────────────
@@ -601,8 +626,7 @@ class MainActivity : FlutterActivity() {
         pendingSpeakResult?.success(null)
         tts?.shutdown()
 
-        wakeWordDetector?.stop()
-        wakeWordDetector = null
+        unregisterWakeWordReceiver()
         if (wakeWordServiceStarted) {
             stopService(Intent(this, WakeWordService::class.java))
             wakeWordServiceStarted = false
