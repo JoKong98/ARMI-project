@@ -1072,7 +1072,7 @@ class _PatientTesseractHomeScreenState
       panelMode: _PanelMode.voice,
     );
 
-    await _startVoiceFlow();
+    await _startVoiceFlow(requireSpeakerVerification: true);
   }
 
   Future<void> _handleWakeWordTriggered({
@@ -1336,12 +1336,20 @@ class _PatientTesseractHomeScreenState
     if (_wakeWordEngine.isListening) await _wakeWordEngine.stopListening();
 
     try {
+      // 웨이크워드 감지 즉시 "네" 응답
+      await _speakSystemOrMissionMessage('네');
+
       if (commandText != null && commandText.isNotEmpty) {
         // "아미야 + 명령어" 케이스: 웨이크워드 발화 오디오로 검증
         final verified = await _verifySpeaker(wakeWordBytes);
         if (!verified) {
-          debugPrint('[ARMI WakeWord] 발화자 검증 실패 → 거부');
+          debugPrint('[ARMI WakeWord] 발화자 검증 실패 → STT 모드 진입');
           await _handleSpeakerVerificationFailed();
+          // 검증 실패해도 STT 모드로 진입해 다시 발화할 기회를 준다
+          await _handleWakeWordTriggered(
+            wakeWordPromptTitle: '다시 말씀해 주세요.',
+            wakeWordPromptSubtitle: '등록된 목소리로 천천히 말씀해 주세요.',
+          );
           return;
         }
         debugPrint('[ARMI WakeWord] command text consumed; skip command STT');
@@ -1450,9 +1458,10 @@ class _PatientTesseractHomeScreenState
         final sttBytes = _consumeSttAudioBytes();
         final verified = await _verifySpeaker(sttBytes);
         if (!verified) {
-          debugPrint('[SpeakerVerify] _startVoiceFlow: 검증 실패 → 거부');
+          debugPrint('[SpeakerVerify] _startVoiceFlow: 검증 실패 → STT 재시작');
           await _handleSpeakerVerificationFailed();
-          // sttFailed 를 세우지 않아야 대화 루프 재시작이 트리거되지 않는다.
+          // sttFailed = true → finally 블록에서 STT 재시작 타이머 발동
+          sttFailed = true;
           return;
         }
       }
