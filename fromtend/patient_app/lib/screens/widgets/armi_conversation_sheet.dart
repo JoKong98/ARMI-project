@@ -81,7 +81,7 @@ class _ArmiConversationSheetState extends State<ArmiConversationSheet> {
   bool _isExpanded = false;
   bool _isAnimatingSheet = false;
 
-  static const double _collapsedHeightRatio = 0.28;
+  static const double _collapsedHeightRatio = 0.16;
   static const double _expandedHeightRatio = 0.88;
 
   @override
