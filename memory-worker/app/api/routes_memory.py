@@ -2,11 +2,12 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Request, Response, status
 
 from app.config import Settings
 from app.security import internal_response_headers, verify_internal_token
 from app.schemas.memory import MemoryAcceptedResponse, SessionMemoryRequest
+from app.services.memory_worker_service import MemoryWorkerService
 
 router = APIRouter()
 
@@ -35,11 +36,14 @@ def accept_session_memory(
     request_body: SessionMemoryRequest,
     request: Request,
     response: Response,
+    background_tasks: BackgroundTasks,
 ) -> MemoryAcceptedResponse:
     settings = Settings()
     verify_internal_token(request.headers, settings)
     for header_name, header_value in internal_response_headers(settings).items():
         response.headers[header_name] = header_value
+    memory_worker_service = _memory_worker_service(request)
+    background_tasks.add_task(memory_worker_service.process_session_memory, request_body)
     return MemoryAcceptedResponse.model_validate(
         {
             "success": True,
@@ -52,6 +56,13 @@ def accept_session_memory(
             "error": None,
         }
     )
+
+
+def _memory_worker_service(request: Request) -> MemoryWorkerService:
+    service = getattr(request.app.state, "memory_worker_service", None)
+    if service is None:
+        raise RuntimeError("Memory worker service is not initialized.")
+    return service
 
 
 def _health_response(internal: bool) -> dict:

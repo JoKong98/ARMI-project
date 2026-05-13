@@ -25,6 +25,13 @@ class Settings:
         default_factory=lambda: _env_value("INTERNAL_API_TOKEN_HEADER") or "X-Internal-Token"
     )
     memory_worker_env: str = field(default_factory=lambda: os.getenv("MEMORY_WORKER_ENV", "local"))
+    memory_extractor_provider: str = field(
+        default_factory=lambda: os.getenv("MEMORY_EXTRACTOR_PROVIDER", "mock")
+    )
+    memory_embedding_provider: str = field(
+        default_factory=lambda: os.getenv("MEMORY_EMBEDDING_PROVIDER", "mock")
+    )
+    memory_vector_store: str = field(default_factory=lambda: os.getenv("MEMORY_VECTOR_STORE", "mock"))
 
 
 def _env_value(name: str) -> str | None:

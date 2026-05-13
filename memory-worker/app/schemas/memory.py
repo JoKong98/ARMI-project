@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -44,3 +45,36 @@ class MemoryAcceptedResponse(BaseModel):
     success: bool
     data: MemoryAcceptedData
     error: dict | None = None
+
+
+class ExtractedMemory(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    memory_category: str = Field(alias="memoryCategory")
+    memory_type: str = Field(alias="memoryType")
+    content: str
+    chunk_text: str = Field(alias="chunkText")
+    evidence_snippet: str = Field(alias="evidenceSnippet")
+    source_request_ids: list[int] = Field(alias="sourceRequestIds")
+    source_chat_message_ids: list[int] = Field(alias="sourceChatMessageIds")
+    importance: int
+    confidence: float
+
+
+class StoredMemory(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    memory_id: UUID = Field(alias="memoryId")
+    patient_id: int = Field(alias="patientId")
+    session_id: int = Field(alias="sessionId")
+    memory_category: str = Field(alias="memoryCategory")
+    memory_type: str = Field(alias="memoryType")
+    content: str
+    chunk_text: str = Field(alias="chunkText")
+    evidence_snippet: str = Field(alias="evidenceSnippet")
+    source_request_ids: list[int] = Field(alias="sourceRequestIds")
+    source_chat_message_ids: list[int] = Field(alias="sourceChatMessageIds")
+    importance: int
+    confidence: float
+    vector_datapoint_id: str = Field(alias="vectorDatapointId")
+    embedding_model: str = Field(alias="embeddingModel")
