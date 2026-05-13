@@ -9,7 +9,14 @@ public record AgentProperties(
 	String baseUrl,
 	String outboundToken,
 	String inboundToken,
+	String memoryPath,
 	Duration connectTimeout,
 	Duration readTimeout
 ) {
+
+	private static final String DEFAULT_MEMORY_PATH = "/internal/api/v1/agent/memory/session";
+
+	public AgentProperties {
+		memoryPath = memoryPath == null || memoryPath.isBlank() ? DEFAULT_MEMORY_PATH : memoryPath;
+	}
 }
