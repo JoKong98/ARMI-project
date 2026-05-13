@@ -57,7 +57,7 @@ class SpringArmiApiRepository implements ArmiApiRepository {
     final responseText = utf8.decode(response.bodyBytes);
 
     debugPrint('[ARMI AUTH] STATUS ${response.statusCode}');
-    debugPrint('[ARMI AUTH] RESPONSE $responseText');
+    if (response.statusCode != 200) debugPrint('[ARMI AUTH] RESPONSE $responseText');
 
     final Map<String, dynamic> body;
 
@@ -113,7 +113,6 @@ class SpringArmiApiRepository implements ArmiApiRepository {
     final uri = Uri.parse('$base$path');
 
     debugPrint('[ARMI GET] GET $uri');
-    debugPrint('[ARMI GET] AUTH HEADER EXISTS=${token.isNotEmpty}');
 
     final http.Response response;
 
@@ -138,7 +137,7 @@ class SpringArmiApiRepository implements ArmiApiRepository {
     final responseText = utf8.decode(response.bodyBytes);
 
     debugPrint('[ARMI GET] STATUS ${response.statusCode}');
-    debugPrint('[ARMI GET] RESPONSE $responseText');
+    if (response.statusCode != 200) debugPrint('[ARMI GET] RESPONSE $responseText');
 
     final Map<String, dynamic> body;
 
@@ -201,8 +200,6 @@ class SpringArmiApiRepository implements ArmiApiRepository {
     final uri = Uri.parse('$base$path');
 
     debugPrint('[ARMI PATCH] PATCH $uri');
-    debugPrint('[ARMI PATCH] BODY ${jsonEncode(payload)}');
-    debugPrint('[ARMI PATCH] AUTH HEADER EXISTS=${token.isNotEmpty}');
 
     final http.Response response;
     try {
@@ -227,7 +224,7 @@ class SpringArmiApiRepository implements ArmiApiRepository {
     final responseText = utf8.decode(response.bodyBytes);
 
     debugPrint('[ARMI PATCH] STATUS ${response.statusCode}');
-    debugPrint('[ARMI PATCH] RESPONSE $responseText');
+    if (response.statusCode < 200 || response.statusCode >= 300) debugPrint('[ARMI PATCH] RESPONSE $responseText');
 
     final Map<String, dynamic> body;
     try {
@@ -310,8 +307,6 @@ class SpringArmiApiRepository implements ArmiApiRepository {
     final uri = Uri.parse('$base$path');
 
     debugPrint('[ARMI POST] POST $uri');
-    debugPrint('[ARMI POST] BODY ${jsonEncode(payload)}');
-    debugPrint('[ARMI POST] AUTH HEADER EXISTS=${token.isNotEmpty}');
 
     final http.Response response;
     try {
@@ -336,7 +331,7 @@ class SpringArmiApiRepository implements ArmiApiRepository {
     final responseText = utf8.decode(response.bodyBytes);
 
     debugPrint('[ARMI POST] STATUS ${response.statusCode}');
-    debugPrint('[ARMI POST] RESPONSE $responseText');
+    if (response.statusCode < 200 || response.statusCode >= 300) debugPrint('[ARMI POST] RESPONSE $responseText');
 
     final Map<String, dynamic> body;
     try {
