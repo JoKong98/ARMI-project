@@ -1,0 +1,11 @@
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: Mattermost Webhook Placeholder
+    receivers:
+      - uid: mattermost-webhook-placeholder
+        type: webhook
+        settings:
+          url: ${GRAFANA_MM_WEBHOOK_URL}
+          httpMethod: POST

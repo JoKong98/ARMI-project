@@ -289,3 +289,17 @@ Redis Insight에서 Redis DB를 추가할 때는 다음 값을 사용한다.
 | `Infra/DEPLOY.md` | dev 배포 절차 |
 | `Infra/RUNBOOK.md` | 운영 점검 명령어 |
 | `Infra/REFACTORING.md` | 개선 후보 및 리팩토링 TODO |
+## Monitoring MVP
+
+Monitoring is implemented with Prometheus, Grafana, Loki, Grafana Alloy, node-exporter, cAdvisor, postgres-exporter, and redis-exporter.
+
+- Grafana is exposed only through Nginx at `/grafana/`.
+- Grafana uses Grafana login only. Anonymous access and sign-up are disabled.
+- Nginx Basic Auth is not applied to `/grafana/`.
+- Prometheus, Loki, Alloy, node-exporter, cAdvisor, postgres-exporter, and redis-exporter do not publish host ports.
+- Prometheus scrapes `backend:8080/actuator/prometheus` through the Docker internal network.
+- Nginx external actuator routing still exposes only `/actuator/health`.
+- Prometheus and Loki retention are configured through `.env.dev` keys and default to 15 days.
+- SAFETY_STOP is visible in metrics, logs, and dashboards, but is excluded from Critical Alert policy.
+
+See `Infra/docs/MONITORING_PLAN.md` and `Infra/docs/MONITORING_RUNBOOK.md`.

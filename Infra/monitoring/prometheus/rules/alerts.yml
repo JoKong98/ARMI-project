@@ -1,0 +1,82 @@
+groups:
+  - name: armi-critical
+    rules:
+      - alert: ArmiBackendDown
+        expr: up{job="backend"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: backend
+        annotations:
+          summary: "ARMI backend is down"
+          description: "Prometheus cannot scrape backend /actuator/prometheus."
+
+      - alert: ArmiPostgresDown
+        expr: up{job="postgres-exporter"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: postgres
+        annotations:
+          summary: "ARMI PostgreSQL exporter is down"
+          description: "PostgreSQL metrics are unavailable from postgres-exporter."
+
+      - alert: ArmiRedisDown
+        expr: up{job="redis-exporter"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: redis
+        annotations:
+          summary: "ARMI Redis exporter is down"
+          description: "Redis metrics are unavailable from redis-exporter."
+
+      - alert: ArmiNginxContainerMissing
+        expr: absent(container_last_seen{name="nginx"})
+        for: 2m
+        labels:
+          severity: critical
+          service: nginx
+        annotations:
+          summary: "ARMI nginx container is not visible to cAdvisor"
+          description: "cAdvisor no longer reports the nginx container."
+
+      - alert: ArmiDiskUsageHigh
+        expr: (1 - (node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs"})) > 0.85
+        for: 5m
+        labels:
+          severity: critical
+          service: host
+        annotations:
+          summary: "ARMI host disk usage is above 85%"
+          description: "Disk usage is above the MVP critical threshold on {{ $labels.mountpoint }}."
+
+      - alert: ArmiApi5xxSpike
+        expr: sum(rate(http_server_requests_seconds_count{status=~"5.."}[5m])) > 0.2
+        for: 5m
+        labels:
+          severity: critical
+          service: backend
+        annotations:
+          summary: "ARMI backend API 5xx responses increased"
+          description: "Backend 5xx response rate is above the MVP critical threshold."
+
+      - alert: ArmiAgentTimeoutSpike
+        expr: sum(rate(armi_agent_timeout_total[5m])) > 0.1
+        for: 5m
+        labels:
+          severity: critical
+          service: agent
+        annotations:
+          summary: "ARMI Agent timeout responses increased"
+          description: "Agent timeout rate is above the MVP critical threshold."
+
+      - alert: ArmiControlPcLastSeenDelayed
+        expr: (time() - max(armi_controlpc_last_seen_timestamp)) > 120
+        for: 2m
+        labels:
+          severity: critical
+          service: control-pc
+        annotations:
+          summary: "ARMI Control PC last_seen is delayed"
+          description: "No ControlTaskEvent or connection update has been observed for more than 120 seconds. SAFETY_STOP is intentionally excluded from critical alert matching."

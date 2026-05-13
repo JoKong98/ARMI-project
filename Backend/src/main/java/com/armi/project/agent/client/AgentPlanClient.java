@@ -3,6 +3,7 @@ package com.armi.project.agent.client;
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
 import java.util.Objects;
+import java.util.concurrent.TimeUnit;
 
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatusCode;
@@ -19,6 +20,8 @@ import com.armi.project.agent.dto.response.AgentPlanResponse;
 import com.armi.project.agent.dto.response.AgentPlanResponse.AgentPlanAction;
 import com.armi.project.agent.exception.AgentClientException;
 import com.armi.project.agent.exception.AgentClientFailureType;
+import com.armi.project.agent.logging.AgentAuditLogger;
+import com.armi.project.common.monitoring.AgentMetricsRecorder;
 import com.armi.project.common.security.internalapi.InternalApiConstants;
 
 import lombok.extern.slf4j.Slf4j;
@@ -28,10 +31,18 @@ import lombok.extern.slf4j.Slf4j;
 public class AgentPlanClient {
 
 	private static final String PLAN_PATH = "/internal/api/v1/agent/plan";
+	private static final String OPERATION = "plan";
 
 	private final RestClient restClient;
+	private final AgentMetricsRecorder metricsRecorder;
+	private final AgentAuditLogger auditLogger;
 
-	public AgentPlanClient(AgentProperties agentProperties, RestClient.Builder restClientBuilder) {
+	public AgentPlanClient(
+		AgentProperties agentProperties,
+		RestClient.Builder restClientBuilder,
+		AgentMetricsRecorder metricsRecorder,
+		AgentAuditLogger auditLogger
+	) {
 		validateProperties(agentProperties);
 		RestClient.Builder builder = restClientBuilder.baseUrl(agentProperties.baseUrl());
 		builder.defaultHeader(InternalApiConstants.HEADER_NAME, agentProperties.outboundToken());
@@ -43,9 +54,14 @@ public class AgentPlanClient {
 		}
 
 		this.restClient = builder.build();
+		this.metricsRecorder = metricsRecorder;
+		this.auditLogger = auditLogger;
 	}
 
 	public AgentPlanResponse call(AgentPlanRequest request) {
+		long startNanos = System.nanoTime();
+		metricsRecorder.recordRequest(OPERATION);
+		auditLogger.logPlanRequest(request);
 		try {
 			AgentPlanResponse response = restClient.post()
 				.uri(PLAN_PATH)
@@ -88,19 +104,42 @@ public class AgentPlanClient {
 				.body(AgentPlanResponse.class);
 
 			validateResponse(response);
-			log.debug("AgentPlanResponse: {}", response.data());
+			long elapsedNanos = System.nanoTime() - startNanos;
+			metricsRecorder.recordSuccess(OPERATION);
+			metricsRecorder.recordLatency(OPERATION, elapsedNanos);
+			auditLogger.logPlanResponse(response, TimeUnit.NANOSECONDS.toMillis(elapsedNanos));
 			return response;
 		} catch (ResourceAccessException e) {
-			throw handleResourceAccessFailure(e);
+			AgentClientException exception = handleResourceAccessFailure(e);
+			recordFailure(request, exception, startNanos);
+			throw exception;
 		} catch (AgentClientException e) {
+			recordFailure(request, e, startNanos);
 			throw e;
 		} catch (RestClientException e) {
-			throw new AgentClientException(
+			AgentClientException exception = new AgentClientException(
 				AgentClientFailureType.INVALID_RESPONSE,
 				"Agent Plan 응답을 해석할 수 없습니다.",
 				e
 			);
+			recordFailure(request, exception, startNanos);
+			throw exception;
 		}
+	}
+
+	private void recordFailure(AgentPlanRequest request, AgentClientException exception, long startNanos) {
+		long elapsedNanos = System.nanoTime() - startNanos;
+		AgentClientFailureType failureType = exception.getFailureType();
+		metricsRecorder.recordError(OPERATION, failureType);
+		if (failureType == AgentClientFailureType.AGENT_TIMEOUT) {
+			metricsRecorder.recordTimeout(OPERATION);
+		}
+		metricsRecorder.recordLatency(OPERATION, elapsedNanos);
+		auditLogger.logPlanFailure(
+			request,
+			failureType == null ? "UNKNOWN" : failureType.name(),
+			TimeUnit.NANOSECONDS.toMillis(elapsedNanos)
+		);
 	}
 
 	private void validateProperties(AgentProperties agentProperties) {
