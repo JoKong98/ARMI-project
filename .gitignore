@@ -10,33 +10,8 @@
 .DS_Store?
 ._*
 Thumbs.db
-# ROS 2 workspace outputs
-/Control_PC/build/
-/Control_PC/install/
-/Control_PC/log/
 
-# Local virtual environments and runtime logs
-/.venv*/
-/task_logs/
-/.task_logs/
 
-# Python cache
-__pycache__/
-*.py[cod]
 
-# Local ML models can be large; keep only explicitly tracked models.
-/models/*.pt
 
-# ROS bag/log artifacts
-*.bag
-*.db3
-*.mcap
 
-# HW 코드 리팩토링 전 백엔드 실행 파일 미추적용
-/fromtend/**/bin/*
-/fromtend/**/dist/*
-/fromtend/**/node_modules/*
-
-/Backend/**/bin/*
-/Backend/**/build/*
-/Backend/**/.gradle/*

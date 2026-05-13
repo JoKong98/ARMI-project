@@ -10,3 +10,15 @@
 *.bag
 *.db3
 *.mcap
+
+# Local virtual environments and runtime logs
+/.venv*/
+/task_logs/
+/.task_logs/
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Local ML models can be large; keep only explicitly tracked models.
+/models/*.pt
