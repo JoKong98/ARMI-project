@@ -11,9 +11,9 @@
 ._*
 Thumbs.db
 # ROS 2 workspace outputs
-/build/
-/install/
-/log/
+/Control_PC/build/
+/Control_PC/install/
+/Control_PC/log/
 
 # Local virtual environments and runtime logs
 /.venv*/
