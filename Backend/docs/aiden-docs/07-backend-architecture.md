@@ -667,3 +667,35 @@ MissionCancelFacade
 - `SAVE_STAFF_MESSAGE`를 `SAVE_REQUEST_MISSION` 없이 단독 실행하지 않는다.
 - `ROBOT_ACTION / RETURN_HOME`을 `SAVE_REQUEST_MISSION` 없이 `INVOKE_CONTROL_PC` 단독으로 실행하지 않는다.
 - 후속 action executor가 Agent payload의 `missionId`를 필수로 기대하게 만들지 않는다.
+
+## Monitoring / Observability
+
+Actuator / Prometheus 기준:
+
+- `micrometer-registry-prometheus`를 사용해 Spring Actuator Prometheus metric을 노출한다.
+- `/actuator/prometheus`는 Docker 내부 network에서 `backend:8080`으로 scrape하는 용도다.
+- Nginx 외부 actuator routing은 `/actuator/health`만 허용한다.
+- Backend host port를 외부에 publish하면 `/actuator/prometheus`도 인증 없이 노출될 수 있으므로 금지한다.
+
+Agent metric 기록 위치:
+
+- `AgentPlanClient.call`
+- `AgentHealthClient.checkAgentHealth`
+
+Control PC / Robot metric 기록 위치:
+
+- `GrpcControlBridgeService.openControlChannel`
+- `ControlPcTaskEventProcessor.process`
+
+Control PC monitoring 기준:
+
+- 현재 MVP는 `OpenControlChannel` bidirectional stream의 `ControlTaskEvent` 수신을 기준으로 한다.
+- 현재 proto/code 기준으로 `StreamTaskEvents`는 monitoring 기준이 아니다.
+- `armi_controlpc_last_seen_timestamp`는 마지막 `ControlTaskEvent` 수신 시각 또는 stream 연결 갱신 시각이다.
+- heartbeat 기반의 정확한 liveness는 후속 범위다.
+
+Logging / masking 기준:
+
+- Agent full request/response audit log는 `AgentAuditLogger`만 사용한다.
+- full payload logging 전에는 `SensitiveLogMasker`로 secret-like 값을 마스킹한다.
+- metric label에는 `patientId`, `sessionId`, `requestId`, `missionId`처럼 cardinality가 높은 값을 넣지 않는다.

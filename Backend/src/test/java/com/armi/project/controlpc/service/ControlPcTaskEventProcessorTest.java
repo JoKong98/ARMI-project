@@ -24,6 +24,7 @@ import com.armi.project.common.runtime.model.UpdateRobotRuntimeStateCommand;
 import com.armi.project.common.runtime.store.MissionRuntimeStateStore;
 import com.armi.project.common.runtime.store.RobotRuntimeStateStore;
 import com.armi.project.common.runtime.store.TabletRuntimeStateStore;
+import com.armi.project.common.monitoring.ControlPcMetricsRecorder;
 import com.armi.project.common.websocket.dto.payload.MissionCanceledEventPayload;
 import com.armi.project.common.websocket.dto.payload.MissionFailedEventPayload;
 import com.armi.project.common.websocket.dto.payload.MissionProgressEventPayload;
@@ -41,6 +42,8 @@ import com.armi.project.domain.mission.entity.TaskType;
 import com.armi.project.domain.mission.service.MissionService;
 import com.armi.project.domain.robotactionlog.entity.RobotTaskStatus;
 import com.armi.project.domain.robotactionlog.repository.RobotActionLogRepository;
+
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 
 @ExtendWith(MockitoExtension.class)
 class ControlPcTaskEventProcessorTest {
@@ -270,7 +273,8 @@ class ControlPcTaskEventProcessorTest {
 			robotActionLogRepositoryProvider,
 			new ControlPcMissionWebSocketMapper(),
 			missionWebSocketPublisher,
-			missionService
+			missionService,
+			new ControlPcMetricsRecorder(new SimpleMeterRegistry())
 		);
 	}
 

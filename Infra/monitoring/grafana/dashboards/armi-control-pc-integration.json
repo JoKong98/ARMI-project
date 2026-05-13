@@ -1,0 +1,40 @@
+{
+  "uid": "armi-control-pc-integration",
+  "title": "ARMI Control PC Integration",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Robot Task Events and Safety Stops",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (robotId, taskStatus) (rate(armi_robot_task_total[5m]))",
+          "legendFormat": "{{ robotId }} {{ taskStatus }}"
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (robotId) (rate(armi_robot_safety_stop_total[5m]))",
+          "legendFormat": "SAFETY_STOP {{ robotId }}"
+        }
+      ]
+    }
+  ]
+}
