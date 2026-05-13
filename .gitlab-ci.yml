@@ -30,37 +30,17 @@ backend-test:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       changes:
         - Backend/**/*
-    - if: '$CI_COMMIT_BRANCH == "dev"'
-      changes:
-        - Backend/**/*
     - when: never
   script:
     - cd Backend
     - chmod +x gradlew
     - ./gradlew test --no-daemon
 
-backend-build:
-  extends: .gradle-cache
-  image: gradle:8.13-jdk21
-  stage: build
-  rules:
-    - if: '$CI_COMMIT_BRANCH == "dev"'
-      changes:
-        - Backend/**/*
-    - when: never
-  script:
-    - cd Backend
-    - chmod +x gradlew
-    - ./gradlew clean bootJar -x test --no-daemon
-
 frontend-build:
   image: node:20-alpine
   stage: build
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-      changes:
-        - fromtend/medical-dashboard-web/**/*
-    - if: '$CI_COMMIT_BRANCH == "dev"'
       changes:
         - fromtend/medical-dashboard-web/**/*
     - when: never
