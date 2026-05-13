@@ -1,5 +1,6 @@
 package com.armi.project.domain.chatmessage.service;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -48,6 +49,12 @@ public class ChatMessageServiceImpl implements ChatMessageService {
 	@Transactional(readOnly = true)
 	public Optional<ChatMessage> findLatestByRequestId(Long requestId) {
 		return chatMessageRepository.findTopByRequestIdOrderByCreatedAtDesc(requestId);
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public Optional<OffsetDateTime> findLastActivityAt(Long sessionId) {
+		return chatMessageRepository.findLastActivityAtBySessionId(sessionId);
 	}
 
 	@Override

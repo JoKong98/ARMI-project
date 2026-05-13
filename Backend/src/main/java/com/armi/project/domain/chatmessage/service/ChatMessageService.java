@@ -1,5 +1,6 @@
 package com.armi.project.domain.chatmessage.service;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -37,6 +38,8 @@ public interface ChatMessageService {
 	 * @return 가장 최근 생성된 채팅 메시지
 	 */
 	Optional<ChatMessage> findLatestByRequestId(Long requestId);
+
+	Optional<OffsetDateTime> findLastActivityAt(Long sessionId);
 
 	/**
 	 * Agent 문맥 조회용 완료된 대화 이력을 최신순으로 조회합니다.
