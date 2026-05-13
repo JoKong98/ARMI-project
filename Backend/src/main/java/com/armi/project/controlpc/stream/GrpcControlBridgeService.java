@@ -132,6 +132,7 @@ public class GrpcControlBridgeService extends ControlBridgeServiceGrpc.ControlBr
 	private void initRobotRuntimeToIdle(String robotId) {
 		RobotRuntimeStateStore store = robotRuntimeStateStoreProvider.getIfAvailable();
 		if (store == null) {
+			log.warn("Robot runtime store bean 없음: robotId={}", robotId);
 			return;
 		}
 		try {
@@ -143,8 +144,9 @@ public class GrpcControlBridgeService extends ControlBridgeServiceGrpc.ControlBr
 				null,
 				OffsetDateTime.now()
 			));
+			log.info("Robot runtime IDLE 초기화 완료: robotId={}", robotId);
 		} catch (RuntimeException e) {
-			log.warn("Robot runtime IDLE 초기화 실패: robotId={}", robotId, e);
+			log.error("Robot runtime IDLE 초기화 실패: robotId={}", robotId, e);
 		}
 	}
 

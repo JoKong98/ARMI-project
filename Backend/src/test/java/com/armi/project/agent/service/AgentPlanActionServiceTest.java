@@ -113,7 +113,10 @@ class AgentPlanActionServiceTest {
 		assertThatThrownBy(() -> service.execute(
 			data,
 			new AgentPlanActionExecutionContext(request, InputType.VOICE)
-		)).isInstanceOf(AgentClientException.class);
+		))
+			.isInstanceOf(AgentClientException.class)
+			.hasMessageContaining("errorCode=CONTROL_PC_EXECUTOR_NOT_CONNECTED")
+			.hasMessageContaining("message=Control PC executor is not connected.");
 	}
 
 	@Test
