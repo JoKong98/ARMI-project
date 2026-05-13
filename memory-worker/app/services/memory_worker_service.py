@@ -6,7 +6,7 @@ from app.clients.embedding_client import EmbeddingClient, MockEmbeddingClient
 from app.clients.vector_search_client import MockVectorSearchClient, VectorSearchClient
 from app.config import Settings
 from app.schemas.memory import SessionMemoryMessage, SessionMemoryRequest, StoredMemory
-from app.services.memory_extractor import MemoryExtractor, MockMemoryExtractor
+from app.services.memory_extractor import MemoryExtractor, build_memory_extractor
 from app.services.metadata_store import (
     InMemoryMetadataStore,
     MemoryMetadataStore,
@@ -60,15 +60,13 @@ def build_transcript(messages: list[SessionMemoryMessage]) -> str:
 
 def build_memory_worker_service(settings: Settings | None = None) -> MemoryWorkerService:
     settings = settings or Settings()
-    if settings.memory_extractor_provider != "mock":
-        raise ValueError(f"Unsupported memory extractor provider: {settings.memory_extractor_provider}")
     if settings.memory_embedding_provider != "mock":
         raise ValueError(f"Unsupported memory embedding provider: {settings.memory_embedding_provider}")
     if settings.memory_vector_store != "mock":
         raise ValueError(f"Unsupported memory vector store: {settings.memory_vector_store}")
 
     return MemoryWorkerService(
-        extractor=MockMemoryExtractor(),
+        extractor=build_memory_extractor(settings),
         embedding_client=MockEmbeddingClient(),
         metadata_store=build_metadata_store(settings),
         vector_search_client=MockVectorSearchClient(),

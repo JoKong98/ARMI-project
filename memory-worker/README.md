@@ -31,5 +31,8 @@ Supported environment variables:
 - `AGENT_OUTBOUND_TOKEN`
 - `AGENT_INTERNAL_TOKEN`
 - `INTERNAL_API_TOKEN_HEADER` defaults to `X-Internal-Token`
+- `MEMORY_EXTRACTOR_PROVIDER` defaults to `mock`; use `llm` for real extraction
+- `MEMORY_LLM_BASE_URL`, `MEMORY_LLM_MODEL`, and optionally `MEMORY_LLM_API_KEY`
+  configure the LLM extractor
 - `MEMORY_METADATA_STORE` defaults to `memory`; use `postgres` for Cloud SQL/PostgreSQL
 - `MEMORY_DB_DSN` is required when `MEMORY_METADATA_STORE=postgres`

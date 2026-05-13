@@ -36,6 +36,12 @@ class Settings:
         default_factory=lambda: os.getenv("MEMORY_METADATA_STORE", "memory")
     )
     memory_db_dsn: str | None = field(default_factory=lambda: _env_value("MEMORY_DB_DSN"))
+    memory_llm_base_url: str | None = field(default_factory=lambda: _env_value("MEMORY_LLM_BASE_URL"))
+    memory_llm_api_key: str | None = field(default_factory=lambda: _env_value("MEMORY_LLM_API_KEY"))
+    memory_llm_model: str | None = field(default_factory=lambda: _env_value("MEMORY_LLM_MODEL"))
+    memory_llm_timeout_seconds: float = field(
+        default_factory=lambda: _env_float("MEMORY_LLM_TIMEOUT_SECONDS", 30.0)
+    )
 
 
 def _env_value(name: str) -> str | None:
@@ -51,6 +57,13 @@ def _env_first(*names: str) -> str | None:
         if value is not None:
             return value
     return None
+
+
+def _env_float(name: str, default: float) -> float:
+    raw_value = os.getenv(name)
+    if raw_value is None:
+        return default
+    return float(raw_value)
 
 
 def _load_local_env() -> None:
