@@ -108,7 +108,9 @@ class _ArmiSpeakerEnrollmentScreenState
 
   // ── 상태 ─────────────────────────────────────────────────────────────────
   _EnrollmentStep _step = _EnrollmentStep.initializing;
-  int _currentSample = 0; // 0, 1, 2
+  int _currentSample = 0; // 0, 1, 2 — 현재 문장 인덱스
+  int _currentRound = 0;  // 0~4 — 3문장 1세트 = 1라운드, 총 5라운드
+  static const int _totalRounds = 5;
   final List<Float32List> _collectedSamples = [];
   bool _verificationPassed = false;
   String? _errorMessage;
@@ -371,13 +373,23 @@ class _ArmiSpeakerEnrollmentScreenState
     }
 
     _collectedSamples.add(samples);
+    final totalCollected = _currentRound * _sentences.length + _currentSample + 1;
     debugPrint(
-        '[SpeakerEnroll] 샘플 ${_currentSample + 1}/3 수집 완료 (${samples.length} samples)');
+        '[SpeakerEnroll] 샘플 $totalCollected/${_totalRounds * _sentences.length} 수집 완료 '
+        '(라운드 ${_currentRound + 1}/$_totalRounds, 문장 ${_currentSample + 1}/${_sentences.length}, '
+        '오디오 ${samples.length} samples)');
 
     if (_currentSample < _sentences.length - 1) {
+      // 현재 라운드 내 다음 문장
       _currentSample++;
       _goToPreRecording();
+    } else if (_currentRound < _totalRounds - 1) {
+      // 라운드 완료 → 다음 라운드 첫 문장
+      _currentRound++;
+      _currentSample = 0;
+      _goToPreRecording();
     } else {
+      // 5라운드 × 3문장 모두 완료 → 등록
       await _enroll();
     }
   }
@@ -386,7 +398,7 @@ class _ArmiSpeakerEnrollmentScreenState
     setState(() => _step = _EnrollmentStep.processing);
     final patientId = _patientId!;
 
-    // Native 경로: 3문장 샘플을 이어붙여 Kotlin에 전달 → ONNX 임베딩 추출 + 저장
+    // Native 경로: 5라운드 × 3문장(총 15개) 샘플을 이어붙여 Kotlin에 전달 → ONNX 임베딩 추출 + 저장
     final combined = Float32List.fromList(
       _collectedSamples.expand((s) => s).toList(),
     );
@@ -730,11 +742,11 @@ void _onMicTap() {
       case _EnrollmentStep.initializing:
         return '음성 모델을 준비하고 있어요';
       case _EnrollmentStep.preRecording:
-        return '화면의 문장을 읽어 주세요  (${_currentSample + 1}/3)';
+        return '화면의 문장을 읽어 주세요  (${_currentSample + 1}/${_sentences.length})';
       case _EnrollmentStep.listening:
-        return '듣고 있어요  (${_currentSample + 1}/3)';
+        return '듣고 있어요  (${_currentSample + 1}/${_sentences.length})';
       case _EnrollmentStep.recording:
-        return '녹음 중이에요  (${_currentSample + 1}/3)';
+        return '녹음 중이에요  (${_currentSample + 1}/${_sentences.length})';
       case _EnrollmentStep.processing:
         return '음성을 분석하고 있어요';
       case _EnrollmentStep.verifyReady:
@@ -870,10 +882,19 @@ Color get _micColor {
                       ),
                       if (_showProgressDots) ...[
                         const Spacer(),
+                        Text(
+                          '${_currentRound + 1} / $_totalRounds',
+                          style: TextStyle(
+                            fontSize: h * 0.020,
+                            fontWeight: FontWeight.w700,
+                            color: ArmiColors.textSecondary,
+                          ),
+                        ),
+                        SizedBox(width: w * 0.016),
                         _ProgressDots(
-                          total: 3,
+                          total: _sentences.length,
                           current: _currentSample,
-                          completed: _collectedSamples.length,
+                          completed: _currentSample,
                         ),
                       ],
                     ],
@@ -979,7 +1000,7 @@ Color get _micColor {
                                 right: 0,
                                 top: 0,
                                 child: Text(
-                                  '${_currentSample + 1} / 3',
+                                  '${_currentSample + 1} / ${_sentences.length}',
                                   style: TextStyle(
                                     fontSize: titleSize * 0.60,
                                     fontWeight: FontWeight.w800,
