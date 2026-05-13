@@ -62,7 +62,10 @@ enum _EnrollmentStep {
 /// 4. 검증 테스트 — 추가 발화 후 본인 확인
 /// 5. 성공 시 서버에 voiceRegistered 전송 → 다음 화면
 class ArmiSpeakerEnrollmentScreen extends StatefulWidget {
-  const ArmiSpeakerEnrollmentScreen({super.key});
+  const ArmiSpeakerEnrollmentScreen({super.key, this.name});
+
+  /// 직전 단계에서 인식한 환자 이름. 결과 화면에 표시된다.
+  final String? name;
 
   @override
   State<ArmiSpeakerEnrollmentScreen> createState() =>
@@ -530,9 +533,9 @@ class _ArmiSpeakerEnrollmentScreenState
         page: ArmiLoadingScreen(
           message: '음성 정보를 확인하고 있어요',
           subMessage: '발화자 등록이 완료되었습니다.',
-          nextPageBuilder: (_) => const ArmiResultScreen(
+          nextPageBuilder: (_) => ArmiResultScreen(
             success: true,
-            name: '환자',
+            name: widget.name ?? '환자',
           ),
         ),
       ),

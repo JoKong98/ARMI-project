@@ -7,14 +7,9 @@ import 'package:permission_handler/permission_handler.dart';
 import '../../constants/armi_avatar_state.dart';
 import '../../theme/armi_colors.dart';
 import '../../widgets/armi_avatar_webview.dart';
-import '../api/armi_api_exception.dart';
-import '../api/armi_tablet_session_store.dart';
-import '../api/models/armi_api_models.dart';
-import '../api/repositories/spring_armi_api_repository.dart';
 import '../voice/armi_voice_engine.dart';
 import '../voice/native_android_voice_engine.dart';
-import 'armi_loading_screen.dart';
-import 'armi_result_screen.dart';
+import 'armi_speaker_enrollment_screen.dart';
 import 'toss_page_route.dart';
 
 enum _RegistrationState {
@@ -287,72 +282,16 @@ class _ArmiVoiceScreenState extends State<ArmiVoiceScreen>
 
   Future<void> _continueWithName(String name) async {
     _stopWaves();
-    _setRegistrationState(_RegistrationState.thinking);
-    await _avatarKey.currentState?.setAvatarState(ArmiAvatarState.thinking);
-
-    final tabletId = ArmiTabletSessionStore.tabletId;
-    final token = ArmiTabletSessionStore.accessToken;
-
-    if (tabletId == null ||
-        tabletId.isEmpty ||
-        token == null ||
-        token.isEmpty) {
-      debugPrint('[VOICE REGISTRATION] MISSING TABLET SESSION');
-      _showSnackBar('태블릿 인증 정보가 없습니다. 다시 등록해 주세요.');
-      await _avatarKey.currentState?.setAvatarState(ArmiAvatarState.confused);
-      _setRegistrationState(_RegistrationState.failed);
-      return;
-    }
-
-    try {
-      await SpringArmiApiRepository().completeVoiceRegistration(
-        tabletId: tabletId,
-        request: const VoiceRegistrationCompleteReqDto(voiceRegistered: true),
-      );
-    } on ArmiApiException catch (e) {
-      debugPrint(
-        '[VOICE REGISTRATION] API ERROR '
-        '${e.statusCode} code=${e.code} ${e.message}',
-      );
-
-      // 409 + ALREADY_REGISTERED: 이미 등록 완료 상태이므로 성공으로 간주
-      final upperCode = (e.code ?? '').toUpperCase();
-      final upperMessage = e.message.toUpperCase();
-      final isAlreadyRegistered = e.statusCode == 409 &&
-          (upperCode.contains('ALREADY_REGISTERED') ||
-              upperMessage.contains('ALREADY_REGISTERED') ||
-              upperMessage.contains('ALREADY REGISTERED'));
-
-      if (isAlreadyRegistered) {
-        debugPrint(
-          '[VOICE REGISTRATION] ALREADY REGISTERED — treating as success',
-        );
-      } else {
-        _showSnackBar('음성 등록 정보를 저장하지 못했습니다. 다시 시도해 주세요.');
-        await _avatarKey.currentState?.setAvatarState(ArmiAvatarState.confused);
-        _setRegistrationState(_RegistrationState.failed);
-        return;
-      }
-    } catch (e) {
-      debugPrint('[VOICE REGISTRATION] UNKNOWN ERROR $e');
-      _showSnackBar('음성 등록 정보를 저장하지 못했습니다. 다시 시도해 주세요.');
-      await _avatarKey.currentState?.setAvatarState(ArmiAvatarState.confused);
-      _setRegistrationState(_RegistrationState.failed);
-      return;
-    }
+    unawaited(_voiceEngine.stop());
 
     if (!mounted) return;
 
+    // 이름 인식 완료 → 발화자 등록 화면으로 이동
+    // ArmiSpeakerEnrollmentScreen이 completeVoiceRegistration API 호출과
+    // ArmiResultScreen 내비게이션을 모두 처리한다.
     Navigator.of(context).pushReplacement(
       TossPageRoute(
-        page: ArmiLoadingScreen(
-          message: '음성 정보를 확인하고 있어요',
-          subMessage: '$name 님의 정보를 준비하고 있습니다.',
-          nextPageBuilder: (_) => ArmiResultScreen(
-            success: true,
-            name: name,
-          ),
-        ),
+        page: ArmiSpeakerEnrollmentScreen(name: name),
       ),
     );
   }
