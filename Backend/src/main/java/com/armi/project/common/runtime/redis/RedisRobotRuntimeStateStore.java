@@ -4,7 +4,7 @@ import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.Optional;
 
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
+import org.springframework.context.annotation.Profile;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
@@ -15,7 +15,7 @@ import com.armi.project.common.runtime.store.RobotRuntimeStateStore;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 @Component
-@ConditionalOnBean(StringRedisTemplate.class)
+@Profile("!test")
 public class RedisRobotRuntimeStateStore extends RedisRuntimeStateStoreSupport implements RobotRuntimeStateStore {
 
 	private static final String KEY_PREFIX = "robot_status:";

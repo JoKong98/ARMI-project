@@ -65,8 +65,9 @@ public class ControlPcTaskEventProcessor {
 		metricsRecorder.recordTaskEvent(event);
 		Long missionId = resolveMissionId(event);
 		if (missionId == null || missionId == 0L) {
+			updateRobotRuntimeState(event, null, null);
 			log.warn(
-				"missionId 확인 불가: controlRequestId={}, robotId={}, taskStatus={}, robot runtime 갱신 skip",
+				"missionId 확인 불가: controlRequestId={}, robotId={}, taskStatus={}, mission 처리 skip",
 				event.controlRequestId(),
 				event.robotId(),
 				event.taskStatus()
@@ -390,6 +391,9 @@ public class ControlPcTaskEventProcessor {
 		}
 		if (FAILED_STATUSES.contains(normalizedStatus)) {
 			return RobotRuntimeStatus.ERROR;
+		}
+		if ("IDLE".equals(normalizedStatus)) {
+			return RobotRuntimeStatus.IDLE;
 		}
 		return RobotRuntimeStatus.UNKNOWN;
 	}

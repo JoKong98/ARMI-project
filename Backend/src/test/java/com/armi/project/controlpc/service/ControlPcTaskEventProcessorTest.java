@@ -208,6 +208,21 @@ class ControlPcTaskEventProcessorTest {
 	}
 
 	@Test
+	@DisplayName("missionless IDLE event refreshes robot runtime without mission processing")
+	void process_missionlessIdleEvent_updatesRobotRuntimeOnly() {
+		ControlPcTaskEventProcessor processor = createProcessor();
+		when(robotRuntimeStateStoreProvider.getIfAvailable()).thenReturn(robotRuntimeStateStore);
+
+		processor.process(taskEventWithControlRequestId(null, "ROBOT-01", "IDLE", null, null));
+
+		UpdateRobotRuntimeStateCommand command = captureRobotRuntimeCommand();
+		assertThat(command.robotId()).isEqualTo("ROBOT-01");
+		assertThat(command.robotStatus()).isEqualTo(RobotRuntimeStatus.IDLE);
+		assertThat(command.currentMissionId()).isNull();
+		assertThat(command.lastTaskStatus()).isEqualTo(RobotTaskStatus.UNKNOWN);
+	}
+
+	@Test
 	@DisplayName("CANCELED event payload includes task status details")
 	void process_canceledEvent_includesTaskStatusDetailsInPayload() {
 		ControlPcTaskEventProcessor processor = createProcessor();
@@ -324,6 +339,27 @@ class ControlPcTaskEventProcessorTest {
 		String errorCode,
 		String message
 	) {
+		return taskEventWithControlRequestId(missionId, robotId, taskStatus, errorCode, message, "ctrl-1");
+	}
+
+	private ControlPcTaskEvent taskEventWithControlRequestId(
+		Long missionId,
+		String robotId,
+		String taskStatus,
+		String errorCode,
+		String message
+	) {
+		return taskEventWithControlRequestId(missionId, robotId, taskStatus, errorCode, message, "ctrl-1");
+	}
+
+	private ControlPcTaskEvent taskEventWithControlRequestId(
+		Long missionId,
+		String robotId,
+		String taskStatus,
+		String errorCode,
+		String message,
+		String controlRequestId
+	) {
 		return new ControlPcTaskEvent(
 			missionId,
 			robotId,
@@ -341,7 +377,7 @@ class ControlPcTaskEventProcessorTest {
 			null,
 			null,
 			null,
-			"ctrl-1",
+			controlRequestId,
 			null,
 			null,
 			null,
