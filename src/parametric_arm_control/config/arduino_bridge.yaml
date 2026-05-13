@@ -60,6 +60,8 @@ arduino_trajectory_bridge:
     gripper_open_pwm_raw: 180
     gripper_close_pwm_raw: 400
     gripper_hold_pwm_raw: 80
+    gripper_close_pwm_ramp_ms: 1000
+    gripper_close_pwm_start_raw: 120
     gripper_open_position_rad: -0.785398
     gripper_home_position_rad: 0.0
     gripper_close_position_rad: 0.174533
@@ -73,7 +75,7 @@ arduino_trajectory_bridge:
     # Send MoveIt action trajectories densely enough that small-motion joints do
     # not repeatedly reach each intermediate target and stop before the next one.
     trajectory_mode: timed_points
-    command_interval_sec: 0.2
+    command_interval_sec: 0.05
     respect_trajectory_timing: true
     goal_position_tolerance_rad: 0.15
     # The gripper uses Arduino-side PWM mode. When it successfully grasps an

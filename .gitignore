@@ -41,3 +41,5 @@ __pycache__/
 /Backend/**/build/*
 /Backend/**/.gradle/*
 .env.controlpc
+.cache/
+.serena/

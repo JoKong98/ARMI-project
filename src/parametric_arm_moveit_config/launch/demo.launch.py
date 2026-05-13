@@ -200,7 +200,7 @@ def generate_launch_description():
     )
     arduino_command_interval_sec_arg = DeclareLaunchArgument(
         "arduino_command_interval_sec",
-        default_value="0.2",
+        default_value="0.05",
         description=(
             "Minimum interval between Arduino angles commands in timed_points mode. "
             "Lower values reduce stop-and-go waypoint motion."

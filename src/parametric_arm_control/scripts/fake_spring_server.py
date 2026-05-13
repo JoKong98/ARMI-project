@@ -49,13 +49,6 @@ class FakeSpringServer(bridge_pb2_grpc.ControlBridgeServiceServicer):
             plan_mode="execute",
         ))
         
-        time.sleep(120)
-        print("Sending EMERGENCY_STOP task...")
-        yield bridge_pb2.SpringMessage(submit_task=bridge_pb2.SubmitTaskRequest(
-            control_request_id="REQ-002",
-            mission_id=102,
-            task_type="EMERGENCY_STOP"
-        ))
         
         while True:
             time.sleep(1)

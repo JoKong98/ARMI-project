@@ -52,6 +52,8 @@ const uint8_t DXL_SHUTDOWN_OVERLOAD_BIT = 0x20;
 const int32_t GRIPPER_OPEN_PWM_RAW = -180;
 const int32_t GRIPPER_CLOSE_PWM_RAW = 400;
 const int32_t GRIPPER_HOLD_PWM_RAW = 80;
+const uint32_t GRIPPER_CLOSE_PWM_RAMP_MS = 1000;
+const int32_t GRIPPER_CLOSE_PWM_START_RAW = 120;
 const int8_t GRIPPER_PWM_DIRECTION = 1;
 int16_t gripperOpenCurrentRaw = 60;
 int16_t gripperCloseCurrentRaw = 120;
@@ -60,6 +62,8 @@ int32_t gripperPwmLimitRaw = 885;
 int32_t gripperOpenPwmRaw = GRIPPER_OPEN_PWM_RAW;
 int32_t gripperClosePwmRaw = GRIPPER_CLOSE_PWM_RAW;
 int32_t gripperHoldPwmRaw = GRIPPER_HOLD_PWM_RAW;
+uint32_t gripperClosePwmRampMs = GRIPPER_CLOSE_PWM_RAMP_MS;
+int32_t gripperClosePwmStartRaw = GRIPPER_CLOSE_PWM_START_RAW;
 bool gripperPwmModeActive = false;
 
 enum GripperPwmAction {
@@ -70,6 +74,7 @@ enum GripperPwmAction {
 
 GripperPwmAction gripperPwmAction = GRIPPER_PWM_IDLE;
 float gripperPwmTargetDeg = GRIPPER_OPEN_DEG;
+uint32_t gripperPwmActionStartMs = 0;
 
 // ESTOP keeps torque on and overwrites the current goal with the measured
 // present position. Use a very short time-based profile only for this hold so
@@ -193,15 +198,34 @@ bool isGripperCloseTargetDeg(float deg) {
   return deg >= GRIPPER_CLOSE_THRESHOLD_DEG;
 }
 
+int32_t gripperClosePwmForElapsed(uint32_t elapsedMs);
+
 int32_t gripperPwmForTargetDeg(float deg) {
   if (isGripperCloseTargetDeg(deg)) {
-    return GRIPPER_PWM_DIRECTION * gripperClosePwmRaw;
+    return gripperClosePwmForElapsed((uint32_t)(millis() - gripperPwmActionStartMs));
   }
   return GRIPPER_PWM_DIRECTION * gripperOpenPwmRaw;
 }
 
+int32_t gripperClosePwmForElapsed(uint32_t elapsedMs) {
+  int32_t target = abs(gripperClosePwmRaw);
+  int32_t start = abs(gripperClosePwmStartRaw);
+  if (target <= 0) return 0;
+  if (start <= 0) start = target;
+  if (start > target) start = target;
+
+  if (gripperClosePwmRampMs == 0 || elapsedMs >= gripperClosePwmRampMs) {
+    return GRIPPER_PWM_DIRECTION * target;
+  }
+
+  float ratio = (float)elapsedMs / (float)gripperClosePwmRampMs;
+  int32_t pwm = start + (int32_t)((target - start) * ratio + 0.5f);
+  return GRIPPER_PWM_DIRECTION * pwm;
+}
+
 void scheduleGripperHoldPwm(float targetDeg) {
   gripperPwmTargetDeg = targetDeg;
+  gripperPwmActionStartMs = millis();
 
   if (isGripperCloseTargetDeg(targetDeg)) {
     gripperPwmAction = GRIPPER_PWM_CLOSING;
@@ -365,8 +389,8 @@ void sendAllGoalsFromDegArray(const float degs[MOTOR_COUNT]) {
     int32_t goal = degToTick(i, degs[i]);
     if (isGripperIndex(i)) {
       if (gripperPwmModeActive) {
-        dxl.setGoalPWM(id, gripperPwmForTargetDeg(degs[i]), UNIT_RAW);
         scheduleGripperHoldPwm(degs[i]);
+        dxl.setGoalPWM(id, gripperPwmForTargetDeg(degs[i]), UNIT_RAW);
       } else {
         dxl.writeControlTableItem(GOAL_POSITION, id, goal);
       }
@@ -391,8 +415,8 @@ void sendGripperGoal(float targetDeg, int16_t currentRaw, const char* label) {
   uint8_t id = MOTOR_IDS[GRIPPER_INDEX];
 
   if (gripperPwmModeActive) {
-    dxl.setGoalPWM(id, gripperPwmForTargetDeg(safeDeg), UNIT_RAW);
     scheduleGripperHoldPwm(safeDeg);
+    dxl.setGoalPWM(id, gripperPwmForTargetDeg(safeDeg), UNIT_RAW);
   } else {
     dxl.writeControlTableItem(GOAL_POSITION, id, goal);
   }
@@ -593,7 +617,11 @@ void printStatus() {
   DEBUG_SERIAL.print(",closePwm:");
   DEBUG_SERIAL.print(gripperClosePwmRaw);
   DEBUG_SERIAL.print(",holdPwm:");
-  DEBUG_SERIAL.println(gripperHoldPwmRaw);
+  DEBUG_SERIAL.print(gripperHoldPwmRaw);
+  DEBUG_SERIAL.print(",closeRampMs:");
+  DEBUG_SERIAL.print(gripperClosePwmRampMs);
+  DEBUG_SERIAL.print(",closeStartPwm:");
+  DEBUG_SERIAL.println(gripperClosePwmStartRaw);
 }
 
 void streamState() {
@@ -770,6 +798,7 @@ void printUsage() {
   DEBUG_SERIAL.println("  grip_current,open_raw,close_raw,hold_raw");
   DEBUG_SERIAL.println("  grip_pwm_limit,raw");
   DEBUG_SERIAL.println("  grip_pwm,open_raw,close_raw,hold_raw");
+  DEBUG_SERIAL.println("  grip_pwm_ramp,close_ramp_ms,close_start_raw");
   DEBUG_SERIAL.println("  grip_overload_shutdown,on|off");
   DEBUG_SERIAL.println("  angles,a1,a2,a3,a4,a5,a6,a7,a8,a9");
   DEBUG_SERIAL.println();
@@ -924,6 +953,29 @@ void handleCommand(const String& cmdLine) {
     return;
   }
 
+  if (cmdLine.startsWith("grip_pwm_ramp,")) {
+    int comma = cmdLine.indexOf(',', 14);
+    if (comma < 0) {
+      DEBUG_SERIAL.println("error,grip_pwm_ramp_parse");
+      return;
+    }
+
+    int rampMs = cmdLine.substring(14, comma).toInt();
+    int startRaw = cmdLine.substring(comma + 1).toInt();
+    if (rampMs < 0 || startRaw < 0) {
+      DEBUG_SERIAL.println("error,grip_pwm_ramp_range");
+      return;
+    }
+
+    gripperClosePwmRampMs = (uint32_t)rampMs;
+    gripperClosePwmStartRaw = abs(startRaw);
+    DEBUG_SERIAL.print("gripper_pwm_ramp,closeRampMs=");
+    DEBUG_SERIAL.print(gripperClosePwmRampMs);
+    DEBUG_SERIAL.print(",closeStartPwm=");
+    DEBUG_SERIAL.println(gripperClosePwmStartRaw);
+    return;
+  }
+
   if (cmdLine.startsWith("grip_overload_shutdown,")) {
     String value = cmdLine.substring(23);
     value.trim();
@@ -1062,6 +1114,11 @@ void serviceGripperHoldOutput() {
       DEBUG_SERIAL.println(",reason=target");
     }
 
+    dxl.setGoalPWM(
+      GRIPPER_MOTOR_ID,
+      gripperClosePwmForElapsed((uint32_t)(millis() - gripperPwmActionStartMs)),
+      UNIT_RAW
+    );
     return;
   }
 }

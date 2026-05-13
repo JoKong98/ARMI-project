@@ -19,7 +19,8 @@ parametric_pick_place_task:
     hand_pregrasp_pose: open
     hand_close_pose: closed
     plan_gripper_motion: true
-    arm_home_pose: ready
+    arm_home_pose: home
+    close_gripper_after_home: true
     hand_collision_links: [left_finger_link, left_finger_tip_link, right_finger_link, right_finger_tip_link, gripper_tcp_link]
     forbid_gripper_object_collision_after_place: false
     allow_placeholder_support_surface_collisions: false

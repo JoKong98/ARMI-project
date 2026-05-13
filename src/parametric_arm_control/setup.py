@@ -47,6 +47,7 @@ setup(
             "static_obstacle_snapshot = parametric_arm_control.static_obstacle_snapshot:main",
             "task_manager = parametric_arm_control.task_manager:main",
             "yolo_depth_detector = parametric_arm_control.yolo_depth_detector:main",
+            "robot_health_monitor = parametric_arm_control.robot_health_monitor:main",
         ],
     },
 )

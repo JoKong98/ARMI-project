@@ -12,6 +12,8 @@ from parametric_arm_interfaces.msg import (
     GraspCandidateArray,
 )
 from parametric_arm_interfaces.srv import ControlTask, GoToNamedPose, PickPlaceToPose
+from rcl_interfaces.msg import Parameter, ParameterType, ParameterValue
+from rcl_interfaces.srv import SetParameters
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.duration import Duration
 from rclpy.executors import MultiThreadedExecutor
@@ -69,6 +71,12 @@ class TaskManager(Node):
         )
         self.yolo_detection_enable_service = self.declare_parameter(
             "yolo_detection_enable_service", "/yolo_detection/set_enabled"
+        ).value
+        self.manage_yolo_target_labels = bool(
+            self.declare_parameter("manage_yolo_target_labels", True).value
+        )
+        self.yolo_target_parameter_service = self.declare_parameter(
+            "yolo_target_parameter_service", "/yolo_depth_detector/set_parameters"
         ).value
         self.pick_place_service = self.declare_parameter(
             "pick_place_service", "/pick_place_to_pose"
@@ -269,6 +277,11 @@ class TaskManager(Node):
             self.yolo_detection_enable_service,
             callback_group=self.callback_group,
         )
+        self.yolo_target_parameter_client = self.create_client(
+            SetParameters,
+            self.yolo_target_parameter_service,
+            callback_group=self.callback_group,
+        )
         self.safety_monitor = SafetyMonitor(
             self,
             diagnostics_topic=self.diagnostics_topic,
@@ -447,6 +460,7 @@ class TaskManager(Node):
                         continue
                     break
 
+            self._set_yolo_target_labels_for_context(context)
             self._set_yolo_detection_enabled(True)
             try:
                 selection, request_time, detection_message, detection_error_code = self._select_target_for_context(
@@ -766,6 +780,51 @@ class TaskManager(Node):
         request.duration = duration
         request.wait = True
         return self._call_service(self.named_pose_client, request, max(duration + 18.0, 25.0), None)
+
+    def _set_yolo_target_labels_for_context(self, context: TaskContext) -> bool:
+        if not self.manage_yolo_target_labels:
+            return True
+
+        labels = self.selector.labels_for(context.target_item)
+        labels_text = ",".join(labels) if labels else "all"
+        if not self.yolo_target_parameter_client.wait_for_service(timeout_sec=0.5):
+            self.get_logger().warn(
+                f"YOLO parameter service is not available: {self.yolo_target_parameter_service}",
+                throttle_duration_sec=5.0,
+            )
+            return False
+
+        parameter = Parameter()
+        parameter.name = "target_labels"
+        parameter.value = ParameterValue(
+            type=ParameterType.PARAMETER_STRING,
+            string_value=labels_text,
+        )
+
+        request = SetParameters.Request()
+        request.parameters = [parameter]
+        response = self._call_service(
+            self.yolo_target_parameter_client,
+            request,
+            1.0,
+            None,
+        )
+        if response is None or not response.results or not response.results[0].successful:
+            reason = (
+                response.results[0].reason
+                if response is not None and response.results
+                else "no response"
+            )
+            self.get_logger().warn(
+                f"Failed to update YOLO target_labels to {labels_text!r}: {reason}",
+                throttle_duration_sec=5.0,
+            )
+            return False
+
+        self.get_logger().info(
+            f"YOLO target_labels set from task target_item={context.target_item!r}: {labels_text}"
+        )
+        return True
 
     def _set_yolo_detection_enabled(self, enabled: bool) -> bool:
         if not self.manage_yolo_detection:

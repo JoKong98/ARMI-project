@@ -11,6 +11,7 @@ from parametric_arm_interfaces.msg import (
     GraspCandidate,
     GraspCandidateArray,
 )
+from rcl_interfaces.msg import SetParametersResult
 from rclpy.duration import Duration
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
@@ -66,6 +67,16 @@ def parse_bool(value) -> bool:
     if isinstance(value, str):
         return value.strip().lower() in {"1", "true", "yes", "on"}
     return bool(value)
+
+
+def parse_target_labels(value) -> set[str]:
+    labels_text = str(value or "")
+    labels = {
+        label.strip().casefold()
+        for label in labels_text.split(",")
+        if label.strip()
+    }
+    return set() if not labels or labels <= {"all", "*"} else labels
 
 
 def quaternion_from_matrix(matrix: np.ndarray):
@@ -213,9 +224,9 @@ class YoloDepthDetector(Node):
         )
         self.min_depth_m = float(self.declare_parameter("min_depth_m", 0.05).value)
         self.max_depth_m = float(self.declare_parameter("max_depth_m", 3.00).value)
-        labels_text = self.declare_parameter("target_labels", "").value
-        labels = {label.strip().casefold() for label in labels_text.split(",") if label.strip()}
-        self.target_labels = set() if labels <= {"all", "*"} else labels
+        labels_text = self.declare_parameter("target_labels", "all").value
+        self.target_labels = parse_target_labels(labels_text)
+        self.add_on_set_parameters_callback(self._handle_parameter_update)
 
         self.latest_depth: Optional[Image] = None
         self.latest_camera_info: Optional[CameraInfo] = None
@@ -265,6 +276,18 @@ class YoloDepthDetector(Node):
             f"camera_info={self.camera_info_topic}; publishing {self.output_topic}; "
             f"detection_mode={self.detection_mode}, enabled={self.detection_enabled}"
         )
+
+    def _handle_parameter_update(self, parameters):
+        for parameter in parameters:
+            if parameter.name == "target_labels":
+                self.target_labels = parse_target_labels(parameter.value)
+                labels_text = (
+                    ",".join(sorted(self.target_labels))
+                    if self.target_labels
+                    else "all"
+                )
+                self.get_logger().info(f"YOLO target_labels updated: {labels_text}")
+        return SetParametersResult(successful=True)
 
     def _handle_depth(self, depth: Image) -> None:
         self.latest_depth = depth

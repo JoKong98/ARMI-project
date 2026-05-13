@@ -7,6 +7,7 @@ from launch.actions import ExecuteProcess
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
 
 
 def optional_realsense_launch(context, *args, **kwargs):
@@ -213,6 +214,16 @@ def generate_launch_description():
         default_value="/yolo_detection/set_enabled",
         description="std_srvs/SetBool service used to enable or disable YOLO inference.",
     )
+    manage_yolo_target_labels_arg = DeclareLaunchArgument(
+        "manage_yolo_target_labels",
+        default_value="true",
+        description="Update YOLO target_labels from each gRPC target_item before detecting.",
+    )
+    yolo_target_parameter_service_arg = DeclareLaunchArgument(
+        "yolo_target_parameter_service",
+        default_value="/yolo_depth_detector/set_parameters",
+        description="rcl_interfaces/SetParameters service for YOLO target_labels.",
+    )
     max_depth_m_arg = DeclareLaunchArgument(
         "max_depth_m",
         default_value="3.00",
@@ -371,6 +382,10 @@ def generate_launch_description():
             "snapshot_image_topic": LaunchConfiguration("annotated_image_topic"),
             "manage_yolo_detection": LaunchConfiguration("manage_yolo_detection"),
             "yolo_detection_enable_service": LaunchConfiguration("yolo_detection_enable_service"),
+            "manage_yolo_target_labels": LaunchConfiguration("manage_yolo_target_labels"),
+            "yolo_target_parameter_service": LaunchConfiguration(
+                "yolo_target_parameter_service"
+            ),
             "use_grasp_candidates": LaunchConfiguration("publish_grasp_candidates"),
             "use_exact_grasp_pose": LaunchConfiguration("use_exact_grasp_pose"),
             "grasp_mode": LaunchConfiguration("grasp_mode"),
@@ -435,6 +450,30 @@ def generate_launch_description():
         }.items(),
         condition=IfCondition(LaunchConfiguration("use_pipeline_obstacle_monitor")),
     )
+    robot_health_monitor_node = Node(
+        package="parametric_arm_control",
+        executable="robot_health_monitor",
+        name="robot_health_monitor",
+        output="screen",
+        parameters=[
+            {
+                "health_topic": "/robot_health",
+                "control_task_service": "/control_task",
+                "require_camera": True,
+                "color_topic": "/camera/camera/color/image_raw",
+                "depth_topic": "/camera/camera/aligned_depth_to_color/image_raw",
+                "camera_timeout_sec": 5.0,
+                "require_diagnostics": True,
+                "diagnostics_topic": "/dynamixel_diagnostics",
+                "diagnostics_timeout_sec": 5.0,
+                "ignored_diagnostics_motor_ids": "9",
+                "ignored_diagnostics_joints": "gripper_finger_joint",
+                "startup_grace_sec": 20.0,
+                "check_period_sec": 1.0,
+                "publish_unchanged_period_sec": 10.0,
+            }
+        ],
+    )
 
     return LaunchDescription(
         [
@@ -469,6 +508,8 @@ def generate_launch_description():
             yolo_detection_enabled_arg,
             manage_yolo_detection_arg,
             yolo_detection_enable_service_arg,
+            manage_yolo_target_labels_arg,
+            yolo_target_parameter_service_arg,
             max_depth_m_arg,
             use_realsense_arg,
             realsense_color_profile_arg,
@@ -503,5 +544,6 @@ def generate_launch_description():
             monitor,
             viewer,
             obstacle_monitor,
+            robot_health_monitor_node,
         ]
     )

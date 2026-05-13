@@ -163,6 +163,8 @@ class ArduinoTrajectoryBridge(Node):
         self.declare_parameter("gripper_open_pwm_raw", 180)
         self.declare_parameter("gripper_close_pwm_raw", 400)
         self.declare_parameter("gripper_hold_pwm_raw", 80)
+        self.declare_parameter("gripper_close_pwm_ramp_ms", 1000)
+        self.declare_parameter("gripper_close_pwm_start_raw", 120)
         self.declare_parameter("gripper_open_position_rad", -0.785398)
         self.declare_parameter("gripper_home_position_rad", 0.0)
         self.declare_parameter("gripper_close_position_rad", 0.174533)
@@ -322,6 +324,12 @@ class ArduinoTrajectoryBridge(Node):
         )
         self.gripper_hold_pwm_raw = int(
             self.get_parameter("gripper_hold_pwm_raw").value
+        )
+        self.gripper_close_pwm_ramp_ms = int(
+            self.get_parameter("gripper_close_pwm_ramp_ms").value
+        )
+        self.gripper_close_pwm_start_raw = int(
+            self.get_parameter("gripper_close_pwm_start_raw").value
         )
         self.gripper_open_position_rad = float(
             self.get_parameter("gripper_open_position_rad").value
@@ -697,6 +705,7 @@ class ArduinoTrajectoryBridge(Node):
         self._send_gripper_current_config()
         self._send_gripper_pwm_limit_config()
         self._send_gripper_pwm_config()
+        self._send_gripper_pwm_ramp_config()
         if self.startup_home_on_connect:
             self._run_startup_home_sequence()
         return True
@@ -784,6 +793,34 @@ class ArduinoTrajectoryBridge(Node):
             )
         except SerialException as exc:
             self.get_logger().warn(f"Failed to configure gripper PWM values: {exc}")
+
+    def _send_gripper_pwm_ramp_config(self):
+        if self.gripper_close_pwm_ramp_ms < 0 or self.gripper_close_pwm_start_raw < 0:
+            self.get_logger().warn(
+                "Skipping gripper PWM ramp config because one or more values are out of range."
+            )
+            return
+
+        command = (
+            "grip_pwm_ramp,%d,%d"
+            % (
+                self.gripper_close_pwm_ramp_ms,
+                self.gripper_close_pwm_start_raw,
+            )
+        )
+        try:
+            self._collect_nonstate_response(
+                command, timeout_sec=min(0.50, self.response_collect_timeout_sec)
+            )
+            self.get_logger().info(
+                "Configured gripper close PWM ramp: ramp_ms=%d start_raw=%d"
+                % (
+                    self.gripper_close_pwm_ramp_ms,
+                    self.gripper_close_pwm_start_raw,
+                )
+            )
+        except SerialException as exc:
+            self.get_logger().warn(f"Failed to configure gripper PWM ramp: {exc}")
 
     def _send_stream_on(self):
         self._last_stream_on_attempt_monotonic = time.monotonic()

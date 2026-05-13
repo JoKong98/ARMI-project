@@ -32,6 +32,16 @@ def generate_launch_description():
         default_value="/yolo_detection/set_enabled",
         description="std_srvs/SetBool service used to enable or disable YOLO inference.",
     )
+    manage_yolo_target_labels_arg = DeclareLaunchArgument(
+        "manage_yolo_target_labels",
+        default_value="true",
+        description="Update YOLO target_labels from each gRPC target_item before detecting.",
+    )
+    yolo_target_parameter_service_arg = DeclareLaunchArgument(
+        "yolo_target_parameter_service",
+        default_value="/yolo_depth_detector/set_parameters",
+        description="rcl_interfaces/SetParameters service for YOLO target_labels.",
+    )
     service_name_arg = DeclareLaunchArgument(
         "service_name",
         default_value="/control_task",
@@ -176,6 +186,12 @@ def generate_launch_description():
                 "yolo_detection_enable_service": LaunchConfiguration(
                     "yolo_detection_enable_service"
                 ),
+                "manage_yolo_target_labels": ParameterValue(
+                    LaunchConfiguration("manage_yolo_target_labels"), value_type=bool
+                ),
+                "yolo_target_parameter_service": LaunchConfiguration(
+                    "yolo_target_parameter_service"
+                ),
                 "execute_delay": ParameterValue(
                     LaunchConfiguration("execute_delay"), value_type=float
                 ),
@@ -243,6 +259,8 @@ def generate_launch_description():
             grasp_candidate_topic_arg,
             manage_yolo_detection_arg,
             yolo_detection_enable_service_arg,
+            manage_yolo_target_labels_arg,
+            yolo_target_parameter_service_arg,
             service_name_arg,
             event_topic_arg,
             execute_delay_arg,

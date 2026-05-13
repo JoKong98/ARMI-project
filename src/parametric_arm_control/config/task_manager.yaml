@@ -6,6 +6,8 @@ control_task_manager:
     grasp_candidate_topic: /grasp_candidates
     manage_yolo_detection: true
     yolo_detection_enable_service: /yolo_detection/set_enabled
+    manage_yolo_target_labels: true
+    yolo_target_parameter_service: /yolo_depth_detector/set_parameters
     pick_place_service: /pick_place_to_pose
     named_pose_service: /go_to_named_pose
     stop_service: /stop_motion

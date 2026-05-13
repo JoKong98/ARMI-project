@@ -102,6 +102,7 @@ struct TaskParams
   std::string hand_close_pose = "closed";
   bool plan_gripper_motion = false;
   std::string arm_home_pose = "ready";
+  bool close_gripper_after_home = false;
   std::vector<std::string> hand_collision_links = {
     "left_finger_link",
     "left_finger_tip_link",
@@ -357,6 +358,8 @@ TaskParams loadParams(const rclcpp::Node::SharedPtr& node)
   params.hand_close_pose = declareAndGet(node, "hand_close_pose", params.hand_close_pose);
   params.plan_gripper_motion = declareAndGet(node, "plan_gripper_motion", params.plan_gripper_motion);
   params.arm_home_pose = declareAndGet(node, "arm_home_pose", params.arm_home_pose);
+  params.close_gripper_after_home =
+    declareAndGet(node, "close_gripper_after_home", params.close_gripper_after_home);
   params.hand_collision_links = declareAndGet(node, "hand_collision_links", params.hand_collision_links);
   params.forbid_gripper_object_collision_after_place =
     declareAndGet(node, "forbid_gripper_object_collision_after_place",
@@ -943,10 +946,18 @@ mtc::Task createPickPlaceTask(const rclcpp::Node::SharedPtr& node, const TaskPar
   }
 
   {
-    auto stage = std::make_unique<mtc::stages::MoveTo>("move ready", sampling_planner);
+    auto stage = std::make_unique<mtc::stages::MoveTo>("move " + params.arm_home_pose, sampling_planner);
     stage->properties().configureInitFrom(mtc::Stage::PARENT, { "group" });
     stage->setGoal(params.arm_home_pose);
     stage->restrictDirection(mtc::stages::MoveTo::FORWARD);
+    task.add(std::move(stage));
+  }
+
+  if (params.plan_gripper_motion && params.close_gripper_after_home)
+  {
+    auto stage = std::make_unique<mtc::stages::MoveTo>("close gripper after home", joint_interpolation_planner);
+    stage->setGroup(params.hand_group_name);
+    stage->setGoal(params.hand_close_pose);
     task.add(std::move(stage));
   }
 

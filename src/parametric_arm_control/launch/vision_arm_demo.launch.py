@@ -129,7 +129,7 @@ def generate_launch_description():
     )
     arduino_command_interval_sec_arg = DeclareLaunchArgument(
         "arduino_command_interval_sec",
-        default_value="0.1",
+        default_value="0.05",
         description=(
             "Minimum interval between Arduino angles commands. Lower values make "
             "MoveIt trajectories denser, but can make real Dynamixels buzz if each "
@@ -351,6 +351,16 @@ def generate_launch_description():
         default_value="/yolo_detection/set_enabled",
         description="std_srvs/SetBool service used to enable or disable YOLO inference.",
     )
+    manage_yolo_target_labels_arg = DeclareLaunchArgument(
+        "manage_yolo_target_labels",
+        default_value="true",
+        description="Update YOLO target_labels from each gRPC target_item before detecting.",
+    )
+    yolo_target_parameter_service_arg = DeclareLaunchArgument(
+        "yolo_target_parameter_service",
+        default_value="/yolo_depth_detector/set_parameters",
+        description="rcl_interfaces/SetParameters service for YOLO target_labels.",
+    )
     execute_arg = DeclareLaunchArgument(
         "execute",
         default_value="false",
@@ -544,6 +554,11 @@ def generate_launch_description():
         "pointcloud_filter_exclusion_z_above",
         default_value="0.100",
         description="Upper z margin around recognized objects removed from planning cloud.",
+    )
+    pointcloud_filter_exclude_labels_arg = DeclareLaunchArgument(
+        "pointcloud_filter_exclude_labels",
+        default_value="all",
+        description="Recognized object labels removed from the planning cloud.",
     )
     pointcloud_filter_near_self_enabled_arg = DeclareLaunchArgument(
         "pointcloud_filter_near_self_enabled",
@@ -742,6 +757,10 @@ def generate_launch_description():
             "yolo_detection_enabled": LaunchConfiguration("yolo_detection_enabled"),
             "manage_yolo_detection": LaunchConfiguration("manage_yolo_detection"),
             "yolo_detection_enable_service": LaunchConfiguration("yolo_detection_enable_service"),
+            "manage_yolo_target_labels": LaunchConfiguration("manage_yolo_target_labels"),
+            "yolo_target_parameter_service": LaunchConfiguration(
+                "yolo_target_parameter_service"
+            ),
             "use_image_viewer": LaunchConfiguration("use_image_viewer"),
             "use_tf_monitor": "true",
             "use_pipeline_obstacle_monitor": "false",
@@ -827,7 +846,7 @@ def generate_launch_description():
                     LaunchConfiguration("pointcloud_filter_near_self_z_max"),
                     value_type=float,
                 ),
-                "exclude_labels": LaunchConfiguration("target_labels"),
+                "exclude_labels": LaunchConfiguration("pointcloud_filter_exclude_labels"),
             }
         ],
         condition=IfCondition(LaunchConfiguration("use_planning_pointcloud_filter")),
@@ -951,6 +970,8 @@ def generate_launch_description():
             yolo_detection_enabled_arg,
             manage_yolo_detection_arg,
             yolo_detection_enable_service_arg,
+            manage_yolo_target_labels_arg,
+            yolo_target_parameter_service_arg,
             execute_arg,
             execute_delay_arg,
             grasp_mode_arg,
@@ -987,6 +1008,7 @@ def generate_launch_description():
             pointcloud_filter_exclusion_radius_arg,
             pointcloud_filter_exclusion_z_below_arg,
             pointcloud_filter_exclusion_z_above_arg,
+            pointcloud_filter_exclude_labels_arg,
             pointcloud_filter_near_self_enabled_arg,
             pointcloud_filter_near_self_y_min_arg,
             pointcloud_filter_near_self_z_max_arg,
