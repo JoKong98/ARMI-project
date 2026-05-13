@@ -952,3 +952,19 @@ StaffPatientInquiryController
 - 도메인 실시간 이벤트를 WebSocket으로 연결해야 할 때는 `realtime.publisher.WebSocketRealtimePublisher`를 먼저 확인한다.
 - gRPC stub을 Facade/Service에서 직접 사용하지 않는다. `controlpc` client contract를 먼저 만든다.
 - Entity를 API response로 직접 반환하지 않는다. 기존 converter/DTO 패턴을 따른다.
+
+## Monitoring / Observability Code Map
+
+| 영역 | 파일 |
+| --- | --- |
+| Prometheus dependency | `Backend/build.gradle.kts` |
+| Actuator exposure | `Backend/src/main/resources/application.yml`, `application-dev.yml`, `application-test.yml` |
+| Security public paths | `Backend/src/main/resources/application.yml`, `application-test.yml` |
+| Agent metrics | `Backend/src/main/java/com/armi/project/common/monitoring/AgentMetricsRecorder.java` |
+| Control PC metrics | `Backend/src/main/java/com/armi/project/common/monitoring/ControlPcMetricsRecorder.java` |
+| Agent audit logging | `Backend/src/main/java/com/armi/project/agent/logging/AgentAuditLogger.java` |
+| Sensitive masking | `Backend/src/main/java/com/armi/project/common/logging/SensitiveLogMasker.java` |
+| Agent metric/log call site | `Backend/src/main/java/com/armi/project/agent/client/AgentPlanClient.java` |
+| Agent health metric call site | `Backend/src/main/java/com/armi/project/agent/client/AgentHealthClient.java` |
+| Control PC stream metric call site | `Backend/src/main/java/com/armi/project/controlpc/stream/GrpcControlBridgeService.java` |
+| ControlTaskEvent metric call site | `Backend/src/main/java/com/armi/project/controlpc/service/ControlPcTaskEventProcessor.java` |

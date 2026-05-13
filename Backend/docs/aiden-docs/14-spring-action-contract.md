@@ -634,3 +634,10 @@ Control PC 완료 이벤트 처리 기준:
 3. `NurseCallRuntimeStateStore`를 통해 해당 `nurseCallId`의 상태를 Redis에 저장/갱신한다.
 4. `RealtimePublisher`를 통해 의료진용 대시보드 채널에 `NURSE_CALL_CREATED` WebSocket 이벤트를 발행한다.
 5. `TRIGGER_NURSE_CALL` 단독으로는 `TabletRuntimeStateStore`를 직접 갱신하지 않는다. 전체 태블릿 상태는 모든 action이 완료된 후 상위 Facade에서 일괄 갱신한다.
+
+## Monitoring MVP 기준
+
+- 현재 monitoring MVP의 로봇 작업 진행 monitoring은 `OpenControlChannel`에서 수신하는 `ControlTaskEvent`를 기준으로 한다.
+- 현재 구현 기준에서 `StreamTaskEvents`는 monitoring 기준이 아니다.
+- `Control PC last_seen`은 마지막 `ControlTaskEvent` 수신 시각 또는 마지막 stream 연결 갱신 시각이다.
+- heartbeat 기반의 정확한 liveness 판단은 후속 범위다.

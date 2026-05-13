@@ -73,3 +73,12 @@
   - 통과한 테스트
   - 실패한 테스트
   - 남은 작업
+
+## Monitoring Safety Rules
+
+- 사용자가 명시적으로 요청하지 않으면 `docker compose up`, `restart`, `down`을 실행하지 않는다.
+- `.env.dev`의 실제 값은 출력하지 않는다.
+- 누락된 monitoring env key는 key 이름만 보고한다.
+- 긴 Gradle, Docker, diff 출력은 `rtk` 요약을 우선 사용한다.
+- Agent full request/response logging은 `AgentAuditLogger`와 `SensitiveLogMasker`를 거쳐야 한다.
+- metric label에는 `patientId`, `sessionId`, `requestId`, `missionId`를 추가하지 않는다.

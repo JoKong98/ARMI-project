@@ -83,3 +83,30 @@ spring:
 - secret 값을 테스트 편의를 이유로 하드코딩하지 않는다.
 - 새 환경변수 이름을 기존 naming과 다르게 임의 생성하지 않는다.
 - 운영 profile에 fallback secret을 두지 않는다.
+
+## Monitoring / Observability Env
+
+Backend monitoring 환경변수 기준:
+
+- Backend는 Docker 내부 Prometheus scrape 용도로 `/actuator/prometheus`를 노출한다.
+- Nginx 외부 actuator routing은 `/actuator/health`만 유지한다.
+- `/actuator/prometheus`를 Nginx 외부 경로로 proxy하지 않는다.
+- Monitoring stack 환경변수 key는 `Infra/.env.example`에 예시로 관리한다.
+- 실제 값은 `Infra/.env.dev` 또는 배포 환경 secret으로만 관리한다.
+
+필수 monitoring key:
+
+- `GRAFANA_ADMIN_USER`
+- `GRAFANA_ADMIN_PASSWORD`
+- `GRAFANA_ROOT_URL`
+- `PROMETHEUS_RETENTION_TIME`
+- `LOKI_RETENTION_PERIOD`
+
+선택 monitoring key:
+
+- `GRAFANA_MM_WEBHOOK_URL`
+
+주의:
+
+- `.env.dev` 존재 여부나 key 존재 여부는 확인할 수 있다.
+- `.env.dev`의 실제 값은 출력하지 않는다.
