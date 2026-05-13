@@ -1,5 +1,6 @@
 package com.armi.project.domain.chatmessage.repository;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -15,6 +16,18 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> 
 	List<ChatMessage> findBySessionIdOrderByCreatedAtAsc(Long sessionId);
 
 	Optional<ChatMessage> findTopByRequestIdOrderByCreatedAtDesc(Long requestId);
+
+	@Query("""
+		SELECT MAX(
+			CASE
+				WHEN c.respondedAt IS NOT NULL AND c.respondedAt > c.createdAt THEN c.respondedAt
+				ELSE c.createdAt
+			END
+		)
+		FROM ChatMessage c
+		WHERE c.sessionId = :sessionId
+		""")
+	Optional<OffsetDateTime> findLastActivityAtBySessionId(@Param("sessionId") Long sessionId);
 
 	@Query("""
 		SELECT c
