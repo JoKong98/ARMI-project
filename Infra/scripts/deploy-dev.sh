@@ -65,8 +65,61 @@ echo "LAST_PROCESSED_SHA=${LAST_PROCESSED_SHA:-none}"
 BACKEND_CHANGED=false
 FRONTEND_CHANGED=false
 NGINX_CHANGED=false
+APP_COMPOSE_CHANGED=false
+INFRA_COMPOSE_CHANGED=false
+UNKNOWN_COMPOSE_CHANGED=false
 FULL_DEPLOY=false
 DEPLOYABLE_CHANGES=false
+
+classify_compose_changes() {
+  local diff_text
+  local changed_services
+  local service
+  local found_service=false
+
+  diff_text="$(git diff --unified=200 "$LAST_PROCESSED_SHA" "$DEPLOY_SHA" -- Infra/docker-compose.yml || true)"
+
+  changed_services="$(
+    printf '%s\n' "$diff_text" | awk '
+      /^[ +-]  [A-Za-z0-9_-]+:$/ {
+        service = $0
+        sub(/^[ +-]  /, "", service)
+        sub(/:$/, "", service)
+      }
+      /^[+-]/ && !/^(---|\+\+\+)/ {
+        if (service != "") {
+          print service
+        }
+      }
+    ' | sort -u
+  )"
+
+  while IFS= read -r service; do
+    [ -n "$service" ] || continue
+    found_service=true
+
+    case "$service" in
+      backend|frontend-web|nginx)
+        APP_COMPOSE_CHANGED=true
+        ;;
+      postgres|redis|pgadmin|redisinsight|prometheus|grafana|loki|alloy|node-exporter|cadvisor|postgres-exporter|redis-exporter|certbot)
+        INFRA_COMPOSE_CHANGED=true
+        ;;
+      *)
+        UNKNOWN_COMPOSE_CHANGED=true
+        ;;
+    esac
+  done <<< "$changed_services"
+
+  if [ "$found_service" != "true" ]; then
+    UNKNOWN_COMPOSE_CHANGED=true
+  fi
+
+  echo "Compose change classification:"
+  echo "  APP_COMPOSE_CHANGED=$APP_COMPOSE_CHANGED"
+  echo "  INFRA_COMPOSE_CHANGED=$INFRA_COMPOSE_CHANGED"
+  echo "  UNKNOWN_COMPOSE_CHANGED=$UNKNOWN_COMPOSE_CHANGED"
+}
 
 echo "[4/8] Detect deployable changes"
 
@@ -91,7 +144,27 @@ else
     elif [[ "$file" == Infra/nginx/* ]]; then
       NGINX_CHANGED=true
       DEPLOYABLE_CHANGES=true
-    elif [[ "$file" == Infra/docker-compose.yml ]] || [[ "$file" == Infra/scripts/* ]]; then
+    elif [[ "$file" == Infra/docker-compose.yml ]]; then
+      classify_compose_changes
+      DEPLOYABLE_CHANGES=true
+
+      if [ "$APP_COMPOSE_CHANGED" = "true" ]; then
+        FULL_DEPLOY=true
+        echo "Notice: App compose changes will be applied through full app deploy."
+      fi
+
+      if [ "$INFRA_COMPOSE_CHANGED" = "true" ]; then
+        echo "WARNING: Stateful/infra compose changes detected."
+        echo "WARNING: This deploy script will not restart postgres, redis, monitoring, or certbot automatically."
+        echo "WARNING: Manual infra operation may be required."
+      fi
+
+      if [ "$UNKNOWN_COMPOSE_CHANGED" = "true" ]; then
+        FULL_DEPLOY=true
+        echo "WARNING: Unclassified compose changes detected."
+        echo "WARNING: Full app deploy will run, but compose changes require manual review."
+      fi
+    elif [[ "$file" == Infra/scripts/* ]]; then
       FULL_DEPLOY=true
       DEPLOYABLE_CHANGES=true
     elif [[ "$file" == ai-agent/* ]]; then
@@ -123,9 +196,11 @@ cd "$COMPOSE_DIR"
 docker compose --env-file "$ENV_FILE" config > /dev/null
 
 if [ "$FULL_DEPLOY" = "true" ]; then
-  echo "[6/8] Full deploy"
-  docker compose --env-file "$ENV_FILE" build
-  docker compose --env-file "$ENV_FILE" up -d
+  echo "[6/8] Full app deploy"
+  # FULL_DEPLOY here means full application deploy, not full infrastructure restart.
+  # Infra services such as postgres, redis, monitoring, and certbot are intentionally not restarted here.
+  docker compose --env-file "$ENV_FILE" build "$BACKEND_SERVICE" "$FRONTEND_SERVICE"
+  docker compose --env-file "$ENV_FILE" up -d "$BACKEND_SERVICE" "$FRONTEND_SERVICE" nginx
   docker compose --env-file "$ENV_FILE" exec nginx nginx -t
   docker compose --env-file "$ENV_FILE" restart nginx
 else
