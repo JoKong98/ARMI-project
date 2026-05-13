@@ -1144,10 +1144,7 @@ class _PatientTesseractHomeScreenState
       ),
     ]);
 
-    // AI 응답이 도착하면 대화 시트를 자동으로 펼쳐 메시지가 보이도록 한다.
-    if (!isUser) {
-      _conversationExpandRequestId++;
-    }
+    // 대화 시트는 환자가 직접 스크롤할 때만 펼쳐진다. 자동 펼침 제거.
 
     if (mounted) {
       setState(() {});
@@ -1585,7 +1582,7 @@ class _PatientTesseractHomeScreenState
       if (!_shouldKeepListeningInConversation) return;
       if (_isConversationVoiceLoopActive || _isBusy) return;
       if (_isDirectInputModeActive) return;
-      unawaited(_startVoiceFlow(isFollowUp: true));
+      unawaited(_startVoiceFlow(isFollowUp: true, requireSpeakerVerification: true));
     });
   }
 
