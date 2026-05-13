@@ -375,7 +375,7 @@ class _PatientTesseractHomeScreenState
   String get _homePromptTitle {
     final name = _patientName;
     if (name != null) {
-      return '$_patientDisplayName, 무엇을 도와드릴까요?';
+      return '$_patientDisplayName,\n무엇을 도와드릴까요?';
     }
     return '무엇을 도와드릴까요?';
   }
@@ -1468,7 +1468,7 @@ class _PatientTesseractHomeScreenState
         await _speakAssistantMessage(retryMessage);
         await _switchState(
           avatarState: ArmiAvatarState.confused,
-          title: '음성을 이해하지 못했어요.',
+          title: '음성을\n이해하지 못했어요.',
           subtitle: '다시 한 번 말씀해 주세요.',
           panelMode: _PanelMode.voice,
         );
@@ -2481,12 +2481,13 @@ class _PatientTesseractHomeScreenState
           const SizedBox(height: 10),
           Text(
             _homePromptTitle,
+            maxLines: 2,
             style: TextStyle(
               fontSize: titleSize,
               fontWeight: FontWeight.w900,
-              height: 1.12,
+              height: 1.35,
               color: _primaryTextColor,
-              letterSpacing: -0.6,
+              letterSpacing: -1.0,
             ),
           ),
           const SizedBox(height: 12),
@@ -2562,9 +2563,9 @@ class _PatientTesseractHomeScreenState
             style: TextStyle(
               fontSize: titleSize,
               fontWeight: FontWeight.w900,
-              height: 1.12,
+              height: 1.35,
               color: _primaryTextColor,
-              letterSpacing: -0.6,
+              letterSpacing: -1.0,
             ),
           ),
           const SizedBox(height: 12),
@@ -2619,9 +2620,9 @@ class _PatientTesseractHomeScreenState
             style: TextStyle(
               fontSize: titleSize,
               fontWeight: FontWeight.w900,
-              height: 1.12,
+              height: 1.35,
               color: _primaryTextColor,
-              letterSpacing: -0.6,
+              letterSpacing: -1.0,
             ),
           ),
           const SizedBox(height: 12),
@@ -2749,9 +2750,9 @@ class _PatientTesseractHomeScreenState
             style: TextStyle(
               fontSize: titleSize,
               fontWeight: FontWeight.w900,
-              height: 1.12,
+              height: 1.35,
               color: _primaryTextColor,
-              letterSpacing: -0.6,
+              letterSpacing: -1.0,
             ),
           ),
           const SizedBox(height: 12),
