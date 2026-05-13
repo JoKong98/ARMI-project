@@ -89,38 +89,116 @@ mattermost-mr-notify:
       fi
 
       TARGET_BRANCH="${CI_MERGE_REQUEST_TARGET_BRANCH_NAME:-main}"
+      SOURCE_BRANCH="${CI_MERGE_REQUEST_SOURCE_BRANCH_NAME:-$CI_COMMIT_REF_NAME}"
+
       git fetch origin "$TARGET_BRANCH" --quiet
 
       COMMIT_COUNT="$(git rev-list --count "origin/$TARGET_BRANCH..$CI_COMMIT_SHA")"
-      if [ "$COMMIT_COUNT" -gt 10 ]; then
+
+      if [ "$COMMIT_COUNT" -gt 5 ]; then
         COMMITS="$(git log -n 5 "origin/$TARGET_BRANCH..$CI_COMMIT_SHA" --pretty=format:'- %s')"
         COMMITS="${COMMITS}
-      - ...and $((COMMIT_COUNT - 10)) more commits."
+      - ...and $((COMMIT_COUNT - 5)) more commits."
       elif [ "$COMMIT_COUNT" -eq 0 ]; then
         COMMITS="- No commit changes found."
       else
         COMMITS="$(git log "origin/$TARGET_BRANCH..$CI_COMMIT_SHA" --pretty=format:'- %s')"
       fi
 
-      MR_INFO="$(curl --fail --silent --show-error --header "JOB-TOKEN: $CI_JOB_TOKEN" "$CI_API_V4_URL/projects/$CI_PROJECT_ID/merge_requests/$CI_MERGE_REQUEST_IID" || echo "{}")"
+      MR_INFO="$(curl --fail --silent --show-error \
+        --header "JOB-TOKEN: $CI_JOB_TOKEN" \
+        "$CI_API_V4_URL/projects/$CI_PROJECT_ID/merge_requests/$CI_MERGE_REQUEST_IID" \
+        || echo "{}")"
+
       REVIEWERS="$(printf '%s' "$MR_INFO" | jq -r '.reviewers | map(.name) | join(", ")' 2>/dev/null || true)"
+      ASSIGNEES="$(printf '%s' "$MR_INFO" | jq -r '.assignees | map(.name) | join(", ")' 2>/dev/null || true)"
+      LABELS="$(printf '%s' "$MR_INFO" | jq -r '.labels | join(", ")' 2>/dev/null || true)"
+
       if [ -z "$REVIEWERS" ] || [ "$REVIEWERS" = "null" ]; then
         REVIEWERS="Not assigned"
       fi
 
-      MESSAGE="$(cat <<EOF
-      **MR review request**
-      - **Title**: [$CI_MERGE_REQUEST_TITLE]($CI_MERGE_REQUEST_PROJECT_URL/-/merge_requests/$CI_MERGE_REQUEST_IID)
-      - **Author**: $GITLAB_USER_NAME
-      - **Reviewers**: $REVIEWERS
+      if [ -z "$ASSIGNEES" ] || [ "$ASSIGNEES" = "null" ]; then
+        ASSIGNEES="Not assigned"
+      fi
 
-      **Commits ($COMMIT_COUNT)**
-      $COMMITS
-      EOF
+      if [ -z "$LABELS" ] || [ "$LABELS" = "null" ]; then
+        LABELS="None"
+      fi
+
+      MR_URL="$CI_MERGE_REQUEST_PROJECT_URL/-/merge_requests/$CI_MERGE_REQUEST_IID"
+      PIPELINE_URL="$CI_PROJECT_URL/-/pipelines/$CI_PIPELINE_ID"
+
+      PAYLOAD="$(jq -n \
+        --arg title "$CI_MERGE_REQUEST_TITLE" \
+        --arg title_link "$MR_URL" \
+        --arg author "$GITLAB_USER_NAME" \
+        --arg reviewers "$REVIEWERS" \
+        --arg assignees "$ASSIGNEES" \
+        --arg labels "$LABELS" \
+        --arg source "$SOURCE_BRANCH" \
+        --arg target "$TARGET_BRANCH" \
+        --arg pipeline "#$CI_PIPELINE_ID" \
+        --arg pipeline_url "$PIPELINE_URL" \
+        --arg commits "$COMMITS" \
+        --arg commit_count "$COMMIT_COUNT" \
+        '{
+          "text": "🔍 **MR Review Request**",
+          "attachments": [
+            {
+              "fallback": ("MR review request: " + $title),
+              "color": "#3B82F6",
+              "title": $title,
+              "title_link": $title_link,
+              "fields": [
+                {
+                  "short": true,
+                  "title": "Author",
+                  "value": $author
+                },
+                {
+                  "short": true,
+                  "title": "Reviewers",
+                  "value": $reviewers
+                },
+                {
+                  "short": true,
+                  "title": "Assignees",
+                  "value": $assignees
+                },
+                {
+                  "short": true,
+                  "title": "Labels",
+                  "value": $labels
+                },
+                {
+                  "short": false,
+                  "title": "Branch",
+                  "value": ("`" + $source + "` → `" + $target + "`")
+                },
+                {
+                  "short": false,
+                  "title": "Pipeline",
+                  "value": ("[" + $pipeline + "](" + $pipeline_url + ")")
+                },
+                {
+                  "short": false,
+                  "title": ("Commits (" + $commit_count + ")"),
+                  "value": ("```text\n" + $commits + "\n```")
+                }
+              ],
+              "footer": "GitLab Merge Request"
+            }
+          ]
+        }'
       )"
 
-      PAYLOAD="$(jq -n --arg text "$MESSAGE" '{"text": $text}')"
-      curl --fail --silent --show-error -X POST -H 'Content-Type: application/json' -d "$PAYLOAD" "$MATTERMOST_WEBHOOK_URL"
+      curl --fail --silent --show-error \
+        -X POST \
+        -H 'Content-Type: application/json' \
+        -d "$PAYLOAD" \
+        "$MATTERMOST_WEBHOOK_URL"
+
       echo "Mattermost MR notification sent."
 
 .deploy-dev-base:
