@@ -16,6 +16,7 @@ import com.armi.project.agent.config.AgentProperties;
 import com.armi.project.agent.dto.response.AgentHealthResponse;
 import com.armi.project.agent.exception.AgentClientException;
 import com.armi.project.agent.exception.AgentClientFailureType;
+import com.armi.project.common.monitoring.AgentMetricsRecorder;
 import com.armi.project.common.security.internalapi.InternalApiConstants;
 
 import lombok.extern.slf4j.Slf4j;
@@ -26,10 +27,16 @@ public class AgentHealthClient {
 
 	private static final String HEALTH_PATH = "/internal/api/v1/agent/health";
 	private static final String READY_STATUS = "READY";
+	private static final String OPERATION = "health";
 
 	private final RestClient restClient;
+	private final AgentMetricsRecorder metricsRecorder;
 
-	public AgentHealthClient(AgentProperties agentProperties, RestClient.Builder restClientBuilder) {
+	public AgentHealthClient(
+		AgentProperties agentProperties,
+		RestClient.Builder restClientBuilder,
+		AgentMetricsRecorder metricsRecorder
+	) {
 		validateProperties(agentProperties);
 		RestClient.Builder builder = restClientBuilder.baseUrl(agentProperties.baseUrl());
 		builder.defaultHeader(InternalApiConstants.HEADER_NAME, agentProperties.outboundToken());
@@ -41,6 +48,7 @@ public class AgentHealthClient {
 		}
 
 		this.restClient = builder.build();
+		this.metricsRecorder = metricsRecorder;
 	}
 
 	private void validateProperties(AgentProperties agentProperties) {
@@ -59,6 +67,8 @@ public class AgentHealthClient {
 	}
 
 	public AgentHealthResponse checkAgentHealth() {
+		long startNanos = System.nanoTime();
+		metricsRecorder.recordRequest(OPERATION);
 		try {
 			AgentHealthResponse response = restClient.get()
 				.uri(HEALTH_PATH)
@@ -91,22 +101,37 @@ public class AgentHealthClient {
 				);
 			}
 			logHealthResult(response);
+			metricsRecorder.recordSuccess(OPERATION);
+			metricsRecorder.recordLatency(OPERATION, System.nanoTime() - startNanos);
 			return response;
 		} catch (ResourceAccessException e) {
 			AgentClientException exception = handleResourceAccessFailure(e);
+			recordFailure(exception, startNanos);
 			log.warn("Agent health check failed. failureType={}, message={}", exception.getFailureType(), exception.getMessage());
 			throw exception;
 		} catch (AgentClientException e) {
+			recordFailure(e, startNanos);
 			log.warn("Agent health check failed. failureType={}, message={}", e.getFailureType(), e.getMessage());
 			throw e;
 		} catch (RestClientException e) {
 			log.warn("Agent health response parsing failed. message={}", e.getMessage());
-			throw new AgentClientException(
+			AgentClientException exception = new AgentClientException(
 				AgentClientFailureType.INVALID_RESPONSE,
 				"Agent Health 응답을 해석할 수 없습니다.",
 				e
 			);
+			recordFailure(exception, startNanos);
+			throw exception;
 		}
+	}
+
+	private void recordFailure(AgentClientException exception, long startNanos) {
+		AgentClientFailureType failureType = exception.getFailureType();
+		metricsRecorder.recordError(OPERATION, failureType);
+		if (failureType == AgentClientFailureType.AGENT_TIMEOUT) {
+			metricsRecorder.recordTimeout(OPERATION);
+		}
+		metricsRecorder.recordLatency(OPERATION, System.nanoTime() - startNanos);
 	}
 
 	public boolean isAgentReady() {

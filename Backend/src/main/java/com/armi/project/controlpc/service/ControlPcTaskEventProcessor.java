@@ -17,6 +17,7 @@ import com.armi.project.common.runtime.model.UpdateTabletRuntimeStateCommand;
 import com.armi.project.common.runtime.store.MissionRuntimeStateStore;
 import com.armi.project.common.runtime.store.RobotRuntimeStateStore;
 import com.armi.project.common.runtime.store.TabletRuntimeStateStore;
+import com.armi.project.common.monitoring.ControlPcMetricsRecorder;
 import com.armi.project.common.websocket.dto.payload.MissionCanceledEventPayload;
 import com.armi.project.common.websocket.publisher.MissionWebSocketPublisher;
 import com.armi.project.controlpc.dto.ControlPcTaskEvent;
@@ -53,9 +54,11 @@ public class ControlPcTaskEventProcessor {
 	private final ControlPcMissionWebSocketMapper webSocketMapper;
 	private final MissionWebSocketPublisher missionWebSocketPublisher;
 	private final MissionService missionService;
+	private final ControlPcMetricsRecorder metricsRecorder;
 
 	@Transactional
 	public void process(ControlPcTaskEvent event) {
+		metricsRecorder.recordTaskEvent(event);
 		Long missionId = resolveMissionId(event);
 		if (missionId == null || missionId == 0L) {
 			log.warn("missionId 확인 불가: controlRequestId={}", event.controlRequestId());

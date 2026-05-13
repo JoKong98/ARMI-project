@@ -11,6 +11,7 @@ import org.springframework.util.StringUtils;
 import com.armi.project.common.runtime.model.RobotRuntimeStatus;
 import com.armi.project.common.runtime.model.UpdateRobotRuntimeStateCommand;
 import com.armi.project.common.runtime.store.RobotRuntimeStateStore;
+import com.armi.project.common.monitoring.ControlPcMetricsRecorder;
 import com.armi.project.controlpc.dto.ControlPcTaskEvent;
 import com.armi.project.controlpc.dto.PointCommand;
 import com.armi.project.controlpc.grpc.ConnectMessage;
@@ -34,6 +35,7 @@ public class GrpcControlBridgeService extends ControlBridgeServiceGrpc.ControlBr
 
 	private final ControlPcTaskEventProcessor processor;
 	private final ObjectProvider<RobotRuntimeStateStore> robotRuntimeStateStoreProvider;
+	private final ControlPcMetricsRecorder metricsRecorder;
 
 	private final ConcurrentHashMap<String, StreamObserver<SpringMessage>> channels = new ConcurrentHashMap<>();
 
@@ -51,7 +53,8 @@ public class GrpcControlBridgeService extends ControlBridgeServiceGrpc.ControlBr
 				}
 				if (message.hasTaskEvent()) {
 					try {
-						processor.process(fromProto(message.getTaskEvent()));
+						ControlPcTaskEvent event = fromProto(message.getTaskEvent());
+						processor.process(event);
 					} catch (RuntimeException e) {
 						log.warn("Control PC 이벤트 처리 실패: {}", e.getMessage(), e);
 					}
@@ -61,12 +64,14 @@ public class GrpcControlBridgeService extends ControlBridgeServiceGrpc.ControlBr
 			@Override
 			public void onError(Throwable t) {
 				log.warn("Control PC 연결 오류: robotId={}, {}", connectedRobotId, t.getMessage());
+				metricsRecorder.recordStreamDisconnected(connectedRobotId);
 				removeChannel(connectedRobotId, responseObserver);
 			}
 
 			@Override
 			public void onCompleted() {
 				log.info("Control PC 연결 종료: robotId={}", connectedRobotId);
+				metricsRecorder.recordStreamDisconnected(connectedRobotId);
 				removeChannel(connectedRobotId, responseObserver);
 				responseObserver.onCompleted();
 			}
@@ -100,6 +105,7 @@ public class GrpcControlBridgeService extends ControlBridgeServiceGrpc.ControlBr
 		}
 		channels.put(robotId, responseObserver);
 		log.info("Control PC 연결됨: robotId={}", robotId);
+		metricsRecorder.recordStreamConnected(robotId);
 		initRobotRuntimeToIdle(robotId);
 	}
 
