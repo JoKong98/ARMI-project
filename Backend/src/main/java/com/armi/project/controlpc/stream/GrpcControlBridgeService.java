@@ -62,12 +62,14 @@ public class GrpcControlBridgeService extends ControlBridgeServiceGrpc.ControlBr
 			public void onError(Throwable t) {
 				log.warn("Control PC 연결 오류: robotId={}, {}", connectedRobotId, t.getMessage());
 				removeChannel(connectedRobotId, responseObserver);
+				handleDisconnect(connectedRobotId);
 			}
 
 			@Override
 			public void onCompleted() {
 				log.info("Control PC 연결 종료: robotId={}", connectedRobotId);
 				removeChannel(connectedRobotId, responseObserver);
+				handleDisconnect(connectedRobotId);
 				responseObserver.onCompleted();
 			}
 		};
@@ -108,6 +110,17 @@ public class GrpcControlBridgeService extends ControlBridgeServiceGrpc.ControlBr
 			return;
 		}
 		channels.remove(robotId, responseObserver);
+	}
+
+	private void handleDisconnect(String robotId) {
+		if (!StringUtils.hasText(robotId)) {
+			return;
+		}
+		try {
+			processor.handleRobotDisconnected(robotId);
+		} catch (RuntimeException e) {
+			log.warn("Control PC disconnect runtime 처리 실패: robotId={}", robotId, e);
+		}
 	}
 
 	private void initRobotRuntimeToIdle(String robotId) {

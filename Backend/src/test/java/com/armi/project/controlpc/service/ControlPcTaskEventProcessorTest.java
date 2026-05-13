@@ -6,6 +6,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.util.ReflectionTestUtils.setField;
 
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Optional;
 
 import org.junit.jupiter.api.DisplayName;
@@ -16,12 +17,15 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.factory.ObjectProvider;
 
+import com.armi.project.common.runtime.model.RobotRuntimeState;
 import com.armi.project.common.runtime.model.RobotRuntimeStatus;
 import com.armi.project.common.runtime.model.UpdateMissionRuntimeStateCommand;
 import com.armi.project.common.runtime.model.UpdateRobotRuntimeStateCommand;
 import com.armi.project.common.runtime.store.MissionRuntimeStateStore;
 import com.armi.project.common.runtime.store.RobotRuntimeStateStore;
 import com.armi.project.common.runtime.store.TabletRuntimeStateStore;
+import com.armi.project.common.websocket.dto.payload.MissionCanceledEventPayload;
+import com.armi.project.common.websocket.dto.payload.MissionFailedEventPayload;
 import com.armi.project.common.websocket.dto.payload.MissionProgressEventPayload;
 import com.armi.project.common.websocket.dto.payload.SafetyStopEventPayload;
 import com.armi.project.common.websocket.publisher.MissionWebSocketPublisher;
@@ -186,6 +190,75 @@ class ControlPcTaskEventProcessorTest {
 			org.mockito.ArgumentMatchers.any(Mission.class),
 			org.mockito.ArgumentMatchers.eq("CONTROL_TIMEOUT")
 		);
+	}
+
+	@Test
+	@DisplayName("unknown task status is stored as UNKNOWN instead of null")
+	void process_unknownTaskStatus_mapsToUnknown() {
+		ControlPcTaskEventProcessor processor = createProcessor();
+		when(missionRuntimeStateStoreProvider.getIfAvailable()).thenReturn(missionRuntimeStateStore);
+
+		processor.process(taskEvent(5001L, "ROBOT-01", "NOT_A_STATUS", null));
+
+		UpdateMissionRuntimeStateCommand command = captureMissionRuntimeCommand();
+		assertThat(command.taskStatus()).isEqualTo(RobotTaskStatus.UNKNOWN);
+	}
+
+	@Test
+	@DisplayName("CANCELED event payload includes task status details")
+	void process_canceledEvent_includesTaskStatusDetailsInPayload() {
+		ControlPcTaskEventProcessor processor = createProcessor();
+		when(missionService.getMission(5001L)).thenReturn(createMission(5001L, MissionStatus.IN_PROGRESS));
+
+		processor.process(taskEventWithMessage(5001L, "ROBOT-01", "CANCELED", "USER_CANCELED", "cancelled"));
+
+		ArgumentCaptor<MissionCanceledEventPayload> captor =
+			ArgumentCaptor.forClass(MissionCanceledEventPayload.class);
+		verify(missionWebSocketPublisher).publishCanceled(org.mockito.ArgumentMatchers.eq(5001L), captor.capture());
+		assertThat(captor.getValue().taskStatus()).isEqualTo("CANCELED");
+		assertThat(captor.getValue().currentStep()).isEqualTo("grasp");
+		assertThat(captor.getValue().errorCode()).isEqualTo("USER_CANCELED");
+		assertThat(captor.getValue().retryCount()).isZero();
+		assertThat(captor.getValue().message()).isEqualTo("cancelled");
+	}
+
+	@Test
+	@DisplayName("disconnect marks robot OFFLINE and fails active mission")
+	void handleRobotDisconnected_activeMission_failsMissionAndKeepsRobotOffline() {
+		ControlPcTaskEventProcessor processor = createProcessor();
+		Mission mission = createMission(5001L, MissionStatus.IN_PROGRESS);
+		when(robotRuntimeStateStoreProvider.getIfAvailable()).thenReturn(robotRuntimeStateStore);
+		when(robotRuntimeStateStore.findByRobotId("ROBOT-01")).thenReturn(Optional.of(new RobotRuntimeState(
+			"ROBOT-01",
+			RobotRuntimeStatus.EXECUTING,
+			5001L,
+			RobotTaskStatus.EXECUTING,
+			null,
+			OffsetDateTime.now()
+		)));
+		when(missionService.getMission(5001L)).thenReturn(mission);
+
+		processor.handleRobotDisconnected("ROBOT-01");
+
+		verify(missionService).failMission(mission, "로봇 제어 PC 연결이 끊겼습니다.");
+		ArgumentCaptor<MissionFailedEventPayload> payloadCaptor =
+			ArgumentCaptor.forClass(MissionFailedEventPayload.class);
+		verify(missionWebSocketPublisher).publishMissionFailed(
+			org.mockito.ArgumentMatchers.eq(5001L),
+			payloadCaptor.capture()
+		);
+		assertThat(payloadCaptor.getValue().taskStatus()).isEqualTo("FAILED");
+		assertThat(payloadCaptor.getValue().errorCode()).isEqualTo(ControlPcTaskEventProcessor.ROBOT_DISCONNECTED_ERROR_CODE);
+
+		ArgumentCaptor<UpdateRobotRuntimeStateCommand> robotCaptor =
+			ArgumentCaptor.forClass(UpdateRobotRuntimeStateCommand.class);
+		verify(robotRuntimeStateStore, org.mockito.Mockito.atLeastOnce()).update(robotCaptor.capture());
+		List<UpdateRobotRuntimeStateCommand> commands = robotCaptor.getAllValues();
+		UpdateRobotRuntimeStateCommand offlineCommand = commands.get(commands.size() - 1);
+		assertThat(offlineCommand.robotStatus()).isEqualTo(RobotRuntimeStatus.OFFLINE);
+		assertThat(offlineCommand.currentMissionId()).isEqualTo(5001L);
+		assertThat(offlineCommand.lastTaskStatus()).isEqualTo(RobotTaskStatus.FAILED);
+		assertThat(offlineCommand.lastErrorCode()).isEqualTo(ControlPcTaskEventProcessor.ROBOT_DISCONNECTED_ERROR_CODE);
 	}
 
 	private ControlPcTaskEventProcessor createProcessor() {
