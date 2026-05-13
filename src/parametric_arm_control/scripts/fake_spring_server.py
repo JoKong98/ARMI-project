@@ -41,10 +41,15 @@ class FakeSpringServer(bridge_pb2_grpc.ControlBridgeServiceServicer):
             control_request_id="REQ-001",
             mission_id=101,
             task_type="PICK_AND_DELIVER",
-            target_item="apple"
+            target_item="bottle",
+            delivery_zone="patient_hand_zone",
+            timeout_sec=120,
+            max_retries=0,
+            plan_only=False,
+            plan_mode="execute",
         ))
         
-        time.sleep(5)
+        time.sleep(120)
         print("Sending EMERGENCY_STOP task...")
         yield bridge_pb2.SpringMessage(submit_task=bridge_pb2.SubmitTaskRequest(
             control_request_id="REQ-002",

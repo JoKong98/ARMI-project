@@ -6,7 +6,7 @@ from launch_ros.actions import Node
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("spring_grpc_host", default_value="k14a208.p.ssafy.io:443"),
-        DeclareLaunchArgument("robot_id", default_value="ROBOT-01"),
+        DeclareLaunchArgument("robot_id", default_value="ROB-001"),
         DeclareLaunchArgument("use_secure_channel", default_value="true"),
         
         Node(

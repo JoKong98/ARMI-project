@@ -382,6 +382,11 @@ def generate_launch_description():
             "Fusion CAD bring-up until the real base/table height is measured."
         ),
     )
+    use_octomap_arg = DeclareLaunchArgument(
+        "use_octomap",
+        default_value="false",
+        description="Enable MoveIt octomap point cloud updater.",
+    )
     workspace_floor_enabled_arg = DeclareLaunchArgument(
         "workspace_floor_enabled",
         default_value="true",
@@ -449,6 +454,7 @@ def generate_launch_description():
         .robot_description_semantic(file_path="config/parametric_arm.srdf")
         .trajectory_execution(file_path="config/moveit_controllers.yaml")
         .planning_pipelines(pipelines=["ompl"])
+        .sensors_3d(file_path="config/sensors_3d_disabled.yaml")
         .planning_scene_monitor(
             publish_robot_description=True,
             publish_robot_description_semantic=True,
