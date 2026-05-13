@@ -59,7 +59,7 @@ app:
   control-pc:
     address: ${CONTROL_PC_ADDRESS:192.168.0.25:50051}
     connect-timeout: ${CONTROL_PC_CONNECT_TIMEOUT:3s}
-    robot-id: ${CONTROL_PC_ROBOT_ID:ROBOT-01}
+    robot-id: ${CONTROL_PC_ROBOT_ID:ROB-001}
     grpc:
       auth:
         enabled: ${CONTROL_PC_GRPC_AUTH_ENABLED:true}
