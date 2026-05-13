@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
+from app.memory_types import EpisodicMemoryType, MemoryCategory, ProfileMemoryType
 from app.schemas.memory import ExtractedMemory, SessionMemoryRequest
 
 
@@ -20,8 +21,8 @@ class MockMemoryExtractor:
                 memories.append(
                     ExtractedMemory.model_validate(
                         {
-                            "memoryCategory": "PROFILE",
-                            "memoryType": "preference",
+                            "memoryCategory": MemoryCategory.PROFILE,
+                            "memoryType": ProfileMemoryType.PREFERENCE,
                             "content": "환자는 물보다 주스를 선호한다.",
                             "chunkText": "환자 선호 정보. 음료 요청 시 물보다 주스를 선호함.",
                             "evidenceSnippet": text,
@@ -36,8 +37,8 @@ class MockMemoryExtractor:
                 memories.append(
                     ExtractedMemory.model_validate(
                         {
-                            "memoryCategory": "EPISODIC",
-                            "memoryType": "life_story",
+                            "memoryCategory": MemoryCategory.EPISODIC,
+                            "memoryType": EpisodicMemoryType.LIFE_STORY,
                             "content": "환자는 부산 바닷가에서 가족과 산책했던 추억을 긍정적으로 회상했다.",
                             "chunkText": "환자의 개인 추억. 부산 바닷가, 가족과 산책, 긍정적인 감정.",
                             "evidenceSnippet": text,

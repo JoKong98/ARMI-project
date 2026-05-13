@@ -8,6 +8,7 @@ from app.config import Settings
 from app.schemas.memory import SessionMemoryMessage, SessionMemoryRequest, StoredMemory
 from app.services.memory_extractor import MemoryExtractor, MockMemoryExtractor
 from app.services.metadata_store import InMemoryMetadataStore, MemoryMetadataStore
+from app.validators.memory_validator import filter_valid_memories
 
 
 @dataclass
@@ -22,7 +23,7 @@ class MemoryWorkerService:
             return []
 
         transcript = build_transcript(request.messages)
-        memories = self.extractor.extract(request, transcript)
+        memories = filter_valid_memories(self.extractor.extract(request, transcript))
         stored_memories: list[StoredMemory] = []
         for memory in memories:
             stored = self.metadata_store.save(
