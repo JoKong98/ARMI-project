@@ -1,25 +1,49 @@
 package com.armi.project.controlpc.stream;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
 
+import com.armi.project.common.monitoring.ControlPcMetricsRecorder;
+import com.armi.project.common.runtime.model.RobotRuntimeStatus;
+import com.armi.project.common.runtime.model.UpdateRobotRuntimeStateCommand;
 import com.armi.project.common.runtime.store.RobotRuntimeStateStore;
 import com.armi.project.controlpc.grpc.ConnectMessage;
 import com.armi.project.controlpc.grpc.ControlPcMessage;
 import com.armi.project.controlpc.grpc.SpringMessage;
 import com.armi.project.controlpc.service.ControlPcTaskEventProcessor;
-import com.armi.project.common.monitoring.ControlPcMetricsRecorder;
 
 import io.grpc.stub.StreamObserver;
 
-
-
 class GrpcControlBridgeServiceTest {
+
+	@Test
+	@DisplayName("Control PC connect initializes robot runtime to IDLE")
+	void openControlChannel_connect_initializesRobotRuntimeToIdle() {
+		ControlPcTaskEventProcessor processor = mock(ControlPcTaskEventProcessor.class);
+		ObjectProvider<RobotRuntimeStateStore> storeProvider = mock(ObjectProvider.class);
+		RobotRuntimeStateStore store = mock(RobotRuntimeStateStore.class);
+		when(storeProvider.getIfAvailable()).thenReturn(store);
+		ControlPcMetricsRecorder metricsRecorder = mock(ControlPcMetricsRecorder.class);
+		GrpcControlBridgeService service = new GrpcControlBridgeService(processor, storeProvider, metricsRecorder);
+		StreamObserver<SpringMessage> responseObserver = mock(StreamObserver.class);
+		StreamObserver<ControlPcMessage> requestObserver = service.openControlChannel(responseObserver);
+
+		requestObserver.onNext(connectMessage("ROBOT-01"));
+
+		ArgumentCaptor<UpdateRobotRuntimeStateCommand> captor =
+			ArgumentCaptor.forClass(UpdateRobotRuntimeStateCommand.class);
+		verify(store).update(captor.capture());
+		assertThat(captor.getValue().robotId()).isEqualTo("ROBOT-01");
+		assertThat(captor.getValue().robotStatus()).isEqualTo(RobotRuntimeStatus.IDLE);
+		assertThat(captor.getValue().currentMissionId()).isNull();
+	}
 
 	@Test
 	@DisplayName("onError removes stream and delegates robot disconnect handling")
@@ -27,7 +51,7 @@ class GrpcControlBridgeServiceTest {
 		ControlPcTaskEventProcessor processor = mock(ControlPcTaskEventProcessor.class);
 		ObjectProvider<RobotRuntimeStateStore> storeProvider = mock(ObjectProvider.class);
 		ControlPcMetricsRecorder metricsRecorder = mock(ControlPcMetricsRecorder.class);
-GrpcControlBridgeService service = new GrpcControlBridgeService(processor, storeProvider, metricsRecorder);
+		GrpcControlBridgeService service = new GrpcControlBridgeService(processor, storeProvider, metricsRecorder);
 		StreamObserver<SpringMessage> responseObserver = mock(StreamObserver.class);
 		StreamObserver<ControlPcMessage> requestObserver = service.openControlChannel(responseObserver);
 
@@ -44,7 +68,7 @@ GrpcControlBridgeService service = new GrpcControlBridgeService(processor, store
 		ObjectProvider<RobotRuntimeStateStore> storeProvider = mock(ObjectProvider.class);
 		when(storeProvider.getIfAvailable()).thenReturn(null);
 		ControlPcMetricsRecorder metricsRecorder = mock(ControlPcMetricsRecorder.class);
-GrpcControlBridgeService service = new GrpcControlBridgeService(processor, storeProvider, metricsRecorder);
+		GrpcControlBridgeService service = new GrpcControlBridgeService(processor, storeProvider, metricsRecorder);
 		StreamObserver<SpringMessage> responseObserver = mock(StreamObserver.class);
 		StreamObserver<ControlPcMessage> requestObserver = service.openControlChannel(responseObserver);
 

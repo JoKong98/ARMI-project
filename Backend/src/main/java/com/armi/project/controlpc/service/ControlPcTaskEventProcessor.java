@@ -65,7 +65,12 @@ public class ControlPcTaskEventProcessor {
 		metricsRecorder.recordTaskEvent(event);
 		Long missionId = resolveMissionId(event);
 		if (missionId == null || missionId == 0L) {
-			log.warn("missionId 확인 불가: controlRequestId={}", event.controlRequestId());
+			log.warn(
+				"missionId 확인 불가: controlRequestId={}, robotId={}, taskStatus={}, robot runtime 갱신 skip",
+				event.controlRequestId(),
+				event.robotId(),
+				event.taskStatus()
+			);
 			return;
 		}
 

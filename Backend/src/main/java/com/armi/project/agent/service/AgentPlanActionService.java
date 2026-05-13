@@ -53,7 +53,9 @@ public class AgentPlanActionService {
 		if (Boolean.TRUE.equals(action.required()) && !result.success()) {
 			throw new AgentClientException(
 				AgentClientFailureType.INVALID_RESPONSE,
-				"Required Agent action failed. actionType=" + action.actionType() + ", errorCode=" + result.errorCode()
+				"Required Agent action failed. actionType=" + action.actionType()
+					+ ", errorCode=" + result.errorCode()
+					+ ", message=" + result.message()
 			);
 		}
 	}
