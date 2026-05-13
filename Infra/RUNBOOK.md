@@ -47,7 +47,7 @@ Compose config 출력은 길기 때문에 파일로 저장한 뒤 핵심만 확�
 
 ```bash
 cd ~/armi-dev/app/Infra
-docker compose --env-file .env.dev config > /tmp/armi-compose-config.yml
+docker compose --env-file .env.dev config --no-interpolate > /tmp/armi-compose-config.yml
 grep -nE "container_name|image:|build:|ports:|expose:|volumes:|depends_on|healthcheck|networks:|nginx:|backend:|postgres:|redis:|pgadmin:|redisinsight:" /tmp/armi-compose-config.yml
 ```
 
@@ -377,7 +377,7 @@ PGADMIN_DEFAULT_PASSWORD=팀_공용_관리자_비밀번호
 
 ```bash
 cd ~/armi-dev/app/Infra
-docker compose --env-file .env.dev config
+docker compose --env-file .env.dev config --no-interpolate
 docker compose --env-file .env.dev up -d
 docker compose --env-file .env.dev ps
 docker compose --env-file .env.dev exec nginx nginx -t
@@ -431,3 +431,20 @@ curl -I https://k14a208.p.ssafy.io/
 | `Infra/README.md` | 전체 인프라 구조 |
 | `Infra/DEPLOY.md` | dev 배포 절차 |
 | `Infra/REFACTORING.md` | 개선 후보 및 리팩토링 TODO |
+## Monitoring Quick Checks
+
+Detailed monitoring procedures are in `Infra/docs/MONITORING_RUNBOOK.md`.
+
+```bash
+cd ~/armi-dev/app/Infra
+docker compose --env-file .env.dev config --no-interpolate
+docker compose --env-file .env.dev ps prometheus grafana loki alloy node-exporter cadvisor postgres-exporter redis-exporter
+docker compose --env-file .env.dev exec nginx nginx -t
+curl -I https://k14a208.p.ssafy.io/grafana/
+```
+
+Grafana must be reachable only through `/grafana/` and must use Grafana login. Nginx Basic Auth is not applied to Grafana.
+
+Prometheus, Loki, Alloy, node-exporter, cAdvisor, postgres-exporter, and redis-exporter must not expose host ports. Use Grafana dashboards and Docker internal service URLs for inspection.
+
+SAFETY_STOP is a metric/log/dashboard signal only. It is intentionally excluded from Critical Alert policy.

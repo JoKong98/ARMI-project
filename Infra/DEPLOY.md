@@ -130,3 +130,28 @@ dev 서버는 배포 대상 서버다. 서버에서 직접 코드를 수정하�
 | `Infra/README.md` | 전체 인프라 구조 |
 | `Infra/RUNBOOK.md` | 운영 점검 명령어 |
 | `Infra/REFACTORING.md` | 개선 후보 및 리팩토링 TODO |
+## Monitoring Deployment Notes
+
+Before merging monitoring changes to dev, check monitoring env key existence without printing values:
+
+```bash
+cd ~/armi-dev/app/Infra
+grep -q '^GRAFANA_ADMIN_USER=' .env.dev || echo 'missing: GRAFANA_ADMIN_USER'
+grep -q '^GRAFANA_ADMIN_PASSWORD=' .env.dev || echo 'missing: GRAFANA_ADMIN_PASSWORD'
+grep -q '^GRAFANA_ROOT_URL=' .env.dev || echo 'missing: GRAFANA_ROOT_URL'
+grep -q '^PROMETHEUS_RETENTION_TIME=' .env.dev || echo 'missing: PROMETHEUS_RETENTION_TIME'
+grep -q '^LOKI_RETENTION_PERIOD=' .env.dev || echo 'missing: LOKI_RETENTION_PERIOD'
+grep -q '^GRAFANA_MM_WEBHOOK_URL=' .env.dev || echo 'missing optional: GRAFANA_MM_WEBHOOK_URL'
+```
+
+Validate and start monitoring services:
+
+```bash
+cd ~/armi-dev/app/Infra
+docker compose --env-file .env.dev config --no-interpolate
+docker compose --env-file .env.dev up -d prometheus grafana loki alloy node-exporter cadvisor postgres-exporter redis-exporter
+docker compose --env-file .env.dev exec nginx nginx -t
+docker compose --env-file .env.dev restart nginx
+```
+
+Grafana is served at `/grafana/`. Do not add host `ports:` to Prometheus, Loki, Alloy, or exporters.
