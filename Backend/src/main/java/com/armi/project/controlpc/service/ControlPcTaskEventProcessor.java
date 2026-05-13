@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import com.armi.project.common.runtime.model.MissionRuntimeState;
+import com.armi.project.common.runtime.model.RobotRuntimeState;
 import com.armi.project.common.runtime.model.RobotRuntimeStatus;
 import com.armi.project.common.runtime.model.TabletRuntimeState;
 import com.armi.project.common.runtime.model.UpdateMissionRuntimeStateCommand;
@@ -44,6 +45,9 @@ public class ControlPcTaskEventProcessor {
 	private static final Set<String> FAILED_STATUSES = Set.of("FAILED", "HW_ERROR");
 	private static final Set<String> CANCELED_STATUSES = Set.of("CANCELED");
 	private static final Set<String> SAFETY_STOP_STATUSES = Set.of("SAFETY_STOP");
+	public static final String ROBOT_DISCONNECTED_ERROR_CODE = "ROBOT_DISCONNECTED";
+	private static final String ROBOT_DISCONNECTED_STEP = "grpc_disconnected";
+	private static final String ROBOT_DISCONNECTED_MESSAGE = "로봇 제어 PC 연결이 끊겼습니다.";
 
 	private final ObjectProvider<ControlRequestMapStore> controlRequestMapStoreProvider;
 	private final ObjectProvider<MissionRuntimeStateStore> missionRuntimeStateStoreProvider;
@@ -73,6 +77,19 @@ public class ControlPcTaskEventProcessor {
 			updateRobotRuntimeState(event, missionId, mapEntry);
 			updateTabletRuntimeStateOnFinal(event, missionId, mapEntry);
 		}
+	}
+
+	@Transactional
+	public void handleRobotDisconnected(String robotId) {
+		if (!StringUtils.hasText(robotId)) {
+			return;
+		}
+		RobotRuntimeState current = findRobotRuntime(robotId);
+		Long missionId = current != null ? current.currentMissionId() : null;
+		if (missionId != null) {
+			process(disconnectedEvent(robotId, missionId));
+		}
+		updateRobotRuntimeOffline(robotId, missionId);
 	}
 
 	private Long resolveMissionId(ControlPcTaskEvent event) {
@@ -139,7 +156,11 @@ public class ControlPcTaskEventProcessor {
 					MissionStatus.CANCELED,
 					failureReason(event),
 					event.message(),
-					OffsetDateTime.now()
+					OffsetDateTime.now(),
+					event.taskStatus(),
+					event.currentStep(),
+					event.errorCode(),
+					event.retryCount()
 				));
 				return;
 			}
@@ -338,14 +359,7 @@ public class ControlPcTaskEventProcessor {
 	}
 
 	private RobotTaskStatus toTaskStatus(String taskStatus) {
-		if (!StringUtils.hasText(taskStatus)) {
-			return null;
-		}
-		try {
-			return RobotTaskStatus.valueOf(taskStatus.toUpperCase());
-		} catch (IllegalArgumentException e) {
-			return null;
-		}
+		return RobotTaskStatus.from(taskStatus);
 	}
 
 	private RobotActionResult toActionResult(String taskStatus) {
@@ -387,6 +401,65 @@ public class ControlPcTaskEventProcessor {
 			return RobotErrorCode.valueOf(errorCode.toUpperCase());
 		} catch (IllegalArgumentException e) {
 			return null;
+		}
+	}
+
+	private RobotRuntimeState findRobotRuntime(String robotId) {
+		try {
+			RobotRuntimeStateStore store = robotRuntimeStateStoreProvider.getIfAvailable();
+			if (store == null) {
+				return null;
+			}
+			return store.findByRobotId(robotId).orElse(null);
+		} catch (RuntimeException e) {
+			log.warn("Robot runtime 조회 실패: robotId={}", robotId, e);
+			return null;
+		}
+	}
+
+	private ControlPcTaskEvent disconnectedEvent(String robotId, Long missionId) {
+		return new ControlPcTaskEvent(
+			missionId,
+			robotId,
+			null,
+			RobotTaskStatus.FAILED.name(),
+			ROBOT_DISCONNECTED_STEP,
+			null,
+			ROBOT_DISCONNECTED_MESSAGE,
+			ROBOT_DISCONNECTED_ERROR_CODE,
+			ROBOT_DISCONNECTED_MESSAGE,
+			null,
+			0,
+			null,
+			null,
+			null,
+			null,
+			null,
+			null,
+			null,
+			null,
+			null,
+			null,
+			null
+		);
+	}
+
+	private void updateRobotRuntimeOffline(String robotId, Long missionId) {
+		try {
+			RobotRuntimeStateStore store = robotRuntimeStateStoreProvider.getIfAvailable();
+			if (store == null) {
+				return;
+			}
+			store.update(new UpdateRobotRuntimeStateCommand(
+				robotId,
+				RobotRuntimeStatus.OFFLINE,
+				missionId,
+				RobotTaskStatus.FAILED,
+				ROBOT_DISCONNECTED_ERROR_CODE,
+				OffsetDateTime.now()
+			));
+		} catch (RuntimeException e) {
+			log.warn("Robot runtime OFFLINE 갱신 실패: robotId={}", robotId, e);
 		}
 	}
 

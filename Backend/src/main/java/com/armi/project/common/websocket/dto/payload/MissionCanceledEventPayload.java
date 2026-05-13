@@ -12,6 +12,23 @@ public record MissionCanceledEventPayload(
 	MissionStatus missionStatus,
 	String cancelReason,
 	String message,
-	OffsetDateTime occurredAt
+	OffsetDateTime occurredAt,
+	String taskStatus,
+	String currentStep,
+	String errorCode,
+	Integer retryCount
 ) {
+	public MissionCanceledEventPayload(
+		Long missionId,
+		Long requestId,
+		Long sessionId,
+		String tabletId,
+		MissionStatus missionStatus,
+		String cancelReason,
+		String message,
+		OffsetDateTime occurredAt
+	) {
+		this(missionId, requestId, sessionId, tabletId, missionStatus, cancelReason, message, occurredAt,
+			null, null, null, null);
+	}
 }
