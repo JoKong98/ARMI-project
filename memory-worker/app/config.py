@@ -32,6 +32,10 @@ class Settings:
         default_factory=lambda: os.getenv("MEMORY_EMBEDDING_PROVIDER", "mock")
     )
     memory_vector_store: str = field(default_factory=lambda: os.getenv("MEMORY_VECTOR_STORE", "mock"))
+    memory_metadata_store: str = field(
+        default_factory=lambda: os.getenv("MEMORY_METADATA_STORE", "memory")
+    )
+    memory_db_dsn: str | None = field(default_factory=lambda: _env_value("MEMORY_DB_DSN"))
 
 
 def _env_value(name: str) -> str | None:

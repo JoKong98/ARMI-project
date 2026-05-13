@@ -7,7 +7,11 @@ from app.clients.vector_search_client import MockVectorSearchClient, VectorSearc
 from app.config import Settings
 from app.schemas.memory import SessionMemoryMessage, SessionMemoryRequest, StoredMemory
 from app.services.memory_extractor import MemoryExtractor, MockMemoryExtractor
-from app.services.metadata_store import InMemoryMetadataStore, MemoryMetadataStore
+from app.services.metadata_store import (
+    InMemoryMetadataStore,
+    MemoryMetadataStore,
+    PostgresMetadataStore,
+)
 from app.validators.memory_validator import filter_valid_memories
 
 
@@ -66,6 +70,16 @@ def build_memory_worker_service(settings: Settings | None = None) -> MemoryWorke
     return MemoryWorkerService(
         extractor=MockMemoryExtractor(),
         embedding_client=MockEmbeddingClient(),
-        metadata_store=InMemoryMetadataStore(),
+        metadata_store=build_metadata_store(settings),
         vector_search_client=MockVectorSearchClient(),
     )
+
+
+def build_metadata_store(settings: Settings) -> MemoryMetadataStore:
+    if settings.memory_metadata_store == "memory":
+        return InMemoryMetadataStore()
+    if settings.memory_metadata_store == "postgres":
+        if not settings.memory_db_dsn:
+            raise ValueError("MEMORY_DB_DSN is required when MEMORY_METADATA_STORE=postgres")
+        return PostgresMetadataStore(settings.memory_db_dsn)
+    raise ValueError(f"Unsupported memory metadata store: {settings.memory_metadata_store}")

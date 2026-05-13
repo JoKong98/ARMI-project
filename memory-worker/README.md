@@ -31,3 +31,5 @@ Supported environment variables:
 - `AGENT_OUTBOUND_TOKEN`
 - `AGENT_INTERNAL_TOKEN`
 - `INTERNAL_API_TOKEN_HEADER` defaults to `X-Internal-Token`
+- `MEMORY_METADATA_STORE` defaults to `memory`; use `postgres` for Cloud SQL/PostgreSQL
+- `MEMORY_DB_DSN` is required when `MEMORY_METADATA_STORE=postgres`
