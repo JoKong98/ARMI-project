@@ -9,10 +9,14 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.data.redis.core.StringRedisTemplate;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.armi.project.common.monitoring.ControlPcMetricsRecorder;
 import com.armi.project.common.runtime.model.RobotRuntimeStatus;
 import com.armi.project.common.runtime.model.UpdateRobotRuntimeStateCommand;
+import com.armi.project.common.runtime.redis.RedisRobotRuntimeStateStore;
 import com.armi.project.common.runtime.store.RobotRuntimeStateStore;
 import com.armi.project.controlpc.grpc.ConnectMessage;
 import com.armi.project.controlpc.grpc.ControlPcMessage;
@@ -22,6 +26,22 @@ import com.armi.project.controlpc.service.ControlPcTaskEventProcessor;
 import io.grpc.stub.StreamObserver;
 
 class GrpcControlBridgeServiceTest {
+
+	@Test
+	@DisplayName("dev profile registers RobotRuntimeStateStore for GrpcControlBridgeService")
+	void context_devProfile_registersRobotRuntimeStateStore() {
+		new ApplicationContextRunner()
+			.withPropertyValues("spring.profiles.active=dev")
+			.withBean(StringRedisTemplate.class, () -> mock(StringRedisTemplate.class))
+			.withBean(ObjectMapper.class, ObjectMapper::new)
+			.withBean(ControlPcTaskEventProcessor.class, () -> mock(ControlPcTaskEventProcessor.class))
+			.withBean(ControlPcMetricsRecorder.class, () -> mock(ControlPcMetricsRecorder.class))
+			.withUserConfiguration(RedisRobotRuntimeStateStore.class, GrpcControlBridgeService.class)
+			.run(context -> {
+				assertThat(context).hasSingleBean(RobotRuntimeStateStore.class);
+				assertThat(context).hasSingleBean(GrpcControlBridgeService.class);
+			});
+	}
 
 	@Test
 	@DisplayName("Control PC connect initializes robot runtime to IDLE")
