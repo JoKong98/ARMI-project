@@ -5,8 +5,14 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from app.clients.context_client import MockContextClient
 from app.clients.llm_client import GemmaOllamaLLMClient, QwenOllamaLLMClient
+from app.clients.web_search_client import MockWebSearchClient
+from app.config import AgentDependencies, Settings
+from app.core.graph import compile_graph
+from app.core.state import initial_agent_state
 from app.main import create_app
+from app.schemas.api import AgentPlanRequest, response_from_state
 from tests.test_agent_plan_delivery import AGENT_PLAN_PATH, base_request
 
 BANNED_COMPLETION_CLAIMS = ("저장 완료", "호출 완료", "로봇 실행 완료")
@@ -155,6 +161,82 @@ def test_ollama_json_parse_failure_returns_fallback_response(
     assert data["intent"] == "UNKNOWN"
     assert data["error"]["code"] == "LLM_JSON_PARSE_FAILED"
     assert data["responseText"]
+
+
+def test_router_timeout_recovers_clear_delivery_request() -> None:
+    class TimeoutRouterClient:
+        model = "qwen-timeout-test"
+        provider = "test"
+
+        async def analyze(self, state: dict[str, Any]) -> dict[str, Any]:
+            del state
+            return {}
+
+        async def complete_json(
+            self,
+            messages: list[dict[str, str]],
+            schema_name: str | None = None,
+        ) -> dict[str, Any]:
+            del messages
+            if schema_name == "router":
+                raise TimeoutError("router timed out")
+            if schema_name == "delivery_slots":
+                return {"targetObject": "물", "missingFields": []}
+            if schema_name == "reflection":
+                return {"isProblemSolved": True, "shouldRetry": False, "nextAction": "FINAL"}
+            return {}
+
+        async def complete_text(self, messages: list[dict[str, str]]) -> str:
+            del messages
+            return "물을 가져다드릴게요."
+
+    class WaterPolicyClient:
+        async def get_object_policy(self, payload: dict[str, Any]) -> dict[str, Any]:
+            return {
+                "success": True,
+                "data": {
+                    "requestId": payload.get("requestId"),
+                    "policyVersion": "test",
+                    "candidateObject": payload.get("candidateObject"),
+                    "matchedObject": {
+                        "objectId": "OBJ-WATER",
+                        "displayName": "물",
+                        "matchedAlias": "물",
+                        "category": "FOOD_AND_BEVERAGE",
+                        "policy": "ALLOWED",
+                        "handoverAllowed": True,
+                        "maxWeightGram": 500,
+                    },
+                },
+                "error": None,
+            }
+
+    llm_client = TimeoutRouterClient()
+    graph = compile_graph(
+        AgentDependencies(
+            settings=Settings(llm_provider="mock", llm_timeout_seconds=0.001),
+            llm_client=llm_client,
+            reasoning_client=llm_client,
+            response_client=llm_client,
+            info_answer_client=llm_client,
+            reference_resolution_client=llm_client,
+            context_client=MockContextClient(),
+            object_policy_client=WaterPolicyClient(),
+            web_search_client=MockWebSearchClient(),
+        )
+    )
+
+    request = AgentPlanRequest.model_validate(base_request("물 가져다줘"))
+    state = graph.invoke(initial_agent_state(request))
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert data["agentState"] == "SUCCESS"
+    assert data["taskType"] == "ROBOT_ACTION"
+    assert data["intent"] == "DELIVER_OBJECT"
+    assert data["payload"]["robotTaskPayload"] is not None
+    assert data["payload"]["requestRecordPayload"] is not None
+    assert state["route_override_applied"] is True
+    assert state["route_override_reason"] == "router_llm_failure:keyword:object_delivery"
 
 
 def test_final_answer_sanitizes_llm_completion_claims(

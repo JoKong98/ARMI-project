@@ -7,7 +7,7 @@ import re
 import threading
 import time
 from collections.abc import Awaitable, Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, TypeVar
 
 from app.builders.action_plan_builder import build_action_plan
@@ -439,11 +439,28 @@ class GraphNodes:
             schema_name="router",
             client=self._reasoning_client(),
             messages=router_messages,
+            timeout_seconds=self.dependencies.settings.llm_timeout_seconds,
         )
         llm_trace_update = self._llm_trace_update(state, trace_entry)
         llm_latency = int(trace_entry.get("elapsedMs", 0) or 0)
         if llm_error is not None:
             exc = llm_error
+            recovered_update = self._router_failure_recovery_update(
+                state,
+                error=exc,
+                llm_trace_update=llm_trace_update,
+                llm_latency=llm_latency,
+            )
+            if recovered_update is not None:
+                return self._with_latency(
+                    state,
+                    {
+                        **update,
+                        **recovered_update,
+                    },
+                    "problemDefinitionLlmMs",
+                    node_start,
+                )
             if isinstance(exc, LLMJsonParseError):
                 return self._with_latency(
                     state,
@@ -517,6 +534,36 @@ class GraphNodes:
             "problemDefinitionLlmMs",
             node_start,
         )
+
+    def _router_failure_recovery_update(
+        self,
+        state: dict[str, Any],
+        *,
+        error: Exception,
+        llm_trace_update: dict[str, list[dict[str, Any]]],
+        llm_latency: int,
+    ) -> dict[str, Any] | None:
+        normalized_text = str(state.get("normalized_text") or state.get("utterance") or "")
+        entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+        decision = route_override_for_text(normalized_text, entities)
+        if decision is None:
+            return None
+        if self._should_defer_for_context_reference(normalized_text, entities, decision):
+            return None
+
+        update = self._route_decision_router_update(
+            state,
+            decision,
+            route_override_reason=f"router_llm_failure:{decision.reason}",
+        )
+        return {
+            **update,
+            **self._llm_count_update(state),
+            **llm_trace_update,
+            "router_recovery_reason": "LLM_REQUEST_FAILED",
+            "router_recovery_error": str(error),
+            "latency": {"problemDefinitionLlmMs": llm_latency},
+        }
 
     def slot_fill(self, state: dict[str, Any]) -> dict[str, Any]:
         node_start = time.perf_counter()
@@ -1378,6 +1425,19 @@ class GraphNodes:
         if decision.task_type != TaskType.INFO_REQUEST.value:
             return None
 
+        return self._route_decision_router_update(
+            state,
+            decision,
+            route_override_reason=decision.reason,
+        )
+
+    def _route_decision_router_update(
+        self,
+        state: dict[str, Any],
+        decision: Any,
+        *,
+        route_override_reason: str,
+    ) -> dict[str, Any]:
         task_type = decision.task_type
         intent = decision.intent
         entities = dict(decision.entities)
@@ -1465,7 +1525,7 @@ class GraphNodes:
             "search_decision": search_decision,
             "context_required": RuntimeTool.GET_RECENT_CONTEXT.value in required_tools,
             "route_override_applied": True,
-            "route_override_reason": decision.reason,
+            "route_override_reason": route_override_reason,
             "task_intent_pair_repaired": pair_guard.repaired,
             "task_intent_pair_error": pair_guard.reason if pair_guard.fallback_required else None,
         }
@@ -2722,7 +2782,7 @@ class GraphNodes:
             "query": normalized_query or state.get("utterance"),
             "metadata": self._search_metadata(state),
         }
-        search_topic = self._coerce_optional_string(
+        search_topic = self._normalize_search_topic(
             entities.get("search_topic") or entities.get("searchTopic")
         )
         if not search_topic and self._looks_like_news_info_request(
@@ -2975,6 +3035,7 @@ class GraphNodes:
                         validation=validation,
                         search_plan=search_plan,
                         candidate_queries=candidate_queries,
+                        result_count=result_count,
                     ):
                         previous_validation = validation
                         continue
@@ -3174,6 +3235,9 @@ class GraphNodes:
             "deterministicCheck": {
                 "anchorTerms": deterministic.get("anchor_terms", []),
                 "matchedAnchorTerms": deterministic.get("matched_anchor_terms", []),
+                "requestedDates": deterministic.get("requested_dates", []),
+                "resultDates": deterministic.get("result_dates", []),
+                "dateMatched": deterministic.get("date_matched"),
                 "weatherLikeQuery": deterministic.get("weather_like_query", False),
                 "financeQuoteQuery": deterministic.get("finance_quote_query", False),
                 "preliminaryReason": deterministic.get("reason"),
@@ -3227,6 +3291,14 @@ class GraphNodes:
         content = self._search_result_corpus(search_results)
         weather_like_query = self._looks_like_weather_query_text(query)
         finance_quote_query = self._looks_like_finance_quote_query(state, query)
+        requested_dates = self._requested_info_dates(state, query=query)
+        requested_at = self._requested_datetime(state)
+        result_dates = self._search_result_dates(
+            content,
+            reference_year=requested_at.year,
+            reference_month=requested_at.month,
+        )
+        date_matched = bool(requested_dates and result_dates and requested_dates & result_dates)
         entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
         anchor_terms = self._info_request_anchor_terms(query)
         exact_anchor_terms = self._info_request_anchor_terms(
@@ -3250,6 +3322,30 @@ class GraphNodes:
                 "decisive": False,
                 "anchor_terms": anchor_terms,
                 "matched_anchor_terms": matched_anchor_terms,
+                "requested_dates": sorted(requested_dates),
+                "result_dates": sorted(result_dates),
+                "date_matched": date_matched if requested_dates and result_dates else None,
+                "weather_like_query": weather_like_query,
+                "finance_quote_query": finance_quote_query,
+            }
+
+        if requested_dates and result_dates and not date_matched:
+            return {
+                "is_relevant": False,
+                "is_answerable": False,
+                "needs_clarification": False,
+                "needs_context": False,
+                "clarification_question": None,
+                "rewrite_query": None,
+                "reason": "search result date does not match the requested date",
+                "failure_type": "DATE_MISMATCH",
+                "should_retry": True,
+                "decisive": True,
+                "anchor_terms": anchor_terms,
+                "matched_anchor_terms": matched_anchor_terms,
+                "requested_dates": sorted(requested_dates),
+                "result_dates": sorted(result_dates),
+                "date_matched": False,
                 "weather_like_query": weather_like_query,
                 "finance_quote_query": finance_quote_query,
             }
@@ -3842,6 +3938,8 @@ class GraphNodes:
             return ""
         if retry_source == "rawContentRetry":
             return f"{key}|raw"
+        if retry_source == "financeTopicRetry":
+            return f"{key}|finance"
         return key
 
     def _rebuild_search_payload(
@@ -3866,6 +3964,8 @@ class GraphNodes:
                 payload["searchDepth"] = "advanced"
                 payload["includeRawContent"] = True
                 payload["chunksPerSource"] = 3
+            if retry_source == "financeTopicRetry":
+                payload["topic"] = "finance"
             return payload
 
         if metadata.get("country"):
@@ -3896,6 +3996,8 @@ class GraphNodes:
             payload["searchDepth"] = "advanced"
             payload["includeRawContent"] = True
             payload["chunksPerSource"] = 3
+        if retry_source == "financeTopicRetry":
+            payload["topic"] = "finance"
         return payload
 
     def _coerce_plan_metadata(self, *, source_plan: dict[str, Any]) -> dict[str, Any]:
@@ -3932,10 +4034,9 @@ class GraphNodes:
         validation: dict[str, Any],
         search_plan: dict[str, Any],
         candidate_queries: list[tuple[str, str]],
+        result_count: int = 0,
     ) -> bool:
         if not candidate_queries:
-            return False
-        if self._normalize_search_topic(search_plan.get("topic")) != "news":
             return False
         needs_clarification = self._coerce_bool(
             validation.get("needs_clarification")
@@ -3947,7 +4048,32 @@ class GraphNodes:
             validation.get("final_fallback_reason")
             or validation.get("finalFallbackReason")
         )
-        if not needs_clarification and final_fallback_reason != SearchFallbackReason.USER_QUERY_UNCLEAR.value:
+        is_news_search = self._normalize_search_topic(search_plan.get("topic")) == "news"
+        if is_news_search:
+            if (
+                not needs_clarification
+                and final_fallback_reason != SearchFallbackReason.USER_QUERY_UNCLEAR.value
+            ):
+                return False
+            return any(source in {"backupQuery", "originalSearchPlan"} for _, source in candidate_queries)
+
+        if needs_clarification or final_fallback_reason == SearchFallbackReason.USER_QUERY_UNCLEAR.value:
+            return False
+        failure_type = self._coerce_optional_string(
+            validation.get("failure_type") or validation.get("failureType")
+        )
+        retryable_failure = failure_type in {
+            "NO_RESULTS",
+            "WRONG_DOMAIN",
+            "TOO_BROAD_QUERY",
+            "INSUFFICIENT_RESULTS",
+            "DATE_MISMATCH",
+        }
+        retryable_fallback = final_fallback_reason in {
+            SearchFallbackReason.SEARCH_NO_RELEVANT_RESULTS.value,
+            SearchFallbackReason.ANSWER_UNSUPPORTED_BY_RESULTS.value,
+        }
+        if result_count > 0 or (not retryable_failure and not retryable_fallback):
             return False
         return any(source in {"backupQuery", "originalSearchPlan"} for _, source in candidate_queries)
 
@@ -3962,6 +4088,12 @@ class GraphNodes:
             return []
 
         candidates: list[tuple[str, str]] = []
+
+        if self._should_retry_with_finance_topic(
+            search_plan=search_plan,
+            validation=validation,
+        ):
+            candidates.append((current_query, "financeTopicRetry"))
 
         if self._should_retry_with_raw_content(
             current_query=current_query,
@@ -3998,7 +4130,7 @@ class GraphNodes:
             )
             key = self._normalize_query_for_retry_key(candidate_query)
             if not key or key == self._normalize_query_for_retry_key(current_query):
-                if candidate_source != "rawContentRetry":
+                if candidate_source not in {"rawContentRetry", "financeTopicRetry"}:
                     continue
             if key in seen:
                 continue
@@ -4031,6 +4163,37 @@ class GraphNodes:
         for noisy_term in ("실시간", "가격"):
             normalized = re.sub(re.escape(noisy_term), " ", normalized, flags=re.IGNORECASE)
         return re.sub(r"\s+", " ", normalized).strip()
+
+    def _should_retry_with_finance_topic(
+        self,
+        *,
+        search_plan: dict[str, Any],
+        validation: dict[str, Any],
+    ) -> bool:
+        if self._coerce_bool(validation.get("is_answerable"), False):
+            return False
+        domain_category = self._coerce_optional_string(
+            search_plan.get("domainCategory") or search_plan.get("domain_category")
+        )
+        if domain_category != "finance":
+            return False
+        if self._coerce_optional_string(search_plan.get("topic")) == "finance":
+            return False
+        failure_type = self._coerce_optional_string(
+            validation.get("failure_type") or validation.get("failureType")
+        )
+        fallback_reason = self._coerce_optional_string(
+            validation.get("final_fallback_reason") or validation.get("finalFallbackReason")
+        )
+        return failure_type in {
+            "NO_RESULTS",
+            "WRONG_DOMAIN",
+            "TOO_BROAD_QUERY",
+            "INSUFFICIENT_RESULTS",
+        } or fallback_reason in {
+            SearchFallbackReason.SEARCH_NO_RELEVANT_RESULTS.value,
+            SearchFallbackReason.ANSWER_UNSUPPORTED_BY_RESULTS.value,
+        }
 
     def _should_retry_with_raw_content(
         self,
@@ -4408,17 +4571,17 @@ class GraphNodes:
             and inferred_expected_answer_type == "numeric_value"
         ):
             inferred_country = "south korea"
-        backup_queries = self._normalize_query_candidates(
+        llm_backup_queries = self._normalize_query_candidates(
             entities.get("backup_queries") or entities.get("backupQueries"),
             info_kind=info_kind,
         )
+        heuristic_backup_queries = self._heuristic_backup_queries(
+            state,
+            primary_query=primary_query,
+            info_kind=info_kind,
+        )
         backup_queries = self._dedupe_strings(
-            backup_queries
-            + self._heuristic_backup_queries(
-                state,
-                primary_query=primary_query,
-                info_kind=info_kind,
-            )
+            heuristic_backup_queries + llm_backup_queries
         )
         exact_terms = self._normalize_string_list(
             entities.get("exact_terms") or entities.get("exactTerms")
@@ -4662,9 +4825,34 @@ class GraphNodes:
                 ]
                 if team_terms:
                     team_phrase = " ".join(team_terms[:2]).strip()
+                    if self._looks_like_kbo_team_query(normalized) and "kbo" not in lowered:
+                        backups.append(f"KBO {team_phrase} 경기 일정")
+                        if dated_query:
+                            backups.append(f"{dated_query} KBO")
+                    if "월드컵" in normalized and "한국" in normalized:
+                        backups.append("2026 FIFA World Cup South Korea fixtures")
                     backups.append(f"{team_phrase} 경기 일정")
                     backups.append(f"{team_phrase} 오늘 경기")
         return self._dedupe_strings(backups)
+
+    @staticmethod
+    def _looks_like_kbo_team_query(query: str) -> bool:
+        normalized = str(query or "").lower()
+        kbo_terms = (
+            "kbo",
+            "롯데 자이언츠",
+            "기아 타이거즈",
+            "kia 타이거즈",
+            "두산 베어스",
+            "lg 트윈스",
+            "kt 위즈",
+            "ssg 랜더스",
+            "nc 다이노스",
+            "삼성 라이온즈",
+            "한화 이글스",
+            "키움 히어로즈",
+        )
+        return any(term in normalized for term in kbo_terms)
 
     def _dated_current_query(self, query: str, *, state: dict[str, Any]) -> str:
         lowered = query.lower()
@@ -4733,6 +4921,73 @@ class GraphNodes:
                     if isinstance(value, str) and value.strip():
                         pieces.append(value.strip().lower())
         return " ".join(pieces)
+
+    @staticmethod
+    def _requested_info_dates(state: dict[str, Any], *, query: str) -> set[str]:
+        reference = GraphNodes._requested_datetime(state)
+        pieces = [str(query or ""), str(state.get("utterance") or "")]
+        search_plan = state.get("search_plan") if isinstance(state.get("search_plan"), dict) else {}
+        absolute_hint = search_plan.get("absoluteDateHint") or search_plan.get("absolute_date_hint")
+        if absolute_hint:
+            pieces.append(str(absolute_hint))
+        text = " ".join(piece for piece in pieces if piece).lower()
+        dates = GraphNodes._extract_explicit_dates(
+            text,
+            reference_year=reference.year,
+            reference_month=reference.month,
+        )
+        if any(token in text for token in ("오늘", "today")):
+            dates.add(reference.date().isoformat())
+        if any(token in text for token in ("어제", "yesterday")):
+            dates.add((reference - timedelta(days=1)).date().isoformat())
+        if any(token in text for token in ("내일", "tomorrow")):
+            dates.add((reference + timedelta(days=1)).date().isoformat())
+        return dates
+
+    @staticmethod
+    def _search_result_dates(
+        content: str,
+        *,
+        reference_year: int,
+        reference_month: int | None = None,
+    ) -> set[str]:
+        return GraphNodes._extract_explicit_dates(
+            content,
+            reference_year=reference_year,
+            reference_month=reference_month,
+        )
+
+    @staticmethod
+    def _extract_explicit_dates(
+        text: str,
+        *,
+        reference_year: int,
+        reference_month: int | None = None,
+    ) -> set[str]:
+        dates: set[str] = set()
+        value = str(text or "")
+        for match in re.finditer(r"\b(20\d{2})[-./년]\s*(\d{1,2})[-./월]\s*(\d{1,2})", value):
+            GraphNodes._add_iso_date(dates, match.group(1), match.group(2), match.group(3))
+        for match in re.finditer(r"(?<!\d)(\d{1,2})\s*월\s*(\d{1,2})\s*일", value):
+            GraphNodes._add_iso_date(dates, reference_year, match.group(1), match.group(2))
+        for match in re.finditer(r"(?<![\d./:-])(\d{1,2})\s*일(?!\s*(?:전|간|째))", value):
+            if "월" in value[max(0, match.start() - 4) : match.start()]:
+                continue
+            if reference_month:
+                GraphNodes._add_iso_date(dates, reference_year, reference_month, match.group(1))
+        return dates
+
+    @staticmethod
+    def _add_iso_date(dates: set[str], year: Any, month: Any, day: Any) -> None:
+        try:
+            y = int(year)
+            m = int(month)
+            d = int(day)
+            if m == 0:
+                return
+            dates.add(datetime(y, m, d).date().isoformat())
+        except (TypeError, ValueError):
+            return
 
     @staticmethod
     def _info_request_anchor_terms(query: str) -> list[str]:
