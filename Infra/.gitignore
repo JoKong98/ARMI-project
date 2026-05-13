@@ -17,3 +17,10 @@ armi-compose-config*.yml
 # Runtime logs
 *.log
 logs/
+
+# Infra runtime / local operation files
+/certbot/
+/nginx/auth/
+*.bak
+*.htpasswd
+/nginx/.htpasswd
