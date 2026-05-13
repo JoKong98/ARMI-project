@@ -54,6 +54,7 @@ app:
     base-url: ${AGENT_BASE_URL:http://localhost:8000}
     outbound-token: ${AGENT_OUTBOUND_TOKEN:local-outbound-token}
     inbound-token: ${AGENT_INBOUND_TOKEN:local-inbound-token}
+    memory-path: ${AGENT_MEMORY_PATH:/internal/api/v1/agent/memory/session}
     connect-timeout: ${AGENT_CONNECT_TIMEOUT:2s}
     read-timeout: ${AGENT_READ_TIMEOUT:5s}
   session:

@@ -5,7 +5,6 @@ import java.util.List;
 
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import com.armi.project.common.runtime.model.TabletRuntimeState;
 import com.armi.project.common.runtime.model.UpdateTabletRuntimeStateCommand;
@@ -32,8 +31,8 @@ public class SessionCleanupService {
 	private final NurseCallService nurseCallService;
 	private final ObjectProvider<TabletRuntimeStateStore> tabletRuntimeStateStoreProvider;
 	private final SessionProperties sessionProperties;
+	private final SessionMemorySyncService sessionMemorySyncService;
 
-	@Transactional
 	public int cleanupExpiredSessions() {
 		return cleanupExpiredSessions(OffsetDateTime.now());
 	}
@@ -47,6 +46,7 @@ public class SessionCleanupService {
 			}
 			Session endedSession = sessionService.endSession(session.getSessionId());
 			updateTabletRuntimeState(endedSession);
+			requestMemoryExtraction(endedSession);
 			endedCount++;
 		}
 		return endedCount;
@@ -94,6 +94,14 @@ public class SessionCleanupService {
 			));
 		} catch (RuntimeException e) {
 			log.warn("Redis tablet runtime session cleanup update failed. sessionId={}", session.getSessionId(), e);
+		}
+	}
+
+	private void requestMemoryExtraction(Session session) {
+		try {
+			sessionMemorySyncService.requestMemoryExtraction(session);
+		} catch (RuntimeException e) {
+			log.warn("Session memory extraction request failed. sessionId={}", session.getSessionId(), e);
 		}
 	}
 }

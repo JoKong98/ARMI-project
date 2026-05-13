@@ -43,6 +43,7 @@ class AgentPlanClientTest {
 			"http://agent.test",
 			"internal-token",
 			"internal-token",
+			"/internal/api/v1/agent/memory/session",
 			null,
 			null
 		);

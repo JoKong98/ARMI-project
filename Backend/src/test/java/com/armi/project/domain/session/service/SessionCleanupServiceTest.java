@@ -55,6 +55,9 @@ class SessionCleanupServiceTest {
 	@Mock
 	private TabletRuntimeStateStore tabletRuntimeStateStore;
 
+	@Mock
+	private SessionMemorySyncService sessionMemorySyncService;
+
 	private SessionCleanupService sessionCleanupService;
 
 	private final SessionProperties sessionProperties = new SessionProperties(
@@ -73,7 +76,8 @@ class SessionCleanupServiceTest {
 			missionService,
 			nurseCallService,
 			tabletRuntimeStateStoreProvider,
-			sessionProperties
+			sessionProperties,
+			sessionMemorySyncService
 		);
 	}
 
@@ -116,6 +120,7 @@ class SessionCleanupServiceTest {
 		assertThat(captor.getValue().hasActiveMission()).isFalse();
 		assertThat(captor.getValue().hasActiveNurseCall()).isFalse();
 		assertThat(captor.getValue().robotId()).isEqualTo("ROBOT-01");
+		verify(sessionMemorySyncService).requestMemoryExtraction(session);
 	}
 
 	@Test
@@ -132,6 +137,7 @@ class SessionCleanupServiceTest {
 		assertThat(endedCount).isZero();
 		verify(sessionService, never()).endSession(any());
 		verify(tabletRuntimeStateStore, never()).update(any());
+		verify(sessionMemorySyncService, never()).requestMemoryExtraction(any());
 	}
 
 	@Test
@@ -152,6 +158,7 @@ class SessionCleanupServiceTest {
 
 		assertThat(endedCount).isEqualTo(1);
 		verify(sessionService).endSession(3001L);
+		verify(sessionMemorySyncService).requestMemoryExtraction(session);
 	}
 
 	private Session createSession(OffsetDateTime startedAt) {
