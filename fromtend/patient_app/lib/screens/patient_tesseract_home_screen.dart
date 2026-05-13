@@ -1866,7 +1866,6 @@ class _PatientTesseractHomeScreenState
       if (_activeSessionId != null) {
         _subscribeSessionIfNeeded(_activeSessionId!);
       }
-      unawaited(_loadSessionMessagesIfNeeded(force: true));
 
       debugPrint('[UI FLOW] request created only, not completed');
       await _switchState(
@@ -2899,18 +2898,18 @@ class _PatientTesseractHomeScreenState
               height: height,
               padding: const EdgeInsets.symmetric(horizontal: 11),
               decoration: BoxDecoration(
-                color: const Color(0x99B45309),
+                color: const Color(0x99EAB308),
                 borderRadius: BorderRadius.circular(19),
                 border: Border.all(
-                  color: const Color(0xFFB45309),
+                  color: const Color(0xFFEAB308),
                   width: 1.6,
                 ),
                 boxShadow: const [
-              BoxShadow(
-                color: Color(0x33B45309),
-                blurRadius: 18,
-                spreadRadius: -4,
-                offset: Offset(0, 8),
+                  BoxShadow(
+                    color: Color(0x33EAB308),
+                    blurRadius: 18,
+                    spreadRadius: -4,
+                    offset: Offset(0, 8),
               ),
             ],
           ),
