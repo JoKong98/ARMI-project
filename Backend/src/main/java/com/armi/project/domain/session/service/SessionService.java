@@ -39,4 +39,6 @@ public interface SessionService {
 	 * @return 기존 활성 세션 또는 새로 생성된 세션
 	 */
 	Session getOrCreateSession(Long patientId, String tabletId, Long bedStationId);
+
+	Session endSession(Long sessionId);
 }

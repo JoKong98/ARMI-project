@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.util.ReflectionTestUtils.setField;
 
+import java.time.OffsetDateTime;
 import java.util.Optional;
 
 import org.junit.jupiter.api.DisplayName;
@@ -49,6 +50,34 @@ class SessionServiceImplTest {
 			.isInstanceOf(BusinessException.class)
 			.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 				.isEqualTo(SessionErrorCode.SESSION_NOT_FOUND));
+	}
+
+	@Test
+	@DisplayName("활성 세션을 종료한다")
+	void endSession_activeSession_success() {
+		Session session = createSession();
+
+		when(sessionRepository.findById(3001L)).thenReturn(Optional.of(session));
+		when(sessionRepository.save(session)).thenReturn(session);
+
+		Session result = sessionService.endSession(3001L);
+
+		assertThat(result.getEndedAt()).isNotNull();
+	}
+
+	@Test
+	@DisplayName("이미 종료된 세션은 종료 시각을 유지한다")
+	void endSession_alreadyEnded_keepsEndedAt() {
+		Session session = createSession();
+		OffsetDateTime endedAt = OffsetDateTime.parse("2026-05-13T10:00:00+09:00");
+		setField(session, "endedAt", endedAt);
+
+		when(sessionRepository.findById(3001L)).thenReturn(Optional.of(session));
+		when(sessionRepository.save(session)).thenReturn(session);
+
+		Session result = sessionService.endSession(3001L);
+
+		assertThat(result.getEndedAt()).isEqualTo(endedAt);
 	}
 
 	private Session createSession() {

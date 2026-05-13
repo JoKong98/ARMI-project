@@ -46,4 +46,14 @@ public class SessionServiceImpl implements SessionService {
 				Session.create(patientId, tabletId, bedStationId)
 			));
 	}
+
+	@Override
+	@Transactional
+	public Session endSession(Long sessionId) {
+		Session session = getSession(sessionId);
+		if (session.getEndedAt() == null) {
+			session.end();
+		}
+		return sessionRepository.save(session);
+	}
 }
