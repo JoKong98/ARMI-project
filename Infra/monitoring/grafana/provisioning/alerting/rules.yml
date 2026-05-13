@@ -2,7 +2,7 @@ apiVersion: 1
 
 groups:
   - orgId: 1
-    name: armi-critical
+    name: armi-ops-alerts
     folder: ARMI
     interval: 1m
     rules:
@@ -55,10 +55,15 @@ groups:
         execErrState: Error
         for: 1m
         labels:
-          severity: critical
+          severity: P1
           service: backend
         annotations:
           summary: ARMI backend is down
+          description: Backend health metrics are unavailable or the backend target is down.
+          runbook: |
+            - docker compose --env-file .env.dev ps backend
+            - docker compose --env-file .env.dev logs --tail=100 backend
+            - curl -k https://k14a208.p.ssafy.io/actuator/health
         isPaused: false
 
       - uid: armi-postgres-down
@@ -110,10 +115,14 @@ groups:
         execErrState: Error
         for: 1m
         labels:
-          severity: critical
+          severity: P1
           service: postgres
         annotations:
-          summary: ARMI PostgreSQL exporter is down
+          summary: ARMI PostgreSQL metrics are unavailable
+          description: PostgreSQL exporter is not reachable, which may indicate PostgreSQL or exporter failure.
+          runbook: |
+            - docker compose --env-file .env.dev ps postgres
+            - docker compose --env-file .env.dev logs --tail=100 postgres
         isPaused: false
 
       - uid: armi-redis-down
@@ -165,10 +174,15 @@ groups:
         execErrState: Error
         for: 1m
         labels:
-          severity: critical
+          severity: P1
           service: redis
         annotations:
-          summary: ARMI Redis exporter is down
+          summary: ARMI Redis metrics are unavailable
+          description: Redis exporter is not reachable, which may indicate Redis or exporter failure.
+          runbook: |
+            - docker compose --env-file .env.dev ps redis
+            - docker compose --env-file .env.dev logs --tail=100 redis
+            - docker compose --env-file .env.dev exec redis redis-cli ping
         isPaused: false
 
       - uid: armi-nginx-down
@@ -220,10 +234,15 @@ groups:
         execErrState: Error
         for: 2m
         labels:
-          severity: critical
+          severity: P1
           service: nginx
         annotations:
           summary: ARMI nginx container is not visible to cAdvisor
+          description: Nginx container metrics disappeared from cAdvisor.
+          runbook: |
+            - docker compose --env-file .env.dev exec nginx nginx -t
+            - docker compose --env-file .env.dev logs --tail=100 nginx
+            - curl -k -I https://k14a208.p.ssafy.io/
         isPaused: false
 
       - uid: armi-disk-usage-high
@@ -275,10 +294,15 @@ groups:
         execErrState: Error
         for: 5m
         labels:
-          severity: critical
-          service: host
+          severity: P2
+          service: system
         annotations:
           summary: ARMI host disk usage is above 85%
+          description: Host filesystem usage exceeded the operational threshold.
+          runbook: |
+            - df -h
+            - docker system df
+            - du -sh /var/lib/docker/* 2>/dev/null
         isPaused: false
 
       - uid: armi-api-5xx-spike
@@ -330,10 +354,14 @@ groups:
         execErrState: Error
         for: 5m
         labels:
-          severity: critical
+          severity: P2
           service: backend
         annotations:
           summary: ARMI backend API 5xx responses increased
+          description: Backend HTTP 5xx response rate is above the configured threshold.
+          runbook: |
+            - docker compose --env-file .env.dev logs --tail=200 backend
+            - docker compose --env-file .env.dev logs --tail=200 nginx
         isPaused: false
 
       - uid: armi-agent-timeout-spike
@@ -385,10 +413,14 @@ groups:
         execErrState: Error
         for: 5m
         labels:
-          severity: critical
+          severity: P2
           service: agent
         annotations:
           summary: ARMI Agent timeout responses increased
+          description: Agent timeout metric rate is above the configured threshold.
+          runbook: |
+            - docker compose --env-file .env.dev logs --tail=200 backend
+            - check AGENT_BASE_URL and agent server availability
         isPaused: false
 
       - uid: armi-controlpc-last-seen-delayed
@@ -440,8 +472,12 @@ groups:
         execErrState: Error
         for: 2m
         labels:
-          severity: critical
-          service: control-pc
+          severity: P2
+          service: controlpc
         annotations:
           summary: ARMI Control PC last_seen is delayed
+          description: Control PC last_seen timestamp has not been updated within the expected window.
+          runbook: |
+            - docker compose --env-file .env.dev logs --tail=200 backend
+            - check gRPC stream and robot_status Redis key
         isPaused: false
