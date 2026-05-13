@@ -1,0 +1,83 @@
+control_task_manager:
+  ros__parameters:
+    service_name: /control_task
+    event_topic: /control_task_events
+    detection_topic: /recognized_objects
+    grasp_candidate_topic: /grasp_candidates
+    manage_yolo_detection: true
+    yolo_detection_enable_service: /yolo_detection/set_enabled
+    manage_yolo_target_labels: true
+    yolo_target_parameter_service: /yolo_depth_detector/set_parameters
+    pick_place_service: /pick_place_to_pose
+    named_pose_service: /go_to_named_pose
+    stop_service: /stop_motion
+    estop_service: /arduino_estop
+    recover_service: /arduino_recover
+    diagnostics_topic: /dynamixel_diagnostics
+    safety_status_topics:
+      - /link_z_guard_status
+      - /safety_status
+    safety_abort_keywords:
+      - violation
+      - collision
+      - emergency
+      - abort
+      - danger
+      - limit
+    auto_stop_on_safety_abort: true
+
+    view_pose_name: ready
+    view_pose_duration: 8.0
+    retry_stop_settle_sec: 1.0
+    enable_active_perception: false
+    active_view_pose_names: ""
+    active_view_pose_duration: 8.0
+    active_view_detection_timeout: 1.5
+    active_view_fail_on_motion_error: false
+    active_view_rotate_on_retry: true
+    home_pose_name: ready
+    home_pose_duration: 8.0
+    detection_timeout: 3.0
+    min_score: 0.40
+    fail_on_ambiguous_target: false
+    # Retry policy groups:
+    # - perception: detection timeout / target not found / depth instability
+    # - grasp: unreachable target / grasp-specific failures
+    # - planning: collision risk / generic motion planning failures
+    # - infrastructure: robot not ready / timeout / service unavailable / ROS errors
+    retry_on_perception_errors: true
+    retry_on_grasp_errors: true
+    retry_on_planning_errors: true
+    retry_on_infrastructure_errors: true
+    min_detection_hits: 1
+    detection_settle_time: 0.8
+
+    grasp_mode: front
+    use_grasp_candidates: true
+    use_exact_grasp_pose: true
+    enable_grasp_fallback: true
+    fallback_grasp_modes: "top_down"
+    fallback_to_sampled_grasps: true
+    max_grasp_attempts: 5
+    grasp_candidate_timeout: 0.5
+    min_grasp_quality: 0.0
+    max_grasp_position_distance: 0.18
+    angle_delta: 0.523599
+    max_solutions: 1
+    publish_solution: true
+    execute_delay: 0.0
+    event_log_enabled: true
+    event_log_dir: /home/ascroid/robot_ws/task_logs
+    grasp_dataset_log_enabled: true
+    grasp_dataset_dir: /home/ascroid/robot_ws/task_logs/grasp_dataset
+    snapshot_enabled: true
+    snapshot_image_topic: /recognized_objects/annotated_image
+    snapshot_dir: /home/ascroid/robot_ws/task_logs/snapshots
+
+    default_delivery_x: -0.32
+    default_delivery_y: 0.30
+    default_delivery_z: 0.035
+
+    pick_object_offset_x: 0.0
+    pick_object_offset_y: -0.08
+    pick_object_offset_z: 0.0

@@ -1,0 +1,26 @@
+string request_id
+string session_id
+string task_type
+string target_item
+string delivery_zone
+geometry_msgs/Point delivery_position
+bool delivery_z_is_surface
+float64 timeout_sec
+int32 max_retries
+bool execute
+---
+bool success
+string result
+string task_status
+string error_code
+string message
+string selected_label
+float32 selected_score
+geometry_msgs/Point selected_position
+string snapshot_path
+int32 retry_count
+int64 execution_time_ms
+string selected_grasp_type
+float32 selected_grasp_quality
+string selected_grasp_source
+string plan_mode

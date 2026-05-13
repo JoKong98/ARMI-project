@@ -1,0 +1,291 @@
+import os
+
+from ament_index_python.packages import get_package_share_directory
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
+
+
+def generate_launch_description():
+    package_share = get_package_share_directory("parametric_arm_control")
+    config_file = os.path.join(package_share, "config", "task_manager.yaml")
+
+    detection_topic_arg = DeclareLaunchArgument(
+        "detection_topic",
+        default_value="/recognized_objects",
+        description="DetectedObjectArray topic from the Vision Manager.",
+    )
+    grasp_candidate_topic_arg = DeclareLaunchArgument(
+        "grasp_candidate_topic",
+        default_value="/grasp_candidates",
+        description="GraspCandidateArray topic from the Vision Manager.",
+    )
+    manage_yolo_detection_arg = DeclareLaunchArgument(
+        "manage_yolo_detection",
+        default_value="true",
+        description="Enable YOLO only while the task manager is actively detecting.",
+    )
+    yolo_detection_enable_service_arg = DeclareLaunchArgument(
+        "yolo_detection_enable_service",
+        default_value="/yolo_detection/set_enabled",
+        description="std_srvs/SetBool service used to enable or disable YOLO inference.",
+    )
+    manage_yolo_target_labels_arg = DeclareLaunchArgument(
+        "manage_yolo_target_labels",
+        default_value="true",
+        description="Update YOLO target_labels from each gRPC target_item before detecting.",
+    )
+    yolo_target_parameter_service_arg = DeclareLaunchArgument(
+        "yolo_target_parameter_service",
+        default_value="/yolo_depth_detector/set_parameters",
+        description="rcl_interfaces/SetParameters service for YOLO target_labels.",
+    )
+    service_name_arg = DeclareLaunchArgument(
+        "service_name",
+        default_value="/control_task",
+        description="Task Manager service exposed to the upper system adapter.",
+    )
+    event_topic_arg = DeclareLaunchArgument(
+        "event_topic",
+        default_value="/control_task_events",
+        description="Task status event topic.",
+    )
+    execute_delay_arg = DeclareLaunchArgument(
+        "execute_delay",
+        default_value="0.0",
+        description="Delay before executing the selected pick/place plan.",
+    )
+    min_score_arg = DeclareLaunchArgument(
+        "min_score",
+        default_value="0.40",
+        description="Minimum score for target selection.",
+    )
+    grasp_mode_arg = DeclareLaunchArgument(
+        "grasp_mode",
+        default_value="front",
+        description="Preferred grasp mode for task-manager pick attempts: front, top_down, or custom.",
+    )
+    use_grasp_candidates_arg = DeclareLaunchArgument(
+        "use_grasp_candidates",
+        default_value="true",
+        description="Use grasp candidates to choose the MTC grasp mode.",
+    )
+    use_exact_grasp_pose_arg = DeclareLaunchArgument(
+        "use_exact_grasp_pose",
+        default_value="true",
+        description="Forward the selected grasp candidate pose to the MTC pick/place service.",
+    )
+    enable_active_perception_arg = DeclareLaunchArgument(
+        "enable_active_perception",
+        default_value="false",
+        description="Move through named view poses and select the best detection before picking.",
+    )
+    active_view_pose_names_arg = DeclareLaunchArgument(
+        "active_view_pose_names",
+        default_value="",
+        description="Comma-separated named poses to use for active perception.",
+    )
+    active_view_pose_duration_arg = DeclareLaunchArgument(
+        "active_view_pose_duration",
+        default_value="8.0",
+        description="Seconds to wait for each named view pose motion.",
+    )
+    active_view_detection_timeout_arg = DeclareLaunchArgument(
+        "active_view_detection_timeout",
+        default_value="1.5",
+        description="Seconds to observe detections from each active perception view.",
+    )
+    active_view_fail_on_motion_error_arg = DeclareLaunchArgument(
+        "active_view_fail_on_motion_error",
+        default_value="false",
+        description="Abort active perception if a named view pose cannot be reached.",
+    )
+    active_view_rotate_on_retry_arg = DeclareLaunchArgument(
+        "active_view_rotate_on_retry",
+        default_value="true",
+        description="Start active perception from the next named view pose on each task retry.",
+    )
+    enable_grasp_fallback_arg = DeclareLaunchArgument(
+        "enable_grasp_fallback",
+        default_value="true",
+        description="Try alternate grasp modes when the first MTC pick/place plan fails.",
+    )
+    fallback_grasp_modes_arg = DeclareLaunchArgument(
+        "fallback_grasp_modes",
+        default_value="top_down",
+        description="Comma-separated fallback grasp modes after the requested mode.",
+    )
+    fallback_to_sampled_grasps_arg = DeclareLaunchArgument(
+        "fallback_to_sampled_grasps",
+        default_value="true",
+        description="Try sampled MTC grasps if exact YOLO grasp poses fail.",
+    )
+    max_grasp_attempts_arg = DeclareLaunchArgument(
+        "max_grasp_attempts",
+        default_value="5",
+        description="Maximum grasp planning attempts per detected object request.",
+    )
+    grasp_candidate_timeout_arg = DeclareLaunchArgument(
+        "grasp_candidate_timeout",
+        default_value="0.5",
+        description="Seconds to wait for a fresh grasp candidate after target detection.",
+    )
+    angle_delta_arg = DeclareLaunchArgument(
+        "angle_delta",
+        default_value="0.523599",
+        description="Yaw sampling step forwarded to MTC sampled grasps, in radians.",
+    )
+    min_detection_hits_arg = DeclareLaunchArgument(
+        "min_detection_hits",
+        default_value="1",
+        description="Minimum matching detection frames before selecting a target.",
+    )
+    detection_settle_time_arg = DeclareLaunchArgument(
+        "detection_settle_time",
+        default_value="0.8",
+        description="Minimum seconds to observe detections before early selection.",
+    )
+    snapshot_image_topic_arg = DeclareLaunchArgument(
+        "snapshot_image_topic",
+        default_value="/recognized_objects/annotated_image",
+        description="Annotated image topic used for task evidence snapshots.",
+    )
+    snapshot_dir_arg = DeclareLaunchArgument(
+        "snapshot_dir",
+        default_value="/home/ascroid/robot_ws/task_logs/snapshots",
+        description="Directory where task evidence snapshots are stored.",
+    )
+    grasp_dataset_log_enabled_arg = DeclareLaunchArgument(
+        "grasp_dataset_log_enabled",
+        default_value="true",
+        description="Write grasp attempt samples for later hardware success/failure labeling.",
+    )
+    grasp_dataset_dir_arg = DeclareLaunchArgument(
+        "grasp_dataset_dir",
+        default_value="/home/ascroid/robot_ws/task_logs/grasp_dataset",
+        description="Directory where grasp learning JSONL samples are stored.",
+    )
+
+    node = Node(
+        package="parametric_arm_control",
+        executable="task_manager",
+        name="control_task_manager",
+        output="screen",
+        parameters=[
+            config_file,
+            {
+                "service_name": LaunchConfiguration("service_name"),
+                "event_topic": LaunchConfiguration("event_topic"),
+                "detection_topic": LaunchConfiguration("detection_topic"),
+                "grasp_candidate_topic": LaunchConfiguration("grasp_candidate_topic"),
+                "manage_yolo_detection": ParameterValue(
+                    LaunchConfiguration("manage_yolo_detection"), value_type=bool
+                ),
+                "yolo_detection_enable_service": LaunchConfiguration(
+                    "yolo_detection_enable_service"
+                ),
+                "manage_yolo_target_labels": ParameterValue(
+                    LaunchConfiguration("manage_yolo_target_labels"), value_type=bool
+                ),
+                "yolo_target_parameter_service": LaunchConfiguration(
+                    "yolo_target_parameter_service"
+                ),
+                "execute_delay": ParameterValue(
+                    LaunchConfiguration("execute_delay"), value_type=float
+                ),
+                "min_score": ParameterValue(
+                    LaunchConfiguration("min_score"), value_type=float
+                ),
+                "grasp_mode": LaunchConfiguration("grasp_mode"),
+                "use_grasp_candidates": ParameterValue(
+                    LaunchConfiguration("use_grasp_candidates"), value_type=bool
+                ),
+                "use_exact_grasp_pose": ParameterValue(
+                    LaunchConfiguration("use_exact_grasp_pose"), value_type=bool
+                ),
+                "enable_active_perception": ParameterValue(
+                    LaunchConfiguration("enable_active_perception"), value_type=bool
+                ),
+                "active_view_pose_names": LaunchConfiguration("active_view_pose_names"),
+                "active_view_pose_duration": ParameterValue(
+                    LaunchConfiguration("active_view_pose_duration"), value_type=float
+                ),
+                "active_view_detection_timeout": ParameterValue(
+                    LaunchConfiguration("active_view_detection_timeout"), value_type=float
+                ),
+                "active_view_fail_on_motion_error": ParameterValue(
+                    LaunchConfiguration("active_view_fail_on_motion_error"), value_type=bool
+                ),
+                "active_view_rotate_on_retry": ParameterValue(
+                    LaunchConfiguration("active_view_rotate_on_retry"), value_type=bool
+                ),
+                "enable_grasp_fallback": ParameterValue(
+                    LaunchConfiguration("enable_grasp_fallback"), value_type=bool
+                ),
+                "fallback_grasp_modes": LaunchConfiguration("fallback_grasp_modes"),
+                "fallback_to_sampled_grasps": ParameterValue(
+                    LaunchConfiguration("fallback_to_sampled_grasps"), value_type=bool
+                ),
+                "max_grasp_attempts": ParameterValue(
+                    LaunchConfiguration("max_grasp_attempts"), value_type=int
+                ),
+                "grasp_candidate_timeout": ParameterValue(
+                    LaunchConfiguration("grasp_candidate_timeout"), value_type=float
+                ),
+                "angle_delta": ParameterValue(
+                    LaunchConfiguration("angle_delta"), value_type=float
+                ),
+                "min_detection_hits": ParameterValue(
+                    LaunchConfiguration("min_detection_hits"), value_type=int
+                ),
+                "detection_settle_time": ParameterValue(
+                    LaunchConfiguration("detection_settle_time"), value_type=float
+                ),
+                "snapshot_image_topic": LaunchConfiguration("snapshot_image_topic"),
+                "snapshot_dir": LaunchConfiguration("snapshot_dir"),
+                "grasp_dataset_log_enabled": ParameterValue(
+                    LaunchConfiguration("grasp_dataset_log_enabled"), value_type=bool
+                ),
+                "grasp_dataset_dir": LaunchConfiguration("grasp_dataset_dir"),
+            },
+        ],
+    )
+
+    return LaunchDescription(
+        [
+            detection_topic_arg,
+            grasp_candidate_topic_arg,
+            manage_yolo_detection_arg,
+            yolo_detection_enable_service_arg,
+            manage_yolo_target_labels_arg,
+            yolo_target_parameter_service_arg,
+            service_name_arg,
+            event_topic_arg,
+            execute_delay_arg,
+            min_score_arg,
+            grasp_mode_arg,
+            use_grasp_candidates_arg,
+            use_exact_grasp_pose_arg,
+            enable_active_perception_arg,
+            active_view_pose_names_arg,
+            active_view_pose_duration_arg,
+            active_view_detection_timeout_arg,
+            active_view_fail_on_motion_error_arg,
+            active_view_rotate_on_retry_arg,
+            enable_grasp_fallback_arg,
+            fallback_grasp_modes_arg,
+            fallback_to_sampled_grasps_arg,
+            max_grasp_attempts_arg,
+            grasp_candidate_timeout_arg,
+            angle_delta_arg,
+            min_detection_hits_arg,
+            detection_settle_time_arg,
+            snapshot_image_topic_arg,
+            snapshot_dir_arg,
+            grasp_dataset_log_enabled_arg,
+            grasp_dataset_dir_arg,
+            node,
+        ]
+    )

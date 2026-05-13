@@ -1,0 +1,79 @@
+syntax = "proto3";
+
+package parametric_arm.control.v1;
+
+message Point {
+  double x = 1;
+  double y = 2;
+  double z = 3;
+}
+
+message ControlTaskRequest {
+  string request_id = 1;
+  string session_id = 2;
+  string task_type = 3;
+  string target_item = 4;
+  string delivery_zone = 5;
+  Point delivery_position = 6;
+  bool delivery_z_is_surface = 7;
+  double timeout_sec = 8;
+  int32 max_retries = 9;
+  bool execute = 10;
+}
+
+message ControlTaskResponse {
+  bool success = 1;
+  string result = 2;
+  string task_status = 3;
+  string error_code = 4;
+  string message = 5;
+  string selected_label = 6;
+  float selected_score = 7;
+  Point selected_position = 8;
+  string snapshot_path = 9;
+  int32 retry_count = 10;
+  int64 execution_time_ms = 11;
+  string selected_grasp_type = 12;
+  float selected_grasp_quality = 13;
+  string selected_grasp_source = 14;
+  string plan_mode = 15;
+}
+
+message TaskEventFilter {
+  string request_id = 1;
+  string session_id = 2;
+}
+
+message ControlTaskEvent {
+  int64 timestamp_unix_ms = 1;
+  string request_id = 2;
+  string session_id = 3;
+  string task_type = 4;
+  string task_status = 5;
+  string current_step = 6;
+  float progress_percent = 7;
+  string message = 8;
+  string error_code = 9;
+  string selected_label = 10;
+  float selected_score = 11;
+  Point selected_position = 12;
+  string snapshot_path = 13;
+  int32 retry_count = 14;
+  string selected_grasp_type = 15;
+  float selected_grasp_quality = 16;
+  string selected_grasp_source = 17;
+  string plan_mode = 18;
+}
+
+message HealthRequest {}
+
+message HealthResponse {
+  bool ready = 1;
+  string message = 2;
+}
+
+service ControlTaskService {
+  rpc SubmitTask(ControlTaskRequest) returns (ControlTaskResponse);
+  rpc StreamTaskEvents(TaskEventFilter) returns (stream ControlTaskEvent);
+  rpc Health(HealthRequest) returns (HealthResponse);
+}
