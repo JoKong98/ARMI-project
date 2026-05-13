@@ -23,7 +23,7 @@ secret, token, password, private key, 실제 운영 credential을 코드/문서/
 
 - `AGENTS.md`는 라우터로만 사용한다. 세부 구현 규칙은 `docs/aiden-docs/*.md`에서 확인한다.
 - 문서를 통째로 읽지 않는다. 먼저 `rg`, `Select-String`, `-TotalCount`, `-Skip`으로 필요한 섹션만 확인한다.
-- 구현 파일을 열기 전에는 Serena MCP로 관련 symbol/class/method를 먼저 찾는다.
+- Java/Spring 구현 파일을 열기 전에는 Serena MCP로 관련 symbol/class/method/reference를 먼저 찾는다.
 - 긴 diff, 테스트 로그, 빌드 로그는 원문보다 `rtk` 요약을 먼저 사용한다.
 - 새 구조를 만들기보다 기존 패턴 확장을 우선한다.
 - 커밋 메시지, PR 본문, 리뷰 코멘트 작업은 `docs/aiden-docs/10-git-pr-commit-review.md` 기준을 먼저 확인한다.
@@ -114,10 +114,32 @@ Windows PowerShell 환경에서는 `&&`를 사용하지 않는다.
 
 - `AGENTS.md`, `GEMINI.md`, `docs/aiden-docs/*.md`를 매 작업마다 통째로 읽지 않는다.
 - 문서는 검색 후 필요한 섹션만 본다.
-- 긴 파일은 `Get-Content` 전체 조회 대신 Serena symbol 탐색, `rg`, `Select-String`, `-TotalCount`, `-Skip`으로 필요한 범위만 본다.
+- 긴 Java/Spring 파일은 `Get-Content` 전체 조회 대신 Serena symbol 탐색을 우선한다.
+- Serena 기본 순서는 `get_symbols_overview` → `find_symbol` → `find_referencing_symbols`다.
+- `rg`는 키워드/패턴 위치 확인에 사용하고, Java 코드 구조 판단은 Serena symbol 기준으로 한다.
+- 문서, 설정, 짧은 DTO/enum/payload 파일은 `rg`, `Select-String`, `-TotalCount`, `-Skip`으로 필요한 범위만 본다.
 - `git diff` 전체 출력, 긴 테스트 로그, Docker 로그 원문을 바로 읽지 않는다.
 - 먼저 `rtk` 요약으로 파일 목록, 변경 통계, 실패 원인만 확인하고 필요한 부분만 다시 본다.
 - 기능 1개 완료, 실패 로그 반복, 컨텍스트 과다 사용 시 새 세션 시작을 우선 고려한다.
+
+## 리뷰 기본 절차
+
+1. `rtk git diff --name-only` 또는 `git diff --name-only`로 변경 범위를 먼저 확인한다.
+2. `rtk git diff --stat` 또는 `git diff --stat`으로 변경 규모를 확인한다.
+3. `rg`로 위험 키워드와 관련 호출 위치를 좁힌다.
+4. Java/Spring 코드는 Serena로 class/method/reference 구조를 확인한다.
+5. 긴 diff, 로그, 테스트 출력은 `rtk`로 요약하고 필요한 부분만 다시 확인한다.
+6. 리뷰 결과는 결론, 위험도 높은 문제, 수정 권장 사항, 테스트 필요 항목, 커밋 가능 여부 순서로 정리한다.
+
+Monitoring / Infra / Backend metric / logging 변경 리뷰에서는 특히 아래를 확인한다.
+
+- secret, token, password, webhook 실제 값 노출 여부
+- actuator/prometheus 외부 노출 여부
+- Grafana, Prometheus, Loki, Alloy 서비스가 외부 포트로 직접 노출되는지
+- metric label cardinality가 과도하지 않은지
+- Agent raw response/request가 로그에 그대로 남지 않는지
+- Control PC task/event metric이 실제 호출 경로에 연결되어 있는지
+- test, application-dev, application-prod 설정 차이가 의도된 것인지
 
 ## 코드 수정 전 확인 사항
 
