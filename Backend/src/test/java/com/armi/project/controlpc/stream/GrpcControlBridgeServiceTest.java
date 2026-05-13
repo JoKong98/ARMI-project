@@ -1,0 +1,58 @@
+package com.armi.project.controlpc.stream;
+
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
+
+import com.armi.project.common.runtime.store.RobotRuntimeStateStore;
+import com.armi.project.controlpc.grpc.ConnectMessage;
+import com.armi.project.controlpc.grpc.ControlPcMessage;
+import com.armi.project.controlpc.grpc.SpringMessage;
+import com.armi.project.controlpc.service.ControlPcTaskEventProcessor;
+
+import io.grpc.stub.StreamObserver;
+
+class GrpcControlBridgeServiceTest {
+
+	@Test
+	@DisplayName("onError removes stream and delegates robot disconnect handling")
+	void openControlChannel_onError_handlesRobotDisconnect() {
+		ControlPcTaskEventProcessor processor = mock(ControlPcTaskEventProcessor.class);
+		ObjectProvider<RobotRuntimeStateStore> storeProvider = mock(ObjectProvider.class);
+		GrpcControlBridgeService service = new GrpcControlBridgeService(processor, storeProvider);
+		StreamObserver<SpringMessage> responseObserver = mock(StreamObserver.class);
+		StreamObserver<ControlPcMessage> requestObserver = service.openControlChannel(responseObserver);
+
+		requestObserver.onNext(connectMessage("ROBOT-01"));
+		requestObserver.onError(new IllegalStateException("stream closed"));
+
+		verify(processor).handleRobotDisconnected("ROBOT-01");
+	}
+
+	@Test
+	@DisplayName("onCompleted removes stream and delegates robot disconnect handling")
+	void openControlChannel_onCompleted_handlesRobotDisconnect() {
+		ControlPcTaskEventProcessor processor = mock(ControlPcTaskEventProcessor.class);
+		ObjectProvider<RobotRuntimeStateStore> storeProvider = mock(ObjectProvider.class);
+		when(storeProvider.getIfAvailable()).thenReturn(null);
+		GrpcControlBridgeService service = new GrpcControlBridgeService(processor, storeProvider);
+		StreamObserver<SpringMessage> responseObserver = mock(StreamObserver.class);
+		StreamObserver<ControlPcMessage> requestObserver = service.openControlChannel(responseObserver);
+
+		requestObserver.onNext(connectMessage("ROBOT-01"));
+		requestObserver.onCompleted();
+
+		verify(processor).handleRobotDisconnected("ROBOT-01");
+		verify(responseObserver).onCompleted();
+	}
+
+	private ControlPcMessage connectMessage(String robotId) {
+		return ControlPcMessage.newBuilder()
+			.setConnect(ConnectMessage.newBuilder().setRobotId(robotId).build())
+			.build();
+	}
+}
