@@ -1,5 +1,6 @@
 package com.armi.project.domain.session.service;
 
+import java.util.List;
 import java.util.Optional;
 
 import com.armi.project.domain.session.entity.Session;
@@ -21,6 +22,8 @@ public interface SessionService {
 	 * @return 활성 세션
 	 */
 	Optional<Session> findActiveSession(String tabletId);
+
+	List<Session> findActiveSessions();
 
 	/**
 	 * 세션 ID 기준으로 세션을 조회합니다.

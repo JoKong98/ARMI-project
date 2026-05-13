@@ -6,6 +6,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.util.ReflectionTestUtils.setField;
 
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Optional;
 
 import org.junit.jupiter.api.DisplayName;
@@ -50,6 +51,18 @@ class SessionServiceImplTest {
 			.isInstanceOf(BusinessException.class)
 			.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 				.isEqualTo(SessionErrorCode.SESSION_NOT_FOUND));
+	}
+
+	@Test
+	@DisplayName("활성 세션 목록을 시작 시각 오름차순으로 조회한다")
+	void findActiveSessions_success() {
+		Session session = createSession();
+
+		when(sessionRepository.findByEndedAtIsNullOrderByStartedAtAsc()).thenReturn(List.of(session));
+
+		List<Session> result = sessionService.findActiveSessions();
+
+		assertThat(result).containsExactly(session);
 	}
 
 	@Test

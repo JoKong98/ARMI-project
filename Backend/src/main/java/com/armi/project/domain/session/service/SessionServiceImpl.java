@@ -1,5 +1,6 @@
 package com.armi.project.domain.session.service;
 
+import java.util.List;
 import java.util.Optional;
 
 import org.springframework.stereotype.Service;
@@ -28,6 +29,12 @@ public class SessionServiceImpl implements SessionService {
 	@Transactional(readOnly = true)
 	public Optional<Session> findActiveSession(String tabletId) {
 		return sessionRepository.findTopByTabletIdAndEndedAtIsNullOrderByStartedAtDesc(tabletId);
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public List<Session> findActiveSessions() {
+		return sessionRepository.findByEndedAtIsNullOrderByStartedAtAsc();
 	}
 
 	@Override
