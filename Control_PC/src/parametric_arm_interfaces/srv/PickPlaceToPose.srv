@@ -1,0 +1,17 @@
+geometry_msgs/Point place_position
+bool place_z_is_surface
+bool override_object_position
+geometry_msgs/Point object_position
+bool object_z_is_surface
+bool execute
+float64 execute_delay
+bool publish_solution
+string grasp_mode
+bool override_grasp_pose
+geometry_msgs/PoseStamped grasp_pose
+geometry_msgs/PoseStamped pre_grasp_pose
+float64 angle_delta
+int32 max_solutions
+---
+bool success
+string message

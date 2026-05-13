@@ -1,5 +1,6 @@
 package com.armi.project.domain.session.service;
 
+import java.util.List;
 import java.util.Optional;
 
 import org.springframework.stereotype.Service;
@@ -32,6 +33,12 @@ public class SessionServiceImpl implements SessionService {
 
 	@Override
 	@Transactional(readOnly = true)
+	public List<Session> findActiveSessions() {
+		return sessionRepository.findByEndedAtIsNullOrderByStartedAtAsc();
+	}
+
+	@Override
+	@Transactional(readOnly = true)
 	public Session getSession(Long sessionId) {
 		return sessionRepository.findById(sessionId)
 			.orElseThrow(() -> new BusinessException(SessionErrorCode.SESSION_NOT_FOUND));
@@ -45,5 +52,15 @@ public class SessionServiceImpl implements SessionService {
 			.orElseGet(() -> sessionRepository.save(
 				Session.create(patientId, tabletId, bedStationId)
 			));
+	}
+
+	@Override
+	@Transactional
+	public Session endSession(Long sessionId) {
+		Session session = getSession(sessionId);
+		if (session.getEndedAt() == null) {
+			session.end();
+		}
+		return sessionRepository.save(session);
 	}
 }

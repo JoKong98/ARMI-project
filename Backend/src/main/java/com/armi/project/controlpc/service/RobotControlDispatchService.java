@@ -58,6 +58,7 @@ public class RobotControlDispatchService {
 	public static final String MISSION_NOT_EXECUTABLE_ERROR_CODE = "MISSION_NOT_EXECUTABLE";
 	public static final String ROBOT_ID_NOT_FOUND_ERROR_CODE = "ROBOT_ID_NOT_FOUND";
 	public static final String ROBOT_NOT_READY_ERROR_CODE = "ROBOT_NOT_READY";
+	public static final String ROBOT_DISCONNECTED_ERROR_CODE = "ROBOT_DISCONNECTED";
 	public static final String ROBOT_RUNTIME_NOT_IDLE_ERROR_CODE = ROBOT_NOT_READY_ERROR_CODE;
 	public static final String RETURN_HOME_ALREADY_IN_PROGRESS_ERROR_CODE = "RETURN_HOME_ALREADY_IN_PROGRESS";
 	public static final String ROBOT_BUSY_ERROR_CODE = "ROBOT_BUSY";
@@ -280,6 +281,13 @@ public class RobotControlDispatchService {
 			));
 		}
 		RobotRuntimeStatus robotStatus = current.get().robotStatus();
+		if (robotStatus == RobotRuntimeStatus.OFFLINE) {
+			return Optional.of(RobotControlDispatchResult.failure(
+				command.missionId(),
+				ROBOT_DISCONNECTED_ERROR_CODE,
+				"Robot Control PC is disconnected."
+			));
+		}
 		if (command.intent() == Intent.RETURN_HOME) {
 			return validateReturnHomeRuntime(command, robotStatus);
 		}
@@ -314,7 +322,7 @@ public class RobotControlDispatchService {
 		if (robotStatus == RobotRuntimeStatus.OFFLINE) {
 			return Optional.of(RobotControlDispatchResult.failure(
 				command.missionId(),
-				CONTROL_PC_UNAVAILABLE_ERROR_CODE,
+				ROBOT_DISCONNECTED_ERROR_CODE,
 				"로봇이 오프라인 상태입니다."
 			));
 		}
@@ -339,7 +347,7 @@ public class RobotControlDispatchService {
 			}
 			return Optional.of(RobotControlDispatchResult.failure(
 				command.missionId(),
-				CONTROL_PC_UNAVAILABLE_ERROR_CODE,
+				ROBOT_DISCONNECTED_ERROR_CODE,
 				"Control PC가 준비되지 않았습니다: " + health.message()
 			));
 		} catch (RuntimeException e) {
@@ -636,13 +644,9 @@ public class RobotControlDispatchService {
 
 	private RobotTaskStatus toTaskStatus(String taskStatus) {
 		if (isBlank(taskStatus)) {
-			return null;
+			return RobotTaskStatus.UNKNOWN;
 		}
-		try {
-			return RobotTaskStatus.valueOf(taskStatus);
-		} catch (IllegalArgumentException e) {
-			return null;
-		}
+		return RobotTaskStatus.from(taskStatus);
 	}
 
 	private RobotErrorCode toErrorCode(String errorCode) {

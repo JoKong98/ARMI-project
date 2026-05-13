@@ -1,0 +1,21 @@
+string label
+geometry_msgs/Point place_position
+bool place_z_is_surface
+bool object_z_is_surface
+bool execute
+float64 execute_delay
+bool publish_solution
+string view_pose_name
+float64 view_pose_duration
+float64 detection_timeout
+float32 min_score
+string grasp_mode
+float64 angle_delta
+int32 max_solutions
+---
+bool success
+bool object_found
+string message
+string detected_label
+float32 score
+geometry_msgs/Point object_position

@@ -1,0 +1,238 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<robot name="parametric_arm">
+  <group name="arm">
+    <chain base_link="base_link" tip_link="gripper_tcp_link" />
+  </group>
+
+  <group name="gripper">
+    <joint name="gripper_finger_joint" />
+  </group>
+
+  <group name="whole_arm">
+    <group name="arm" />
+    <group name="gripper" />
+  </group>
+
+  <group_state name="ready" group="arm">
+    <joint name="base_yaw_joint" value="0.0" />
+    <joint name="shoulder_pitch_joint" value="0.0" />
+    <joint name="upper_arm_roll_joint" value="0.0" />
+    <joint name="elbow_pitch_joint" value="0.8727" />
+    <joint name="forearm_roll_joint" value="0.0" />
+    <joint name="wrist_pitch_joint" value="0.0" />
+    <joint name="wrist_yaw_joint" value="-0.9599" />
+    <joint name="tool_roll_joint" value="0.0" />
+  </group_state>
+
+  <group_state name="home" group="arm">
+    <joint name="base_yaw_joint" value="0.0" />
+    <joint name="shoulder_pitch_joint" value="0.0" />
+    <joint name="upper_arm_roll_joint" value="0.0" />
+    <joint name="elbow_pitch_joint" value="0.0" />
+    <joint name="forearm_roll_joint" value="0.0" />
+    <joint name="wrist_pitch_joint" value="0.0" />
+    <joint name="wrist_yaw_joint" value="0.0" />
+    <joint name="tool_roll_joint" value="0.0" />
+  </group_state>
+
+  <group_state name="stow" group="arm">
+    <joint name="base_yaw_joint" value="0.0" />
+    <joint name="shoulder_pitch_joint" value="0.0" />
+    <joint name="upper_arm_roll_joint" value="0.0" />
+    <joint name="elbow_pitch_joint" value="0.0" />
+    <joint name="forearm_roll_joint" value="0.0" />
+    <joint name="wrist_pitch_joint" value="0.0" />
+    <joint name="wrist_yaw_joint" value="0.0" />
+    <joint name="tool_roll_joint" value="0.0" />
+  </group_state>
+
+  <group_state name="straight_reach" group="arm">
+    <joint name="base_yaw_joint" value="0.0" />
+    <joint name="shoulder_pitch_joint" value="0.65" />
+    <joint name="upper_arm_roll_joint" value="0.0" />
+    <joint name="elbow_pitch_joint" value="1.25" />
+    <joint name="forearm_roll_joint" value="0.0" />
+    <joint name="wrist_pitch_joint" value="0.60" />
+    <joint name="wrist_yaw_joint" value="0.0" />
+    <joint name="tool_roll_joint" value="0.0" />
+  </group_state>
+
+  <group_state name="folded" group="arm">
+    <joint name="base_yaw_joint" value="0.0" />
+    <joint name="shoulder_pitch_joint" value="0.35" />
+    <joint name="upper_arm_roll_joint" value="0.0" />
+    <joint name="elbow_pitch_joint" value="0.55" />
+    <joint name="forearm_roll_joint" value="0.0" />
+    <joint name="wrist_pitch_joint" value="-0.20" />
+    <joint name="wrist_yaw_joint" value="0.0" />
+    <joint name="tool_roll_joint" value="0.0" />
+  </group_state>
+
+  <group_state name="sweep_left" group="arm">
+    <joint name="base_yaw_joint" value="1.15" />
+    <joint name="shoulder_pitch_joint" value="0.20" />
+    <joint name="upper_arm_roll_joint" value="0.35" />
+    <joint name="elbow_pitch_joint" value="0.25" />
+    <joint name="forearm_roll_joint" value="0.0" />
+    <joint name="wrist_pitch_joint" value="0.15" />
+    <joint name="wrist_yaw_joint" value="0.25" />
+    <joint name="tool_roll_joint" value="0.0" />
+  </group_state>
+
+  <group_state name="sweep_center_high" group="arm">
+    <joint name="base_yaw_joint" value="0.0" />
+    <joint name="shoulder_pitch_joint" value="0.30" />
+    <joint name="upper_arm_roll_joint" value="0.0" />
+    <joint name="elbow_pitch_joint" value="0.30" />
+    <joint name="forearm_roll_joint" value="0.0" />
+    <joint name="wrist_pitch_joint" value="-0.15" />
+    <joint name="wrist_yaw_joint" value="0.0" />
+    <joint name="tool_roll_joint" value="0.0" />
+  </group_state>
+
+  <group_state name="sweep_right" group="arm">
+    <joint name="base_yaw_joint" value="-1.15" />
+    <joint name="shoulder_pitch_joint" value="0.20" />
+    <joint name="upper_arm_roll_joint" value="-0.35" />
+    <joint name="elbow_pitch_joint" value="0.25" />
+    <joint name="forearm_roll_joint" value="0.0" />
+    <joint name="wrist_pitch_joint" value="0.15" />
+    <joint name="wrist_yaw_joint" value="-0.25" />
+    <joint name="tool_roll_joint" value="0.0" />
+  </group_state>
+
+  <group_state name="open" group="gripper">
+    <joint name="gripper_finger_joint" value="-0.785398" />
+  </group_state>
+
+  <group_state name="pregrasp" group="gripper">
+    <joint name="gripper_finger_joint" value="-0.523599" />
+  </group_state>
+
+  <group_state name="closed" group="gripper">
+    <joint name="gripper_finger_joint" value="0.174533" />
+  </group_state>
+
+  <group_state name="home" group="gripper">
+    <joint name="gripper_finger_joint" value="0.0" />
+  </group_state>
+
+  <end_effector name="gripper" parent_link="gripper_mount_link" group="gripper" parent_group="arm" />
+
+  <disable_collisions link1="base_link" link2="base_motor_link" reason="Adjacent" />
+  <disable_collisions link1="base_motor_link" link2="shoulder_link" reason="Adjacent" />
+  <disable_collisions link1="shoulder_link" link2="shoulder_motor_link" reason="Adjacent" />
+  <disable_collisions link1="shoulder_motor_link" link2="upper_arm_link" reason="Adjacent" />
+  <disable_collisions link1="upper_arm_link" link2="upper_arm_motor_link" reason="Adjacent" />
+  <disable_collisions link1="upper_arm_motor_link" link2="elbow_link" reason="Adjacent" />
+  <disable_collisions link1="elbow_link" link2="elbow_motor_link" reason="Adjacent" />
+  <disable_collisions link1="elbow_motor_link" link2="forearm_link" reason="Adjacent" />
+  <disable_collisions link1="forearm_link" link2="forearm_motor_link" reason="Adjacent" />
+  <disable_collisions link1="forearm_motor_link" link2="distal_forearm_link" reason="Adjacent" />
+  <disable_collisions link1="distal_forearm_link" link2="wrist_pitch_link" reason="Adjacent" />
+  <disable_collisions link1="wrist_pitch_link" link2="wrist_yaw_link" reason="Adjacent" />
+  <disable_collisions link1="wrist_yaw_link" link2="tool_roll_link" reason="Adjacent" />
+  <disable_collisions link1="tool_roll_link" link2="gripper_mount_link" reason="Adjacent" />
+  <disable_collisions link1="gripper_mount_link" link2="gripper_tcp_link" reason="Adjacent" />
+  <disable_collisions link1="gripper_mount_link" link2="left_finger_link" reason="Never" />
+  <disable_collisions link1="gripper_mount_link" link2="right_finger_link" reason="Never" />
+  <disable_collisions link1="gripper_mount_link" link2="left_finger_tip_link" reason="Never" />
+  <disable_collisions link1="gripper_mount_link" link2="right_finger_tip_link" reason="Never" />
+  <disable_collisions link1="left_finger_link" link2="left_finger_tip_link" reason="Adjacent" />
+  <disable_collisions link1="right_finger_link" link2="right_finger_tip_link" reason="Adjacent" />
+  <disable_collisions link1="left_finger_link" link2="right_finger_link" reason="Parallel gripper prototype geometry" />
+  <disable_collisions link1="left_finger_tip_link" link2="right_finger_tip_link" reason="Parallel gripper prototype geometry" />
+
+  <!-- Fusion CAD meshes are detailed enough that neighboring motor/holder shells
+       can overlap at nominal joint origins. Disable same-assembly and near-adjacent
+       self-collisions; non-neighboring arm links remain checked. -->
+  <disable_collisions link1="base_link" link2="shoulder_link" reason="Same base yaw assembly" />
+  <disable_collisions link1="base_motor_link" link2="shoulder_motor_link" reason="Same base yaw assembly" />
+  <disable_collisions link1="shoulder_link" link2="upper_arm_link" reason="Near adjacent CAD assembly" />
+  <disable_collisions link1="shoulder_motor_link" link2="upper_arm_motor_link" reason="Near adjacent CAD assembly" />
+  <disable_collisions link1="upper_arm_link" link2="elbow_link" reason="Near adjacent CAD assembly" />
+  <disable_collisions link1="upper_arm_motor_link" link2="elbow_motor_link" reason="Near adjacent CAD assembly" />
+  <disable_collisions link1="elbow_link" link2="forearm_link" reason="Near adjacent CAD assembly" />
+  <disable_collisions link1="elbow_motor_link" link2="forearm_motor_link" reason="Near adjacent CAD assembly" />
+  <disable_collisions link1="forearm_link" link2="distal_forearm_link" reason="Near adjacent CAD assembly" />
+  <disable_collisions link1="forearm_motor_link" link2="wrist_pitch_link" reason="Near adjacent CAD assembly" />
+  <disable_collisions link1="distal_forearm_link" link2="wrist_yaw_link" reason="Near adjacent CAD assembly" />
+  <disable_collisions link1="wrist_pitch_link" link2="tool_roll_link" reason="Near adjacent CAD assembly" />
+  <disable_collisions link1="wrist_yaw_link" link2="gripper_mount_link" reason="Near adjacent CAD assembly" />
+  <disable_collisions link1="tool_roll_link" link2="gripper_tcp_link" reason="Tool mount assembly" />
+  <disable_collisions link1="tool_roll_link" link2="left_finger_link" reason="Tool mount assembly" />
+  <disable_collisions link1="tool_roll_link" link2="right_finger_link" reason="Tool mount assembly" />
+  <disable_collisions link1="tool_roll_link" link2="left_finger_tip_link" reason="Tool mount assembly" />
+  <disable_collisions link1="tool_roll_link" link2="right_finger_tip_link" reason="Tool mount assembly" />
+  <disable_collisions link1="left_finger_link" link2="gripper_tcp_link" reason="End effector marker" />
+  <disable_collisions link1="right_finger_link" link2="gripper_tcp_link" reason="End effector marker" />
+  <disable_collisions link1="left_finger_tip_link" link2="gripper_tcp_link" reason="End effector marker" />
+  <disable_collisions link1="right_finger_tip_link" link2="gripper_tcp_link" reason="End effector marker" />
+  <disable_collisions link1="wrist_yaw_link" link2="gripper_tcp_link" reason="Placeholder gripper assembly" />
+  <disable_collisions link1="gripper_mount_link" link2="d435if_mount_link" reason="Placeholder wrist camera assembly" />
+  <disable_collisions link1="tool_roll_link" link2="d435if_mount_link" reason="Placeholder wrist camera assembly" />
+  <disable_collisions link1="d435if_mount_link" link2="d435if_camera_link" reason="Adjacent camera links" />
+  <disable_collisions link1="d435if_camera_link" link2="camera_link" reason="Adjacent camera links" />
+  <disable_collisions link1="d435if_mount_link" link2="camera_link" reason="Same camera assembly" />
+  <disable_collisions link1="base_motor_link" link2="upper_arm_link" reason="Fusion zero-pose CAD overlap" />
+  <disable_collisions link1="base_motor_link" link2="upper_arm_motor_link" reason="Fusion zero-pose CAD overlap" />
+  <disable_collisions link1="base_motor_link" link2="elbow_link" reason="Fusion zero-pose CAD overlap" />
+  <disable_collisions link1="upper_arm_link" link2="distal_forearm_link" reason="Fusion zero-pose CAD overlap" />
+  <disable_collisions link1="base_link" link2="upper_arm_link" reason="Fusion zero-pose CAD overlap" />
+  <disable_collisions link1="forearm_link" link2="upper_arm_motor_link" reason="Fusion zero-pose CAD overlap" />
+  <!-- Disable internal self-collisions for the wrist/tool/gripper/camera assembly after joint 7.
+       This keeps external collision checks active, but ignores collisions among parts mounted
+       after wrist_yaw_joint. -->
+  <disable_collisions link1="wrist_yaw_link" link2="left_finger_link" reason="Post joint 7 assembly" />
+  <disable_collisions link1="wrist_yaw_link" link2="left_finger_tip_link" reason="Post joint 7 assembly" />
+  <disable_collisions link1="wrist_yaw_link" link2="right_finger_link" reason="Post joint 7 assembly" />
+  <disable_collisions link1="wrist_yaw_link" link2="right_finger_tip_link" reason="Post joint 7 assembly" />
+  <disable_collisions link1="wrist_yaw_link" link2="d435if_mount_link" reason="Post joint 7 assembly" />
+  <disable_collisions link1="wrist_yaw_link" link2="d435if_camera_link" reason="Post joint 7 assembly" />
+  <disable_collisions link1="wrist_yaw_link" link2="camera_link" reason="Post joint 7 assembly" />
+
+  <disable_collisions link1="tool_roll_link" link2="d435if_camera_link" reason="Post joint 7 assembly" />
+  <disable_collisions link1="tool_roll_link" link2="camera_link" reason="Post joint 7 assembly" />
+
+  <disable_collisions link1="gripper_mount_link" link2="d435if_camera_link" reason="Post joint 7 assembly" />
+  <disable_collisions link1="gripper_mount_link" link2="camera_link" reason="Post joint 7 assembly" />
+
+  <disable_collisions link1="left_finger_link" link2="right_finger_tip_link" reason="Post joint 7 assembly" />
+  <disable_collisions link1="left_finger_tip_link" link2="right_finger_link" reason="Post joint 7 assembly" />
+
+  <disable_collisions link1="left_finger_link" link2="d435if_mount_link" reason="Post joint 7 assembly" />
+  <disable_collisions link1="left_finger_link" link2="d435if_camera_link" reason="Post joint 7 assembly" />
+  <disable_collisions link1="left_finger_link" link2="camera_link" reason="Post joint 7 assembly" />
+  <disable_collisions link1="left_finger_tip_link" link2="d435if_mount_link" reason="Post joint 7 assembly" />
+  <disable_collisions link1="left_finger_tip_link" link2="d435if_camera_link" reason="Post joint 7 assembly" />
+  <disable_collisions link1="left_finger_tip_link" link2="camera_link" reason="Post joint 7 assembly" />
+
+  <disable_collisions link1="right_finger_link" link2="d435if_mount_link" reason="Post joint 7 assembly" />
+  <disable_collisions link1="right_finger_link" link2="d435if_camera_link" reason="Post joint 7 assembly" />
+  <disable_collisions link1="right_finger_link" link2="camera_link" reason="Post joint 7 assembly" />
+  <disable_collisions link1="right_finger_tip_link" link2="d435if_mount_link" reason="Post joint 7 assembly" />
+  <disable_collisions link1="right_finger_tip_link" link2="d435if_camera_link" reason="Post joint 7 assembly" />
+  <disable_collisions link1="right_finger_tip_link" link2="camera_link" reason="Post joint 7 assembly" />
+  <disable_collisions link1="right_finger_tip_link" link2="camera_link" reason="Post joint 7 assembly" />
+
+  <!-- Gripper gear links vs distal forearm assembly -->
+  <disable_collisions link1="left_finger_link" link2="distal_forearm_link" reason="Known gripper/forearm CAD overlap" />
+  <disable_collisions link1="right_finger_link" link2="distal_forearm_link" reason="Known gripper/forearm CAD overlap" />
+  <disable_collisions link1="upper_arm_link" link2="forearm_link" reason="Known gripper/forearm CAD overlap" />
+
+  <disable_collisions link1="left_finger_link" link2="forearm_motor_link" reason="Known gripper/forearm CAD overlap" />
+  <disable_collisions link1="right_finger_link" link2="forearm_motor_link" reason="Known gripper/forearm CAD overlap" />
+  <disable_collisions link1="gripper_mount_link" link2="forearm_motor_link" reason="Known gripper/forearm CAD overlap" />
+  <disable_collisions link1="tool_roll_link" link2="distal_forearm_link" reason="Known gripper/forearm CAD overlap" />
+  <disable_collisions link1="base_yaw_axis_link" link2="distal_forearm_link" reason="Known gripper/forearm CAD overlap" />
+
+  <!-- Detailed CAD meshes report false start-pose contact between the folded gripper and shoulder assembly. -->
+  <disable_collisions link1="gripper_mount_link" link2="shoulder_link" reason="Folded start CAD clearance" />
+  <disable_collisions link1="gripper_mount_link" link2="shoulder_motor_link" reason="Folded start CAD clearance" />
+  <disable_collisions link1="left_finger_link" link2="shoulder_link" reason="Folded start CAD clearance" />
+  <disable_collisions link1="left_finger_link" link2="shoulder_motor_link" reason="Folded start CAD clearance" />
+  <disable_collisions link1="left_finger_link" link2="upper_arm_link" reason="Folded start CAD clearance" />
+  <disable_collisions link1="right_finger_link" link2="shoulder_link" reason="Folded start CAD clearance" />
+  <disable_collisions link1="right_finger_link" link2="shoulder_motor_link" reason="Folded start CAD clearance" />
+  <disable_collisions link1="right_finger_link" link2="upper_arm_link" reason="Folded start CAD clearance" />
+</robot>

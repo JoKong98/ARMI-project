@@ -55,12 +55,18 @@ app:
     base-url: ${AGENT_BASE_URL:http://localhost:8000}
     outbound-token: ${AGENT_OUTBOUND_TOKEN:local-outbound-token}
     inbound-token: ${AGENT_INBOUND_TOKEN:local-inbound-token}
+    memory-path: ${AGENT_MEMORY_PATH:/internal/api/v1/agent/memory/session}
     connect-timeout: ${AGENT_CONNECT_TIMEOUT:2s}
     read-timeout: ${AGENT_READ_TIMEOUT:5s}
+  session:
+    idle-timeout: ${SESSION_IDLE_TIMEOUT:15m}
+    absolute-timeout: ${SESSION_ABSOLUTE_TIMEOUT:12h}
+    cleanup-interval: ${SESSION_CLEANUP_INTERVAL:5m}
+    cleanup-enabled: ${SESSION_CLEANUP_ENABLED:true}
   control-pc:
     address: ${CONTROL_PC_ADDRESS:192.168.0.25:50051}
     connect-timeout: ${CONTROL_PC_CONNECT_TIMEOUT:3s}
-    robot-id: ${CONTROL_PC_ROBOT_ID:ROBOT-01}
+    robot-id: ${CONTROL_PC_ROBOT_ID:ROB-001}
     grpc:
       auth:
         enabled: ${CONTROL_PC_GRPC_AUTH_ENABLED:true}

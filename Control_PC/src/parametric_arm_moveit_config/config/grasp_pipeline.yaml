@@ -1,0 +1,16 @@
+grasp_pipeline:
+  status: scaffold
+  object_frame: base_link
+  arm_group: arm
+  eef_group: gripper
+  tcp_link: gripper_tcp_link
+  open_named_pose: open
+  pregrasp_named_pose: pregrasp
+  grasp_named_pose: closed
+  object_detection_topic: /perception/objects
+  grasp_candidates_topic: /perception/grasp_candidates
+
+notes:
+  - The Fusion gripper model uses one actuated revolute joint, gripper_finger_joint; the opposite gear/finger is a mimic joint.
+  - A deep-learning grasp detector should publish candidate poses and scores; MoveIt Task Constructor should validate IK, collision, approach, grasp, and lift.
+  - Keep tcp_link stable if possible. If the real TCP changes, update command_server.yaml and this file together.

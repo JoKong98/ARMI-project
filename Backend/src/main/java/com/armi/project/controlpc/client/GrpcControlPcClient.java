@@ -21,8 +21,7 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 public class GrpcControlPcClient implements ControlPcClient {
 
-	private static final String EMERGENCY_STOP_TASK_TYPE = "EMERGENCY_STOP";
-	private static final String DISCONNECTED_ERROR_CODE = "CONTROL_PC_DISCONNECTED";
+	private static final String DISCONNECTED_ERROR_CODE = "ROBOT_DISCONNECTED";
 
 	private final GrpcControlBridgeService bridgeService;
 
@@ -108,7 +107,7 @@ public class GrpcControlPcClient implements ControlPcClient {
 			.setPatientId(command.patientId() != null ? command.patientId() : 0L)
 			.setBedStationId(command.bedStationId() != null ? command.bedStationId() : 0L)
 			.setRobotId(nullToEmpty(command.robotId()))
-			.setTaskType(EMERGENCY_STOP_TASK_TYPE);
+			.setTaskType(com.armi.project.controlpc.dto.ControlTaskType.EMERGENCY_STOP.name());
 		if (command.timeoutSec() != null) {
 			builder.setTimeoutSec(command.timeoutSec());
 		}

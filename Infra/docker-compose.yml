@@ -121,6 +121,7 @@ services:
     environment:
       PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL}
       PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD}
+      GUNICORN_ACCESS_LOGFILE: /dev/null
     volumes:
       - pgadmin_data:/var/lib/pgadmin
     depends_on:
@@ -128,6 +129,11 @@ services:
         condition: service_healthy
     networks:
       - armi-dev-network
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   redisinsight:
     image: redis/redisinsight:latest

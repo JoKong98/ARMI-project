@@ -1,0 +1,9 @@
+string[] joint_names
+float64[] positions
+float64 duration
+bool wait
+---
+bool success
+string message
+string[] joint_names
+float64[] positions

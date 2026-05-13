@@ -1,0 +1,10 @@
+<library path="parametric_arm_dynamixel_hardware">
+  <class
+    name="parametric_arm_dynamixel_hardware/DynamixelSystem"
+    type="parametric_arm_dynamixel_hardware::DynamixelSystem"
+    base_class_type="hardware_interface::SystemInterface">
+    <description>
+      Parametric arm ros2_control SystemInterface for Dynamixel motors. The initial implementation supports dummy mode for MoveIt/controller integration before the SDK is installed.
+    </description>
+  </class>
+</library>

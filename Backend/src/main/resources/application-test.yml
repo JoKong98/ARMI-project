@@ -31,6 +31,8 @@ app:
     staff-refresh-expiration-seconds: 604800
   tablet-setup:
     setup-password: hospital-setup-password
+  session:
+    cleanup-enabled: false
   cors:
     allowed-origins:
       - http://localhost:3000

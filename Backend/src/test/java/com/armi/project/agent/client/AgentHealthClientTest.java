@@ -40,6 +40,7 @@ class AgentHealthClientTest {
 			"http://agent.test",
 			"internal-token",
 			"internal-token",
+			"/internal/api/v1/agent/memory/session",
 			null,
 			null
 		);
@@ -159,6 +160,7 @@ class AgentHealthClientTest {
 			" ",
 			"internal-token",
 			"internal-token",
+			"/internal/api/v1/agent/memory/session",
 			null,
 			null
 		);
@@ -180,6 +182,7 @@ class AgentHealthClientTest {
 			"http://agent.test",
 			" ",
 			"internal-token",
+			"/internal/api/v1/agent/memory/session",
 			null,
 			null
 		);
