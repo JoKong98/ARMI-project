@@ -269,7 +269,7 @@ class WakeWordDetector(
         val raw = text.trim()
         if (raw.isEmpty()) return WakeWordParseResult(false, text, null, null)
 
-        val wakeWords = listOf("아미야", "아미아", "아미 야", "아 미야", "armiya", "amiya")
+        val wakeWords = listOf("아미야", "아니야", "아미아", "아미 야", "아 미야", "armiya", "amiya")
         for (word in wakeWords) {
             val index = raw.indexOf(word)
             if (index >= 0) {
@@ -285,7 +285,7 @@ class WakeWordDetector(
 
         // 공백 제거 후 재시도 — commandText 추출 불가이므로 commandText=null
         val normalized = raw.replace(" ", "")
-        val normalizedWakeWords = listOf("아미야", "아미아", "armiya", "amiya")
+        val normalizedWakeWords = listOf("아미야", "아니야", "아미아", "armiya", "amiya")
         for (word in normalizedWakeWords) {
             if (normalized.contains(word)) {
                 Log.d(TAG, "[WakeWord] normalized match wakeWord='$word' commandText=null")
