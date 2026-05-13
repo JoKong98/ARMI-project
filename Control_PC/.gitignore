@@ -1,0 +1,12 @@
+# ROS 2 workspace outputs
+/build/
+/install/
+/log/
+
+# env
+.env.controlpc
+
+# ROS bag/log artifacts
+*.bag
+*.db3
+*.mcap
