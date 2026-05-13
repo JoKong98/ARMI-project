@@ -36,3 +36,23 @@ Supported environment variables:
   configure the LLM extractor
 - `MEMORY_METADATA_STORE` defaults to `memory`; use `postgres` for Cloud SQL/PostgreSQL
 - `MEMORY_DB_DSN` is required when `MEMORY_METADATA_STORE=postgres`
+- `MEMORY_EMBEDDING_PROVIDER` defaults to `mock`; use `vertex` for Vertex AI embeddings
+- `MEMORY_VECTOR_STORE` defaults to `mock`; use `vertex` for Vertex AI Vector Search
+- `GCP_PROJECT_ID`, `GCP_LOCATION`, and `VERTEX_VECTOR_INDEX_NAME` are required for
+  Vertex AI Vector Search upserts
+
+## Docker
+
+```bash
+docker build -t care-memory-worker:latest .
+docker run --env-file .env -p 8001:8000 care-memory-worker:latest
+```
+
+## GCP Deployment Shape
+
+Deploy this service separately from `ai-agent`.
+
+- `care-agent`: `ai-agent` service for `/internal/api/v1/agent/plan`
+- `care-memory-worker`: this service for `/internal/api/v1/agent/memory/session`
+
+Use Gateway or Load Balancer path routing so Spring can keep one Agent base URL.

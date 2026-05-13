@@ -36,11 +36,22 @@ class Settings:
         default_factory=lambda: os.getenv("MEMORY_METADATA_STORE", "memory")
     )
     memory_db_dsn: str | None = field(default_factory=lambda: _env_value("MEMORY_DB_DSN"))
+    gcp_project_id: str | None = field(default_factory=lambda: _env_value("GCP_PROJECT_ID"))
+    gcp_location: str = field(default_factory=lambda: os.getenv("GCP_LOCATION", "asia-northeast3"))
     memory_llm_base_url: str | None = field(default_factory=lambda: _env_value("MEMORY_LLM_BASE_URL"))
     memory_llm_api_key: str | None = field(default_factory=lambda: _env_value("MEMORY_LLM_API_KEY"))
     memory_llm_model: str | None = field(default_factory=lambda: _env_value("MEMORY_LLM_MODEL"))
     memory_llm_timeout_seconds: float = field(
         default_factory=lambda: _env_float("MEMORY_LLM_TIMEOUT_SECONDS", 30.0)
+    )
+    memory_embedding_model: str = field(
+        default_factory=lambda: os.getenv("MEMORY_EMBEDDING_MODEL", "text-embedding-005")
+    )
+    memory_embedding_output_dimensionality: int | None = field(
+        default_factory=lambda: _env_int("MEMORY_EMBEDDING_OUTPUT_DIMENSIONALITY")
+    )
+    vertex_vector_index_name: str | None = field(
+        default_factory=lambda: _env_value("VERTEX_VECTOR_INDEX_NAME")
     )
 
 
@@ -64,6 +75,13 @@ def _env_float(name: str, default: float) -> float:
     if raw_value is None:
         return default
     return float(raw_value)
+
+
+def _env_int(name: str) -> int | None:
+    raw_value = os.getenv(name)
+    if raw_value is None or not raw_value.strip():
+        return None
+    return int(raw_value)
 
 
 def _load_local_env() -> None:

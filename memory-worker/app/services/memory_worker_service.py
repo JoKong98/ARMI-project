@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from app.clients.embedding_client import EmbeddingClient, MockEmbeddingClient
-from app.clients.vector_search_client import MockVectorSearchClient, VectorSearchClient
+from app.clients.embedding_client import EmbeddingClient, build_embedding_client
+from app.clients.vector_search_client import VectorSearchClient, build_vector_search_client
 from app.config import Settings
 from app.schemas.memory import SessionMemoryMessage, SessionMemoryRequest, StoredMemory
 from app.services.memory_extractor import MemoryExtractor, build_memory_extractor
@@ -60,16 +60,12 @@ def build_transcript(messages: list[SessionMemoryMessage]) -> str:
 
 def build_memory_worker_service(settings: Settings | None = None) -> MemoryWorkerService:
     settings = settings or Settings()
-    if settings.memory_embedding_provider != "mock":
-        raise ValueError(f"Unsupported memory embedding provider: {settings.memory_embedding_provider}")
-    if settings.memory_vector_store != "mock":
-        raise ValueError(f"Unsupported memory vector store: {settings.memory_vector_store}")
 
     return MemoryWorkerService(
         extractor=build_memory_extractor(settings),
-        embedding_client=MockEmbeddingClient(),
+        embedding_client=build_embedding_client(settings),
         metadata_store=build_metadata_store(settings),
-        vector_search_client=MockVectorSearchClient(),
+        vector_search_client=build_vector_search_client(settings),
     )
 
 
