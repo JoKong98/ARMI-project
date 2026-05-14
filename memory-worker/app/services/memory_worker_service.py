@@ -45,7 +45,7 @@ class MemoryWorkerService:
                 memory=memory,
                 embedding_model=self.embedding_client.model_name,
             )
-            embedding = self.embedding_client.embed(memory.chunk_text)
+            embedding = self.embedding_client.embed(memory.content)
             self.vector_search_client.upsert(
                 datapoint_id=stored.vector_datapoint_id,
                 embedding=embedding,
