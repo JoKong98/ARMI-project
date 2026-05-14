@@ -209,11 +209,27 @@ INFO_REQUEST_SEARCH_STOPWORDS = {
     "하니",
     "하냐",
 }
+INFO_SEARCH_INTERROGATIVE_PARTICLE_TERMS = {
+    "누구랑",
+    "누구와",
+    "누구하고",
+    "누구한테",
+    "누구에게",
+    "팀이랑",
+    "팀과",
+    "팀와",
+}
 INFO_SEARCH_PROTECTED_KEYWORDS = (
     "결과",
     "일정",
     "상대",
     "상대팀",
+    "누구랑",
+    "누구와",
+    "첫 경기",
+    "첫경기",
+    "예선조",
+    "조편성",
     "스코어",
     "순위",
     "경기",
@@ -250,14 +266,33 @@ INFO_REQUEST_ANSWERABILITY_HINTS = (
 )
 
 INFO_EXPECTED_TYPE_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("schedule", ("누구랑 해", "어느 팀이랑 해", "상대팀", "상대", "몇 시", "어디서", "일정", "오늘 경기 있어", "방송")),
+    (
+        "schedule",
+        (
+            "누구랑 해",
+            "누구와 해",
+            "어느 팀이랑 해",
+            "상대팀",
+            "상대",
+            "첫 경기",
+            "첫경기",
+            "몇 시",
+            "어디서",
+            "일정",
+            "오늘 경기 있어",
+            "방송",
+        ),
+    ),
     ("result", ("결과", "몇 대 몇", "스코어", "이겼어", "졌어", "당선", "수상", "통과")),
     ("numeric_value", ("얼마야", "몇 퍼센트", "현재가", "주가", "환율", "금리", "기온")),
     ("current_status", ("현재", "지금", "현황", "상태", "어때")),
     ("reason", ("왜", "이유", "원인", "배경")),
     ("summary", ("요약", "무슨 일이야", "논란", "이슈", "상황")),
     ("forecast", ("전망", "예보", "예상", "내일", "이번 주")),
-    ("list", ("누구 있어", "명단", "후보", "출연진", "라인업")),
+    (
+        "list",
+        ("누구 있어", "명단", "후보", "출연진", "라인업", "예선조", "조편성", "어느 조", "몇 조"),
+    ),
     ("definition", ("뜻", "개념", "설명")),
     ("how_to", ("방법", "절차", "이용법", "어떻게")),
 )
@@ -265,7 +300,23 @@ INFO_EXPECTED_TYPE_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
 INFO_DOMAIN_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("weather", ("날씨", "기온", "비", "눈", "미세먼지", "예보")),
     ("finance", ("주가", "환율", "금리", "현재가", "삼성전자", "코스피", "코스닥")),
-    ("sports", ("야구", "축구", "농구", "경기", "롯데 자이언츠", "기아타이거즈", "기아 타이거즈", "KBO")),
+    (
+        "sports",
+        (
+            "야구",
+            "축구",
+            "농구",
+            "경기",
+            "월드컵",
+            "FIFA",
+            "fixture",
+            "fixtures",
+            "롯데 자이언츠",
+            "기아타이거즈",
+            "기아 타이거즈",
+            "KBO",
+        ),
+    ),
     ("politics", ("대통령", "국회", "선거", "지지율", "정당", "정부")),
     ("entertainment", ("드라마", "영화", "가수", "배우", "출연진")),
     ("social_issue", ("논란", "사건", "사고", "이슈")),
@@ -4458,6 +4509,8 @@ class GraphNodes:
             stem = match.group(1)
             particle = match.group(2)
             full = f"{stem}{particle}"
+            if full in INFO_SEARCH_INTERROGATIVE_PARTICLE_TERMS:
+                return full
             if any(full.endswith(keyword) for keyword in INFO_SEARCH_PROTECTED_KEYWORDS):
                 return full
             return f"{stem} "
@@ -4831,8 +4884,21 @@ class GraphNodes:
                             backups.append(f"{dated_query} KBO")
                     if "월드컵" in normalized and "한국" in normalized:
                         backups.append("2026 FIFA World Cup South Korea fixtures")
+                        backups.append("2026 월드컵 대한민국 경기 일정")
+                        backups.append("2026 월드컵 한국 첫 경기 상대")
                     backups.append(f"{team_phrase} 경기 일정")
                     backups.append(f"{team_phrase} 오늘 경기")
+            if "월드컵" in normalized and "한국" in normalized:
+                backups.append("2026 FIFA World Cup South Korea fixtures")
+                backups.append("2026 월드컵 대한민국 경기 일정")
+                if "첫 경기" in normalized or "첫경기" in normalized or "상대" in normalized:
+                    backups.append("2026 월드컵 한국 첫 경기 상대")
+                if (
+                    "예선조" in normalized
+                    or "조편성" in normalized
+                    or re.search(r"\b조\b", normalized)
+                ):
+                    backups.append("2026 월드컵 한국 조편성")
         return self._dedupe_strings(backups)
 
     @staticmethod
@@ -4842,7 +4908,9 @@ class GraphNodes:
             "kbo",
             "롯데 자이언츠",
             "기아 타이거즈",
+            "기아타이거즈",
             "kia 타이거즈",
+            "kia타이거즈",
             "두산 베어스",
             "lg 트윈스",
             "kt 위즈",

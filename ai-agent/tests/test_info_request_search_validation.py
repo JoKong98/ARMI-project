@@ -24,6 +24,16 @@ def test_info_query_normalization_preserves_korean_result_keyword() -> None:
     assert not query.endswith("경기 결")
 
 
+def test_info_query_normalization_preserves_korean_opponent_question() -> None:
+    query = GraphNodes._normalize_info_request_query(
+        "KIA 타이거즈 경기 오늘 누구랑 해",
+        info_kind="GENERAL",
+    )
+
+    assert query == "KIA 타이거즈 경기 오늘 누구랑 해"
+    assert "누구랑" in query
+
+
 def test_info_query_normalization_does_not_strip_protected_final_gwa_words() -> None:
     for utterance in ("결과 알려줘", "효과 알려줘", "성과 알려줘", "인과 설명해줘"):
         query = GraphNodes._normalize_info_request_query(utterance, info_kind="GENERAL")
@@ -1095,6 +1105,36 @@ def test_current_sports_schedule_query_uses_web_search_without_context_dependenc
     assert state["search_payload"]["metadata"]["requestedAt"].endswith("+09:00")
     assert state["search_queries_tried"]
     assert data["responseText"]
+
+
+def test_world_cup_korea_first_match_query_builds_fixture_backups() -> None:
+    state = _invoke_state(
+        "월드컵 한국 첫 경기 누구랑 해",
+        reasoning_client=MockLLMClient(),
+        web_search_client=StaticSearchClient(
+            {
+                "success": True,
+                "provider": "test",
+                "answer": (
+                    "대한민국의 2026 월드컵 첫 경기 상대는 "
+                    "아직 검색 결과에서 확인되지 않았습니다."
+                ),
+                "results": [
+                    {
+                        "title": "2026 월드컵 경기 일정",
+                        "snippet": "대한민국 월드컵 경기 일정 정보입니다.",
+                    }
+                ],
+                "error": None,
+            }
+        ),
+        context_client=EmptyContextClient(),
+    )
+
+    assert state["search_plan"]["domainCategory"] == "sports"
+    assert state["search_plan"]["expectedAnswerType"] == "schedule"
+    assert "2026 FIFA World Cup South Korea fixtures" in state["search_plan"]["backupQueries"]
+    assert "2026 월드컵 한국 첫 경기 상대" in state["search_plan"]["backupQueries"]
 
 
 def test_compound_term_query_is_preserved_for_search() -> None:
