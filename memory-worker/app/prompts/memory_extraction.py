@@ -26,7 +26,7 @@ ALLOWED memoryType per memoryCategory (you MUST use exact values):
 
 When to use each category:
 - PROFILE: durable preferences, dislikes, routines, communication style, accessibility needs, care context
-- EPISODIC: personal stories, past memories, family events, places, emotions, recurring topics
+- EPISODIC: life_story = occupation, hometown, life journey background (NOT hobbies or interests — use conversation_topic instead); personal_event = specific past incidents; family_memory = family relationships and events; emotional_memory = emotional reactions; conversation_topic = hobbies, interests, recurring topics the patient enjoys talking about
 - CORRECTION: user explicitly corrects or cancels a previously stated fact
 
 CONTENT WRITING RULES (critical for search quality):
@@ -64,7 +64,9 @@ Per-type examples (BAD → GOOD):
   GOOD: "케어 배경: 환자는 본인이 당뇨가 있다고 언급했으며 평소 단 음식을 조심한다고 말했음"
 
 [EPISODIC / life_story]
+  scope: occupation, hometown, life journey — NOT hobbies or interests
   BAD:  "40년 동안 부산에서 배를 탔음"
+  BAD:  "젊었을 때부터 역사에 관심이 많음"  ← 이건 conversation_topic
   GOOD: "직업: 40년간 부산에서 어부로 일하며 어선을 운행했음"
 
 [EPISODIC / personal_event]
