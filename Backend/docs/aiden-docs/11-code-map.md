@@ -283,7 +283,7 @@ MissionCancelFacade
 | `dto/ControlPcTaskEvent` | Control PC task stream 이벤트 입력 DTO |
 | `dto/ControlRequestMapEntry` | `controlRequestId`와 mission/request/session/tablet/robot context 매핑 DTO |
 | `service/RobotControlDispatchService` | Control PC 호출, Mission 전이, RobotActionLog 저장, runtime 갱신 |
-| `service/ControlPcTaskEventProcessor` | Control PC task event 수신 후 MissionRuntime/RobotRuntime/TabletRuntime, WebSocket, DB mission 상태, RobotActionLog 갱신 |
+| `service/ControlPcTaskEventProcessor` | Control PC task event 수신 후 metric 기록, runtime/WebSocket throttle 판단, terminal DB/RobotActionLog/TabletRuntime 처리 |
 | `store/ControlRequestMapStore`, `store/RedisControlRequestMapStore` | gRPC controlRequestId와 backend context 매핑 저장 |
 | `stream/GrpcControlBridgeService` | Control PC 양방향 gRPC stream 수신, submitTask 전송, 연결/해제 runtime 처리 |
 | `mapper/ControlPcMissionWebSocketMapper` | Control PC task event를 미션 WebSocket event type/payload로 변환 |
@@ -384,7 +384,7 @@ Agent DTO:
 | `controlpc/dto/RobotControlDispatchResult` | Control PC dispatch 결과 |
 | `controlpc/dto/ControlRequestMapEntry` | controlRequestId와 mission/request/session/tablet/robot context 매핑 |
 | `controlpc/service/RobotControlDispatchService` | Control PC 호출, Mission 전이, RobotActionLog 저장, optional runtime 갱신 |
-| `controlpc/service/ControlPcTaskEventProcessor` | Control PC stream event 처리. runtime 갱신, mission WebSocket 발행, DB mission 상태 전이, RobotActionLog 갱신 |
+| `controlpc/service/ControlPcTaskEventProcessor` | Control PC stream event 처리. metric 기록, runtime/WebSocket throttle 판단, terminal DB mission 상태 전이, RobotActionLog 갱신 |
 | `controlpc/store/ControlRequestMapStore`, `RedisControlRequestMapStore` | Control PC event의 controlRequestId를 backend context로 복원하기 위한 Redis map |
 | `controlpc/stream/GrpcControlBridgeService` | Control PC openControlChannel stream 수신/전송, 연결 상태와 disconnect 처리 |
 | `controlpc/controller/DevGrpcSubmitTaskController` | dev profile 테스트용 `/internal/dev/grpc/submit-task` endpoint |
