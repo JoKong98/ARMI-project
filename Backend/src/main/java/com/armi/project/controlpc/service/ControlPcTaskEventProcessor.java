@@ -24,7 +24,13 @@ import com.armi.project.common.runtime.store.RobotRuntimeStateStore;
 import com.armi.project.common.runtime.store.TabletRuntimeStateStore;
 import com.armi.project.common.monitoring.ControlPcMetricsRecorder;
 import com.armi.project.common.websocket.dto.payload.MissionCanceledEventPayload;
+import com.armi.project.common.websocket.dto.payload.MissionCompletedEventPayload;
+import com.armi.project.common.websocket.dto.payload.MissionFailedEventPayload;
+import com.armi.project.common.websocket.dto.payload.MissionProgressEventPayload;
+import com.armi.project.common.websocket.dto.payload.SafetyStopEventPayload;
+import com.armi.project.common.websocket.enums.WebSocketEventType;
 import com.armi.project.common.websocket.publisher.MissionWebSocketPublisher;
+import com.armi.project.common.websocket.publisher.TabletWebSocketPublisher;
 import com.armi.project.controlpc.dto.ControlPcTaskEvent;
 import com.armi.project.controlpc.dto.ControlRequestMapEntry;
 import com.armi.project.controlpc.mapper.ControlPcMissionWebSocketMapper;
@@ -65,6 +71,7 @@ public class ControlPcTaskEventProcessor {
 	private final ObjectProvider<RobotActionLogRepository> robotActionLogRepositoryProvider;
 	private final ControlPcMissionWebSocketMapper webSocketMapper;
 	private final MissionWebSocketPublisher missionWebSocketPublisher;
+	private final TabletWebSocketPublisher tabletWebSocketPublisher;
 	private final MissionService missionService;
 	private final ControlPcMetricsRecorder metricsRecorder;
 	private final ConcurrentMap<Long, OffsetDateTime> lastWebSocketPublishedAtByMissionId = new ConcurrentHashMap<>();
@@ -276,12 +283,13 @@ public class ControlPcTaskEventProcessor {
 	) {
 		try {
 			String normalizedStatus = StringUtils.hasText(event.taskStatus()) ? event.taskStatus().toUpperCase() : "";
+			String tabletId = resolveTabletId(missionId, mapEntry);
 			if (CANCELED_STATUSES.contains(normalizedStatus)) {
-				return missionWebSocketPublisher.publishCanceled(missionId, new MissionCanceledEventPayload(
+				MissionCanceledEventPayload payload = new MissionCanceledEventPayload(
 					missionId,
 					mapEntry != null ? mapEntry.requestId() : null,
 					mapEntry != null ? mapEntry.sessionId() : null,
-					mapEntry != null ? mapEntry.tabletId() : null,
+					tabletId,
 					MissionStatus.CANCELED,
 					failureReason(event),
 					event.message(),
@@ -290,29 +298,84 @@ public class ControlPcTaskEventProcessor {
 					event.currentStep(),
 					event.errorCode(),
 					event.retryCount()
-				));
+				);
+				boolean missionPublished = missionWebSocketPublisher.publishCanceled(missionId, payload);
+				boolean tabletPublished = publishTabletWebSocketEvent(tabletId, WebSocketEventType.MISSION_CANCELED, payload);
+				logMissionWebSocketPublishResult(missionId, tabletId, WebSocketEventType.MISSION_CANCELED,
+					missionPublished, tabletPublished);
+				return missionPublished && tabletPublished;
 			}
 			MappedMissionWebSocketEvent mapped = webSocketMapper.toMissionWebSocketEvent(
 				withResolvedEventContext(event, missionId, mapEntry)
 			);
-			return switch (mapped.eventType()) {
+			boolean missionPublished = switch (mapped.eventType()) {
 				case MISSION_PROGRESS -> missionWebSocketPublisher.publishMissionProgress(
-					missionId, (com.armi.project.common.websocket.dto.payload.MissionProgressEventPayload) mapped.payload());
+					missionId, (MissionProgressEventPayload)mapped.payload());
 				case MISSION_COMPLETED -> missionWebSocketPublisher.publishMissionCompleted(
-					missionId, (com.armi.project.common.websocket.dto.payload.MissionCompletedEventPayload) mapped.payload());
+					missionId, (MissionCompletedEventPayload)mapped.payload());
 				case MISSION_FAILED -> missionWebSocketPublisher.publishMissionFailed(
-					missionId, (com.armi.project.common.websocket.dto.payload.MissionFailedEventPayload) mapped.payload());
+					missionId, (MissionFailedEventPayload)mapped.payload());
 				case SAFETY_STOP -> missionWebSocketPublisher.publishSafetyStop(
-					missionId, (com.armi.project.common.websocket.dto.payload.SafetyStopEventPayload) mapped.payload());
+					missionId, (SafetyStopEventPayload)mapped.payload());
 				default -> {
 					log.warn("처리되지 않은 WebSocket 이벤트 타입: {}", mapped.eventType());
 					yield false;
 				}
 			};
+			boolean tabletPublished = publishTabletWebSocketEvent(tabletId, mapped.eventType(), mapped.payload());
+			logMissionWebSocketPublishResult(missionId, tabletId, mapped.eventType(), missionPublished, tabletPublished);
+			return missionPublished && tabletPublished;
 		} catch (RuntimeException e) {
 			log.warn("WebSocket 이벤트 발행 실패: missionId={}", missionId, e);
 			return false;
 		}
+	}
+
+	private boolean publishTabletWebSocketEvent(String tabletId, WebSocketEventType eventType, Object payload) {
+		if (!StringUtils.hasText(tabletId)) {
+			log.debug("tablet WebSocket publish skipped. reason=blank_tablet_id, eventType={}", eventType);
+			return true;
+		}
+		return switch (eventType) {
+			case MISSION_PROGRESS -> tabletWebSocketPublisher.missionProgress(
+				tabletId, (MissionProgressEventPayload)payload);
+			case MISSION_COMPLETED -> tabletWebSocketPublisher.missionCompleted(
+				tabletId, (MissionCompletedEventPayload)payload);
+			case MISSION_FAILED -> tabletWebSocketPublisher.missionFailed(
+				tabletId, (MissionFailedEventPayload)payload);
+			case MISSION_CANCELED -> tabletWebSocketPublisher.missionCanceled(
+				tabletId, (MissionCanceledEventPayload)payload);
+			case SAFETY_STOP -> tabletWebSocketPublisher.safetyStop(tabletId, (SafetyStopEventPayload)payload);
+			default -> true;
+		};
+	}
+
+	private void logMissionWebSocketPublishResult(
+		Long missionId,
+		String tabletId,
+		WebSocketEventType eventType,
+		boolean missionPublished,
+		boolean tabletPublished
+	) {
+		if (eventType == WebSocketEventType.MISSION_PROGRESS && missionPublished && tabletPublished) {
+			log.debug(
+				"Control PC WebSocket publish completed. missionId={}, tabletId={}, eventType={}, missionPublished={}, tabletPublished={}",
+				missionId,
+				tabletId,
+				eventType,
+				missionPublished,
+				tabletPublished
+			);
+			return;
+		}
+		log.info(
+			"Control PC WebSocket publish result. missionId={}, tabletId={}, eventType={}, missionPublished={}, tabletPublished={}",
+			missionId,
+			tabletId,
+			eventType,
+			missionPublished,
+			tabletPublished
+		);
 	}
 
 	private ControlPcTaskEvent withResolvedEventContext(ControlPcTaskEvent event, Long missionId, ControlRequestMapEntry mapEntry) {
