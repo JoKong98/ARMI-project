@@ -245,7 +245,7 @@ class ArmiRealtimeService {
     final headers = <String, String>{
       'Authorization': 'Bearer $token',
       'accept-version': '1.2',
-      'heart-beat': '10000,10000',
+      'heart-beat': '10000,0', // 클라이언트→서버 10s, 서버→클라이언트 기대 안 함
     };
 
     _client = StompClient(
@@ -277,7 +277,7 @@ class ArmiRealtimeService {
         // 자체 reconnect 루프를 사용하므로 stomp_dart_client 내장 reconnect 비활성화.
         reconnectDelay: Duration.zero,
         heartbeatOutgoing: const Duration(milliseconds: 10000),
-        heartbeatIncoming: const Duration(milliseconds: 10000),
+        heartbeatIncoming: Duration.zero, // 서버 heartbeat 미지원 시 끊김 방지
         connectionTimeout: const Duration(milliseconds: 10000),
       ),
     );
@@ -307,6 +307,9 @@ class ArmiRealtimeService {
     _reconnectAttempts = 0;
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
+
+    // 서버가 응답한 CONNECTED 프레임 헤더 전체 출력
+    debugPrint('[WS CONNECTED FRAME] headers=${frame.headers}');
 
     _setState(WsConnectionState.connected);
 
@@ -460,11 +463,13 @@ class ArmiRealtimeService {
     // 기존 구독 해제 후 재구독 (중복 방지).
     _cancelSub(topic);
 
+    debugPrint('[WS → SUBSCRIBE] $topic');
     final unsub = client.subscribe(
       destination: topic,
       callback: _dispatch,
     );
     _activeSubs[topic] = unsub;
+    debugPrint('[WS ✓ SUBSCRIBED] $topic');
   }
 
   void _cancelSub(String topic) {
@@ -479,6 +484,7 @@ class ArmiRealtimeService {
   void _dispatch(StompFrame frame) {
     try {
       final body = frame.body;
+      debugPrint('[WS ← RECV] topic=${frame.headers['destination']} body=$body');
       if (body == null || body.trim().isEmpty) return;
 
       final decoded = jsonDecode(body);
@@ -488,7 +494,7 @@ class ArmiRealtimeService {
       }
 
       final event = ArmiRealtimeEvent.fromJson(decoded);
-      debugPrint('[Realtime] event: $event');
+      debugPrint('[WS ← EVENT] $event');
 
       if (!_controller.isClosed) {
         _controller.add(event);

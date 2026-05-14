@@ -46,7 +46,7 @@ class ArmiRealtimeEvent {
 
   factory ArmiRealtimeEvent.fromJson(Map<String, dynamic> json) {
     return ArmiRealtimeEvent(
-      eventType: (json['eventType'] as String? ?? 'UNKNOWN').trim(),
+      eventType: ((json['type'] ?? json['eventType']) as String? ?? 'UNKNOWN').trim(),
       tabletId: json['tabletId'] as String?,
       requestId: _parseInt(json['requestId']),
       sessionId: _parseInt(json['sessionId']),

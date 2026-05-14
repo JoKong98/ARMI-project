@@ -594,6 +594,9 @@ class _PatientTesseractHomeScreenState
     final missionId = event.missionId ?? _activeMissionId;
     if (missionId == null) return;
 
+    // MISSION_CREATED 등으로 missionId가 새로 확인되면 즉시 구독
+    _subscribeMissionIfNeeded(missionId);
+
     final missionStatus = event.missionStatus ?? _activeMissionStatus ?? '';
     final taskStatus = event.taskStatus ?? '';
 
