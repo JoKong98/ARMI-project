@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 
 from app.clients.embedding_client import EmbeddingClient, build_embedding_client
+from app.clients.spring_be_client import SpringBeClient, build_spring_be_client
 from app.clients.vector_search_client import VectorSearchClient, build_vector_search_client
 from app.config import Settings
 from app.schemas.memory import SessionMemoryMessage, SessionMemoryRequest, StoredMemory
@@ -14,6 +16,8 @@ from app.services.metadata_store import (
 )
 from app.validators.memory_validator import filter_valid_memories
 
+logger = logging.getLogger(__name__)
+
 
 @dataclass
 class MemoryWorkerService:
@@ -21,6 +25,7 @@ class MemoryWorkerService:
     embedding_client: EmbeddingClient
     metadata_store: MemoryMetadataStore
     vector_search_client: VectorSearchClient
+    spring_be_client: SpringBeClient | None = None
 
     def process_session_memory(self, request: SessionMemoryRequest) -> list[StoredMemory]:
         if not request.messages:
@@ -45,6 +50,14 @@ class MemoryWorkerService:
                     "memory_type": [memory.memory_type],
                 },
             )
+            if self.spring_be_client is not None:
+                try:
+                    self.spring_be_client.save_memory(stored, request)
+                except Exception:
+                    logger.exception(
+                        "Failed to save memory to Spring BE: datapointId=%s",
+                        stored.vector_datapoint_id,
+                    )
             stored_memories.append(stored)
         return stored_memories
 
@@ -66,6 +79,7 @@ def build_memory_worker_service(settings: Settings | None = None) -> MemoryWorke
         embedding_client=build_embedding_client(settings),
         metadata_store=build_metadata_store(settings),
         vector_search_client=build_vector_search_client(settings),
+        spring_be_client=build_spring_be_client(settings),
     )
 
 
