@@ -2132,7 +2132,7 @@ def test_source_policy_applies_official_domains_and_debug_metadata() -> None:
                 {
                     "title": "Official sports schedule",
                     "snippet": "today sports schedule is available",
-                    "url": "https://sports.or.kr/schedule",
+                    "url": "https://www.flashscore.co.kr/match/test",
                 }
             ],
             "error": None,
@@ -2166,14 +2166,16 @@ def test_source_policy_applies_official_domains_and_debug_metadata() -> None:
     )
 
     payload = search_client.payloads[0]
-    assert "sports.or.kr" in payload["includeDomains"]
+    assert "flashscore.co.kr" in payload["includeDomains"]
     assert "namu.wiki" in payload["excludeDomains"]
     assert payload["sourcePolicyTier"] == 1
-    assert payload["selectedSourcePolicy"] == "sports_official_broad"
+    assert payload["selectedSourcePolicy"] == "sports_flashscore_only"
+    assert payload["crawlRootUrls"][0] == "https://www.flashscore.co.kr/"
     assert payload["deterministicExtractionPreferred"] is True
+    assert state["search_plan"]["crawlRootUrls"][0] == "https://www.flashscore.co.kr/"
     debug_metadata = state["search_debug"][0]["internalMetadata"]
-    assert debug_metadata["selectedSourcePolicy"] == "sports_official_broad"
-    assert "sports.or.kr" in debug_metadata["includeDomainsApplied"]
+    assert debug_metadata["selectedSourcePolicy"] == "sports_flashscore_only"
+    assert "flashscore.co.kr" in debug_metadata["includeDomainsApplied"]
     assert "namu.wiki" in debug_metadata["excludeDomainsApplied"]
 
 
@@ -2296,7 +2298,7 @@ def test_source_policy_filters_low_trust_domains_from_mixed_results() -> None:
                     {
                         "title": "Official sports schedule",
                         "snippet": "trusted schedule text",
-                        "url": "https://sports.or.kr/schedule",
+                        "url": "https://www.flashscore.co.kr/match/test",
                     },
                 ],
                 "error": None,
@@ -2305,7 +2307,7 @@ def test_source_policy_filters_low_trust_domains_from_mixed_results() -> None:
     )
 
     urls = [item["url"] for item in state["search_results"]["results"]]
-    assert urls == ["https://sports.or.kr/schedule"]
+    assert urls == ["https://www.flashscore.co.kr/match/test"]
     assert state["search_debug"][0]["internalMetadata"]["excludedResultCount"] == 1
 
 
@@ -2363,11 +2365,11 @@ def test_source_policy_fallback_tiers_expand_then_remove_include_domains() -> No
 
     assert state["search_attempt_count"] == 3
     assert search_client.payloads[0]["sourcePolicyTier"] == 1
-    assert "sports.or.kr" in search_client.payloads[0]["includeDomains"]
+    assert "flashscore.co.kr" in search_client.payloads[0]["includeDomains"]
     assert search_client.payloads[1]["sourcePolicyTier"] == 2
-    assert "espn.com" in search_client.payloads[1]["includeDomains"]
+    assert search_client.payloads[1]["includeDomains"] == ["flashscore.co.kr"]
     assert search_client.payloads[2]["sourcePolicyTier"] == 3
-    assert "includeDomains" not in search_client.payloads[2]
+    assert search_client.payloads[2]["includeDomains"] == ["flashscore.co.kr"]
     assert "namu.wiki" in search_client.payloads[2]["excludeDomains"]
 
 

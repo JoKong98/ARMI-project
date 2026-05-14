@@ -9,6 +9,7 @@ import httpx
 import pytest
 
 from app.clients.web_search_client import (
+    TAVILY_CRAWL_URL,
     TAVILY_SEARCH_URL,
     CachingWebSearchClient,
     TavilyWebSearchClient,
@@ -69,6 +70,19 @@ def test_tavily_web_search_client_ignores_domain_category_in_request_body() -> N
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen_bodies.append(json.loads(request.content))
+        if str(request.url) == TAVILY_CRAWL_URL:
+            return httpx.Response(
+                200,
+                json={
+                    "base_url": "yna.co.kr",
+                    "results": [
+                        {
+                            "url": "https://www.yna.co.kr/view/test",
+                            "raw_content": "news snippet",
+                        }
+                    ],
+                },
+            )
         return httpx.Response(
             200,
             json={
@@ -204,16 +218,15 @@ def test_tavily_web_search_client_applies_source_policy_domains_and_disables_ans
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen_bodies.append(json.loads(request.content))
+        assert str(request.url) == TAVILY_CRAWL_URL
         return httpx.Response(
             200,
             json={
-                "query": seen_bodies[-1]["query"],
-                "answer": "provider answer should not win",
+                "base_url": "flashscore.co.kr",
                 "results": [
                     {
-                        "title": "Official schedule",
-                        "url": "https://sports.or.kr/schedule",
-                        "content": "Official schedule snippet",
+                        "url": "https://www.flashscore.co.kr/match/test",
+                        "raw_content": "Official schedule snippet",
                     }
                 ],
             },
@@ -232,9 +245,9 @@ def test_tavily_web_search_client_applies_source_policy_domains_and_disables_ans
                 "topic": "general",
                 "domainCategory": "sports",
                 "expectedAnswerType": "schedule",
-                "includeDomains": ["sports.or.kr"],
+                "includeDomains": ["flashscore.co.kr"],
                 "excludeDomains": ["namu.wiki", "blog.naver.com"],
-                "selectedSourcePolicy": "sports_official_broad",
+                "selectedSourcePolicy": "sports_flashscore_only",
                 "sourcePolicyTier": 1,
                 "deterministicExtractionPreferred": True,
                 "includeAnswer": None,
@@ -242,16 +255,68 @@ def test_tavily_web_search_client_applies_source_policy_domains_and_disables_ans
         )
     )
 
-    assert seen_bodies[0]["include_domains"] == ["sports.or.kr"]
-    assert seen_bodies[0]["exclude_domains"] == ["namu.wiki", "blog.naver.com"]
-    assert "include_answer" not in seen_bodies[0]
+    assert seen_bodies[0]["url"] == "https://flashscore.co.kr"
+    assert seen_bodies[0]["select_domains"] == [r"(^|\.)flashscore\.co\.kr$"]
+    assert seen_bodies[0]["exclude_domains"] == [
+        r"(^|\.)namu\.wiki$",
+        r"(^|\.)blog\.naver\.com$",
+    ]
+    assert seen_bodies[0]["max_depth"] == 1
+    assert seen_bodies[0]["limit"] == 5
+    assert seen_bodies[0]["timeout"] == 10.0
+    assert "today sports schedule" in seen_bodies[0]["instructions"]
     assert result["answer"] == "Official schedule snippet"
+    assert result["metadata"]["providerEndpoint"] == "crawl"
     internal_metadata = result["metadata"]["internalMetadata"]
-    assert internal_metadata["selectedSourcePolicy"] == "sports_official_broad"
-    assert internal_metadata["includeDomainsApplied"] == ["sports.or.kr"]
+    assert internal_metadata["selectedSourcePolicy"] == "sports_flashscore_only"
+    assert internal_metadata["includeDomainsApplied"] == ["flashscore.co.kr"]
     assert internal_metadata["excludeDomainsApplied"] == ["namu.wiki", "blog.naver.com"]
     assert internal_metadata["sourcePolicyTier"] == 1
     assert internal_metadata["deterministicExtractionPreferred"] is True
+
+
+def test_tavily_web_search_client_prefers_crawl_root_urls_over_include_domains() -> None:
+    seen_bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_bodies.append(json.loads(request.content))
+        assert str(request.url) == TAVILY_CRAWL_URL
+        return httpx.Response(
+            200,
+            json={
+                "base_url": "weather.go.kr",
+                "results": [
+                    {
+                        "url": "https://www.weather.go.kr/w/weather/forecast/short-term.do",
+                        "raw_content": "Seoul forecast details",
+                    }
+                ],
+            },
+        )
+
+    client = TavilyWebSearchClient(
+        api_key="tvly-test",
+        timeout_seconds=12,
+        transport=httpx.MockTransport(handler),
+    )
+
+    result = _run(
+        client.search(
+            {
+                "query": "today seoul weather",
+                "domainCategory": "weather",
+                "expectedAnswerType": "forecast",
+                "crawlRootUrls": [
+                    "https://www.weather.go.kr/w/weather/forecast/short-term.do"
+                ],
+                "includeDomains": ["weather.go.kr"],
+            }
+        )
+    )
+
+    assert seen_bodies[0]["url"] == "https://www.weather.go.kr/w/weather/forecast/short-term.do"
+    assert seen_bodies[0]["select_domains"] == [r"(^|\.)weather\.go\.kr$"]
+    assert result["metadata"]["internalMetadata"]["crawlRootSource"] == "crawlRootUrls"
 
 
 def test_build_tavily_request_normalizes_include_answer_values() -> None:
@@ -296,7 +361,8 @@ def test_tavily_web_search_client_logs_request_body_and_http_error_body(
             )
         )
 
-    assert "Tavily request body=" in caplog.text
+    assert "Tavily crawl request body=" in caplog.text
+    assert "Tavily search fallback request body=" in caplog.text
     assert "language" not in caplog.text
     assert "expectedAnswerType" not in caplog.text
     assert "Tavily HTTP error status=400 body=" in caplog.text
@@ -482,9 +548,13 @@ def test_tavily_web_search_client_uses_news_domains_only_for_global_news_query()
     _run(run_queries())
 
     assert "include_domains" not in seen_bodies[0]
-    assert seen_bodies[1]["topic"] == "news"
+    assert seen_bodies[1]["url"] == "https://yna.co.kr"
+    assert seen_bodies[1]["select_domains"] == [
+        r"(^|\.)yna\.co\.kr$",
+        r"(^|\.)kbs\.co\.kr$",
+    ]
     assert "country" not in seen_bodies[1]
-    assert seen_bodies[1]["include_domains"] == ["yna.co.kr", "kbs.co.kr"]
+    assert "latest international news" in seen_bodies[1]["instructions"]
 
 
 def test_tavily_web_search_client_uses_payload_topic_and_time_range() -> None:

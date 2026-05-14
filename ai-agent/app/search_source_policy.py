@@ -36,6 +36,7 @@ DETERMINISTIC_ANSWER_TYPES = {
 class SourcePolicy:
     name: str
     category: str
+    crawl_root_urls: tuple[str, ...] = field(default_factory=tuple)
     official_domains: tuple[str, ...] = field(default_factory=tuple)
     trusted_domains: tuple[str, ...] = field(default_factory=tuple)
     exclude_domains: tuple[str, ...] = DEFAULT_EXCLUDE_DOMAINS
@@ -48,12 +49,13 @@ class SourcePolicy:
             return dedupe_domains(self.official_domains)
         if tier == 2:
             return dedupe_domains((*self.official_domains, *self.trusted_domains))
-        return []
+        return dedupe_domains((*self.official_domains, *self.trusted_domains))
 
     def to_metadata(self) -> dict[str, Any]:
         return {
             "name": self.name,
             "category": self.category,
+            "crawlRootUrls": list(self.crawl_root_urls),
             "officialDomains": list(self.official_domains),
             "trustedDomains": list(self.trusted_domains),
             "excludeDomains": list(self.exclude_domains),
@@ -63,84 +65,46 @@ class SourcePolicy:
 
 SOURCE_POLICIES: dict[str, SourcePolicy] = {
     "sports": SourcePolicy(
-        name="sports_official_broad",
+        name="sports_flashscore_only",
         category="sports",
-        official_domains=(
-            "sports.or.kr",
-            "kspo.or.kr",
-            "olympics.com",
-            "fifa.com",
-            "the-afc.com",
+        crawl_root_urls=(
+            "https://www.flashscore.co.kr/",
         ),
-        trusted_domains=(
-            "espn.com",
-            "flashscore.com",
-            "sofascore.com",
-            "sports.news.naver.com",
+        official_domains=(
+            "flashscore.co.kr",
         ),
     ),
     "esports": SourcePolicy(
-        name="esports_official_broad",
+        name="esports_flashscore_only",
         category="esports",
-        official_domains=(
-            "lolesports.com",
-            "riotgames.com",
-            "op.gg",
+        crawl_root_urls=(
+            "https://www.flashscore.co.kr/",
         ),
-        trusted_domains=(
-            "liquipedia.net",
-            "gol.gg",
-            "sports.news.naver.com",
-        ),
+        official_domains=("flashscore.co.kr",),
     ),
     "finance": SourcePolicy(
-        name="finance_market_data",
+        name="finance_naver_only",
         category="finance",
-        official_domains=(
-            "krx.co.kr",
-            "kind.krx.co.kr",
-            "sec.gov",
-            "nasdaq.com",
+        crawl_root_urls=(
+            "https://finance.naver.com/",
         ),
-        trusted_domains=(
-            "finance.yahoo.com",
-            "investing.com",
-            "marketwatch.com",
-            "bloomberg.com",
-            "reuters.com",
-        ),
+        official_domains=("finance.naver.com",),
     ),
     "weather": SourcePolicy(
-        name="weather_official_forecast",
+        name="weather_kma_only",
         category="weather",
-        official_domains=(
-            "weather.go.kr",
-            "met.no",
-            "weather.gov",
+        crawl_root_urls=(
+            "https://www.weather.go.kr/w/index.do",
         ),
-        trusted_domains=(
-            "weather.com",
-            "accuweather.com",
-            "windy.com",
-        ),
+        official_domains=("weather.go.kr",),
     ),
     "public_policy": SourcePolicy(
-        name="public_policy_law_official",
-        category="public_policy",
-        official_domains=(
-            "law.go.kr",
-            "moleg.go.kr",
-            "gov.kr",
-            "korea.kr",
-            "mois.go.kr",
+        name="public_policy_news_naver_only",
+        category="news",
+        crawl_root_urls=(
+            "https://news.naver.com/",
         ),
-        trusted_domains=(
-            "assembly.go.kr",
-            "easylaw.go.kr",
-            "policy.go.kr",
-            "oecd.org",
-            "who.int",
-        ),
+        official_domains=("news.naver.com",),
         deterministic_answer_types=(
             "current_status",
             "definition",
@@ -151,32 +115,30 @@ SOURCE_POLICIES: dict[str, SourcePolicy] = {
         ),
     ),
     "news": SourcePolicy(
-        name="news_reputable_sources",
+        name="news_naver_only",
         category="news",
-        official_domains=(),
-        trusted_domains=(
-            "yna.co.kr",
-            "kbs.co.kr",
-            "mbc.co.kr",
-            "sbs.co.kr",
-            "jtbc.co.kr",
-            "reuters.com",
-            "apnews.com",
-            "bbc.com",
+        crawl_root_urls=(
+            "https://news.naver.com/",
         ),
+        official_domains=("news.naver.com",),
+        deterministic_answer_types=(),
+    ),
+    "content": SourcePolicy(
+        name="content_naver_entertain_only",
+        category="content",
+        crawl_root_urls=(
+            "https://m.entertain.naver.com/home",
+        ),
+        official_domains=("m.entertain.naver.com",),
         deterministic_answer_types=(),
     ),
     "general": SourcePolicy(
-        name="general_knowledge_reputable",
+        name="general_google_only",
         category="general",
-        official_domains=(),
-        trusted_domains=(
-            "britannica.com",
-            "wikipedia.org",
-            "khanacademy.org",
-            "who.int",
-            "oecd.org",
+        crawl_root_urls=(
+            "https://www.google.com/",
         ),
+        official_domains=("google.com",),
         deterministic_answer_types=(),
     ),
 }
@@ -192,7 +154,7 @@ def select_source_policy(
 ) -> SourcePolicy:
     del language, country
     category = _normalize_category(domain_category)
-    answer_type = _normalize_text(expected_answer_type)
+    del expected_answer_type
     normalized_topic = _normalize_text(topic)
 
     if normalized_topic == "news":
@@ -200,13 +162,13 @@ def select_source_policy(
     if category in {"sports", "esports", "finance", "weather"}:
         return SOURCE_POLICIES[category]
     if category in {"politics", "public_policy", "law"}:
-        return SOURCE_POLICIES["public_policy"]
+        return SOURCE_POLICIES["news"]
     if category == "international_affairs":
         return SOURCE_POLICIES["news"]
     if category == "social_issue":
-        if answer_type in {"definition", "how_to", "list"}:
-            return SOURCE_POLICIES["public_policy"]
         return SOURCE_POLICIES["news"]
+    if category in {"entertainment", "content"}:
+        return SOURCE_POLICIES["content"]
     return SOURCE_POLICIES["general"]
 
 
@@ -223,6 +185,7 @@ def source_policy_payload(
         "selectedSourcePolicy": policy.name,
         "sourcePolicyCategory": policy.category,
         "sourcePolicyTier": normalized_tier,
+        "crawlRootUrls": list(policy.crawl_root_urls),
         "includeDomains": include_domains,
         "excludeDomains": exclude_domains,
         "includeDomainsApplied": include_domains,
@@ -329,6 +292,9 @@ def _normalize_category(value: str | None) -> str:
         "policy": "public_policy",
         "public_policy": "public_policy",
         "news": "social_issue",
+        "entertainment": "entertainment",
+        "contents": "content",
+        "content": "content",
     }
     return aliases.get(text, text or "general")
 

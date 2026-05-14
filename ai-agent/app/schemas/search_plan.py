@@ -28,6 +28,7 @@ class SearchPlan(CamelModel):
     timezone: str | None = None
     source_policy: dict[str, Any] | None = None
     source_policy_tier: int | None = None
+    crawl_root_urls: list[str] = Field(default_factory=list)
     include_domains: list[str] = Field(default_factory=list)
     exclude_domains: list[str] = Field(default_factory=list)
     deterministic_extraction_preferred: bool = False

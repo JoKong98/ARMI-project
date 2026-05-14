@@ -8,9 +8,10 @@ from typing import Any, Protocol
 import httpx
 
 from app.monitoring.httpx_client_logging import build_httpx_hooks, log_httpx_error
-from app.search_source_policy import merge_domains
+from app.search_source_policy import merge_domains, normalize_domain
 
 TAVILY_SEARCH_URL = "https://api.tavily.com/search"
+TAVILY_CRAWL_URL = "https://api.tavily.com/crawl"
 TAVILY_REQUEST_ALLOWED_FIELDS = {
     "query",
     "max_results",
@@ -26,10 +27,31 @@ TAVILY_REQUEST_ALLOWED_FIELDS = {
     "exclude_domains",
     "chunks_per_source",
 }
+TAVILY_CRAWL_REQUEST_ALLOWED_FIELDS = {
+    "url",
+    "instructions",
+    "chunks_per_source",
+    "max_depth",
+    "max_breadth",
+    "limit",
+    "select_paths",
+    "select_domains",
+    "exclude_paths",
+    "exclude_domains",
+    "allow_external",
+    "include_images",
+    "extract_depth",
+    "format",
+    "include_favicon",
+    "timeout",
+    "include_usage",
+}
 TAVILY_ALLOWED_TOPICS = {"general", "news", "finance"}
 TAVILY_ALLOWED_TIME_RANGES = {"day", "week", "month", "year", "d", "w", "m", "y"}
 TAVILY_ALLOWED_SEARCH_DEPTHS = {"basic", "advanced", "fast", "ultra-fast"}
 TAVILY_ALLOWED_INCLUDE_ANSWERS = {"basic", "advanced"}
+TAVILY_ALLOWED_EXTRACT_DEPTHS = {"basic", "advanced"}
+TAVILY_ALLOWED_CRAWL_FORMATS = {"markdown", "text"}
 TAVILY_DOMAIN_TOPIC_MAP = {
     "sports": "general",
     "esports": "general",
@@ -221,6 +243,9 @@ class TavilyWebSearchClient:
             include_domains = (
                 self._news_include_domains if looks_like_news else self._include_domains
             )
+        crawl_root_urls = _clean_string_list(
+            payload.get("crawlRootUrls") or payload.get("crawl_root_urls")
+        )
         exclude_domains = merge_domains(
             payload.get("excludeDomains") or payload.get("exclude_domains") or [],
             self._exclude_domains,
@@ -230,29 +255,250 @@ class TavilyWebSearchClient:
             or payload.get("deterministic_extraction_preferred"),
             False,
         )
-        request_body, request_debug = build_tavily_request(
+        search_plan = {
+            **payload,
+            "query": query,
+            "topic": search_plan_topic,
+            "country": _clean_text(payload.get("country")) or self._country,
+            "timeRange": _clean_text(payload.get("timeRange")) or self._time_range,
+            "maxResults": _first_present(
+                payload,
+                ("maxResults", "max_results"),
+                self._max_results,
+            ),
+            "searchDepth": _first_present(
+                payload,
+                ("searchDepth", "search_depth"),
+                self._search_depth,
+            ),
+            "includeDomains": include_domains,
+            "crawlRootUrls": crawl_root_urls,
+            "excludeDomains": exclude_domains,
+        }
+        fallback_search_body, search_request_debug = build_tavily_request(search_plan)
+        request_body, request_debug = build_tavily_crawl_request(
             {
-                **payload,
-                "query": query,
-                "topic": search_plan_topic,
-                "country": _clean_text(payload.get("country")) or self._country,
-                "timeRange": _clean_text(payload.get("timeRange")) or self._time_range,
-                "maxResults": _first_present(
-                    payload,
-                    ("maxResults", "max_results"),
-                    self._max_results,
-                ),
-                "searchDepth": _first_present(
-                    payload,
-                    ("searchDepth", "search_depth"),
-                    self._search_depth,
-                ),
-                "includeDomains": include_domains,
-                "excludeDomains": exclude_domains,
+                **search_plan,
+                "timeoutSeconds": self._timeout_seconds,
             }
         )
         sanitized_body = dict(request_body)
-        logger.info("Tavily request body=%s", sanitized_body)
+        logger.info("Tavily crawl request body=%s", sanitized_body)
+
+        if not request_body:
+            fallback = await self._search_with_search_endpoint(
+                fallback_search_body,
+                search_request_debug,
+                query=query,
+                search_plan_topic=search_plan_topic,
+                language=language,
+                timezone=timezone,
+                domain_category=domain_category,
+                expected_answer_type=expected_answer_type,
+                must_include_concepts=must_include_concepts,
+                deterministic_extraction_preferred=deterministic_extraction_preferred,
+                fallback_reason="NO_CRAWL_ROOT_URL",
+                original_payload=payload,
+            )
+            return fallback
+
+        async with httpx.AsyncClient(
+            timeout=self._timeout_seconds,
+            transport=self._transport,
+            event_hooks=build_httpx_hooks(
+                "web_search.tavily",
+                request_body=False,
+                response_body=False,
+            ),
+        ) as client:
+            try:
+                response = await client.post(
+                    TAVILY_CRAWL_URL,
+                    json=request_body,
+                    headers={
+                        "Authorization": f"Bearer {self._api_key}",
+                        "Content-Type": "application/json",
+                    },
+                )
+                response.raise_for_status()
+                data = response.json()
+            except httpx.HTTPStatusError as exc:
+                logger.exception(
+                    "Tavily crawl HTTP error status=%s body=%s",
+                    exc.response.status_code,
+                    exc.response.text,
+                )
+                log_httpx_error(
+                    "web_search.tavily",
+                    exc,
+                    request=client.build_request(
+                        "POST",
+                        TAVILY_CRAWL_URL,
+                        json=request_body,
+                        headers={
+                            "Authorization": "Bearer ***",
+                            "Content-Type": "application/json",
+                        },
+                    ),
+                )
+                return await self._search_with_search_endpoint(
+                    fallback_search_body,
+                    search_request_debug,
+                    query=query,
+                    search_plan_topic=search_plan_topic,
+                    language=language,
+                    timezone=timezone,
+                    domain_category=domain_category,
+                    expected_answer_type=expected_answer_type,
+                    must_include_concepts=must_include_concepts,
+                    deterministic_extraction_preferred=deterministic_extraction_preferred,
+                    fallback_reason=f"CRAWL_HTTP_{exc.response.status_code}",
+                    original_payload=payload,
+                )
+            except Exception as exc:
+                log_httpx_error(
+                    "web_search.tavily",
+                    exc,
+                    request=client.build_request(
+                        "POST",
+                        TAVILY_CRAWL_URL,
+                        json=request_body,
+                        headers={
+                            "Authorization": "Bearer ***",
+                            "Content-Type": "application/json",
+                        },
+                    ),
+                )
+                return await self._search_with_search_endpoint(
+                    fallback_search_body,
+                    search_request_debug,
+                    query=query,
+                    search_plan_topic=search_plan_topic,
+                    language=language,
+                    timezone=timezone,
+                    domain_category=domain_category,
+                    expected_answer_type=expected_answer_type,
+                    must_include_concepts=must_include_concepts,
+                    deterministic_extraction_preferred=deterministic_extraction_preferred,
+                    fallback_reason=f"CRAWL_ERROR_{type(exc).__name__}",
+                    original_payload=payload,
+                )
+
+        results = [
+            _clean_result(
+                {
+                    "url": item.get("url"),
+                    "title": _title_from_crawl_item(item),
+                    "snippet": item.get("raw_content"),
+                    "rawContent": item.get("raw_content"),
+                    "images": item.get("images"),
+                    "favicon": item.get("favicon"),
+                    "source": "tavily_crawl",
+                }
+            )
+            for item in _list(data.get("results"))
+        ]
+        results = [
+            item for item in results if item.get("title") or item.get("snippet") or item.get("url")
+        ]
+        if not results:
+            fallback = await self._search_with_search_endpoint(
+                fallback_search_body,
+                search_request_debug,
+                query=query,
+                search_plan_topic=search_plan_topic,
+                language=language,
+                timezone=timezone,
+                domain_category=domain_category,
+                expected_answer_type=expected_answer_type,
+                must_include_concepts=must_include_concepts,
+                deterministic_extraction_preferred=deterministic_extraction_preferred,
+                fallback_reason="CRAWL_EMPTY_RESULTS",
+                original_payload=payload,
+            )
+            return fallback
+
+        snippet_answer = _answer_from_results(results, prefer_korean=_contains_korean(query))
+        answer = snippet_answer
+        return {
+            "success": bool(answer or results),
+            "provider": "tavily",
+            "query": query,
+            "answer": answer,
+            "results": results,
+            "error": None,
+            "metadata": {
+                "responseTime": data.get("response_time"),
+                "requestId": data.get("request_id"),
+                "baseUrl": data.get("base_url"),
+                "failedResultCount": len(_list(data.get("failed_results"))),
+                "usage": data.get("usage"),
+                "providerEndpoint": "crawl",
+                "originalTopic": search_plan_topic,
+                "executedTopic": search_request_debug["providerTopic"],
+                "topicOverrideReason": search_request_debug.get("topicOverrideReason"),
+                "countrySkippedReason": search_request_debug.get("countrySkippedReason"),
+                "timeRangeSkippedReason": search_request_debug.get("timeRangeSkippedReason"),
+                "providerTopic": search_request_debug["providerTopic"],
+                "tavilyRequestTopic": search_request_debug["providerTopic"],
+                "countryIncludedInRequest": search_request_debug["countryIncludedInRequest"],
+                "executedQuery": query,
+                "providerRequestBodySanitized": sanitized_body,
+                "internalMetadata": {
+                    "country": search_request_debug.get("normalizedCountry") or None,
+                    "searchPlanTopic": search_request_debug.get("searchPlanTopic"),
+                    "searchPlanDomainCategory": search_request_debug.get("searchPlanDomainCategory"),
+                    "originalTopic": search_plan_topic,
+                    "executedTopic": search_request_debug["providerTopic"],
+                    "language": language or None,
+                    "timezone": timezone or None,
+                    "domainCategory": domain_category or None,
+                    "expectedAnswerType": expected_answer_type or None,
+                    "mustIncludeConcepts": must_include_concepts or None,
+                    "selectedSourcePolicy": payload.get("selectedSourcePolicy") or None,
+                    "includeDomainsApplied": payload.get("includeDomainsApplied")
+                    or payload.get("includeDomains")
+                    or [],
+                    "excludeDomainsApplied": payload.get("excludeDomainsApplied")
+                    or payload.get("excludeDomains")
+                    or [],
+                    "sourcePolicyTier": payload.get("sourcePolicyTier") or None,
+                    "deterministicExtractionPreferred": deterministic_extraction_preferred,
+                    "topicOverrideReason": search_request_debug.get("topicOverrideReason"),
+                    "countrySkippedReason": search_request_debug.get("countrySkippedReason"),
+                    "timeRangeSkippedReason": search_request_debug.get("timeRangeSkippedReason"),
+                    "providerTopic": search_request_debug["providerTopic"],
+                    "tavilyRequestTopic": search_request_debug["providerTopic"],
+                    "countryIncludedInRequest": search_request_debug["countryIncludedInRequest"],
+                    "executedQuery": query,
+                    "crawlUrl": request_debug.get("crawlUrl"),
+                    "crawlRootSource": request_debug.get("crawlRootSource"),
+                    "crawlRootUrlsApplied": crawl_root_urls,
+                    "crawlInstructions": request_body.get("instructions"),
+                    "providerEndpoint": "crawl",
+                    "providerRequestBodySanitized": sanitized_body,
+                },
+            },
+        }
+
+    async def _search_with_search_endpoint(
+        self,
+        request_body: dict[str, Any],
+        request_debug: dict[str, Any],
+        *,
+        query: str,
+        search_plan_topic: str,
+        language: str,
+        timezone: str,
+        domain_category: str,
+        expected_answer_type: str,
+        must_include_concepts: Any,
+        deterministic_extraction_preferred: bool,
+        fallback_reason: str,
+        original_payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        sanitized_body = dict(request_body)
+        logger.info("Tavily search fallback request body=%s reason=%s", sanitized_body, fallback_reason)
 
         async with httpx.AsyncClient(
             timeout=self._timeout_seconds,
@@ -318,12 +564,14 @@ class TavilyWebSearchClient:
                     "snippet": item.get("content"),
                     "rawContent": item.get("raw_content"),
                     "score": item.get("score"),
-                    "source": "tavily",
+                    "source": "tavily_search_fallback",
                 }
             )
             for item in _list(data.get("results"))
         ]
-        results = [item for item in results if item["title"] or item["snippet"] or item["url"]]
+        results = [
+            item for item in results if item.get("title") or item.get("snippet") or item.get("url")
+        ]
         provider_answer = _clean_text(data.get("answer"))
         snippet_answer = _answer_from_results(results, prefer_korean=_contains_korean(query))
         answer = snippet_answer if deterministic_extraction_preferred else provider_answer or snippet_answer
@@ -341,6 +589,8 @@ class TavilyWebSearchClient:
             "metadata": {
                 "responseTime": data.get("response_time"),
                 "requestId": data.get("request_id"),
+                "providerEndpoint": "search",
+                "fallbackFromCrawlReason": fallback_reason,
                 "originalTopic": search_plan_topic,
                 "executedTopic": request_debug["providerTopic"],
                 "topicOverrideReason": request_debug.get("topicOverrideReason"),
@@ -362,10 +612,14 @@ class TavilyWebSearchClient:
                     "domainCategory": domain_category or None,
                     "expectedAnswerType": expected_answer_type or None,
                     "mustIncludeConcepts": must_include_concepts or None,
-                    "selectedSourcePolicy": payload.get("selectedSourcePolicy") or None,
-                    "includeDomainsApplied": request_body.get("include_domains", []),
-                    "excludeDomainsApplied": request_body.get("exclude_domains", []),
-                    "sourcePolicyTier": payload.get("sourcePolicyTier") or None,
+                    "selectedSourcePolicy": original_payload.get("selectedSourcePolicy") or None,
+                    "includeDomainsApplied": original_payload.get("includeDomainsApplied")
+                    or original_payload.get("includeDomains")
+                    or request_body.get("include_domains", []),
+                    "excludeDomainsApplied": original_payload.get("excludeDomainsApplied")
+                    or original_payload.get("excludeDomains")
+                    or request_body.get("exclude_domains", []),
+                    "sourcePolicyTier": original_payload.get("sourcePolicyTier") or None,
                     "deterministicExtractionPreferred": deterministic_extraction_preferred,
                     "topicOverrideReason": request_debug.get("topicOverrideReason"),
                     "countrySkippedReason": request_debug.get("countrySkippedReason"),
@@ -374,6 +628,8 @@ class TavilyWebSearchClient:
                     "tavilyRequestTopic": request_debug["providerTopic"],
                     "countryIncludedInRequest": request_debug["countryIncludedInRequest"],
                     "executedQuery": query,
+                    "providerEndpoint": "search",
+                    "fallbackFromCrawlReason": fallback_reason,
                     "providerRequestBodySanitized": sanitized_body,
                 },
             },
@@ -421,6 +677,9 @@ class CachingWebSearchClient:
         exclude_domains = ";".join(
             sorted(_clean_text(item) for item in (payload.get("excludeDomains") or []))
         ).strip(";")
+        crawl_root_urls = ";".join(
+            sorted(_clean_text(item) for item in (payload.get("crawlRootUrls") or []))
+        ).strip(";")
         request_body_country = country if topic == "general" else ""
         domain_category = _clean_text(
             payload.get("domainCategory") or payload.get("domain_category")
@@ -432,6 +691,7 @@ class CachingWebSearchClient:
             f"requestCountry={request_body_country}",
             f"requestIncludeDomains={include_domains}",
             f"requestExcludeDomains={exclude_domains}",
+            f"requestCrawlRootUrls={crawl_root_urls}",
             f"sourcePolicyTier={_clean_text(payload.get('sourcePolicyTier'))}",
             f"metaCountry={country}",
             f"metaLanguage={_clean_text(payload.get('language')).lower()}",
@@ -453,6 +713,137 @@ def _allowed_tavily_request_body(body: dict[str, Any]) -> dict[str, Any]:
         key: value
         for key, value in body.items()
         if key in TAVILY_REQUEST_ALLOWED_FIELDS and _has_tavily_value(value)
+    }
+
+
+def _allowed_tavily_crawl_request_body(body: dict[str, Any]) -> dict[str, Any]:
+    return {
+        key: value
+        for key, value in body.items()
+        if key in TAVILY_CRAWL_REQUEST_ALLOWED_FIELDS and _has_tavily_value(value)
+    }
+
+
+def build_tavily_crawl_request(search_plan: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    query = _query_from_payload(search_plan)
+    include_domains = _clean_string_list(
+        search_plan.get("includeDomains") or search_plan.get("include_domains")
+    )
+    crawl_root_urls = _clean_string_list(
+        search_plan.get("crawlRootUrls") or search_plan.get("crawl_root_urls")
+    )
+    exclude_domains = _clean_string_list(
+        search_plan.get("excludeDomains") or search_plan.get("exclude_domains")
+    )
+    crawl_url, crawl_root_source = _select_crawl_url(
+        search_plan,
+        crawl_root_urls,
+        include_domains,
+    )
+    debug = {
+        "crawlUrl": crawl_url,
+        "crawlRootSource": crawl_root_source,
+        "crawlRootUrls": crawl_root_urls,
+        "includeDomains": include_domains,
+        "excludeDomains": exclude_domains,
+    }
+    if not crawl_url:
+        return {}, debug
+
+    limit = _normalize_tavily_crawl_limit(
+        _first_present(
+            search_plan,
+            ("crawlLimit", "crawl_limit", "limit", "maxResults", "max_results"),
+            5,
+        )
+    )
+    max_depth = _normalize_tavily_crawl_max_depth(
+        _first_present(
+            search_plan,
+            ("crawlMaxDepth", "crawl_max_depth", "maxDepth", "max_depth"),
+            1,
+        )
+    )
+    chunks_per_source = _normalize_tavily_chunks_per_source(
+        _first_present(
+            search_plan,
+            ("chunksPerSource", "chunks_per_source"),
+            3,
+        )
+    )
+    extract_depth = _normalize_tavily_extract_depth(
+        _first_present(
+            search_plan,
+            ("extractDepth", "extract_depth", "searchDepth", "search_depth"),
+            "basic",
+        )
+    )
+    if _coerce_bool(
+        search_plan.get("includeRawContent") or search_plan.get("include_raw_content"),
+        False,
+    ):
+        extract_depth = "advanced"
+    timeout = _normalize_tavily_crawl_timeout(
+        _first_present(
+            search_plan,
+            ("crawlTimeoutSeconds", "crawl_timeout_seconds", "timeoutSeconds", "timeout"),
+            12,
+        )
+    )
+
+    body: dict[str, Any] = {
+        "url": crawl_url,
+        "instructions": _build_tavily_crawl_instructions(search_plan),
+        "chunks_per_source": chunks_per_source,
+        "max_depth": max_depth,
+        "max_breadth": _normalize_tavily_crawl_max_breadth(
+            _first_present(
+                search_plan,
+                ("crawlMaxBreadth", "crawl_max_breadth", "maxBreadth", "max_breadth"),
+                min(20, max(5, limit * 4)),
+            )
+        ),
+        "limit": limit,
+        "select_domains": _domain_regexes(include_domains),
+        "exclude_domains": _domain_regexes(exclude_domains),
+        "allow_external": _coerce_bool(
+            search_plan.get("allowExternal") or search_plan.get("allow_external"),
+            False,
+        ),
+        "include_images": _coerce_bool(
+            search_plan.get("includeImages") or search_plan.get("include_images"),
+            False,
+        ),
+        "extract_depth": extract_depth,
+        "format": _normalize_tavily_crawl_format(
+            search_plan.get("format") or search_plan.get("crawlFormat") or "markdown"
+        ),
+        "timeout": timeout,
+        "include_usage": True,
+    }
+    select_paths = _clean_string_list(
+        search_plan.get("selectPaths") or search_plan.get("select_paths")
+    )
+    if select_paths:
+        body["select_paths"] = select_paths
+    exclude_paths = _clean_string_list(
+        search_plan.get("excludePaths") or search_plan.get("exclude_paths")
+    )
+    if exclude_paths:
+        body["exclude_paths"] = exclude_paths
+    if search_plan.get("includeFavicon") is not None or search_plan.get("include_favicon") is not None:
+        body["include_favicon"] = _coerce_bool(
+            search_plan.get("includeFavicon") or search_plan.get("include_favicon"),
+            False,
+        )
+    body = _allowed_tavily_crawl_request_body(body)
+    return body, {
+        **debug,
+        "crawlLimit": body.get("limit"),
+        "crawlMaxDepth": body.get("max_depth"),
+        "crawlMaxBreadth": body.get("max_breadth"),
+        "crawlTimeout": body.get("timeout"),
+        "crawlExtractDepth": body.get("extract_depth"),
     }
 
 
@@ -713,6 +1104,56 @@ def _normalize_tavily_search_depth(value: Any) -> str:
     return "basic"
 
 
+def _normalize_tavily_extract_depth(value: Any) -> str:
+    normalized = _clean_text(value).lower()
+    if normalized in TAVILY_ALLOWED_EXTRACT_DEPTHS:
+        return normalized
+    if normalized in {"advanced", "ultra-fast"}:
+        return "advanced"
+    return "basic"
+
+
+def _normalize_tavily_crawl_format(value: Any) -> str:
+    normalized = _clean_text(value).lower()
+    return normalized if normalized in TAVILY_ALLOWED_CRAWL_FORMATS else "markdown"
+
+
+def _normalize_tavily_crawl_limit(value: Any) -> int:
+    numeric = _coerce_int(value)
+    if numeric is None or numeric <= 0:
+        return 5
+    return max(1, min(numeric, 10))
+
+
+def _normalize_tavily_crawl_max_depth(value: Any) -> int:
+    numeric = _coerce_int(value)
+    if numeric is None or numeric <= 0:
+        return 1
+    return max(1, min(numeric, 5))
+
+
+def _normalize_tavily_crawl_max_breadth(value: Any) -> int:
+    numeric = _coerce_int(value)
+    if numeric is None or numeric <= 0:
+        return 20
+    return max(1, min(numeric, 500))
+
+
+def _normalize_tavily_chunks_per_source(value: Any) -> int:
+    numeric = _coerce_int(value)
+    if numeric is None or numeric <= 0:
+        return 3
+    return max(1, min(numeric, 5))
+
+
+def _normalize_tavily_crawl_timeout(value: Any) -> float:
+    try:
+        numeric = float(value)
+    except (TypeError, ValueError):
+        numeric = 12.0
+    return max(10.0, min(numeric, 150.0))
+
+
 def _normalize_tavily_include_answer(value: Any) -> str | None:
     if value is None:
         return None
@@ -740,6 +1181,94 @@ def _normalize_tavily_country(value: Any) -> str | None:
     if not text:
         return None
     return TAVILY_COUNTRY_ALIASES.get(text.lower(), text.lower())
+
+
+def _select_crawl_url(
+    search_plan: dict[str, Any],
+    crawl_root_urls: list[str],
+    include_domains: list[str],
+) -> tuple[str | None, str | None]:
+    explicit_url = _clean_text(
+        _first_present(
+            search_plan,
+            ("crawlUrl", "crawl_url", "url"),
+            "",
+        )
+    )
+    if explicit_url:
+        return _normalize_crawl_url(explicit_url), "explicitUrl"
+
+    for root_url in crawl_root_urls:
+        url = _normalize_crawl_url(root_url)
+        if url:
+            return url, "crawlRootUrls"
+
+    for domain in include_domains:
+        url = _normalize_crawl_url(domain)
+        if url:
+            return url, "includeDomains"
+    return None, None
+
+
+def _normalize_crawl_url(value: Any) -> str | None:
+    text = _clean_text(value)
+    if not text:
+        return None
+    if "://" in text:
+        return text
+    domain = normalize_domain(text)
+    if not domain:
+        return None
+    return f"https://{domain}"
+
+
+def _domain_regexes(domains: list[str]) -> list[str]:
+    patterns: list[str] = []
+    for domain in domains:
+        normalized = normalize_domain(domain)
+        if not normalized:
+            continue
+        escaped = re.escape(normalized)
+        patterns.append(rf"(^|\.){escaped}$")
+    return patterns
+
+
+def _build_tavily_crawl_instructions(search_plan: dict[str, Any]) -> str:
+    query = _query_from_payload(search_plan)
+    expected_answer_type = _clean_text(
+        search_plan.get("expectedAnswerType") or search_plan.get("expected_answer_type")
+    )
+    language = _clean_text(search_plan.get("language"))
+    must_include_concepts = search_plan.get("mustIncludeConcepts") or search_plan.get(
+        "must_include_concepts"
+    )
+    pieces = [
+        f"Find concise source text that directly answers this question: {query}",
+        "Prefer exact dates, numeric values, schedules, official statements, and current status when present.",
+        "Ignore navigation, ads, unrelated article lists, and boilerplate.",
+    ]
+    if expected_answer_type:
+        pieces.append(f"The expected answer type is {expected_answer_type}.")
+    if language:
+        pieces.append(f"Prefer source text in {language} when available.")
+    concept_text = _concepts_text(must_include_concepts)
+    if concept_text:
+        pieces.append(f"Prioritize pages that mention: {concept_text}.")
+    return " ".join(pieces)
+
+
+def _concepts_text(value: Any) -> str:
+    if not isinstance(value, list):
+        return ""
+    concepts: list[str] = []
+    for item in value:
+        if isinstance(item, list):
+            concepts.extend(_clean_text(part) for part in item if _clean_text(part))
+        else:
+            text = _clean_text(item)
+            if text:
+                concepts.append(text)
+    return ", ".join(concepts[:8])
 
 
 def _clean_string_list(value: Any) -> list[str]:
@@ -820,10 +1349,29 @@ def _clean_result(item: dict[str, Any]) -> dict[str, Any]:
             continue
         if isinstance(value, str):
             text = _clean_text(value)
-            cleaned[key] = _truncate_text(text, max_chars=500) if key == "snippet" else text
+            if key == "snippet":
+                cleaned[key] = _truncate_text(text, max_chars=500)
+            elif key == "rawContent":
+                cleaned[key] = _truncate_text(text, max_chars=1600)
+            else:
+                cleaned[key] = text
         else:
             cleaned[key] = value
     return cleaned
+
+
+def _title_from_crawl_item(item: Any) -> str | None:
+    if not isinstance(item, dict):
+        return None
+    title = _clean_text(item.get("title"))
+    if title:
+        return title
+    raw_content = str(item.get("raw_content") or "")
+    for line in raw_content.splitlines():
+        first_line = re.sub(r"^#+\s*", "", _clean_text(line)).strip()
+        if first_line:
+            return _truncate_text(first_line, max_chars=120)
+    return None
 
 
 def _clean_text(value: Any) -> str:

@@ -304,28 +304,12 @@ INFO_EXPECTED_TYPE_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 
 INFO_DOMAIN_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("entertainment", ("드라마", "영화", "노래", "유튜브", "youtube", "가수", "배우", "콘텐츠", "OTT", "출연진", "라인업")),
     ("weather", ("날씨", "기온", "비", "눈", "미세먼지", "예보")),
     ("finance", ("주가", "환율", "금리", "현재가", "삼성전자", "코스피", "코스닥")),
-    (
-        "sports",
-        (
-            "야구",
-            "축구",
-            "농구",
-            "경기",
-            "월드컵",
-            "FIFA",
-            "fixture",
-            "fixtures",
-            "롯데 자이언츠",
-            "기아타이거즈",
-            "기아 타이거즈",
-            "KBO",
-        ),
-    ),
+    ("sports", ("야구", "축구", "농구", "경기", "월드컵", "FIFA", "올림픽", "KBO", "K리그", "MLB", "NBA", "NFL", "NHL", "UFC", "e스포츠", "e스포츠", "esports", "롤", "리그 오브 레전드", "리그오브레전드", "LOL", "배틀그라운드", "배그", "PUBG")),
     ("politics", ("대통령", "국회", "선거", "지지율", "정당", "정부")),
     ("international_affairs", ("국제", "국제 정세", "국제정세", "해외 뉴스", "해외뉴스", "세계 뉴스", "세계뉴스")),
-    ("entertainment", ("드라마", "영화", "가수", "배우", "출연진")),
     ("social_issue", ("논란", "사건", "사고", "이슈")),
 )
 
@@ -3942,6 +3926,9 @@ class GraphNodes:
         include_domains = metadata.get("includeDomains") or metadata.get("include_domains")
         if include_domains:
             payload["includeDomains"] = include_domains
+        crawl_root_urls = metadata.get("crawlRootUrls") or metadata.get("crawl_root_urls")
+        if crawl_root_urls:
+            payload["crawlRootUrls"] = crawl_root_urls
         exclude_domains = metadata.get("excludeDomains") or metadata.get("exclude_domains")
         if exclude_domains:
             payload["excludeDomains"] = exclude_domains
@@ -4000,6 +3987,7 @@ class GraphNodes:
         payload["selectedSourcePolicy"] = policy_request["selectedSourcePolicy"]
         payload["sourcePolicyCategory"] = policy_request["sourcePolicyCategory"]
         payload["sourcePolicyTier"] = policy_request["sourcePolicyTier"]
+        payload["crawlRootUrls"] = policy_request["crawlRootUrls"]
         payload["includeDomainsApplied"] = policy_request["includeDomainsApplied"]
         payload["excludeDomainsApplied"] = policy_request["excludeDomainsApplied"]
         payload["deterministicExtractionPreferred"] = policy_request[
@@ -4079,6 +4067,9 @@ class GraphNodes:
         include_domains = source_plan.get("includeDomains") or source_plan.get("include_domains")
         if include_domains:
             metadata["includeDomains"] = include_domains
+        crawl_root_urls = source_plan.get("crawlRootUrls") or source_plan.get("crawl_root_urls")
+        if crawl_root_urls:
+            metadata["crawlRootUrls"] = crawl_root_urls
         exclude_domains = source_plan.get("excludeDomains") or source_plan.get("exclude_domains")
         if exclude_domains:
             metadata["excludeDomains"] = exclude_domains
@@ -4917,6 +4908,7 @@ class GraphNodes:
             ),
             source_policy=source_policy.to_metadata(),
             source_policy_tier=1,
+            crawl_root_urls=source_policy_request["crawlRootUrls"],
             include_domains=source_policy_request["includeDomains"],
             exclude_domains=source_policy_request["excludeDomains"],
             deterministic_extraction_preferred=bool(

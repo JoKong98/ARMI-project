@@ -85,7 +85,7 @@ class Settings:
         default_factory=lambda: _env_float("AGENT_TOTAL_TIMEOUT_SECONDS", 60.0)
     )
     web_search_timeout_seconds: float = field(
-        default_factory=lambda: _env_float("WEB_SEARCH_TIMEOUT_SECONDS", 3.0)
+        default_factory=lambda: _env_float("WEB_SEARCH_TIMEOUT_SECONDS", 12.0)
     )
     validation_timeout_seconds: float = field(
         default_factory=lambda: _env_float(
