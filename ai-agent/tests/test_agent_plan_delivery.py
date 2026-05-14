@@ -40,7 +40,7 @@ def test_delivery_phone_success() -> None:
     action_types = {item["actionType"] for item in data["actionPlan"]}
     assert "SAVE_REQUEST_MISSION" in action_types
     assert "INVOKE_CONTROL_PC" in action_types
-    assert data["payload"]["robotTaskPayload"]["handoverTargetLocation"] == "PATIENT_REACHABLE_AREA"
+    assert data["payload"]["robotTaskPayload"]["handoverTargetLocation"] == "patient_hand_zone"
     assert "missionId" not in data["payload"]["robotTaskPayload"]
     assert data["payload"]["robotTaskPayload"]["targetObject"] == "cell_phone"
     assert data["payload"]["requestRecordPayload"]["normalizedTargetObject"] == "cell_phone"

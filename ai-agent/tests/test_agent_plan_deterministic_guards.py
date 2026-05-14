@@ -100,7 +100,7 @@ def test_allowed_object_delivery_routes_to_robot_action(utterance: str) -> None:
         "INVOKE_CONTROL_PC",
     }
     assert data["payload"]["robotTaskPayload"]["targetObject"] == "cell_phone"
-    assert data["payload"]["robotTaskPayload"]["handoverTargetLocation"] == "PATIENT_REACHABLE_AREA"
+    assert data["payload"]["robotTaskPayload"]["handoverTargetLocation"] == "patient_hand_zone"
     assert "missionId" not in data["payload"]["robotTaskPayload"]
     assert data["payload"]["requestRecordPayload"]["normalizedTargetObject"] == "cell_phone"
 

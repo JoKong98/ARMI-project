@@ -31,7 +31,7 @@ def test_fast_path_deliver_object_action_plan_contract() -> None:
     request_payload = data["payload"]["requestRecordPayload"]
     assert robot_payload["taskType"] == "ROBOT_ACTION"
     assert robot_payload["intent"] == "DELIVER_OBJECT"
-    assert robot_payload["handoverTargetLocation"] == "PATIENT_REACHABLE_AREA"
+    assert robot_payload["handoverTargetLocation"] == "patient_hand_zone"
     assert "missionId" not in robot_payload
     assert request_payload["originalUtterance"] == "휴대폰 좀 줘"
     assert request_payload["missionType"] == "DELIVER_OBJECT"

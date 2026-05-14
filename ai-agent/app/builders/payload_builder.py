@@ -4,7 +4,11 @@ from typing import Any
 
 from app.robot_objects import canonical_robot_object_name
 from app.schemas.enums import AgentStateStatus, Intent, TaskType
-from app.schemas.payloads import empty_payload
+from app.schemas.payloads import (
+    ALLOWED_HANDOVER_TARGET_LOCATIONS,
+    DEFAULT_HANDOVER_TARGET_LOCATION,
+    empty_payload,
+)
 from app.validators.object_policy_validator import get_matched_object
 from app.validators.task_intent_validator import guard_task_intent_pair
 
@@ -202,9 +206,11 @@ def _urgency(state: dict[str, Any]) -> str:
 
 def _handover_target_location(state: dict[str, Any]) -> str:
     location = state.get("entities", {}).get("handover_target_location")
-    if isinstance(location, str) and location.strip():
-        return location.strip()
-    return "PATIENT_REACHABLE_AREA"
+    if isinstance(location, str):
+        normalized = location.strip()
+        if normalized in ALLOWED_HANDOVER_TARGET_LOCATIONS:
+            return normalized
+    return DEFAULT_HANDOVER_TARGET_LOCATION
 
 
 def _classify_staff_message(text: str) -> str:

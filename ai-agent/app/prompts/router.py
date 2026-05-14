@@ -93,7 +93,7 @@ Return only one JSON object:
 {
   "targetObject": "robot object name or null",
   "targetLocationHint": "source/location hint or null",
-  "handoverTargetLocation": "handover location or null",
+  "handoverTargetLocation": "patient_hand_zone | bed_left_side | bed_right_side | tray_zone | null",
   "replaceActiveRobotMission": false,
   "missingFields": []
 }
@@ -109,6 +109,9 @@ Examples:
 - 물, 생수, 생수병, 물병 -> bottles
 - 오렌지, 귤, 감귤, 오렌지류의 둥근 과일 -> oranges
 Use null when the requested object cannot be matched to one of these names.
+Use only these handoverTargetLocation values:
+patient_hand_zone, bed_left_side, bed_right_side, tray_zone.
+If the handover target is not explicit, use patient_hand_zone.
 Do not decide safety policy. Object policy is checked by a runtime tool.
 """
 
