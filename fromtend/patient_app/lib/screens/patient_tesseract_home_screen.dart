@@ -101,7 +101,7 @@ class PatientTesseractHomeScreen extends StatefulWidget {
 
 class _PatientTesseractHomeScreenState
     extends State<PatientTesseractHomeScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   final SpringArmiApiRepository _repository = SpringArmiApiRepository();
   final ArmiVoiceEngine _voiceEngine = NativeAndroidVoiceEngine();
   final ArmiWakeWordEngine _wakeWordEngine = NativeAndroidWakeWordEngine();
@@ -204,6 +204,7 @@ class _PatientTesseractHomeScreenState
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _activeSessionId = ArmiTabletSessionStore.sessionId;
     _statusTitle = _homePromptTitle;
     _hudController = AnimationController(
@@ -217,6 +218,7 @@ class _PatientTesseractHomeScreenState
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _conversationVoiceRestartTimer?.cancel();
     _realtimeSubscription?.cancel();
     unawaited(_realtimeService.dispose());
@@ -226,6 +228,32 @@ class _PatientTesseractHomeScreenState
     unawaited(_wakeWordEngine.dispose());
     unawaited(_voiceEngine.dispose());
     super.dispose();
+  }
+
+  // ── AppLifecycleState 대응 ─────────────────────────────────────────────────
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    super.didChangeAppLifecycleState(state);
+    debugPrint('[WS CONNECT] AppLifecycle → $state wsState=${_realtimeService.connectionState}');
+
+    switch (state) {
+      case AppLifecycleState.resumed:
+        // 포그라운드 복귀: WebSocket 이 죽어 있으면 재연결.
+        final wsState = _realtimeService.connectionState;
+        if (wsState == WsConnectionState.disconnected ||
+            wsState == WsConnectionState.failed) {
+          debugPrint('[WS RECONNECT] app resumed — WebSocket dead, reconnecting');
+          _initializeRealtimeIfPossible();
+        }
+      case AppLifecycleState.paused:
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.detached:
+      case AppLifecycleState.hidden:
+        // 백그라운드 전환: 별도 처리 없음 (stomp_dart_client 가 OS 수준 종료를
+        // onWebSocketError 로 감지하면 자체 reconnect loop 가 작동한다).
+        break;
+    }
   }
 
   // ── Night mode persistence ─────────────────────────────────────────────────
@@ -388,21 +416,102 @@ class _PatientTesseractHomeScreenState
   void _initializeRealtimeIfPossible() {
     final tabletId = ArmiTabletSessionStore.tabletId;
     if (tabletId == null || tabletId.isEmpty) {
-      debugPrint('[Realtime] skip init: no tabletId');
+      debugPrint('[WS CONNECT] skip init: no tabletId');
       return;
     }
 
+    // onReconnected: 재연결 성공 후 REST fallback 재동기화.
+    _realtimeService.onReconnected = _onWebSocketReconnected;
+
     try {
+      // 이미 구독 중인 스트림이 있으면 재사용한다 (앱 resumed 재호출 시).
+      _realtimeSubscription ??= _realtimeService.events.listen(
+        _handleRealtimeEvent,
+        onError: (error) => debugPrint('[WS ERROR] stream error: $error'),
+      );
       _realtimeService.connect(
         tabletId: tabletId,
         token: ArmiTabletSessionStore.accessToken,
       );
-      _realtimeSubscription = _realtimeService.events.listen(
-        _handleRealtimeEvent,
-        onError: (error) => debugPrint('[Realtime] stream error: $error'),
+    } catch (error) {
+      debugPrint('[WS ERROR] init failed (non-fatal): $error');
+    }
+  }
+
+  /// WebSocket 재연결 성공 후 REST fallback 재동기화.
+  ///
+  /// 끊김 중 놓쳤을 수 있는 mission/request 이벤트를 복구한다.
+  void _onWebSocketReconnected() {
+    debugPrint('[WS FALLBACK] reconnected — starting REST resync');
+    if (!mounted) return;
+
+    final missionId = _activeMissionId;
+    if (missionId != null) {
+      unawaited(_fallbackSyncMission(missionId));
+    }
+  }
+
+  /// 재연결 후 미션 상태를 REST 로 재조회해 UI 를 보정한다.
+  Future<void> _fallbackSyncMission(int missionId) async {
+    debugPrint('[WS FALLBACK] fetchMissionState missionId=$missionId');
+    try {
+      final mission = await _repository.fetchMissionState(missionId);
+      debugPrint('[WS FALLBACK] missionStatus=${mission.missionStatus} taskStatus=${mission.taskStatus}');
+
+      if (!mounted) return;
+
+      final missionStatus = mission.missionStatus.toUpperCase();
+      final taskStatus = mission.taskStatus.toUpperCase();
+
+      // terminal 상태 확인
+      const terminalStatuses = {
+        'COMPLETED', 'FAILED', 'HW_ERROR', 'CANCELED', 'SAFETY_STOP',
+      };
+      final isTerminal = terminalStatuses.any(
+        (t) => missionStatus.contains(t) || taskStatus.contains(t),
+      );
+
+      if (isTerminal) {
+        debugPrint('[WS FALLBACK] terminal state detected — clearing mission');
+        if (_isCompletedStatus(missionStatus) || _isCompletedStatus(taskStatus)) {
+          setState(() {
+            _selectedAction = null;
+            _clearActiveMission();
+            _isRobotMissionFlowActive = false;
+          });
+          _realtimeService.unsubscribeMission();
+          _subscribedMissionId = null;
+          unawaited(_switchState(
+            avatarState: ArmiAvatarState.confirm,
+            title: '요청이 완료됐어요.',
+            subtitle: '필요한 게 있으면 이어서 말씀해 주세요.',
+            panelMode: _PanelMode.voice,
+          ));
+        } else {
+          // failed / canceled / hw_error / safety_stop
+          setState(() {
+            _isRobotMissionFlowActive = false;
+          });
+          _realtimeService.unsubscribeMission();
+          _subscribedMissionId = null;
+          const failedMessage = '요청을 처리하지 못했어요. 다시 한 번 말씀해 주세요.';
+          unawaited(() async {
+            await _autoCancelCurrentRequestAfterFailure(userMessage: failedMessage);
+            await _speakSystemOrMissionMessage(failedMessage);
+          }());
+        }
+        return;
+      }
+
+      // 진행 중: UI 상태 보정
+      _applyMissionUiState(
+        missionId: missionId,
+        missionStatus: mission.missionStatus,
+        taskStatus: mission.taskStatus,
+        message: mission.message.isNotEmpty ? mission.message : null,
       );
     } catch (error) {
-      debugPrint('[Realtime] init failed (non-fatal): $error');
+      debugPrint('[WS FALLBACK] fetchMissionState failed (non-fatal): $error');
     }
   }
 

@@ -6,162 +6,417 @@ import 'package:stomp_dart_client/stomp_dart_client.dart';
 
 import 'armi_realtime_event.dart';
 
+// ── 연결 상태 enum ─────────────────────────────────────────────────────────────
+
+enum WsConnectionState {
+  /// 한 번도 연결하지 않았거나 명시적으로 disconnect() 한 상태.
+  disconnected,
+
+  /// activate() 직후, onConnect 콜백이 오기 전.
+  connecting,
+
+  /// STOMP onConnect 콜백 수신 후 정상 연결 상태.
+  connected,
+
+  /// 끊김 감지 후 3 s 대기 중이거나 재연결 시도 중.
+  reconnecting,
+
+  /// 토큰 오류 등으로 재연결을 포기한 상태.
+  failed,
+}
+
+// ── ArmiRealtimeService ────────────────────────────────────────────────────────
+
 /// STOMP over native WebSocket 실시간 이벤트 수신 서비스.
 ///
-/// 사용 순서:
-/// 1. [connect] — 연결 및 tablet 채널 구독
-/// 2. [subscribeSession] / [subscribeMission] — 세션·미션 채널 구독
-/// 3. [events] 스트림에서 이벤트 소비
-/// 4. [disconnect] — 앱 종료 또는 화면 dispose 시 호출
+/// 연결 관리:
+/// - [connect] — 최초 연결 및 tablet 채널 구독
+/// - [subscribeSession] / [subscribeMission] — 세션·미션 채널 구독
+/// - [disconnect] — 명시적 종료
+/// - [dispose]  — 앱 전체 종료 시 스트림 닫기
 ///
-/// WebSocket 장애는 앱을 크래시시키지 않으며, 이벤트가 도달하지 않으면
-/// REST 폴링이 단독으로 동작한다.
+/// 재연결:
+/// - 끊김 감지(onDisconnect / onWebSocketError / onStompError) 시
+///   3 s 후 자동 재연결을 시도한다.
+/// - 재연결 성공 시 subscription registry 를 기준으로 topic 을 재구독하고
+///   [onReconnected] 콜백을 호출한다.
+/// - 토큰이 없거나 STOMP 인증 에러가 발생하면 재연결을 중단하고
+///   상태를 [WsConnectionState.failed] 로 전환한다.
 class ArmiRealtimeService {
-  /// Spring STOMP native WebSocket endpoint.
-  ///
-  /// 주의:
-  /// - native WebSocket: wss://...
-  /// - SockJS: https://...
-  ///
-  /// 현재 서버는 native WebSocket STOMP 기준으로 연결한다.
-  static const String defaultSocketUrl = 'wss://k14a208.p.ssafy.io/ws';
+  static const String _defaultSocketUrl = 'wss://k14a208.p.ssafy.io/ws';
+
+  // ── 이벤트 스트림 ─────────────────────────────────────────────────────────────
 
   final StreamController<ArmiRealtimeEvent> _controller =
       StreamController<ArmiRealtimeEvent>.broadcast();
 
-  StompClient? _client;
-  bool _isConnected = false;
-
-  StompUnsubscribe? _tabletSub;
-  StompUnsubscribe? _sessionSub;
-  StompUnsubscribe? _missionSub;
-
-  int? _subscribedSessionId;
-  int? _subscribedMissionId;
+  final StreamController<WsConnectionState> _stateController =
+      StreamController<WsConnectionState>.broadcast();
 
   /// 수신된 [ArmiRealtimeEvent]를 방출하는 브로드캐스트 스트림.
   Stream<ArmiRealtimeEvent> get events => _controller.stream;
 
-  bool get isConnected => _isConnected;
+  /// 연결 상태 변경을 방출하는 브로드캐스트 스트림.
+  Stream<WsConnectionState> get connectionStateStream =>
+      _stateController.stream;
 
-  // ── 연결 ────────────────────────────────────────────────────────────────────
+  // ── 상태 ──────────────────────────────────────────────────────────────────────
+
+  WsConnectionState _state = WsConnectionState.disconnected;
+
+  WsConnectionState get connectionState => _state;
+  bool get isConnected => _state == WsConnectionState.connected;
+
+  // ── STOMP 클라이언트 ──────────────────────────────────────────────────────────
+
+  StompClient? _client;
+
+  // ── Reconnect 제어 ────────────────────────────────────────────────────────────
+
+  /// 중복 reconnect 방지 lock.
+  bool _isReconnecting = false;
+  Timer? _reconnectTimer;
+
+  /// 한 번이라도 onConnect 성공한 적 있는지 (초기 연결 vs 재연결 구분).
+  bool _everConnected = false;
+
+  // ── 연결 파라미터 (재연결 시 재사용) ───────────────────────────────────────────
+
+  String? _tabletId;
+  String? _token;
+
+  // ── Subscription registry ─────────────────────────────────────────────────────
+  //
+  // 재연결 후 어떤 topic 을 재구독해야 하는지 기억한다.
+  // 실제 StompUnsubscribe 핸들은 _activeSubs 에 보관한다.
+
+  String? _registeredTabletId;
+  int? _registeredSessionId;
+  int? _registeredMissionId;
+
+  final Map<String, StompUnsubscribe> _activeSubs = {};
+
+  // ── 콜백 ──────────────────────────────────────────────────────────────────────
+
+  /// 재연결 + 재구독 완료 후 REST fallback 재동기화를 위해 호출되는 콜백.
+  void Function()? onReconnected;
+
+  // ── 공개 제어 API ─────────────────────────────────────────────────────────────
 
   /// STOMP 연결을 시작하고, 연결 성공 시 tablet 채널을 구독한다.
   ///
-  /// [token]이 null이 아니면 STOMP connect 헤더에 Authorization을 추가한다.
+  /// 이미 연결 중이거나 연결된 상태이면 아무것도 하지 않는다.
   void connect({required String tabletId, String? token}) {
-    if (_isConnected || _client != null) {
-      debugPrint('[Realtime] already connected, skip');
+    if (_state == WsConnectionState.connected ||
+        _state == WsConnectionState.connecting) {
+      debugPrint('[WS CONNECT] skip — already $_state');
       return;
     }
 
+    _tabletId = tabletId;
+    _token = token;
+    _registeredTabletId = tabletId;
+
+    _setState(WsConnectionState.connecting);
+    _createAndActivate();
+  }
+
+  // ── 채널 구독 (공개) ──────────────────────────────────────────────────────────
+
+  /// `/topic/tablets/{tabletId}` 구독.
+  void subscribeTablet(String tabletId) {
+    _registeredTabletId = tabletId;
+    if (isConnected) _doSubscribeTablet(tabletId);
+  }
+
+  /// `/topic/tablets/{tabletId}/sessions/{sessionId}` 구독.
+  ///
+  /// 이미 동일 sessionId를 구독 중이면 건너뛴다.
+  void subscribeSession({required String tabletId, required int sessionId}) {
+    if (_registeredSessionId == sessionId) return;
+    _registeredSessionId = sessionId;
+    if (isConnected) _doSubscribeSession(tabletId, sessionId);
+    debugPrint('[WS RESUBSCRIBE] session registered: $sessionId');
+  }
+
+  /// `/topic/missions/{missionId}` 구독.
+  ///
+  /// 이미 동일 missionId를 구독 중이면 건너뛴다.
+  void subscribeMission(int missionId) {
+    if (_registeredMissionId == missionId) return;
+    _registeredMissionId = missionId;
+    if (isConnected) _doSubscribeMission(missionId);
+    debugPrint('[WS RESUBSCRIBE] mission registered: $missionId');
+  }
+
+  /// 세션 구독 해제 및 registry 에서 제거.
+  void unsubscribeSession() {
+    final tabletId = _registeredTabletId;
+    final sessionId = _registeredSessionId;
+    if (tabletId != null && sessionId != null) {
+      final topic = '/topic/tablets/$tabletId/sessions/$sessionId';
+      _cancelSub(topic);
+    }
+    _registeredSessionId = null;
+    debugPrint('[WS DISCONNECT] unsubscribed session');
+  }
+
+  /// 미션 구독 해제 및 registry 에서 제거.
+  void unsubscribeMission() {
+    final missionId = _registeredMissionId;
+    if (missionId != null) {
+      final topic = '/topic/missions/$missionId';
+      _cancelSub(topic);
+    }
+    _registeredMissionId = null;
+    debugPrint('[WS DISCONNECT] unsubscribed mission');
+  }
+
+  // ── 연결 해제 ─────────────────────────────────────────────────────────────────
+
+  /// 모든 구독을 해제하고 STOMP 연결을 종료한다. 재연결하지 않는다.
+  Future<void> disconnect() async {
+    _isReconnecting = false;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+
+    _activeSubs.clear();
+    _registeredSessionId = null;
+    _registeredMissionId = null;
+    _registeredTabletId = null;
+    _everConnected = false;
+
+    _setState(WsConnectionState.disconnected);
+    _destroyClient();
+    debugPrint('[WS DISCONNECT] disconnected and cleaned up');
+  }
+
+  /// [disconnect] 후 스트림 컨트롤러를 닫는다. 앱 전체 종료 시에만 호출한다.
+  Future<void> dispose() async {
+    await disconnect();
+    if (!_controller.isClosed) await _controller.close();
+    if (!_stateController.isClosed) await _stateController.close();
+  }
+
+  // ── STOMP 클라이언트 생성/파괴 ─────────────────────────────────────────────────
+
+  void _createAndActivate() {
+    final token = _token;
+    if (token == null || token.isEmpty) {
+      debugPrint('[WS TOKEN INVALID] no token — cannot connect');
+      _setState(WsConnectionState.failed);
+      _isReconnecting = false;
+      return;
+    }
+
+    final tabletId = _tabletId;
+    if (tabletId == null || tabletId.isEmpty) {
+      debugPrint('[WS CONNECT] no tabletId — cannot connect');
+      _setState(WsConnectionState.failed);
+      _isReconnecting = false;
+      return;
+    }
+
+    _destroyClient();
+
     final headers = <String, String>{
+      'Authorization': 'Bearer $token',
       'accept-version': '1.2',
       'heart-beat': '10000,10000',
-      if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
     };
 
     _client = StompClient(
       config: StompConfig(
-        url: defaultSocketUrl,
+        url: _defaultSocketUrl,
         stompConnectHeaders: headers,
         webSocketConnectHeaders: headers,
-        onConnect: (frame) => _onConnected(frame, tabletId: tabletId),
-        onDisconnect: (_) => _onDisconnected(),
+        onConnect: _onConnected,
+        onDisconnect: (_) => _onDisconnectDetected('onDisconnect'),
         onWebSocketError: (error) =>
-            debugPrint('[Realtime] WebSocket error: $error'),
-        onStompError: (frame) =>
-            debugPrint('[Realtime] STOMP error: ${frame.body}'),
+            _onDisconnectDetected('onWebSocketError: $error'),
+        onStompError: _onStompError,
         onUnhandledFrame: (frame) =>
-            debugPrint('[Realtime] unhandled frame: ${frame.command}'),
-        reconnectDelay: const Duration(seconds: 5),
-        heartbeatOutgoing: const Duration(seconds: 10),
-        heartbeatIncoming: const Duration(seconds: 10),
+            debugPrint('[WS ERROR] unhandled frame: ${frame.command}'),
+        onDebugMessage: kDebugMode
+            ? (String msg) => debugPrint('[WS HEARTBEAT] $msg')
+            : (String _) {},
+        // 자체 reconnect 루프를 사용하므로 stomp_dart_client 내장 reconnect 비활성화.
+        reconnectDelay: Duration.zero,
+        heartbeatOutgoing: const Duration(milliseconds: 10000),
+        heartbeatIncoming: const Duration(milliseconds: 10000),
+        connectionTimeout: const Duration(milliseconds: 10000),
       ),
     );
 
     _client!.activate();
-    debugPrint('[Realtime] activating native WebSocket to $defaultSocketUrl');
+    debugPrint('[WS CONNECT] activating → $_defaultSocketUrl (tabletId=$tabletId)');
   }
 
-  void _onConnected(StompFrame frame, {required String tabletId}) {
-    _isConnected = true;
-    debugPrint('[Realtime] connected');
-    subscribeTablet(tabletId);
+  void _destroyClient() {
+    try {
+      _client?.deactivate();
+    } catch (e) {
+      debugPrint('[WS ERROR] deactivate error: $e');
+    }
+    _client = null;
+    _activeSubs.clear();
   }
 
-  void _onDisconnected() {
-    _isConnected = false;
-    debugPrint('[Realtime] disconnected');
+  // ── STOMP 이벤트 핸들러 ───────────────────────────────────────────────────────
+
+  void _onConnected(StompFrame frame) {
+    final wasReconnect = _everConnected;
+    _everConnected = true;
+    _isReconnecting = false;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+
+    _setState(WsConnectionState.connected);
+
+    if (wasReconnect) {
+      debugPrint('[WS RECONNECT] connected — resubscribing all topics');
+      _resubscribeAll();
+      onReconnected?.call();
+    } else {
+      debugPrint('[WS CONNECT] connected');
+      final tabletId = _registeredTabletId;
+      if (tabletId != null) _doSubscribeTablet(tabletId);
+    }
   }
 
-  // ── 채널 구독 ────────────────────────────────────────────────────────────────
+  void _onDisconnectDetected(String source) {
+    debugPrint('[WS DISCONNECT] detected — source=$source state=$_state');
 
-  /// `/topic/tablets/{tabletId}` — 태블릿 레벨 이벤트 구독
-  void subscribeTablet(String tabletId) {
-    if (_client == null || !_isConnected) return;
+    if (_state == WsConnectionState.disconnected ||
+        _state == WsConnectionState.failed) {
+      return;
+    }
 
-    _tabletSub?.call(unsubscribeHeaders: {});
-    _tabletSub = _client!.subscribe(
-      destination: '/topic/tablets/$tabletId',
-      callback: (frame) => _dispatch(frame),
+    // 기존 subscriptions 는 죽었으므로 핸들 정리 (registry 는 유지).
+    _activeSubs.clear();
+
+    _scheduleReconnect();
+  }
+
+  void _onStompError(StompFrame frame) {
+    final body = frame.body ?? '';
+    debugPrint('[WS ERROR] STOMP error: $body');
+
+    // 토큰 관련 인증 실패 → 재연결 중단
+    final bodyUpper = body.toUpperCase();
+    if (bodyUpper.contains('401') ||
+        bodyUpper.contains('UNAUTHORIZED') ||
+        bodyUpper.contains('INVALID_TOKEN') ||
+        bodyUpper.contains('ACCESS_DENIED') ||
+        bodyUpper.contains('FORBIDDEN')) {
+      debugPrint('[WS TOKEN INVALID] auth error — stopping reconnect');
+      _isReconnecting = false;
+      _reconnectTimer?.cancel();
+      _setState(WsConnectionState.failed);
+      return;
+    }
+
+    _onDisconnectDetected('onStompError');
+  }
+
+  // ── Reconnect 흐름 ────────────────────────────────────────────────────────────
+
+  void _scheduleReconnect() {
+    if (_isReconnecting) {
+      debugPrint('[WS RECONNECT] already reconnecting — skip');
+      return;
+    }
+
+    _isReconnecting = true;
+    _setState(WsConnectionState.reconnecting);
+
+    _reconnectTimer?.cancel();
+    _reconnectTimer = Timer(
+      const Duration(milliseconds: 3000),
+      _attemptReconnect,
     );
-
-    debugPrint('[Realtime] subscribed /topic/tablets/$tabletId');
+    debugPrint('[WS RECONNECT] scheduled in 3 s');
   }
 
-  /// `/topic/tablets/{tabletId}/sessions/{sessionId}` — 세션(대화) 이벤트 구독
-  ///
-  /// 이미 동일한 sessionId를 구독 중이면 중복 구독을 건너뛴다.
-  void subscribeSession({required String tabletId, required int sessionId}) {
-    if (_client == null || !_isConnected) return;
-    if (_subscribedSessionId == sessionId) return;
+  void _attemptReconnect() {
+    if (!_isReconnecting) return;
 
-    _sessionSub?.call(unsubscribeHeaders: {});
-    _subscribedSessionId = sessionId;
+    final token = _token;
+    if (token == null || token.isEmpty) {
+      debugPrint('[WS TOKEN INVALID] no token on reconnect — stopping');
+      _isReconnecting = false;
+      _setState(WsConnectionState.failed);
+      return;
+    }
 
-    _sessionSub = _client!.subscribe(
-      destination: '/topic/tablets/$tabletId/sessions/$sessionId',
-      callback: (frame) => _dispatch(frame),
-    );
+    debugPrint('[WS RECONNECT] attempting...');
+    _createAndActivate();
+  }
+
+  // ── Subscription registry 재구독 ──────────────────────────────────────────────
+
+  void _resubscribeAll() {
+    final tabletId = _registeredTabletId;
+
+    if (tabletId != null) {
+      _doSubscribeTablet(tabletId);
+    }
+
+    final sessionId = _registeredSessionId;
+    if (sessionId != null && tabletId != null) {
+      _doSubscribeSession(tabletId, sessionId);
+    }
+
+    final missionId = _registeredMissionId;
+    if (missionId != null) {
+      _doSubscribeMission(missionId);
+    }
 
     debugPrint(
-      '[Realtime] subscribed /topic/tablets/$tabletId/sessions/$sessionId',
+      '[WS RESUBSCRIBE] done — '
+      'tablet=$tabletId session=$sessionId mission=$missionId',
     );
   }
 
-  /// `/topic/missions/{missionId}` — 미션 상태 이벤트 구독
-  ///
-  /// 이미 동일한 missionId를 구독 중이면 중복 구독을 건너뛴다.
-  void subscribeMission(int missionId) {
-    if (_client == null || !_isConnected) return;
-    if (_subscribedMissionId == missionId) return;
+  // ── 구독 실제 실행 (내부) ──────────────────────────────────────────────────────
 
-    _missionSub?.call(unsubscribeHeaders: {});
-    _subscribedMissionId = missionId;
+  void _doSubscribeTablet(String tabletId) {
+    final topic = '/topic/tablets/$tabletId';
+    _subscribeTopic(topic);
+    debugPrint('[WS RESUBSCRIBE] $topic');
+  }
 
-    _missionSub = _client!.subscribe(
-      destination: '/topic/missions/$missionId',
-      callback: (frame) => _dispatch(frame),
+  void _doSubscribeSession(String tabletId, int sessionId) {
+    final topic = '/topic/tablets/$tabletId/sessions/$sessionId';
+    _subscribeTopic(topic);
+    debugPrint('[WS RESUBSCRIBE] $topic');
+  }
+
+  void _doSubscribeMission(int missionId) {
+    final topic = '/topic/missions/$missionId';
+    _subscribeTopic(topic);
+    debugPrint('[WS RESUBSCRIBE] $topic');
+  }
+
+  void _subscribeTopic(String topic) {
+    final client = _client;
+    if (client == null || !isConnected) return;
+
+    // 기존 구독 해제 후 재구독 (중복 방지).
+    _cancelSub(topic);
+
+    final unsub = client.subscribe(
+      destination: topic,
+      callback: _dispatch,
     );
-
-    debugPrint('[Realtime] subscribed /topic/missions/$missionId');
+    _activeSubs[topic] = unsub;
   }
 
-  /// 세션 구독 해제 (미션 구독은 유지)
-  void unsubscribeSession() {
-    _sessionSub?.call(unsubscribeHeaders: {});
-    _sessionSub = null;
-    _subscribedSessionId = null;
-    debugPrint('[Realtime] unsubscribed session');
-  }
-
-  /// 미션 구독 해제 (세션 구독은 유지)
-  void unsubscribeMission() {
-    _missionSub?.call(unsubscribeHeaders: {});
-    _missionSub = null;
-    _subscribedMissionId = null;
-    debugPrint('[Realtime] unsubscribed mission');
+  void _cancelSub(String topic) {
+    try {
+      _activeSubs[topic]?.call(unsubscribeHeaders: {});
+    } catch (_) {}
+    _activeSubs.remove(topic);
   }
 
   // ── 이벤트 파싱 & 방출 ────────────────────────────────────────────────────────
@@ -173,51 +428,30 @@ class ArmiRealtimeService {
 
       final decoded = jsonDecode(body);
       if (decoded is! Map<String, dynamic>) {
-        debugPrint('[Realtime] ignored non-object payload: $body');
+        debugPrint('[WS ERROR] ignored non-object payload');
         return;
       }
 
       final event = ArmiRealtimeEvent.fromJson(decoded);
-      debugPrint('[Realtime] event received: $event');
+      debugPrint('[Realtime] event: $event');
 
       if (!_controller.isClosed) {
         _controller.add(event);
       }
     } catch (error, stackTrace) {
-      debugPrint('[Realtime] dispatch error: $error');
+      debugPrint('[WS ERROR] dispatch error: $error');
       debugPrintStack(stackTrace: stackTrace);
     }
   }
 
-  // ── 연결 해제 ────────────────────────────────────────────────────────────────
+  // ── 상태 전환 ─────────────────────────────────────────────────────────────────
 
-  /// 모든 구독을 해제하고 STOMP 연결을 종료한다.
-  Future<void> disconnect() async {
-    _tabletSub?.call(unsubscribeHeaders: {});
-    _sessionSub?.call(unsubscribeHeaders: {});
-    _missionSub?.call(unsubscribeHeaders: {});
-
-    _tabletSub = null;
-    _sessionSub = null;
-    _missionSub = null;
-
-    _subscribedSessionId = null;
-    _subscribedMissionId = null;
-    _isConnected = false;
-
-    try {
-      _client?.deactivate();
-    } catch (error) {
-      debugPrint('[Realtime] deactivate error: $error');
+  void _setState(WsConnectionState next) {
+    if (_state == next) return;
+    _state = next;
+    debugPrint('[WS CONNECT] state → $next');
+    if (!_stateController.isClosed) {
+      _stateController.add(next);
     }
-
-    _client = null;
-    debugPrint('[Realtime] disconnected and cleaned up');
-  }
-
-  /// [disconnect] 후 스트림 컨트롤러를 닫는다. 앱 전체 종료 시에만 호출한다.
-  Future<void> dispose() async {
-    await disconnect();
-    await _controller.close();
   }
 }
