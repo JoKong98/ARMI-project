@@ -93,16 +93,12 @@ mattermost-mr-notify:
         || echo "{}")"
 
       REVIEWERS="$(printf '%s' "$MR_INFO" | jq -r '.reviewers | map(.name) | join(", ")' 2>/dev/null || true)"
-      ASSIGNEES="$(printf '%s' "$MR_INFO" | jq -r '.assignees | map(.name) | join(", ")' 2>/dev/null || true)"
       LABELS="$(printf '%s' "$MR_INFO" | jq -r '.labels | join(", ")' 2>/dev/null || true)"
 
       if [ -z "$REVIEWERS" ] || [ "$REVIEWERS" = "null" ]; then
         REVIEWERS="Not assigned"
       fi
 
-      if [ -z "$ASSIGNEES" ] || [ "$ASSIGNEES" = "null" ]; then
-        ASSIGNEES="Not assigned"
-      fi
 
       if [ -z "$LABELS" ] || [ "$LABELS" = "null" ]; then
         LABELS="None"
@@ -115,7 +111,6 @@ mattermost-mr-notify:
         --arg title_link "$MR_URL" \
         --arg author "$GITLAB_USER_NAME" \
         --arg reviewers "$REVIEWERS" \
-        --arg assignees "$ASSIGNEES" \
         --arg labels "$LABELS" \
         --arg source "$SOURCE_BRANCH" \
         --arg target "$TARGET_BRANCH" \
@@ -139,11 +134,6 @@ mattermost-mr-notify:
                   "short": true,
                   "title": "Reviewers",
                   "value": $reviewers
-                },
-                {
-                  "short": true,
-                  "title": "Assignees",
-                  "value": $assignees
                 },
                 {
                   "short": true,
