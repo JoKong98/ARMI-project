@@ -357,3 +357,10 @@ Spring 서버와 제어 PC는 아래 항목을 별도 enum/상수 문서로 맞�
 - `recoverable` 또는 `retryable` 필드 응답 추가
 - 실행 증빙용 `execution_trace_id` 추가
 - 감지 결과/스냅샷/로그의 저장 경로 규칙 표준화
+
+## Monitoring MVP 기준
+
+- 현재 MVP의 code/proto는 `ControlBridgeService/OpenControlChannel` bidirectional stream을 사용한다.
+- Spring Boot는 `ControlPcMessage` 안의 `ControlTaskEvent`를 수신해 monitoring metric을 기록한다.
+- 이 문서의 `StreamTaskEvents` 관련 내용은 이전 또는 후속 contract 방향을 설명한다.
+- 현재 monitoring 구현 기준은 `GrpcControlBridgeService.openControlChannel`과 `ControlPcTaskEventProcessor.process`다.

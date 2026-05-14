@@ -58,6 +58,25 @@ Authorization: Bearer {accessToken}
 - `/ws` HTTP handshake는 열려 있어도 STOMP CONNECT에서 `Authorization` header 검증이 수행된다.
 - token 없음, invalid token, expired token은 CONNECT 실패가 정상이다.
 
+## WebSocket heartbeat and reconnect
+
+- Spring sends and expects STOMP heartbeats on `/ws`.
+- Backend heartbeat configuration:
+  - server outgoing heartbeat: 10000 ms
+  - server incoming heartbeat: 10000 ms
+- FE recommended STOMP client configuration:
+  - `heartbeatIncoming = 10000`
+  - `heartbeatOutgoing = 10000`
+  - `reconnectDelay = 3000`
+- Heartbeat frames are STOMP protocol frames, not application events on `/topic/**`.
+- After reconnect, FE must resubscribe to the required topics.
+- After reconnect and resubscribe, FE should refetch REST fallback state when it needs current data:
+  - `GET /api/v1/requests/{requestId}`
+  - `GET /api/v1/missions/{missionId}/state`
+- If STOMP CONNECT fails because the token is missing, invalid, or expired, FE must not retry forever with the same token. Refresh or reissue auth first.
+- Control PC `IDLE` heartbeat is robot liveness data and is not the FE-Spring WebSocket healthcheck.
+- Nginx `/ws` proxy timeout must stay longer than the STOMP heartbeat interval. Current dev infra uses 3600s read/send timeout for `/ws`.
+
 ## Subscribe topic
 
 - Tablet topic: `/topic/tablets/TAB-001`

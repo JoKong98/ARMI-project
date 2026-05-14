@@ -1,5 +1,6 @@
 package com.armi.project.domain.session.service;
 
+import java.util.List;
 import java.util.Optional;
 
 import com.armi.project.domain.session.entity.Session;
@@ -22,6 +23,8 @@ public interface SessionService {
 	 */
 	Optional<Session> findActiveSession(String tabletId);
 
+	List<Session> findActiveSessions();
+
 	/**
 	 * 세션 ID 기준으로 세션을 조회합니다.
 	 *
@@ -39,4 +42,6 @@ public interface SessionService {
 	 * @return 기존 활성 세션 또는 새로 생성된 세션
 	 */
 	Session getOrCreateSession(Long patientId, String tabletId, Long bedStationId);
+
+	Session endSession(Long sessionId);
 }

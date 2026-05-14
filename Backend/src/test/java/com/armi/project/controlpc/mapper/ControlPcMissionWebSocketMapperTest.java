@@ -97,6 +97,18 @@ class ControlPcMissionWebSocketMapperTest {
 		assertThat(payload.errorCode()).isEqualTo("CONTROL_TIMEOUT");
 	}
 
+	@Test
+	@DisplayName("CANCELED Control PC event stays mission progress in mapper because processor owns canceled payload")
+	void toMissionWebSocketEvent_canceledFallsBackToProgress() {
+		ControlPcTaskEvent event = taskEvent("CANCELED");
+
+		MappedMissionWebSocketEvent mappedEvent = mapper.toMissionWebSocketEvent(event);
+
+		assertThat(mappedEvent.eventType()).isEqualTo(WebSocketEventType.MISSION_PROGRESS);
+		assertThat(mappedEvent.eventType()).isNotEqualTo(WebSocketEventType.SAFETY_STOP);
+		assertThat(mappedEvent.payload()).isInstanceOf(MissionProgressEventPayload.class);
+	}
+
 	private ControlPcTaskEvent taskEvent(String taskStatus) {
 		return new ControlPcTaskEvent(
 			1L,

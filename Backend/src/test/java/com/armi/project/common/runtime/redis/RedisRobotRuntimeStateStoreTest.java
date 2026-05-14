@@ -56,6 +56,18 @@ class RedisRobotRuntimeStateStoreTest extends RedisRuntimeStateStoreTestSupport 
 		assertThat(ttl("robot_status:ROBOT-01")).isEqualTo(Duration.ofMinutes(5));
 	}
 
+	@Test
+	@DisplayName("OFFLINE robot runtime state is stored without the normal heartbeat TTL")
+	void update_offlineState_hasNoHeartbeatTtl() {
+		RedisRobotRuntimeStateStore store = new RedisRobotRuntimeStateStore(redisTemplate, objectMapper);
+
+		store.update(command(RobotRuntimeStatus.OFFLINE, 5008L));
+
+		RobotRuntimeState state = store.findByRobotId("ROBOT-01").orElseThrow();
+		assertThat(state.robotStatus()).isEqualTo(RobotRuntimeStatus.OFFLINE);
+		assertThat(ttl("robot_status:ROBOT-01")).isNull();
+	}
+
 	private UpdateRobotRuntimeStateCommand command(RobotRuntimeStatus status, Long missionId) {
 		return new UpdateRobotRuntimeStateCommand(
 			"ROBOT-01",

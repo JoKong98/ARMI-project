@@ -11,6 +11,7 @@ import org.springframework.util.StringUtils;
 import com.armi.project.common.runtime.model.RobotRuntimeStatus;
 import com.armi.project.common.runtime.model.UpdateRobotRuntimeStateCommand;
 import com.armi.project.common.runtime.store.RobotRuntimeStateStore;
+import com.armi.project.common.monitoring.ControlPcMetricsRecorder;
 import com.armi.project.controlpc.dto.ControlPcTaskEvent;
 import com.armi.project.controlpc.dto.PointCommand;
 import com.armi.project.controlpc.grpc.ConnectMessage;
@@ -34,6 +35,7 @@ public class GrpcControlBridgeService extends ControlBridgeServiceGrpc.ControlBr
 
 	private final ControlPcTaskEventProcessor processor;
 	private final ObjectProvider<RobotRuntimeStateStore> robotRuntimeStateStoreProvider;
+	private final ControlPcMetricsRecorder metricsRecorder;
 
 	private final ConcurrentHashMap<String, StreamObserver<SpringMessage>> channels = new ConcurrentHashMap<>();
 
@@ -51,7 +53,8 @@ public class GrpcControlBridgeService extends ControlBridgeServiceGrpc.ControlBr
 				}
 				if (message.hasTaskEvent()) {
 					try {
-						processor.process(fromProto(message.getTaskEvent()));
+						ControlPcTaskEvent event = fromProto(message.getTaskEvent());
+						processor.process(event);
 					} catch (RuntimeException e) {
 						log.warn("Control PC 이벤트 처리 실패: {}", e.getMessage(), e);
 					}
@@ -61,13 +64,17 @@ public class GrpcControlBridgeService extends ControlBridgeServiceGrpc.ControlBr
 			@Override
 			public void onError(Throwable t) {
 				log.warn("Control PC 연결 오류: robotId={}, {}", connectedRobotId, t.getMessage());
+				metricsRecorder.recordStreamDisconnected(connectedRobotId);
 				removeChannel(connectedRobotId, responseObserver);
+				handleDisconnect(connectedRobotId);
 			}
 
 			@Override
 			public void onCompleted() {
 				log.info("Control PC 연결 종료: robotId={}", connectedRobotId);
+				metricsRecorder.recordStreamDisconnected(connectedRobotId);
 				removeChannel(connectedRobotId, responseObserver);
+				handleDisconnect(connectedRobotId);
 				responseObserver.onCompleted();
 			}
 		};
@@ -100,6 +107,7 @@ public class GrpcControlBridgeService extends ControlBridgeServiceGrpc.ControlBr
 		}
 		channels.put(robotId, responseObserver);
 		log.info("Control PC 연결됨: robotId={}", robotId);
+		metricsRecorder.recordStreamConnected(robotId);
 		initRobotRuntimeToIdle(robotId);
 	}
 
@@ -110,9 +118,21 @@ public class GrpcControlBridgeService extends ControlBridgeServiceGrpc.ControlBr
 		channels.remove(robotId, responseObserver);
 	}
 
+	private void handleDisconnect(String robotId) {
+		if (!StringUtils.hasText(robotId)) {
+			return;
+		}
+		try {
+			processor.handleRobotDisconnected(robotId);
+		} catch (RuntimeException e) {
+			log.warn("Control PC disconnect runtime 처리 실패: robotId={}", robotId, e);
+		}
+	}
+
 	private void initRobotRuntimeToIdle(String robotId) {
 		RobotRuntimeStateStore store = robotRuntimeStateStoreProvider.getIfAvailable();
 		if (store == null) {
+			log.warn("Robot runtime store bean 없음: robotId={}", robotId);
 			return;
 		}
 		try {
@@ -124,8 +144,9 @@ public class GrpcControlBridgeService extends ControlBridgeServiceGrpc.ControlBr
 				null,
 				OffsetDateTime.now()
 			));
+			log.info("Robot runtime IDLE 초기화 완료: robotId={}", robotId);
 		} catch (RuntimeException e) {
-			log.warn("Robot runtime IDLE 초기화 실패: robotId={}", robotId, e);
+			log.error("Robot runtime IDLE 초기화 실패: robotId={}", robotId, e);
 		}
 	}
 

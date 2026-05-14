@@ -1,18 +1,26 @@
-# Infra local certbot files
-/certbot/conf/
-/certbot/logs/
-/certbot/www/
+# Monitoring local data
+/prometheus_data/
+/grafana_data/
+/loki_data/
+/monitoring/data/
+/monitoring/**/data/
+/monitoring/**/wal/
 
-# Nginx Basic Auth files
-/nginx/auth/
-/nginx/.htpasswd
-*.htpasswd
+# Local compose/rendered output
+docker-compose.override.yml
+compose.override.yml
+*-compose-config*.yml
+armi-compose-config*.yml
 
-
-# Infra local env files
-.env
 .env.dev
-.env.prod
 
-# Local backup files
+# Runtime logs
+*.log
+logs/
+
+# Infra runtime / local operation files
+/certbot/
+/nginx/auth/
 *.bak
+*.htpasswd
+/nginx/.htpasswd

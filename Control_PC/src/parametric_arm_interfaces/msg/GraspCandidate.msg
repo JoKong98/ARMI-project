@@ -1,0 +1,10 @@
+std_msgs/Header header
+string label
+float32 score
+string grasp_type
+geometry_msgs/PoseStamped grasp_pose
+geometry_msgs/PoseStamped pre_grasp_pose
+geometry_msgs/Vector3 approach_vector
+geometry_msgs/Vector3 object_size
+float32 quality
+string source

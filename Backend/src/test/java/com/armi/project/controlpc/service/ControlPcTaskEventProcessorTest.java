@@ -1,12 +1,17 @@
 package com.armi.project.controlpc.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.util.ReflectionTestUtils.getField;
 import static org.springframework.test.util.ReflectionTestUtils.setField;
 
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentMap;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -16,12 +21,17 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.factory.ObjectProvider;
 
+import com.armi.project.common.runtime.model.MissionRuntimeState;
+import com.armi.project.common.runtime.model.RobotRuntimeState;
 import com.armi.project.common.runtime.model.RobotRuntimeStatus;
 import com.armi.project.common.runtime.model.UpdateMissionRuntimeStateCommand;
 import com.armi.project.common.runtime.model.UpdateRobotRuntimeStateCommand;
 import com.armi.project.common.runtime.store.MissionRuntimeStateStore;
 import com.armi.project.common.runtime.store.RobotRuntimeStateStore;
 import com.armi.project.common.runtime.store.TabletRuntimeStateStore;
+import com.armi.project.common.monitoring.ControlPcMetricsRecorder;
+import com.armi.project.common.websocket.dto.payload.MissionCanceledEventPayload;
+import com.armi.project.common.websocket.dto.payload.MissionFailedEventPayload;
 import com.armi.project.common.websocket.dto.payload.MissionProgressEventPayload;
 import com.armi.project.common.websocket.dto.payload.SafetyStopEventPayload;
 import com.armi.project.common.websocket.publisher.MissionWebSocketPublisher;
@@ -37,6 +47,8 @@ import com.armi.project.domain.mission.entity.TaskType;
 import com.armi.project.domain.mission.service.MissionService;
 import com.armi.project.domain.robotactionlog.entity.RobotTaskStatus;
 import com.armi.project.domain.robotactionlog.repository.RobotActionLogRepository;
+
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 
 @ExtendWith(MockitoExtension.class)
 class ControlPcTaskEventProcessorTest {
@@ -188,7 +200,405 @@ class ControlPcTaskEventProcessorTest {
 		);
 	}
 
+	@Test
+	@DisplayName("unknown task status is stored as UNKNOWN instead of null")
+	void process_unknownTaskStatus_mapsToUnknown() {
+		ControlPcTaskEventProcessor processor = createProcessor();
+		when(missionRuntimeStateStoreProvider.getIfAvailable()).thenReturn(missionRuntimeStateStore);
+
+		processor.process(taskEvent(5001L, "ROBOT-01", "NOT_A_STATUS", null));
+
+		UpdateMissionRuntimeStateCommand command = captureMissionRuntimeCommand();
+		assertThat(command.taskStatus()).isEqualTo(RobotTaskStatus.UNKNOWN);
+	}
+
+	@Test
+	@DisplayName("missionless IDLE event refreshes robot runtime without mission processing")
+	void process_missionlessIdleEvent_updatesRobotRuntimeOnly() {
+		ControlPcTaskEventProcessor processor = createProcessor();
+		when(robotRuntimeStateStoreProvider.getIfAvailable()).thenReturn(robotRuntimeStateStore);
+
+		processor.process(taskEventWithControlRequestId(null, "ROBOT-01", "IDLE", null, null));
+
+		UpdateRobotRuntimeStateCommand command = captureRobotRuntimeCommand();
+		assertThat(command.robotId()).isEqualTo("ROBOT-01");
+		assertThat(command.robotStatus()).isEqualTo(RobotRuntimeStatus.IDLE);
+		assertThat(command.currentMissionId()).isNull();
+		assertThat(command.lastTaskStatus()).isEqualTo(RobotTaskStatus.UNKNOWN);
+	}
+
+	@Test
+	@DisplayName("missionless IDLE heartbeat skips robot runtime update inside 30 second refresh window")
+	void process_missionlessIdleHeartbeat_skipsRobotRuntimeWithinThrottle() {
+		ControlPcTaskEventProcessor processor = createProcessor();
+		when(robotRuntimeStateStoreProvider.getIfAvailable()).thenReturn(robotRuntimeStateStore);
+		when(robotRuntimeStateStore.findByRobotId("ROBOT-01")).thenReturn(Optional.of(new RobotRuntimeState(
+			"ROBOT-01",
+			RobotRuntimeStatus.IDLE,
+			null,
+			RobotTaskStatus.UNKNOWN,
+			null,
+			OffsetDateTime.now()
+		)));
+
+		processor.process(taskEventWithControlRequestId(null, "ROBOT-01", "IDLE", null, null, null));
+
+		verify(robotRuntimeStateStore, never()).update(org.mockito.ArgumentMatchers.any());
+	}
+
+	@Test
+	@DisplayName("robot status change updates robot runtime even inside 30 second refresh window")
+	void process_robotStatusChanged_updatesWithinThrottle() {
+		ControlPcTaskEventProcessor processor = createProcessor();
+		when(robotRuntimeStateStoreProvider.getIfAvailable()).thenReturn(robotRuntimeStateStore);
+		when(robotRuntimeStateStore.findByRobotId("ROBOT-01")).thenReturn(Optional.of(new RobotRuntimeState(
+			"ROBOT-01",
+			RobotRuntimeStatus.IDLE,
+			null,
+			RobotTaskStatus.UNKNOWN,
+			null,
+			OffsetDateTime.now()
+		)));
+
+		processor.process(taskEventWithControlRequestId(null, "ROBOT-01", "FAILED", "HW_ERROR", "failed", null));
+
+		UpdateRobotRuntimeStateCommand command = captureRobotRuntimeCommand();
+		assertThat(command.robotStatus()).isEqualTo(RobotRuntimeStatus.ERROR);
+		assertThat(command.lastErrorCode()).isEqualTo("HW_ERROR");
+	}
+
+	@Test
+	@DisplayName("mission progress-only update is skipped inside 1 second runtime throttle")
+	void process_missionProgressOnly_skipsRuntimeWithinOneSecond() {
+		ControlPcTaskEventProcessor processor = createProcessor();
+		when(missionRuntimeStateStoreProvider.getIfAvailable()).thenReturn(missionRuntimeStateStore);
+		when(missionRuntimeStateStore.findByMissionId(5001L)).thenReturn(Optional.of(missionRuntimeState(
+			10,
+			"message",
+			RobotTaskStatus.EXECUTING,
+			"grasp",
+			null,
+			0,
+			OffsetDateTime.now()
+		)));
+
+		processor.process(progressEvent(5001L, "ROBOT-01", "EXECUTING", "grasp", 11, "message", null, 0));
+
+		verify(missionRuntimeStateStore, never()).update(org.mockito.ArgumentMatchers.any());
+	}
+
+	@Test
+	@DisplayName("mission progress-only update is stored after 1 second runtime throttle")
+	void process_missionProgressOnly_updatesRuntimeAfterOneSecond() {
+		ControlPcTaskEventProcessor processor = createProcessor();
+		when(missionRuntimeStateStoreProvider.getIfAvailable()).thenReturn(missionRuntimeStateStore);
+		when(missionRuntimeStateStore.findByMissionId(5001L)).thenReturn(Optional.of(missionRuntimeState(
+			10,
+			"message",
+			RobotTaskStatus.EXECUTING,
+			"grasp",
+			null,
+			0,
+			OffsetDateTime.now().minusSeconds(2)
+		)));
+
+		processor.process(progressEvent(5001L, "ROBOT-01", "EXECUTING", "grasp", 11, "message", null, 0));
+
+		UpdateMissionRuntimeStateCommand command = captureMissionRuntimeCommand();
+		assertThat(command.progressPercent()).isEqualTo(11);
+	}
+
+	@Test
+	@DisplayName("mission task status change updates runtime immediately")
+	void process_missionTaskStatusChanged_updatesRuntimeImmediately() {
+		ControlPcTaskEventProcessor processor = createProcessor();
+		when(missionRuntimeStateStoreProvider.getIfAvailable()).thenReturn(missionRuntimeStateStore);
+		when(missionRuntimeStateStore.findByMissionId(5001L)).thenReturn(Optional.of(missionRuntimeState(
+			10,
+			"message",
+			RobotTaskStatus.EXECUTING,
+			"grasp",
+			null,
+			0,
+			OffsetDateTime.now()
+		)));
+
+		processor.process(progressEvent(5001L, "ROBOT-01", "PICKED", "grasp", 10, "message", null, 0));
+
+		UpdateMissionRuntimeStateCommand command = captureMissionRuntimeCommand();
+		assertThat(command.taskStatus()).isEqualTo(RobotTaskStatus.PICKED);
+	}
+
+	@Test
+	@DisplayName("WebSocket progress-only event is throttled by last published time")
+	void process_progressOnly_skipsWebSocketWithinOneSecondByLastPublishedAt() {
+		ControlPcTaskEventProcessor processor = createProcessor();
+		when(missionRuntimeStateStoreProvider.getIfAvailable()).thenReturn(missionRuntimeStateStore);
+		when(missionRuntimeStateStore.findByMissionId(5001L)).thenReturn(Optional.of(missionRuntimeState(
+			10,
+			"message",
+			RobotTaskStatus.EXECUTING,
+			"grasp",
+			null,
+			0,
+			OffsetDateTime.now().minusSeconds(2)
+		)));
+		when(missionWebSocketPublisher.publishMissionProgress(
+			org.mockito.ArgumentMatchers.eq(5001L),
+			org.mockito.ArgumentMatchers.any(MissionProgressEventPayload.class)
+		)).thenReturn(true);
+
+		processor.process(progressEvent(5001L, "ROBOT-01", "EXECUTING", "grasp", 10, "message", null, 0));
+		processor.process(progressEvent(5001L, "ROBOT-01", "EXECUTING", "grasp", 11, "message", null, 0));
+
+		verify(missionWebSocketPublisher, times(1)).publishMissionProgress(
+			org.mockito.ArgumentMatchers.eq(5001L),
+			org.mockito.ArgumentMatchers.any(MissionProgressEventPayload.class)
+		);
+	}
+
+	@Test
+	@DisplayName("WebSocket publishes throttled progress after interval even when Redis already stored that progress")
+	void process_progressStoredButNotPublished_republishesSameProgressAfterThrottle() {
+		ControlPcTaskEventProcessor processor = createProcessor();
+		when(missionRuntimeStateStoreProvider.getIfAvailable()).thenReturn(missionRuntimeStateStore);
+		when(missionWebSocketPublisher.publishMissionProgress(
+			org.mockito.ArgumentMatchers.eq(5001L),
+			org.mockito.ArgumentMatchers.any(MissionProgressEventPayload.class)
+		)).thenReturn(true);
+
+		when(missionRuntimeStateStore.findByMissionId(5001L)).thenReturn(Optional.of(missionRuntimeState(
+			10,
+			"message",
+			RobotTaskStatus.EXECUTING,
+			"grasp",
+			null,
+			0,
+			OffsetDateTime.now().minusSeconds(2)
+		)));
+		processor.process(progressEvent(5001L, "ROBOT-01", "EXECUTING", "grasp", 10, "message", null, 0));
+
+		processor.process(progressEvent(5001L, "ROBOT-01", "EXECUTING", "grasp", 11, "message", null, 0));
+
+		putLastWebSocketPublishedAt(processor, 5001L, OffsetDateTime.now().minusSeconds(2));
+		when(missionRuntimeStateStore.findByMissionId(5001L)).thenReturn(Optional.of(missionRuntimeState(
+			11,
+			"message",
+			RobotTaskStatus.EXECUTING,
+			"grasp",
+			null,
+			0,
+			OffsetDateTime.now()
+		)));
+
+		processor.process(progressEvent(5001L, "ROBOT-01", "EXECUTING", "grasp", 11, "message", null, 0));
+
+		verify(missionWebSocketPublisher, times(2)).publishMissionProgress(
+			org.mockito.ArgumentMatchers.eq(5001L),
+			org.mockito.ArgumentMatchers.any(MissionProgressEventPayload.class)
+		);
+	}
+
+	@Test
+	@DisplayName("failed WebSocket publish does not update publish snapshot and retries same event")
+	void process_publishFailure_doesNotMarkSnapshotAndRetriesSameEvent() {
+		ControlPcTaskEventProcessor processor = createProcessor();
+		when(missionRuntimeStateStoreProvider.getIfAvailable()).thenReturn(missionRuntimeStateStore);
+		when(missionRuntimeStateStore.findByMissionId(5001L)).thenReturn(Optional.of(missionRuntimeState(
+			10,
+			"message",
+			RobotTaskStatus.EXECUTING,
+			"grasp",
+			null,
+			0,
+			OffsetDateTime.now()
+		)));
+		when(missionWebSocketPublisher.publishMissionProgress(
+			org.mockito.ArgumentMatchers.eq(5001L),
+			org.mockito.ArgumentMatchers.any(MissionProgressEventPayload.class)
+		)).thenReturn(false);
+
+		ControlPcTaskEvent event = progressEvent(5001L, "ROBOT-01", "EXECUTING", "grasp", 10, "message", null, 0);
+		processor.process(event);
+		processor.process(event);
+
+		verify(missionWebSocketPublisher, times(2)).publishMissionProgress(
+			org.mockito.ArgumentMatchers.eq(5001L),
+			org.mockito.ArgumentMatchers.any(MissionProgressEventPayload.class)
+		);
+	}
+
+	@Test
+	@DisplayName("message-only change is ignored for WebSocket dedup")
+	void process_messageOnlyChange_skipsWebSocket() {
+		ControlPcTaskEventProcessor processor = createProcessor();
+		when(missionRuntimeStateStoreProvider.getIfAvailable()).thenReturn(missionRuntimeStateStore);
+		when(missionRuntimeStateStore.findByMissionId(5001L)).thenReturn(Optional.of(missionRuntimeState(
+			10,
+			"message",
+			RobotTaskStatus.EXECUTING,
+			"grasp",
+			null,
+			0,
+			OffsetDateTime.now().minusSeconds(2)
+		)));
+		when(missionWebSocketPublisher.publishMissionProgress(
+			org.mockito.ArgumentMatchers.eq(5001L),
+			org.mockito.ArgumentMatchers.any(MissionProgressEventPayload.class)
+		)).thenReturn(true);
+
+		processor.process(progressEvent(5001L, "ROBOT-01", "EXECUTING", "grasp", 10, "message", null, 0));
+		processor.process(progressEvent(5001L, "ROBOT-01", "EXECUTING", "grasp", 10, "new message", null, 0));
+
+		verify(missionWebSocketPublisher, times(1)).publishMissionProgress(
+			org.mockito.ArgumentMatchers.eq(5001L),
+			org.mockito.ArgumentMatchers.any(MissionProgressEventPayload.class)
+		);
+	}
+
+	@Test
+	@DisplayName("WebSocket status change publishes even inside progress throttle")
+	void process_statusChanged_publishesWebSocketEvenWithinThrottle() {
+		ControlPcTaskEventProcessor processor = createProcessor();
+		when(missionRuntimeStateStoreProvider.getIfAvailable()).thenReturn(missionRuntimeStateStore);
+		when(missionRuntimeStateStore.findByMissionId(5001L)).thenReturn(Optional.of(missionRuntimeState(
+			10,
+			"message",
+			RobotTaskStatus.EXECUTING,
+			"grasp",
+			null,
+			0,
+			OffsetDateTime.now()
+		)));
+		when(missionWebSocketPublisher.publishMissionProgress(
+			org.mockito.ArgumentMatchers.eq(5001L),
+			org.mockito.ArgumentMatchers.any(MissionProgressEventPayload.class)
+		)).thenReturn(true);
+
+		processor.process(progressEvent(5001L, "ROBOT-01", "EXECUTING", "grasp", 10, "message", null, 0));
+		processor.process(progressEvent(5001L, "ROBOT-01", "PICKED", "grasp", 10, "message", null, 0));
+
+		verify(missionWebSocketPublisher, times(2)).publishMissionProgress(
+			org.mockito.ArgumentMatchers.eq(5001L),
+			org.mockito.ArgumentMatchers.any(MissionProgressEventPayload.class)
+		);
+	}
+
+	@Test
+	@DisplayName("terminal event always passes runtime and WebSocket throttle")
+	void process_completedEvent_alwaysPassesThrottleAndClearsLastPublishedAt() {
+		ControlPcTaskEventProcessor processor = createProcessor();
+		when(missionRuntimeStateStoreProvider.getIfAvailable()).thenReturn(missionRuntimeStateStore);
+		when(missionRuntimeStateStore.findByMissionId(5001L)).thenReturn(Optional.of(missionRuntimeState(
+			100,
+			"message",
+			RobotTaskStatus.COMPLETED,
+			"completed",
+			null,
+			0,
+			OffsetDateTime.now()
+		)));
+		when(robotRuntimeStateStoreProvider.getIfAvailable()).thenReturn(robotRuntimeStateStore);
+		when(missionService.getMission(5001L)).thenReturn(createMission(5001L, MissionStatus.IN_PROGRESS));
+		putLastWebSocketPublishedAt(processor, 5001L, OffsetDateTime.now());
+
+		processor.process(progressEvent(5001L, "ROBOT-01", "COMPLETED", "completed", 100, "done", null, 0));
+
+		verify(missionRuntimeStateStore).update(org.mockito.ArgumentMatchers.any());
+		verify(missionWebSocketPublisher).publishMissionCompleted(
+			org.mockito.ArgumentMatchers.eq(5001L),
+			org.mockito.ArgumentMatchers.any()
+		);
+		assertThat(lastWebSocketPublishedAt(processor).containsKey(5001L)).isFalse();
+		assertThat(lastWebSocketPublishedSnapshot(processor).containsKey(5001L)).isFalse();
+	}
+
+	@Test
+	@DisplayName("metric records every event even when runtime and WebSocket are skipped")
+	void process_metricRecordsEveryEventEvenWhenRuntimeAndWebSocketSkipped() {
+		ControlPcMetricsRecorder metricsRecorder = org.mockito.Mockito.mock(ControlPcMetricsRecorder.class);
+		ControlPcTaskEventProcessor processor = createProcessor(metricsRecorder);
+		when(missionRuntimeStateStoreProvider.getIfAvailable()).thenReturn(missionRuntimeStateStore);
+		when(missionRuntimeStateStore.findByMissionId(5001L)).thenReturn(Optional.of(missionRuntimeState(
+			10,
+			"message",
+			RobotTaskStatus.EXECUTING,
+			"grasp",
+			null,
+			0,
+			OffsetDateTime.now()
+		)));
+		putLastWebSocketPublishedAt(processor, 5001L, OffsetDateTime.now());
+
+		ControlPcTaskEvent event = progressEvent(5001L, "ROBOT-01", "EXECUTING", "grasp", 10, "message", null, 0);
+		processor.process(event);
+		processor.process(event);
+
+		verify(metricsRecorder, times(2)).recordTaskEvent(event);
+	}
+
+	@Test
+	@DisplayName("CANCELED event payload includes task status details")
+	void process_canceledEvent_includesTaskStatusDetailsInPayload() {
+		ControlPcTaskEventProcessor processor = createProcessor();
+		when(missionService.getMission(5001L)).thenReturn(createMission(5001L, MissionStatus.IN_PROGRESS));
+
+		processor.process(taskEventWithMessage(5001L, "ROBOT-01", "CANCELED", "USER_CANCELED", "cancelled"));
+
+		ArgumentCaptor<MissionCanceledEventPayload> captor =
+			ArgumentCaptor.forClass(MissionCanceledEventPayload.class);
+		verify(missionWebSocketPublisher).publishCanceled(org.mockito.ArgumentMatchers.eq(5001L), captor.capture());
+		assertThat(captor.getValue().taskStatus()).isEqualTo("CANCELED");
+		assertThat(captor.getValue().currentStep()).isEqualTo("grasp");
+		assertThat(captor.getValue().errorCode()).isEqualTo("USER_CANCELED");
+		assertThat(captor.getValue().retryCount()).isZero();
+		assertThat(captor.getValue().message()).isEqualTo("cancelled");
+	}
+
+	@Test
+	@DisplayName("disconnect marks robot OFFLINE and fails active mission")
+	void handleRobotDisconnected_activeMission_failsMissionAndKeepsRobotOffline() {
+		ControlPcTaskEventProcessor processor = createProcessor();
+		Mission mission = createMission(5001L, MissionStatus.IN_PROGRESS);
+		when(robotRuntimeStateStoreProvider.getIfAvailable()).thenReturn(robotRuntimeStateStore);
+		when(robotRuntimeStateStore.findByRobotId("ROBOT-01")).thenReturn(Optional.of(new RobotRuntimeState(
+			"ROBOT-01",
+			RobotRuntimeStatus.EXECUTING,
+			5001L,
+			RobotTaskStatus.EXECUTING,
+			null,
+			OffsetDateTime.now()
+		)));
+		when(missionService.getMission(5001L)).thenReturn(mission);
+
+		processor.handleRobotDisconnected("ROBOT-01");
+
+		verify(missionService).failMission(mission, "로봇 제어 PC 연결이 끊겼습니다.");
+		ArgumentCaptor<MissionFailedEventPayload> payloadCaptor =
+			ArgumentCaptor.forClass(MissionFailedEventPayload.class);
+		verify(missionWebSocketPublisher).publishMissionFailed(
+			org.mockito.ArgumentMatchers.eq(5001L),
+			payloadCaptor.capture()
+		);
+		assertThat(payloadCaptor.getValue().taskStatus()).isEqualTo("FAILED");
+		assertThat(payloadCaptor.getValue().errorCode()).isEqualTo(ControlPcTaskEventProcessor.ROBOT_DISCONNECTED_ERROR_CODE);
+
+		ArgumentCaptor<UpdateRobotRuntimeStateCommand> robotCaptor =
+			ArgumentCaptor.forClass(UpdateRobotRuntimeStateCommand.class);
+		verify(robotRuntimeStateStore, org.mockito.Mockito.atLeastOnce()).update(robotCaptor.capture());
+		List<UpdateRobotRuntimeStateCommand> commands = robotCaptor.getAllValues();
+		UpdateRobotRuntimeStateCommand offlineCommand = commands.get(commands.size() - 1);
+		assertThat(offlineCommand.robotStatus()).isEqualTo(RobotRuntimeStatus.OFFLINE);
+		assertThat(offlineCommand.currentMissionId()).isEqualTo(5001L);
+		assertThat(offlineCommand.lastTaskStatus()).isEqualTo(RobotTaskStatus.FAILED);
+		assertThat(offlineCommand.lastErrorCode()).isEqualTo(ControlPcTaskEventProcessor.ROBOT_DISCONNECTED_ERROR_CODE);
+	}
+
 	private ControlPcTaskEventProcessor createProcessor() {
+		return createProcessor(new ControlPcMetricsRecorder(new SimpleMeterRegistry()));
+	}
+
+	private ControlPcTaskEventProcessor createProcessor(ControlPcMetricsRecorder metricsRecorder) {
 		return new ControlPcTaskEventProcessor(
 			controlRequestMapStoreProvider,
 			missionRuntimeStateStoreProvider,
@@ -197,7 +607,8 @@ class ControlPcTaskEventProcessorTest {
 			robotActionLogRepositoryProvider,
 			new ControlPcMissionWebSocketMapper(),
 			missionWebSocketPublisher,
-			missionService
+			missionService,
+			metricsRecorder
 		);
 	}
 
@@ -220,6 +631,39 @@ class ControlPcTaskEventProcessorTest {
 		setField(mission, "missionId", missionId);
 		setField(mission, "missionStatus", missionStatus);
 		return mission;
+	}
+
+	private MissionRuntimeState missionRuntimeState(
+		Integer progressPercent,
+		String message,
+		RobotTaskStatus taskStatus,
+		String currentStep,
+		String errorCode,
+		Integer retryCount,
+		OffsetDateTime updatedAt
+	) {
+		return new MissionRuntimeState(
+			5001L,
+			7001L,
+			3001L,
+			101L,
+			"TAB-05",
+			12L,
+			"ROBOT-01",
+			Intent.DELIVER_OBJECT,
+			MissionStatus.IN_PROGRESS,
+			null,
+			currentStep,
+			progressPercent,
+			null,
+			null,
+			taskStatus,
+			message,
+			errorCode,
+			retryCount,
+			errorCode != null ? errorCode : message,
+			updatedAt
+		);
 	}
 
 	private ControlRequestMapEntry controlRequestMapEntry() {
@@ -247,6 +691,27 @@ class ControlPcTaskEventProcessorTest {
 		String errorCode,
 		String message
 	) {
+		return taskEventWithControlRequestId(missionId, robotId, taskStatus, errorCode, message, "ctrl-1");
+	}
+
+	private ControlPcTaskEvent taskEventWithControlRequestId(
+		Long missionId,
+		String robotId,
+		String taskStatus,
+		String errorCode,
+		String message
+	) {
+		return taskEventWithControlRequestId(missionId, robotId, taskStatus, errorCode, message, "ctrl-1");
+	}
+
+	private ControlPcTaskEvent taskEventWithControlRequestId(
+		Long missionId,
+		String robotId,
+		String taskStatus,
+		String errorCode,
+		String message,
+		String controlRequestId
+	) {
 		return new ControlPcTaskEvent(
 			missionId,
 			robotId,
@@ -264,6 +729,42 @@ class ControlPcTaskEventProcessorTest {
 			null,
 			null,
 			null,
+			controlRequestId,
+			null,
+			null,
+			null,
+			null,
+			null
+		);
+	}
+
+	private ControlPcTaskEvent progressEvent(
+		Long missionId,
+		String robotId,
+		String taskStatus,
+		String currentStep,
+		Integer progressPercent,
+		String message,
+		String errorCode,
+		Integer retryCount
+	) {
+		return new ControlPcTaskEvent(
+			missionId,
+			robotId,
+			"PICK_AND_DELIVER",
+			taskStatus,
+			currentStep,
+			progressPercent,
+			message,
+			errorCode,
+			null,
+			"SUCCESS",
+			retryCount,
+			null,
+			null,
+			null,
+			null,
+			null,
 			"ctrl-1",
 			null,
 			null,
@@ -271,5 +772,23 @@ class ControlPcTaskEventProcessorTest {
 			null,
 			null
 		);
+	}
+
+	@SuppressWarnings("unchecked")
+	private ConcurrentMap<Long, OffsetDateTime> lastWebSocketPublishedAt(ControlPcTaskEventProcessor processor) {
+		return (ConcurrentMap<Long, OffsetDateTime>)getField(processor, "lastWebSocketPublishedAtByMissionId");
+	}
+
+	@SuppressWarnings("unchecked")
+	private ConcurrentMap<Long, ?> lastWebSocketPublishedSnapshot(ControlPcTaskEventProcessor processor) {
+		return (ConcurrentMap<Long, ?>)getField(processor, "lastWebSocketPublishedSnapshotByMissionId");
+	}
+
+	private void putLastWebSocketPublishedAt(
+		ControlPcTaskEventProcessor processor,
+		Long missionId,
+		OffsetDateTime publishedAt
+	) {
+		lastWebSocketPublishedAt(processor).put(missionId, publishedAt);
 	}
 }

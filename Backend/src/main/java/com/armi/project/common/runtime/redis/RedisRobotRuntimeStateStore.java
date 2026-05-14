@@ -4,17 +4,18 @@ import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.Optional;
 
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
+import org.springframework.context.annotation.Profile;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
 import com.armi.project.common.runtime.model.RobotRuntimeState;
+import com.armi.project.common.runtime.model.RobotRuntimeStatus;
 import com.armi.project.common.runtime.model.UpdateRobotRuntimeStateCommand;
 import com.armi.project.common.runtime.store.RobotRuntimeStateStore;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 @Component
-@ConditionalOnBean(StringRedisTemplate.class)
+@Profile("!test")
 public class RedisRobotRuntimeStateStore extends RedisRuntimeStateStoreSupport implements RobotRuntimeStateStore {
 
 	private static final String KEY_PREFIX = "robot_status:";
@@ -34,14 +35,19 @@ public class RedisRobotRuntimeStateStore extends RedisRuntimeStateStoreSupport i
 
 	@Override
 	public void update(UpdateRobotRuntimeStateCommand command) {
-		write(key(command.robotId()), new RobotRuntimeState(
+		RobotRuntimeState state = new RobotRuntimeState(
 			command.robotId(),
 			command.robotStatus(),
 			command.currentMissionId(),
 			command.lastTaskStatus(),
 			command.lastErrorCode(),
 			updatedAt(command.lastSeenAt())
-		), ROBOT_STATUS_TTL);
+		);
+		if (command.robotStatus() == RobotRuntimeStatus.OFFLINE) {
+			write(key(command.robotId()), state);
+			return;
+		}
+		write(key(command.robotId()), state, ROBOT_STATUS_TTL);
 	}
 
 	private String key(String robotId) {

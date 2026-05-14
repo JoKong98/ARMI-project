@@ -212,7 +212,11 @@ class RobotControlDispatchServiceTest {
 		));
 
 		assertThat(result.success()).isFalse();
-		assertThat(result.errorCode()).isEqualTo(RobotControlDispatchService.ROBOT_NOT_READY_ERROR_CODE);
+		if (robotRuntimeStatus == RobotRuntimeStatus.OFFLINE) {
+			assertThat(result.errorCode()).isEqualTo(RobotControlDispatchService.ROBOT_DISCONNECTED_ERROR_CODE);
+		} else {
+			assertThat(result.errorCode()).isEqualTo(RobotControlDispatchService.ROBOT_NOT_READY_ERROR_CODE);
+		}
 		verify(controlPcClient, never()).submitTask(any(ControlTaskCommand.class));
 	}
 
@@ -341,7 +345,7 @@ class RobotControlDispatchServiceTest {
 			assertThat(result.errorCode())
 				.isEqualTo(RobotControlDispatchService.RETURN_HOME_ALREADY_IN_PROGRESS_ERROR_CODE);
 		} else if (robotRuntimeStatus == RobotRuntimeStatus.OFFLINE) {
-			assertThat(result.errorCode()).isEqualTo(RobotControlDispatchService.CONTROL_PC_UNAVAILABLE_ERROR_CODE);
+			assertThat(result.errorCode()).isEqualTo(RobotControlDispatchService.ROBOT_DISCONNECTED_ERROR_CODE);
 		} else {
 			assertThat(result.errorCode()).isEqualTo(RobotControlDispatchService.ROBOT_BUSY_ERROR_CODE);
 		}
@@ -394,7 +398,7 @@ class RobotControlDispatchServiceTest {
 		RobotControlDispatchResult result = service.dispatchRobotTask(deliverCommand(5008L));
 
 		assertThat(result.success()).isFalse();
-		assertThat(result.errorCode()).isEqualTo(RobotControlDispatchService.CONTROL_PC_UNAVAILABLE_ERROR_CODE);
+		assertThat(result.errorCode()).isEqualTo(RobotControlDispatchService.ROBOT_DISCONNECTED_ERROR_CODE);
 		verify(controlPcClient, never()).submitTask(any(ControlTaskCommand.class));
 	}
 
@@ -426,7 +430,7 @@ class RobotControlDispatchServiceTest {
 		));
 
 		assertThat(result.success()).isFalse();
-		assertThat(result.errorCode()).isEqualTo(RobotControlDispatchService.CONTROL_PC_UNAVAILABLE_ERROR_CODE);
+		assertThat(result.errorCode()).isEqualTo(RobotControlDispatchService.ROBOT_DISCONNECTED_ERROR_CODE);
 		verify(controlPcClient, never()).submitTask(any(ControlTaskCommand.class));
 	}
 

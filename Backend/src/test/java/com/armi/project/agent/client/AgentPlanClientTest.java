@@ -28,7 +28,13 @@ import com.armi.project.agent.dto.response.AgentPlanResponse.ActionType;
 import com.armi.project.agent.dto.response.AgentPlanResponse.AgentState;
 import com.armi.project.agent.exception.AgentClientException;
 import com.armi.project.agent.exception.AgentClientFailureType;
+import com.armi.project.agent.logging.AgentAuditLogger;
+import com.armi.project.common.logging.SensitiveLogMasker;
+import com.armi.project.common.monitoring.AgentMetricsRecorder;
 import com.armi.project.common.security.internalapi.InternalApiConstants;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 
 class AgentPlanClientTest {
 
@@ -43,10 +49,16 @@ class AgentPlanClientTest {
 			"http://agent.test",
 			"internal-token",
 			"internal-token",
+			"/internal/api/v1/agent/memory/session",
 			null,
 			null
 		);
-		agentPlanClient = new AgentPlanClient(agentProperties, restClientBuilder);
+		agentPlanClient = new AgentPlanClient(
+			agentProperties,
+			restClientBuilder,
+			new AgentMetricsRecorder(new SimpleMeterRegistry()),
+			new AgentAuditLogger(new ObjectMapper(), new SensitiveLogMasker())
+		);
 	}
 
 	@Test

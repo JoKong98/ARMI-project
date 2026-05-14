@@ -1,0 +1,35 @@
+{
+  "uid": "armi-ai-agent-integration",
+  "title": "ARMI AI Agent Integration",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Agent Requests",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (operation) (rate(armi_agent_request_total[5m]))",
+          "legendFormat": "{{ operation }}"
+        }
+      ]
+    }
+  ]
+}

@@ -23,6 +23,9 @@ import com.armi.project.agent.config.AgentProperties;
 import com.armi.project.agent.dto.response.AgentHealthResponse;
 import com.armi.project.agent.exception.AgentClientException;
 import com.armi.project.agent.exception.AgentClientFailureType;
+import com.armi.project.common.monitoring.AgentMetricsRecorder;
+
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 
 class AgentHealthClientTest {
 
@@ -37,10 +40,15 @@ class AgentHealthClientTest {
 			"http://agent.test",
 			"internal-token",
 			"internal-token",
+			"/internal/api/v1/agent/memory/session",
 			null,
 			null
 		);
-		agentHealthClient = new AgentHealthClient(agentProperties, restClientBuilder);
+		agentHealthClient = new AgentHealthClient(
+			agentProperties,
+			restClientBuilder,
+			new AgentMetricsRecorder(new SimpleMeterRegistry())
+		);
 	}
 
 	@Test
@@ -152,11 +160,16 @@ class AgentHealthClientTest {
 			" ",
 			"internal-token",
 			"internal-token",
+			"/internal/api/v1/agent/memory/session",
 			null,
 			null
 		);
 
-		assertThatThrownBy(() -> new AgentHealthClient(agentProperties, RestClient.builder()))
+		assertThatThrownBy(() -> new AgentHealthClient(
+				agentProperties,
+				RestClient.builder(),
+				new AgentMetricsRecorder(new SimpleMeterRegistry())
+			))
 			.isInstanceOf(AgentClientException.class)
 			.satisfies(ex -> assertThat(((AgentClientException)ex).getFailureType())
 				.isEqualTo(AgentClientFailureType.HEALTH_CHECK_FAILED));
@@ -169,11 +182,16 @@ class AgentHealthClientTest {
 			"http://agent.test",
 			" ",
 			"internal-token",
+			"/internal/api/v1/agent/memory/session",
 			null,
 			null
 		);
 
-		assertThatThrownBy(() -> new AgentHealthClient(agentProperties, RestClient.builder()))
+		assertThatThrownBy(() -> new AgentHealthClient(
+				agentProperties,
+				RestClient.builder(),
+				new AgentMetricsRecorder(new SimpleMeterRegistry())
+			))
 			.isInstanceOf(AgentClientException.class)
 			.satisfies(ex -> assertThat(((AgentClientException)ex).getFailureType())
 				.isEqualTo(AgentClientFailureType.INVALID_INTERNAL_TOKEN));
