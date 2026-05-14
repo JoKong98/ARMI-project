@@ -52,7 +52,7 @@ class MemoryWorkerService:
 def build_transcript(messages: list[SessionMemoryMessage]) -> str:
     sorted_messages = sorted(messages, key=lambda message: message.created_at)
     return "\n".join(
-        f"{message.speaker.upper()}: {message.text.strip()}"
+        f"[requestId={message.request_id}, chatMessageId={message.chat_message_id}] {message.speaker.upper()}: {message.text.strip()}"
         for message in sorted_messages
         if message.text and message.text.strip()
     )

@@ -4,7 +4,7 @@ from app.memory_types import ALLOWED_MEMORY_TYPES
 from app.schemas.memory import ExtractedMemory
 
 MIN_CONFIDENCE = 0.7
-MIN_IMPORTANCE = 2
+MIN_IMPORTANCE = 1
 MAX_CONTENT_LENGTH = 500
 
 ACTION_REQUEST_KEYWORDS = (
