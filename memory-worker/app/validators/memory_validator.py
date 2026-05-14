@@ -32,6 +32,16 @@ def filter_valid_memories(memories: list[ExtractedMemory]) -> list[ExtractedMemo
     return [memory for memory in memories if is_valid_memory(memory)]
 
 
+def deduplicate_memories(memories: list[ExtractedMemory]) -> list[ExtractedMemory]:
+    seen: set[str] = set()
+    result: list[ExtractedMemory] = []
+    for memory in memories:
+        if memory.content not in seen:
+            seen.add(memory.content)
+            result.append(memory)
+    return result
+
+
 def is_valid_memory(memory: ExtractedMemory) -> bool:
     if memory.confidence < MIN_CONFIDENCE:
         return False

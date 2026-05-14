@@ -14,7 +14,7 @@ from app.services.metadata_store import (
     MemoryMetadataStore,
     PostgresMetadataStore,
 )
-from app.validators.memory_validator import filter_valid_memories
+from app.validators.memory_validator import deduplicate_memories, filter_valid_memories
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +33,7 @@ class MemoryWorkerService:
 
         transcript = build_transcript(request.messages)
         raw_memories = self.extractor.extract(request, transcript)
-        memories = filter_valid_memories(raw_memories)
+        memories = deduplicate_memories(filter_valid_memories(raw_memories))
         logger.info(
             "sessionId=%s extracted=%d valid=%d",
             request.session_id, len(raw_memories), len(memories),
