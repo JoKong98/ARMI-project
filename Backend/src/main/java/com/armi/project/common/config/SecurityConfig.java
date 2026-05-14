@@ -55,6 +55,8 @@ public class SecurityConfig {
 				auth.requestMatchers("/ws", "/ws/**").permitAll();
 				auth.requestMatchers(InternalApiConstants.AGENT_TOOL_PATH_PATTERN)
 					.hasRole(InternalApiConstants.ROLE_NAME);
+				auth.requestMatchers(InternalApiConstants.AGENT_MEMORY_PATH_PATTERN)
+					.hasRole(InternalApiConstants.ROLE_NAME);
 				auth.requestMatchers("/api/v1/staff/**").hasRole("STAFF");
 				auth.requestMatchers("/api/v1/tablets/**").hasRole("TABLET");
 				auth.requestMatchers("/api/v1/requests/**").hasRole("TABLET");

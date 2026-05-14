@@ -35,13 +35,16 @@ public class InternalApiAuthenticationFilter extends OncePerRequestFilter {
 	private final RequestMatcher agentToolPathMatcher = new AntPathRequestMatcher(
 		InternalApiConstants.AGENT_TOOL_PATH_PATTERN
 	);
+	private final RequestMatcher agentMemoryPathMatcher = new AntPathRequestMatcher(
+		InternalApiConstants.AGENT_MEMORY_PATH_PATTERN
+	);
 	private final AgentProperties agentProperties;
 	private final JsonAuthenticationEntryPoint authenticationEntryPoint;
 
 	@Override
 	protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
 			throws ServletException, IOException {
-		if (!agentToolPathMatcher.matches(request)) {
+		if (!agentToolPathMatcher.matches(request) && !agentMemoryPathMatcher.matches(request)) {
 			filterChain.doFilter(request, response);
 			return;
 		}
