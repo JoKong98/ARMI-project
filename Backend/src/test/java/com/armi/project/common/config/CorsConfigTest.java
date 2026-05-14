@@ -12,6 +12,7 @@ import com.armi.project.domain.request.repository.RequestRepository;
 import com.armi.project.domain.robot.repository.RobotRepository;
 import com.armi.project.domain.session.repository.SessionRepository;
 import com.armi.project.domain.tablet.repository.TabletRepository;
+import com.armi.project.domain.patientmemory.repository.PatientMemoryRepository;
 import com.armi.project.domain.staff.repository.StaffRepository;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.DisplayName;
@@ -71,6 +72,9 @@ class CorsConfigTest {
 
 	@MockitoBean
 	StaffRepository staffRepository;
+
+	@MockitoBean
+	PatientMemoryRepository patientMemoryRepository;
 
 	@MockitoBean
 	StaffRefreshTokenStore staffRefreshTokenStore;
