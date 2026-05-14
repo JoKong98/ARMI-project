@@ -257,6 +257,8 @@ services:
     privileged: true
     expose:
       - "8080"
+    command:
+      - --docker_only=true
     volumes:
       - /:/rootfs:ro
       - /var/run:/var/run:ro

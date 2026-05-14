@@ -49,7 +49,7 @@ frontend-build:
     - cd fromtend/medical-dashboard-web
     - npm ci
     - npm run build
-
+    
 mattermost-mr-notify:
   image: alpine:3.20
   stage: notify
@@ -99,7 +99,6 @@ mattermost-mr-notify:
         REVIEWERS="Not assigned"
       fi
 
-
       if [ -z "$LABELS" ] || [ "$LABELS" = "null" ]; then
         LABELS="None"
       fi
@@ -117,10 +116,9 @@ mattermost-mr-notify:
         --arg commits "$COMMITS" \
         --arg commit_count "$COMMIT_COUNT" \
         '{
-          "text": "🔍 **MR Review Request**",
           "attachments": [
             {
-              "fallback": ("MR review request: " + $title),
+              "fallback": $title,
               "color": "#3B82F6",
               "title": $title,
               "title_link": $title_link,
@@ -137,13 +135,13 @@ mattermost-mr-notify:
                 },
                 {
                   "short": true,
-                  "title": "Labels",
-                  "value": $labels
-                },
-                {
-                  "short": false,
                   "title": "Branch",
                   "value": ("`" + $source + "` → `" + $target + "`")
+                },
+                {
+                  "short": true,
+                  "title": "Labels",
+                  "value": $labels
                 },
                 {
                   "short": false,
