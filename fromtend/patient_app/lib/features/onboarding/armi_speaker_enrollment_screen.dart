@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../constants/armi_avatar_state.dart';
 import '../../theme/armi_colors.dart';
@@ -109,13 +110,17 @@ class _ArmiSpeakerEnrollmentScreenState
   // ── 상태 ─────────────────────────────────────────────────────────────────
   _EnrollmentStep _step = _EnrollmentStep.initializing;
   int _currentSample = 0; // 0, 1, 2 — 현재 문장 인덱스
-  int _currentRound = 0;  // 0~4 — 3문장 1세트 = 1라운드, 총 5라운드
-  static const int _totalRounds = 5;
+  int _currentRound = 0;  // 현재 진행 중인 라운드
+  /// 이번 세션에서 수행할 총 라운드 수.
+  /// 초기 등록: 3라운드, 추가 학습: 1라운드 (가볍게 반복 가능)
+  int _totalRounds = 3;
   final List<Float32List> _collectedSamples = [];
   bool _verificationPassed = false;
   /// _initialize()가 기존 임베딩 프로필을 발견하여 success로 바로 진입한 경우 true.
-  /// 홈에서 "음성 학습 추가하기"로 진입 시 추가 등록 UI를 표시하는 데 사용.
   bool _isExistingProfile = false;
+  /// SharedPreferences에 저장된 누적 학습 완료 횟수.
+  int _completedSessions = 0;
+  static const String _sessionsKey = 'voice_enrollment_completed_sessions';
   String? _errorMessage;
   double _recordingDuration = 0.0;
   Timer? _durationTimer;
@@ -198,6 +203,10 @@ class _ArmiSpeakerEnrollmentScreenState
         'patient_default';
 
     debugPrint('[SpeakerEnroll] patientId=$_patientId');
+
+    final prefs = await SharedPreferences.getInstance();
+    _completedSessions = prefs.getInt('${_sessionsKey}_$_patientId') ?? 0;
+    debugPrint('[SpeakerEnroll] completedSessions=$_completedSessions');
 
     final initialized = await _nativeSpeakerVerClient.initialize(_patientId!);
     debugPrint('[SpeakerEnroll] native initialize=$initialized');
@@ -424,6 +433,12 @@ class _ArmiSpeakerEnrollmentScreenState
       return;
     }
 
+    // 등록 성공 → 누적 학습 횟수 증가
+    final prefs = await SharedPreferences.getInstance();
+    _completedSessions++;
+    await prefs.setInt('${_sessionsKey}_$_patientId', _completedSessions);
+    debugPrint('[SpeakerEnroll] completedSessions 저장: $_completedSessions');
+
     // 등록 성공 → 검증 테스트 단계
     setState(() => _step = _EnrollmentStep.verifyReady);
     await _avatarKey.currentState?.setAvatarState(ArmiAvatarState.idle);
@@ -578,6 +593,12 @@ class _ArmiSpeakerEnrollmentScreenState
     _goToPreRecording();
   }
 
+  /// 추가 학습 시작: 1라운드만 수행 후 임베딩을 누적한다.
+  void _startAddEnrollment() {
+    _totalRounds = 1;
+    _resetAll();
+  }
+
   /// 저장된 음성 프로필을 삭제하고 처음부터 다시 등록합니다.
   Future<void> _clearAndReset() async {
     final confirmed = await showDialog<bool>(
@@ -605,6 +626,14 @@ class _ArmiSpeakerEnrollmentScreenState
       await _nativeSpeakerVerClient.clearVoiceProfile(_patientId!);
       debugPrint('[SpeakerEnroll] 음성 프로필 초기화 완료: $_patientId');
     }
+
+    // 누적 학습 횟수도 초기화
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('${_sessionsKey}_$_patientId');
+    setState(() {
+      _completedSessions = 0;
+      _totalRounds = 3;
+    });
 
     _showSnackBar('음성 등록이 초기화되었습니다.');
     _resetAll();
@@ -643,11 +672,7 @@ void _onMicTap() {
       unawaited(_stopVerificationRecording());
 
     case _EnrollmentStep.success:
-      if (_isExistingProfile) {
-        Navigator.of(context).pop();
-      } else {
-        unawaited(_proceedToNext());
-      }
+      unawaited(_proceedToNext());
 
     default:
       break;
@@ -793,10 +818,10 @@ void _onMicTap() {
         return '잠시만 기다려주세요...';
       case _EnrollmentStep.success:
         if (_verificationPassed && _isExistingProfile) {
-          return '음성을 추가 학습하거나 초기화할 수 있어요';
+          return '지금까지 $_completedSessions번 학습했어요\n음성을 추가 학습하거나 초기화할 수 있어요';
         }
         return _verificationPassed
-            ? '확인 버튼을 눌러 시작하세요'
+            ? '지금까지 $_completedSessions번 학습했어요\n확인 버튼을 눌러 시작하세요'
             : '음성 인식이 정확하지 않을 수 있어요\n그냥 진행하거나 다시 등록할 수 있어요';
       case _EnrollmentStep.failed:
         return _errorMessage ?? '처음부터 다시 시도해 주세요';
@@ -804,9 +829,7 @@ void _onMicTap() {
   }
 
  IconData get _micIcon {
-  if (_step == _EnrollmentStep.success) {
-    return _isExistingProfile ? Icons.close : Icons.check;
-  }
+  if (_step == _EnrollmentStep.success) return Icons.check;
   if (_isRecording) return Icons.stop;
   return Icons.mic_rounded;
 }
@@ -1183,7 +1206,7 @@ Color get _micColor {
                           if (_isExistingProfile) ...[
                             // 홈에서 진입한 경우: 추가 학습 버튼
                             ElevatedButton.icon(
-                              onPressed: _resetAll,
+                              onPressed: _startAddEnrollment,
                               icon: const Icon(Icons.add_rounded, size: 20),
                               label: const Text('음성 추가 학습'),
                               style: ElevatedButton.styleFrom(

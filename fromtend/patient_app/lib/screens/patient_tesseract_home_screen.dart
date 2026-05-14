@@ -189,6 +189,8 @@ class _PatientTesseractHomeScreenState
   Timer? _conversationVoiceRestartTimer;
   bool _isConversationVoiceLoopActive = false;
   bool _shouldKeepListeningInConversation = false;
+  /// 연속 STT 실패 횟수. 2회 이상이면 대화 루프를 자동 종료한다.
+  int _consecutiveSttFailures = 0;
   final List<ArmiConversationMessage> _conversationMessages = [];
   String? _lastSpokenAssistantMessageId;
   bool _isRobotMissionFlowActive = false;
@@ -1144,6 +1146,7 @@ class _PatientTesseractHomeScreenState
     _textFocusNode.unfocus();
     _conversationVoiceRestartTimer?.cancel();
     _shouldKeepListeningInConversation = false;
+    _consecutiveSttFailures = 0;
     await _voiceEngine.stop();
 
     if (mounted) {
@@ -1580,26 +1583,20 @@ class _PatientTesseractHomeScreenState
         debugPrintStack(stackTrace: stackTrace);
       }
 
-      // ── 발화자 검증용 native 오디오 캡처 시작 ─────────────────────────────
-      // onBufferReceived를 지원하지 않는 기기를 위해 AudioRecord로 병렬 녹음.
-      if (requireSpeakerVerification) {
-        await _nativeSpeakerVerClient.startNativeAudioCapture();
-        debugPrint('[SpeakerVerify] native audio capture started');
-      }
-
       final recognizedText = await _voiceEngine.listenOnce(
         localeId: 'ko-KR',
         listenFor: const Duration(seconds: 10),
       );
 
       // ── 발화자 검증 (웨이크워드로 진입한 경우에만) ──────────────────────
+      // SpeechRecognizer가 마이크를 사용하므로 listenOnce 완료 후 bytes를 꺼내 검증.
       if (requireSpeakerVerification) {
-        await _nativeSpeakerVerClient.stopNativeAudioCapture();
-        debugPrint('[SpeakerVerify] native audio capture stopped');
         final sttBytes = _consumeSttAudioBytes();
         final verified = await _verifySpeaker(sttBytes);
         if (!verified) {
           debugPrint('[SpeakerVerify] _startVoiceFlow: 검증 실패 → STT 재시작');
+          // 발화는 있었으므로 연속 실패 카운터 리셋
+          _consecutiveSttFailures = 0;
           await _handleSpeakerVerificationFailed();
           // sttFailed = true → finally 블록에서 STT 재시작 타이머 발동
           sttFailed = true;
@@ -1610,6 +1607,16 @@ class _PatientTesseractHomeScreenState
 
       if (recognizedText == null || recognizedText.trim().isEmpty) {
         sttFailed = true;
+        _consecutiveSttFailures++;
+
+        // 2회 연속 STT 실패 → 대화 루프 자동 종료 (무한 "잘 듣지 못했어요" 방지)
+        if (_consecutiveSttFailures >= 2) {
+          _consecutiveSttFailures = 0;
+          _shouldKeepListeningInConversation = false;
+          await _exitConversationMode();
+          return;
+        }
+
         const retryMessage = '잘 듣지 못했어요. 다시 한 번 말씀해 주세요.';
         _appendConversationMessage(isUser: false, text: retryMessage);
         await _speakAssistantMessage(retryMessage);
@@ -1621,6 +1628,9 @@ class _PatientTesseractHomeScreenState
         );
         return;
       }
+
+      // STT 성공 — 연속 실패 카운터 리셋
+      _consecutiveSttFailures = 0;
 
       debugPrint('[VOICE REQUEST] recognized=$recognizedText');
       _appendConversationMessage(isUser: true, text: recognizedText.trim());
