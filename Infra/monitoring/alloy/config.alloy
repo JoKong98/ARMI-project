@@ -28,11 +28,11 @@ discovery.relabel "docker_logs" {
   }
 
   // Loki 수집 대상 서비스만 유지
-  // frontend-web, pgadmin, redisinsight, exporters, runner 등은 여기서 제외됨
+  // node-exporter, cadvisor, postgres-exporter, redis-exporter, GitLab Runner 임시 컨테이너, infra compose 프로젝트 외부 컨테이너 여기서 제외됨
   rule {
     action        = "keep"
     source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
-    regex         = "backend|nginx|postgres|redis|grafana|loki|prometheus|alloy"
+    regex         = "backend|nginx|frontend-web|postgres|redis|pgadmin|redisinsight|grafana|loki|prometheus|alloy"
   }
 
   rule {
