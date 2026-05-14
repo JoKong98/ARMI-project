@@ -1,9 +1,39 @@
 discovery.docker "containers" {
-  host = "unix:///var/run/docker.sock"
+  host             = "unix:///var/run/docker.sock"
+  refresh_interval = "10s"
 }
 
 discovery.relabel "docker_logs" {
   targets = discovery.docker.containers.targets
+
+  // GitLab Runner 임시 컨테이너 제외
+  rule {
+    action        = "drop"
+    source_labels = ["__meta_docker_container_label_com_gitlab_gitlab_runner_managed"]
+    regex         = "true"
+  }
+
+  // GitLab Runner 이름 기반 fallback 제외
+  rule {
+    action        = "drop"
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/runner-.*"
+  }
+
+  // 우리 Docker Compose 프로젝트만 유지
+  rule {
+    action        = "keep"
+    source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+    regex         = "infra"
+  }
+
+  // Loki 수집 대상 서비스만 유지
+  // node-exporter, cadvisor, postgres-exporter, redis-exporter, GitLab Runner 임시 컨테이너, infra compose 프로젝트 외부 컨테이너 여기서 제외됨
+  rule {
+    action        = "keep"
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    regex         = "backend|nginx|frontend-web|postgres|redis|pgadmin|redisinsight|grafana|loki|prometheus|alloy"
+  }
 
   rule {
     target_label = "env"
@@ -19,6 +49,7 @@ discovery.relabel "docker_logs" {
     source_labels = ["__meta_docker_container_name"]
     regex         = "/(.*)"
     target_label  = "container"
+    replacement   = "$1"
   }
 }
 
