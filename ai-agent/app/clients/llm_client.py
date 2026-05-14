@@ -683,8 +683,8 @@ class BaseOllamaLLMClient:
         temperature: float,
         top_p: float,
         think: bool,
-        num_ctx: int = 2048,
-        num_predict: int = 256,
+        num_ctx: int = 16384,
+        num_predict: int = 2048,
         keep_alive: str = "30m",
         transport: httpx.AsyncBaseTransport | httpx.BaseTransport | None = None,
     ) -> None:
