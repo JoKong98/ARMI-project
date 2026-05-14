@@ -1,9 +1,16 @@
 from __future__ import annotations
 
+import logging
+
 from fastapi import FastAPI
 
 from app.api.routes_memory import router as memory_router
 from app.services.memory_worker_service import build_memory_worker_service
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s %(message)s",
+)
 
 
 def create_app() -> FastAPI:

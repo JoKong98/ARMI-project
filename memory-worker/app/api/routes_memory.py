@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, BackgroundTasks, Request, Response, status
+
+logger = logging.getLogger(__name__)
 
 from app.config import Settings
 from app.security import internal_response_headers, verify_internal_token
@@ -43,7 +46,7 @@ def accept_session_memory(
     for header_name, header_value in internal_response_headers(settings).items():
         response.headers[header_name] = header_value
     memory_worker_service = _memory_worker_service(request)
-    background_tasks.add_task(memory_worker_service.process_session_memory, request_body)
+    background_tasks.add_task(_run_process_session_memory, memory_worker_service, request_body)
     return MemoryAcceptedResponse.model_validate(
         {
             "success": True,
@@ -56,6 +59,13 @@ def accept_session_memory(
             "error": None,
         }
     )
+
+
+def _run_process_session_memory(service: MemoryWorkerService, request_body: SessionMemoryRequest) -> None:
+    try:
+        service.process_session_memory(request_body)
+    except Exception:
+        logger.exception("Background task failed: sessionId=%s", request_body.session_id)
 
 
 def _memory_worker_service(request: Request) -> MemoryWorkerService:
