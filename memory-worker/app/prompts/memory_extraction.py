@@ -6,8 +6,8 @@ Return only JSON with this exact shape:
 {
   "memories": [
     {
-      "memoryCategory": "PROFILE | EPISODIC | CORRECTION",
-      "memoryType": "preference | dislike | routine | communication | accessibility | care_context | life_story | personal_event | family_memory | emotional_memory | conversation_topic | correction",
+      "memoryCategory": "PROFILE or EPISODIC or CORRECTION",
+      "memoryType": "see allowed types below",
       "content": "Korean concise memory sentence",
       "chunkText": "Korean retrieval-friendly text for embedding",
       "evidenceSnippet": "short direct source phrase",
@@ -19,11 +19,15 @@ Return only JSON with this exact shape:
   ]
 }
 
-Store PROFILE when the information is a durable preference, dislike, routine,
-communication style, accessibility need, or care context.
-Store EPISODIC when the user shares a personal story, memory, family event, place,
-emotion, or recurring conversation topic.
-Store CORRECTION when the user explicitly updates or cancels a previous memory.
+ALLOWED memoryType per memoryCategory (you MUST use exact values):
+- PROFILE: preference | dislike | routine | communication | accessibility | care_context
+- EPISODIC: life_story | personal_event | family_memory | emotional_memory | conversation_topic
+- CORRECTION: correction
+
+When to use each category:
+- PROFILE: durable preferences, dislikes, routines, communication style, accessibility needs, care context
+- EPISODIC: personal stories, past memories, family events, places, emotions, recurring topics
+- CORRECTION: user explicitly corrects or cancels a previously stated fact
 
 Do not store one-time action requests, completed task status, model guesses,
 medical diagnosis or prescription judgment, unnecessary sensitive identifiers,
