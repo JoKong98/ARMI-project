@@ -44,7 +44,33 @@ STAFF_MESSAGE_KEYWORDS = (
     "알려줘야 해",
     "알려 줘야 해",
 )
-INFO_KEYWORDS = ("날씨", "뉴스", "오늘 날짜", "날짜", "시간", "정보", "경기", "일정", "주가", "환율")
+INFO_KEYWORDS = (
+    "날씨",
+    "뉴스",
+    "오늘 날짜",
+    "날짜",
+    "시간",
+    "정보",
+    "경기",
+    "일정",
+    "주가",
+    "환율",
+    "스포츠",
+    "e스포츠",
+    "이스포츠",
+    "정치",
+    "국제",
+    "국제 정세",
+    "국제정세",
+    "사회 이슈",
+    "사회이슈",
+    "경제",
+    "주식",
+    "코스피",
+    "코스닥",
+    "증시",
+    "금리",
+)
 INFO_REQUEST_KEYWORDS = (
     "알려",
     "말해",
@@ -82,7 +108,6 @@ EXTERNAL_KNOWLEDGE_KEYWORDS = (
     "뜻",
     "의미",
     "설명",
-    "추천",
     "비교",
     "뭐야",
     "뭔지",
@@ -95,7 +120,43 @@ EXTERNAL_KNOWLEDGE_KEYWORDS = (
 CURRENT_TIME_KEYWORDS = ("지금 몇 시", "지금 몇시", "몇 시야", "몇시야", "현재 시간")
 CURRENT_DATE_KEYWORDS = ("오늘 날짜", "오늘 며칠", "며칠이야", "무슨 날짜")
 CURRENT_INFO_TIME_KEYWORDS = ("오늘", "지금", "최신", "최근", "요즘")
-CURRENT_INFO_TOPIC_KEYWORDS = ("경기", "일정", "뉴스", "날씨", "주가", "환율", "시세", "현재가")
+CURRENT_INFO_TOPIC_KEYWORDS = (
+    "경기",
+    "일정",
+    "뉴스",
+    "날씨",
+    "주가",
+    "환율",
+    "시세",
+    "현재가",
+    "스포츠",
+    "e스포츠",
+    "이스포츠",
+    "정치",
+    "국제",
+    "국제 정세",
+    "국제정세",
+    "사회 이슈",
+    "사회이슈",
+    "경제",
+    "코스피",
+    "코스닥",
+    "증시",
+)
+OPINION_OR_RECOMMENDATION_KEYWORDS = (
+    "추천해줘",
+    "추천해",
+    "추천 좀",
+    "뭐 할까",
+    "뭐하지",
+    "뭐 하면",
+    "의견",
+    "네 생각",
+    "니 생각",
+    "너 생각",
+    "어떻게 생각",
+    "어찌 생각",
+)
 SMALL_TALK_KEYWORDS = (
     "심심해",
     "답답해",
@@ -104,6 +165,7 @@ SMALL_TALK_KEYWORDS = (
     "대화하자",
     "말동무",
     "테스트 요청",
+    *OPINION_OR_RECOMMENDATION_KEYWORDS,
 )
 COMPLAINT_KEYWORDS = (
     "이상하",
@@ -311,6 +373,16 @@ def route_override_for_text(
                 reason="keyword:object_delivery",
             )
 
+    if is_opinion_or_recommendation_chat(normalized):
+        return RouteDecision(
+            task_type=TaskType.SMALL_TALK.value,
+            intent=Intent.SMALL_TALK.value,
+            entities=base_entities,
+            problem_definition="환자가 의견, 생각, 추천 등 가벼운 대화를 요청했다.",
+            required_outcome="현재 발화에 맞춰 짧은 자연어 응답 생성",
+            reason="keyword:opinion_or_recommendation_small_talk",
+        )
+
     if is_info_request_text(normalized):
         info_kind = None
         required_outcome = "정보 검색 결과를 바탕으로 응답 생성"
@@ -423,7 +495,11 @@ def is_staff_message_text(text: str) -> bool:
 
 def is_info_request_text(text: str) -> bool:
     normalized = normalize_text(text)
+    if is_opinion_or_recommendation_chat(normalized):
+        return False
     if _has_sports_query_signal(normalized) or _has_finance_query_signal(normalized):
+        return True
+    if _has_public_issue_query_signal(normalized):
         return True
     if is_current_time_request(normalized) or is_current_date_request(normalized):
         return True
@@ -454,11 +530,18 @@ def is_current_date_request(text: str) -> bool:
 
 def is_small_talk_text(text: str) -> bool:
     normalized = normalize_text(text)
+    if is_opinion_or_recommendation_chat(normalized):
+        return True
     if requires_external_knowledge(normalized):
         return False
     return any(keyword in normalized for keyword in SMALL_TALK_KEYWORDS) or is_service_complaint_text(
         normalized
     )
+
+
+def is_opinion_or_recommendation_chat(text: str) -> bool:
+    normalized = normalize_text(text)
+    return any(keyword in normalized for keyword in OPINION_OR_RECOMMENDATION_KEYWORDS)
 
 
 def _has_sports_query_signal(text: str) -> bool:
@@ -521,6 +604,40 @@ def _has_sports_query_signal(text: str) -> bool:
         "\uc131",
     )
     return any(token in normalized for token in tokens)
+
+
+def _has_public_issue_query_signal(text: str) -> bool:
+    normalized = normalize_text(text)
+    tokens = (
+        "정치",
+        "대통령",
+        "국회",
+        "정부",
+        "정당",
+        "선거",
+        "사회 이슈",
+        "사회이슈",
+        "논란",
+        "사건",
+        "국제 정세",
+        "국제정세",
+        "국제",
+        "해외 뉴스",
+        "해외뉴스",
+        "세계 뉴스",
+        "세계뉴스",
+        "경제",
+        "증시",
+        "코스피",
+        "코스닥",
+        "금리",
+    )
+    return any(token in normalized for token in tokens) and (
+        any(keyword in normalized for keyword in INFO_REQUEST_KEYWORDS)
+        or any(keyword in normalized for keyword in CURRENT_INFO_TIME_KEYWORDS)
+        or _is_explicit_information_question(normalized)
+        or _looks_like_short_info_query(normalized)
+    )
 
 
 def _has_finance_query_signal(text: str) -> bool:
@@ -731,8 +848,8 @@ def _looks_like_short_info_query(text: str) -> bool:
 
 
 def _looks_like_targeted_knowledge_question(text: str) -> bool:
-    if not any(token in text for token in ("뭐야", "뭔지", "어때", "알아", "뜻", "설명", "추천")):
+    if not any(token in text for token in ("뭐야", "뭔지", "어때", "알아", "뜻", "설명")):
         return False
-    tokens = [token for token in text.split() if token not in {"뭐야", "뭔지", "어때", "알아", "뜻", "설명", "추천", "좀", "이거", "그거", "저거"}]
+    tokens = [token for token in text.split() if token not in {"뭐야", "뭔지", "어때", "알아", "뜻", "설명", "좀", "이거", "그거", "저거"}]
     return bool(tokens)
 
