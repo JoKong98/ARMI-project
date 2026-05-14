@@ -61,6 +61,19 @@ SEARCH_UI_ARTIFACT_KEYWORDS = (
     "접기",
     "펼치기",
 )
+SEARCH_SOURCE_ARTIFACT_KEYWORDS = (
+    "http://",
+    "https://",
+    "www.",
+    ".com",
+    ".co.kr",
+    ".kr",
+    "뉴스",
+    "신문",
+    "일보",
+    "매일경제",
+    "Maeil Business News",
+)
 WEATHER_QUERY_KEYWORDS = (
     "날씨",
     "기온",
@@ -557,6 +570,8 @@ def _clean_info_response_fragment(fragment: str) -> str | None:
         return None
     if any(keyword in text for keyword in SEARCH_UI_ARTIFACT_KEYWORDS):
         return None
+    if _looks_like_source_or_url_fragment(text):
+        return None
     if _looks_like_ui_fragment(text):
         return None
     return text
@@ -571,6 +586,8 @@ def _still_looks_like_raw_snippet(text: str) -> bool:
     if normalized.startswith("##"):
         return True
     if any(keyword in normalized for keyword in SEARCH_UI_ARTIFACT_KEYWORDS):
+        return True
+    if _looks_like_source_or_url_fragment(normalized):
         return True
     if re.search(r"(?:^|\s)(?:클릭|탭|버튼|메뉴|등록|삭제)(?:\s|$)", normalized):
         return True
@@ -684,11 +701,34 @@ def _clean_search_fragment(fragment: str, *, query: str) -> str | None:
         return None
     if any(keyword in text for keyword in SEARCH_UI_ARTIFACT_KEYWORDS):
         return None
+    if _looks_like_source_or_url_fragment(text):
+        return None
     if _looks_like_weather_query(query) and text in {"날씨", "날씨.", "weather", "weather."}:
         return None
     if _looks_like_ui_fragment(text):
         return None
     return text
+
+
+def _looks_like_source_or_url_fragment(text: str) -> bool:
+    normalized = str(text or "").strip()
+    if not normalized:
+        return False
+    lowered = normalized.lower()
+    if re.search(r"https?://|www\.|[a-z0-9.-]+\.(?:com|co\.kr|kr|net|org)(?:[/\s).]|$)", lowered):
+        return True
+    if len(normalized) <= 80 and any(
+        keyword.lower() in lowered for keyword in SEARCH_SOURCE_ARTIFACT_KEYWORDS
+    ):
+        has_answer_signal = bool(
+            re.search(
+                r"(?:상대|상대팀|일정|경기|결과|스코어|예정|시간|장소|날씨|기온|주가|환율|조편성|예선조)",
+                normalized,
+            )
+        )
+        if not has_answer_signal:
+            return True
+    return False
 
 
 def _looks_like_ui_fragment(text: str) -> bool:

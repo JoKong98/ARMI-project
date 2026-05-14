@@ -4,8 +4,10 @@ from typing import Any, Protocol
 
 import httpx
 
-OBJECT_POLICY_TOOL_PATH = "/internal/api/v1/agent-tools/object-policy"
 from app.monitoring.httpx_client_logging import build_httpx_hooks, log_httpx_error
+from app.robot_objects import robot_object_policy_items
+
+OBJECT_POLICY_TOOL_PATH = "/internal/api/v1/agent-tools/object-policy"
 
 
 class ObjectPolicyClient(Protocol):
@@ -97,6 +99,7 @@ class MockObjectPolicyClient:
                 "handoverAllowed": True,
             },
         ]
+        self._allowed_objects = robot_object_policy_items()
         self._dangerous_objects = [
             {
                 "objectId": "OBJ-900",
@@ -178,11 +181,25 @@ class MockObjectPolicyClient:
         return " ".join(value.strip().split())
 
     def _find_match(self, candidate: str, objects: list[dict[str, Any]]) -> dict[str, Any] | None:
-        for item in objects:
-            aliases = [self._normalize(alias) for alias in item.get("aliases", [])]
-            display_name = self._normalize(item["displayName"])
+        candidate_compact = candidate.replace(" ", "")
+        normalized_objects = [
+            (
+                item,
+                self._normalize(item["displayName"]),
+                [self._normalize(alias) for alias in item.get("aliases", [])],
+            )
+            for item in objects
+        ]
+        for item, display_name, aliases in normalized_objects:
             if candidate == display_name or candidate in aliases:
                 return item
+        for item, display_name, aliases in normalized_objects:
+            for alias in sorted([display_name, *aliases], key=len, reverse=True):
+                alias_compact = alias.replace(" ", "")
+                if len(alias_compact) >= 2 and (
+                    alias in candidate or alias_compact in candidate_compact
+                ):
+                    return item
         return None
 
     @staticmethod
@@ -190,6 +207,7 @@ class MockObjectPolicyClient:
         return {
             "objectId": item["objectId"],
             "displayName": item["displayName"],
+            "robotObjectName": item.get("robotObjectName"),
             "matchedAlias": matched_alias,
             "category": item.get("category", "UNKNOWN"),
             "policy": policy,

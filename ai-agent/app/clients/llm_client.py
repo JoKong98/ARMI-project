@@ -8,9 +8,8 @@ from typing import Any, Protocol
 import httpx
 
 from app.monitoring.httpx_client_logging import build_httpx_hooks, log_httpx_error
-
 from app.prompting.token_budget import take_recent, truncate_text
-from app.prompts.problem_definition import PROBLEM_DEFINITION_PROMPT
+from app.prompts.router import INTENT_ROUTER_PROMPT
 from app.prompts.system import COMMON_SYSTEM_INSTRUCTION, JSON_ONLY_SYSTEM_INSTRUCTION
 from app.schemas.enums import ActionType, Intent, NextAction, RuntimeTool, TaskType
 from app.validators.route_guard import has_context_reference, route_override_for_text
@@ -720,7 +719,7 @@ class BaseOllamaLLMClient:
         messages = [
             {
                 "role": "system",
-                "content": PROBLEM_DEFINITION_PROMPT,
+                "content": INTENT_ROUTER_PROMPT,
             },
             {
                 "role": "user",
@@ -734,7 +733,7 @@ class BaseOllamaLLMClient:
                 ),
             },
         ]
-        analysis = await self.complete_json(messages, schema_name="problem_definition")
+        analysis = await self.complete_json(messages, schema_name="router")
         return normalize_analysis_result(analysis)
 
     async def complete_json(

@@ -10,6 +10,11 @@ from app.schemas.api import AgentHealthResponse, AgentPlanRequest, AgentPlanResp
 from app.schemas.enums import AgentStateStatus, FinalReason, Intent, TaskType
 from app.schemas.payloads import empty_payload
 from app.services.agent_plan_service import run_agent_plan
+from app.monitoring.spring_http_logging import (
+    log_spring_plan_json_response,
+    log_spring_plan_request,
+    log_spring_plan_response,
+)
 
 router = APIRouter()
 READY = "READY"
@@ -99,6 +104,7 @@ def plan_agent(
     response: Response,
 ) -> AgentPlanResponse:
     _verify_internal_token(request)
+    log_spring_plan_request(request_body, request)
     try:
         graph = getattr(request.app.state, "agent_graph", None)
         if graph is None:
@@ -106,9 +112,12 @@ def plan_agent(
         dependencies = getattr(request.app.state, "agent_dependencies", None)
         plan_response = run_agent_plan(request_body, graph, dependencies)
         _set_response_headers(response, _internal_response_headers(request))
+        log_spring_plan_response(plan_response, request)
         return plan_response
     except Exception:
-        return _internal_error_response(request_body, request)
+        error_response = _internal_error_response(request_body, request)
+        log_spring_plan_json_response(error_response, request)
+        return error_response
 
 
 def _verify_internal_token(request: Request) -> None:

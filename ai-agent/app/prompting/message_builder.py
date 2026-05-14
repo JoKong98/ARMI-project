@@ -95,7 +95,7 @@ def _node_compact_policy_by_name(node_name: str | None) -> tuple[int, int, int]:
         "internal_tool_execution": (340, 12, 8),
         "payload_build": (340, 12, 8),
         "reflection": (300, 10, 7),
-        "final_answer": (360, 14, 8),
+        "final_answer": (360, 30, 8),
         "small_talk_final_answer": (320, 12, 8),
         "info_final_answer": (320, 12, 8),
         "payload_builder": (320, 12, 8),

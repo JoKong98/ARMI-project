@@ -405,6 +405,8 @@ def _payload_summary(state: dict[str, Any]) -> dict[str, Any]:
 
 
 def _recent_context_for_final_answer(state: dict[str, Any]) -> list[dict[str, Any]]:
+    if not _should_include_recent_context_in_final_answer(state):
+        return []
     recent_context: list[dict[str, Any]] = []
     for item in take_recent(state.get("recent_context", []), limit=FINAL_ANSWER_CONTEXT_LIMIT):
         if not isinstance(item, dict):
@@ -417,6 +419,16 @@ def _recent_context_for_final_answer(state: dict[str, Any]) -> list[dict[str, An
             continue
         recent_context.append({"role": str(role), "text": text})
     return recent_context
+
+
+def _should_include_recent_context_in_final_answer(state: dict[str, Any]) -> bool:
+    dialogue_act = state.get("dialogue_act")
+    if dialogue_act in {"CONVERSATION_REPAIR", "TOPIC_SUGGESTION_REQUEST"}:
+        return True
+    search_decision = state.get("search_decision")
+    if isinstance(search_decision, dict) and search_decision.get("needs_recent_context"):
+        return True
+    return bool(state.get("context_required"))
 
 
 def _last_context_utterance(recent_context: list[dict[str, Any]], *, role: str) -> str | None:
