@@ -32,7 +32,12 @@ class MemoryWorkerService:
             return []
 
         transcript = build_transcript(request.messages)
-        memories = filter_valid_memories(self.extractor.extract(request, transcript))
+        raw_memories = self.extractor.extract(request, transcript)
+        memories = filter_valid_memories(raw_memories)
+        logger.info(
+            "sessionId=%s extracted=%d valid=%d",
+            request.session_id, len(raw_memories), len(memories),
+        )
         stored_memories: list[StoredMemory] = []
         for memory in memories:
             stored = self.metadata_store.save(
@@ -49,6 +54,11 @@ class MemoryWorkerService:
                     "memory_category": [memory.memory_category],
                     "memory_type": [memory.memory_type],
                 },
+            )
+            logger.info(
+                "Stored memory: category=%s type=%s importance=%s confidence=%s content=%s",
+                memory.memory_category, memory.memory_type,
+                memory.importance, memory.confidence, memory.content,
             )
             if self.spring_be_client is not None:
                 try:
