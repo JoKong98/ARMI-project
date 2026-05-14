@@ -160,7 +160,6 @@ def test_small_talk_requests_do_not_create_actions(utterance: str) -> None:
 @pytest.mark.parametrize(
     "utterance",
     [
-        "오른쪽 팔이 불편한데 기록해줘",
         "휴대폰 좀 줘",
         "노트북 가져다줘",
     ],
@@ -416,6 +415,46 @@ class AlwaysNurseCallLLM:
     async def complete_text(self, messages: list[dict[str, str]]) -> str:
         del messages
         return "간호사 호출을 요청할게요. 잠시만 기다려주세요."
+
+
+def test_staff_relay_repairs_high_confidence_nurse_call_router_result() -> None:
+    graph = compile_graph(
+        AgentDependencies(
+            settings=Settings(llm_provider="mock"),
+            llm_client=AlwaysNurseCallLLM(),
+            context_client=MockContextClient(),
+            object_policy_client=MockObjectPolicyClient(),
+            web_search_client=MockWebSearchClient(),
+        )
+    )
+    state = graph.invoke(initial_agent_state(_request("의사선생님께 허리 아픈 거 물어봐줘")))
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert data["taskType"] == "STAFF_MESSAGE"
+    assert data["intent"] == "SAVE_STAFF_MESSAGE"
+    assert data["payload"]["staffPayload"] is not None
+    assert data["payload"]["nurseCallPayload"] is None
+    assert data["loopMeta"]["detectedIntent"] == "SAVE_STAFF_MESSAGE"
+    assert state["route_override_reason"] == "post_router_guard:nurse_call_to_staff_message"
+
+
+def test_explicit_nurse_call_is_not_repaired_to_staff_message() -> None:
+    graph = compile_graph(
+        AgentDependencies(
+            settings=Settings(llm_provider="mock"),
+            llm_client=AlwaysNurseCallLLM(),
+            context_client=MockContextClient(),
+            object_policy_client=MockObjectPolicyClient(),
+            web_search_client=MockWebSearchClient(),
+        )
+    )
+    state = graph.invoke(initial_agent_state(_request("간호사 불러줘")))
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert data["taskType"] == "NURSE_CALL"
+    assert data["intent"] == "CALL_NURSE"
+    assert data["payload"]["nurseCallPayload"] is not None
+    assert data["payload"]["staffPayload"] is None
 
 
 def _request(utterance: str) -> AgentPlanRequest:

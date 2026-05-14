@@ -112,6 +112,7 @@ from app.validators.route_guard import (
     requires_external_knowledge,
     requires_staff_message_routing,
     route_override_for_text,
+    should_repair_nurse_call_to_staff_message,
 )
 from app.validators.schema_validator import validate_payload_schema
 from app.validators.task_intent_validator import guard_task_intent_pair
@@ -1343,13 +1344,27 @@ class GraphNodes:
         route_override_applied = False
         route_override_reason = None
 
-        if requires_staff_message_routing(state.get("utterance", "")) and intent in {
+        staff_message_candidate_intents = {
             Intent.SMALL_TALK.value,
             Intent.INFO_REQUEST.value,
             Intent.UNKNOWN.value,
-        }:
+        }
+        staff_message_repair_required = (
+            requires_staff_message_routing(state.get("utterance", ""))
+            and intent in staff_message_candidate_intents
+        ) or (
+            intent == Intent.CALL_NURSE.value
+            and should_repair_nurse_call_to_staff_message(state.get("utterance", ""))
+        )
+
+        if staff_message_repair_required:
+            original_intent = intent
             route_override_applied = True
-            route_override_reason = "post_router_guard:staff_message_priority"
+            route_override_reason = (
+                "post_router_guard:nurse_call_to_staff_message"
+                if original_intent == Intent.CALL_NURSE.value
+                else "post_router_guard:staff_message_priority"
+            )
             intent = Intent.SAVE_STAFF_MESSAGE.value
             task_type = TaskType.STAFF_MESSAGE.value
             normalized_entities = {

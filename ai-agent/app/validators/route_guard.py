@@ -572,6 +572,17 @@ def requires_staff_message_routing(text: str) -> bool:
     return needs_medical_staff_followup(normalized)
 
 
+def should_repair_nurse_call_to_staff_message(text: str) -> bool:
+    normalized = normalize_text(text)
+    if not requires_staff_message_routing(normalized):
+        return False
+    if is_urgent_symptom_text(normalized):
+        return False
+    if any(keyword in normalized for keyword in ("불러", "와달라고", "호출벨", "호출 벨", "콜벨")):
+        return False
+    return True
+
+
 def needs_medical_staff_followup(text: str) -> bool:
     normalized = normalize_text(text)
     if any(keyword in normalized for keyword in PERSONAL_MEDICAL_KEYWORDS):
@@ -724,5 +735,4 @@ def _looks_like_targeted_knowledge_question(text: str) -> bool:
         return False
     tokens = [token for token in text.split() if token not in {"뭐야", "뭔지", "어때", "알아", "뜻", "설명", "추천", "좀", "이거", "그거", "저거"}]
     return bool(tokens)
-
 

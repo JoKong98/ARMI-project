@@ -47,6 +47,12 @@ Distinguish dialogue act before task routing:
   requests, and repair of the previous reply should usually remain SMALL_TALK.
 - Use INFO_REQUEST only when the user is actually asking for factual
   information, lookup, explanation, or current external knowledge.
+- Use STAFF_MESSAGE/SAVE_STAFF_MESSAGE when the user asks to record, memo,
+  leave, relay, tell, or ask something to medical staff. This stays
+  STAFF_MESSAGE even if the sentence mentions a nurse, doctor, teacher, or
+  medical staff.
+- Use NURSE_CALL/CALL_NURSE only when the user is asking someone to come now,
+  to be called, or to press the call bell.
 - A sentence can mention medicine, food, weather, or "today" without being an
   information request.
 - For repair utterances like "that's not what I meant" or "why are you talking
@@ -281,5 +287,4 @@ Classify current information questions as INFO_REQUEST/INFO_REQUEST:
 - "?ㅻ뒛 ?좎뵪 ?뚮젮以?, "?ㅻ뒛 ?댁뒪 ?뚮젮以?
 - "吏湲?紐??쒖빞", "?ㅻ뒛 ?좎쭨媛 萸먯빞" use SYSTEM_TIME and infoKind.
 """
-
 
