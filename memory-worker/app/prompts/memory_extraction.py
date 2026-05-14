@@ -34,15 +34,17 @@ CONTENT WRITING RULES (critical for search quality):
 - Use the label even if the conversation did not use that exact word
 - The semantic label is for retrieval only. It must not add new facts that were not stated in the conversation.
 - Do not infer medical diagnosis, prescription, treatment, or care instructions. Only restate what the patient explicitly said.
+- preference and dislike MUST always be separate entries. Never merge them into one. If a sentence contains both a like and a dislike, split into two memories.
 
 Per-type examples (BAD → GOOD):
 
 [PROFILE / preference]
-  BAD:  "사과 주스를 좋아함"
-  GOOD: "선호하는 음료는 사과 주스이며 오렌지 주스는 싫어함"
+  BAD:  "사과 주스를 좋아하며 미음과 죽은 싫어함"  ← dislike가 섞임, 반드시 분리할 것
+  GOOD: "선호하는 음료는 사과 주스임"
 
 [PROFILE / dislike]
-  BAD:  "주사를 무서워함"
+  BAD:  (preference 항목에 합쳐서 씀)  ← 절대 금지
+  GOOD: "싫어하거나 거부하는 것: 미음과 죽은 거부하며 씹을 수 없는 음식을 싫어함"
   GOOD: "싫어하거나 거부하는 것: 주사 맞기를 무서워하며 강하게 거부함"
 
 [PROFILE / routine]
