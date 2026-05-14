@@ -33,10 +33,16 @@ public class WebSocketEventPublisher {
 		try {
 			Map<String, Object> flatPayload = webSocketPayloadFlattener.flatten(event);
 			messagingTemplate.convertAndSend(destination, flatPayload);
+			log.debug(
+				"WebSocket 이벤트 발행 완료. destination={}, eventType={}, eventId={}",
+				destination,
+				extractEventType(event),
+				extractEventId(event)
+			);
 			return true;
 		} catch (RuntimeException e) {
 			log.warn(
-				"Failed to publish WebSocket event. destination={}, eventType={}, eventId={}",
+				"WebSocket 이벤트 발행 실패. destination={}, eventType={}, eventId={}",
 				destination,
 				extractEventType(event),
 				extractEventId(event),
@@ -56,12 +62,19 @@ public class WebSocketEventPublisher {
 		try {
 			Map<String, Object> flatPayload = webSocketPayloadFlattener.flatten(event);
 			messagingTemplate.convertAndSend(destination, flatPayload);
+			log.debug(
+				"WebSocket 이벤트 발행 완료. destination={}, eventType={}, eventId={}",
+				destination,
+				type,
+				event.eventId()
+			);
 			return true;
 		} catch (RuntimeException e) {
 			log.warn(
-				"Failed to publish flat WebSocket event. destination={}, eventType={}",
+				"WebSocket flat 이벤트 발행 실패. destination={}, eventType={}, eventId={}",
 				destination,
 				type,
+				event.eventId(),
 				e
 			);
 			return false;

@@ -73,6 +73,14 @@ public class RobotControlDispatchService {
 
 	public RobotControlDispatchResult dispatchRobotTask(RobotTaskDispatchCommand command) {
 		Mission mission = missionService.getMission(command.missionId());
+		log.info(
+			"Control PC 작업 전송 요청. missionId={}, robotId={}, requestId={}, sessionId={}, intent={}",
+			command.missionId(),
+			command.robotId(),
+			command.requestId(),
+			command.sessionId(),
+			command.intent()
+		);
 		if (isBlank(command.robotId())) {
 			missionService.failMission(mission, "로봇 ID가 없습니다.");
 			clearMissionFromTabletRuntime(command);
@@ -116,6 +124,13 @@ public class RobotControlDispatchService {
 		updateRobotRuntimeForDispatch(command);
 
 		ControlTaskCommand taskCommand = toControlTaskCommand(command);
+		log.info(
+			"Control PC 전송 명령 생성. missionId={}, robotId={}, controlRequestId={}, taskType={}",
+			command.missionId(),
+			command.robotId(),
+			taskCommand.controlRequestId(),
+			taskCommand.controlTaskType()
+		);
 		saveControlRequestMap(taskCommand.controlRequestId(), command.missionId(), command.requestId(),
 			command.sessionId(), command.tabletId(), command.patientId(), command.bedStationId(), command.robotId());
 
@@ -135,11 +150,26 @@ public class RobotControlDispatchService {
 		saveRobotActionLog(mission.getMissionId(), command.robotId(), toRobotActionType(command.intent()),
 			taskCommand.controlRequestId(), result);
 		if (!result.accepted()) {
+			log.warn(
+				"Control PC 작업 전송 거절. missionId={}, robotId={}, controlRequestId={}, errorCode={}, message={}",
+				mission.getMissionId(),
+				command.robotId(),
+				taskCommand.controlRequestId(),
+				result.errorCode(),
+				result.message()
+			);
 			missionService.failMission(mission, result.message());
 			updateRobotRuntimeAfterDispatchFailure(command, result);
 			clearMissionFromTabletRuntime(command);
 			return RobotControlDispatchResult.failure(mission.getMissionId(), result.errorCode(), result.message());
 		}
+		log.info(
+			"Control PC 작업 전송 수락. missionId={}, robotId={}, controlRequestId={}, taskStatus={}",
+			mission.getMissionId(),
+			command.robotId(),
+			taskCommand.controlRequestId(),
+			result.taskStatus()
+		);
 		return RobotControlDispatchResult.success(mission.getMissionId(), result);
 	}
 
@@ -575,6 +605,12 @@ public class RobotControlDispatchService {
 		safeRuntimeUpdate("control-request-map save", () -> {
 			ControlRequestMapStore store = controlRequestMapStoreProvider.getIfAvailable();
 			if (store == null) {
+				log.debug(
+					"Control request 매핑 저장 생략. reason=store_unavailable, controlRequestId={}, missionId={}, robotId={}",
+					controlRequestId,
+					missionId,
+					robotId
+				);
 				return;
 			}
 			store.save(new ControlRequestMapEntry(
