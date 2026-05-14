@@ -692,7 +692,8 @@ Control PC monitoring 기준:
 - 현재 MVP는 `OpenControlChannel` bidirectional stream의 `ControlTaskEvent` 수신을 기준으로 한다.
 - 현재 proto/code 기준으로 `StreamTaskEvents`는 monitoring 기준이 아니다.
 - `armi_controlpc_last_seen_timestamp`는 마지막 `ControlTaskEvent` 수신 시각 또는 stream 연결 갱신 시각이다.
-- heartbeat 기반의 정확한 liveness는 후속 범위다.
+- FE-Spring WebSocket liveness uses STOMP heartbeat on `/ws` with 10000 ms outgoing/incoming intervals.
+- WebSocket session registry and connection metrics remain follow-up scope.
 
 Logging / masking 기준:
 
