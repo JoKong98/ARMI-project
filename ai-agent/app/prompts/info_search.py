@@ -66,7 +66,7 @@ Rules:
   `forecast`, `list`, `definition`, or `how_to`.
 - Keep `domainCategory` separate from answer type. Valid broad domains are:
   `sports`, `esports`, `finance`, `politics`, `weather`, `datetime`,
-  `social_issue`, `entertainment`, or `general`.
+  `social_issue`, `international_affairs`, `entertainment`, or `general`.
 - Use `sports` for ordinary sports such as football, baseball, and basketball.
 - Use `esports` for esports match, team, league, or game questions such as
   LoL, LCK, T1, DK, Gen.G, or Hanwha Life.

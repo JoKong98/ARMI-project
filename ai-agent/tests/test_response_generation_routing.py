@@ -113,7 +113,7 @@ def test_small_talk_response_client_timeout_returns_fallback_template() -> None:
     assert len(response_client.complete_text_calls) == 1
 
 
-def test_small_talk_response_is_limited_to_three_sentences() -> None:
+def test_small_talk_response_is_limited_to_two_sentences() -> None:
     response_client = RecordingLLMClient(
         model="qwen3:8b",
         text_response="one. two. three. four.",
@@ -121,8 +121,8 @@ def test_small_talk_response_is_limited_to_three_sentences() -> None:
 
     data = _invoke("심심해", response_client=response_client)
 
-    assert _sentence_count(data["responseText"]) <= 3
-    assert data["responseText"] == "one. two. three."
+    assert _sentence_count(data["responseText"]) <= 2
+    assert data["responseText"] == "one. two."
 
 
 def test_small_talk_complaint_with_world_knowledge_nouns_skips_web_search() -> None:
@@ -145,6 +145,20 @@ def test_small_talk_complaint_with_world_knowledge_nouns_skips_web_search() -> N
     prompt_payload = json.loads(response_client.complete_text_calls[0][-1]["content"])
     assert prompt_payload["dialogueAct"] == "LIGHT_COMPLAINT"
     assert prompt_payload["searchDecision"]["shouldSearch"] is False
+
+
+def test_recommendation_request_routes_to_short_small_talk_without_search() -> None:
+    response_client = RecordingLLMClient(
+        model="qwen3:8b",
+        text_response="가볍게 쉬는 얘기부터 해볼까요?",
+    )
+
+    data = _invoke("뭐 할까 추천해줘", response_client=response_client)
+
+    assert data["taskType"] == "SMALL_TALK"
+    assert data["intent"] == "SMALL_TALK"
+    assert "WEB_SEARCH" not in data["loopMeta"]["usedTools"]
+    assert _sentence_count(data["responseText"]) <= 2
 
 
 def test_topic_suggestion_prompt_includes_recent_context() -> None:

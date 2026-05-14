@@ -39,14 +39,23 @@ Allowed pairs:
 - FALLBACK: UNKNOWN
 
 Set needsContext true when the utterance references prior conversation or a
-previous object, such as "that", "earlier", "the previous one", "洹멸굅",
-"?꾧퉴", or "諛⑷툑".
+previous object, such as "that", "earlier", "the previous one", "그거",
+"아까", or "방금".
+Classify the latest utterance first. Treat prior context as secondary evidence
+only when the latest utterance explicitly references it or cannot be resolved
+without it.
 
 Distinguish dialogue act before task routing:
 - Emotional expression, light complaint, casual grumbling, topic suggestion
   requests, and repair of the previous reply should usually remain SMALL_TALK.
 - Use INFO_REQUEST only when the user is actually asking for factual
   information, lookup, explanation, or current external knowledge.
+- Cover sports/esports, social issues, politics, international affairs,
+  finance/economy such as stocks or KOSPI, weather, date, and time as
+  INFO_REQUEST when the latest utterance asks for factual information.
+- Opinion/thought/recommendation requests such as "what do you think" or
+  "recommend something" should remain SMALL_TALK unless the latest utterance
+  asks for a verifiable factual lookup.
 - A sentence can mention medicine, food, weather, or "today" without being an
   information request.
 - For repair utterances like "that's not what I meant" or "why are you talking
@@ -55,20 +64,20 @@ Distinguish dialogue act before task routing:
   assistant reply matters.
   
     Few-shot Examples:
-    Input: "?ъ떖??
-    Output: {"problemDefinition": "?ъ슜?먭? ?ъ떖?⑥쓣 ?쒗쁽??, "taskType": "SMALL_TALK", "intent": "SMALL_TALK", "dialogueAct": "EMOTION_EXPRESSION", "searchDecision": {"shouldSearch": false}}
+    Input: "심심해"
+    Output: {"problemDefinition": "사용자가 심심함을 표현했다.", "taskType": "SMALL_TALK", "intent": "SMALL_TALK", "dialogueAct": "EMOTION_EXPRESSION", "searchDecision": {"shouldSearch": false}}
 
-    Input: "?ㅻ뒛 湲곕텇??蹂꾨줈??
-    Output: {"problemDefinition": "?ъ슜?먭? 醫뗭? ?딆? 湲곕텇???쒗쁽??, "taskType": "SMALL_TALK", "intent": "SMALL_TALK", "dialogueAct": "EMOTION_EXPRESSION", "searchDecision": {"shouldSearch": false}}
+    Input: "오늘 기분이 별로야"
+    Output: {"problemDefinition": "사용자가 좋지 않은 기분을 표현했다.", "taskType": "SMALL_TALK", "intent": "SMALL_TALK", "dialogueAct": "EMOTION_EXPRESSION", "searchDecision": {"shouldSearch": false}}
 
-    Input: "?쎌씠 ?덈Т 留쏆씠 ?놁뼱"
-    Output: {"problemDefinition": "?ъ슜?먭? ??留쏆뿉 ???遺덊룊??, "taskType": "SMALL_TALK", "intent": "SMALL_TALK", "dialogueAct": "LIGHT_COMPLAINT", "searchDecision": {"shouldSearch": false}}
+    Input: "밥이 너무 맛이 없어"
+    Output: {"problemDefinition": "사용자가 식사에 대한 불만을 표현했다.", "taskType": "SMALL_TALK", "intent": "SMALL_TALK", "dialogueAct": "LIGHT_COMPLAINT", "searchDecision": {"shouldSearch": false}}
 
-    Input: "萸??щ??덈뒗 嫄??놁쓣源?"
-    Output: {"problemDefinition": "?ъ슜?먭? ?붿젣 ?꾪솚?대굹 ?쒕룞 異붿쿇???붿껌??, "taskType": "SMALL_TALK", "intent": "SMALL_TALK", "dialogueAct": "TOPIC_SUGGESTION_REQUEST", "searchDecision": {"shouldSearch": false}}
+    Input: "뭐 재미있는 거 없을까?"
+    Output: {"problemDefinition": "사용자가 화제 전환이나 활동 추천을 요청했다.", "taskType": "SMALL_TALK", "intent": "SMALL_TALK", "dialogueAct": "TOPIC_SUGGESTION_REQUEST", "searchDecision": {"shouldSearch": false}}
 
-    Input: "?ㅻ뒛 湲곗븘??닿굅利?寃쎄린 ?꾧뎄????"
-    Output: {"problemDefinition": "?ㅻ뒛???쇨뎄 寃쎄린 ?뺣낫 ?붿껌", "taskType": "INFO_REQUEST", "intent": "INFO_REQUEST", "dialogueAct": "EXPLICIT_INFO_QUESTION", "searchDecision": {"shouldSearch": true}}
+    Input: "오늘 기아타이거즈 경기 누구랑 해?"
+    Output: {"problemDefinition": "오늘 야구 경기 정보 요청", "taskType": "INFO_REQUEST", "intent": "INFO_REQUEST", "dialogueAct": "EXPLICIT_INFO_QUESTION", "searchDecision": {"shouldSearch": true}}
 
 """
 
@@ -101,7 +110,7 @@ Return only one JSON object:
   "exactTerms": [],
   "aliasTerms": [],
   "searchIntent": "short intent summary",
-  "domainCategory": "sports | esports | finance | politics | weather | datetime | social_issue | entertainment | general | null",
+  "domainCategory": "sports | esports | finance | politics | weather | datetime | social_issue | international_affairs | entertainment | general | null",
   "country": "south korea | null",
   "language": "ko | en | null",
   "expectedAnswerType": "current_status | schedule | result | numeric_value | summary | reason | forecast | list | definition | how_to | null",
@@ -114,6 +123,10 @@ Return only one JSON object:
   "missingFields": []
 }
 Use requiresWebSearch false for CURRENT_TIME and CURRENT_DATE.
+For sports/esports, social issues, politics, international affairs,
+finance/economy, weather, date, and time questions, extract factual lookup slots
+only. Do not encode personal opinions, value judgments, predictions, or
+recommendations as the requested answer.
 Preserve the user's key noun phrase, compound noun, or unfamiliar term exactly
 in query.
 Do not split, paraphrase, or simplify coined terms when building query.
@@ -269,17 +282,15 @@ Required Spring actions:
 - EMERGENCY_STOP: INVOKE_CONTROL_PC only.
 
 Classify record/relay requests as STAFF_MESSAGE/SAVE_STAFF_MESSAGE:
-- "湲곕줉?댁쨾", "?④꺼以?, "?꾨떖?댁쨾", "硫붾え?댁쨾"
-- "?뚯쭊 ??臾쇱뼱遊먯쨾", "遺덊렪?섎떎怨??곸뼱以?
-- "?ㅻⅨ履??붿씠 遺덊렪?쒕뜲 湲곕줉?댁쨾"
+- "기록해줘", "적어줘", "전달해줘", "메모해줘"
+- "의료진한테 물어봐줘", "불편하다고 적어줘"
+- "오른쪽 팔이 불편한데 기록해줘"
 
 Classify explicit call requests as NURSE_CALL/CALL_NURSE:
-- "媛꾪샇??遺덈윭以?, "?몄텧?댁쨾", "吏湲???щ씪怨??댁쨾", "?몄텧踰??뚮윭以?
-- "?덈Т ?꾪뙆??媛꾪샇??遺덈윭以?
+- "간호사 불러줘", "호출해줘", "지금 와달라고 해줘", "호출벨 눌러줘"
+- "너무 아파 간호사 불러줘"
 
 Classify current information questions as INFO_REQUEST/INFO_REQUEST:
-- "?ㅻ뒛 ?좎뵪 ?뚮젮以?, "?ㅻ뒛 ?댁뒪 ?뚮젮以?
-- "吏湲?紐??쒖빞", "?ㅻ뒛 ?좎쭨媛 萸먯빞" use SYSTEM_TIME and infoKind.
+- "오늘 날씨 알려줘", "오늘 뉴스 알려줘"
+- "지금 몇 시야", "오늘 날짜가 뭐야" use SYSTEM_TIME and infoKind.
 """
-
-

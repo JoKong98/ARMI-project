@@ -318,6 +318,7 @@ INFO_DOMAIN_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
         ),
     ),
     ("politics", ("대통령", "국회", "선거", "지지율", "정당", "정부")),
+    ("international_affairs", ("국제", "국제 정세", "국제정세", "해외 뉴스", "해외뉴스", "세계 뉴스", "세계뉴스")),
     ("entertainment", ("드라마", "영화", "가수", "배우", "출연진")),
     ("social_issue", ("논란", "사건", "사고", "이슈")),
 )
@@ -704,7 +705,7 @@ class GraphNodes:
             return {
                 "light_path_used": True,
                 "light_path_reason": LIGHT_PATH_CLEAR_SMALL_TALK,
-                "context_required": True,
+                "context_required": needs_recent_context(text),
             }
         return {}
 
@@ -4802,6 +4803,7 @@ class GraphNodes:
             "esports",
             "finance",
             "politics",
+            "international_affairs",
             "weather",
             "datetime",
             "social_issue",
@@ -5775,7 +5777,7 @@ class GraphNodes:
 
         response_text = self._limit_sentences(
             self._safe_response_text(response_text, fallback_response_text),
-            max_sentences=3,
+            max_sentences=2,
         )
         latency_update = {
             "finalAnswerLlmMs": llm_latency,
