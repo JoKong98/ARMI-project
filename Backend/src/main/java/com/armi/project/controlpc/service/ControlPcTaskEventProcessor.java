@@ -75,26 +75,51 @@ public class ControlPcTaskEventProcessor {
 	public void process(ControlPcTaskEvent event) {
 		OffsetDateTime now = OffsetDateTime.now();
 		metricsRecorder.recordTaskEvent(event);
-		Long missionId = resolveMissionId(event);
+		ResolvedMissionContext resolved = resolveMissionContext(event);
+		Long missionId = resolved.missionId();
+		logMissionResolution(event, resolved);
 		if (missionId == null || missionId == 0L) {
 			updateRobotRuntimeState(event, null, null, now);
+			log.debug(
+				"미션 WebSocket 발행 생략. reason=no_mission_id, controlRequestId={}, robotId={}, taskStatus={}",
+				event.controlRequestId(),
+				event.robotId(),
+				event.taskStatus()
+			);
 			logMissingMissionContext(event);
 			return;
 		}
 
-		ControlRequestMapEntry mapEntry = lookupControlRequestMap(event.controlRequestId());
+		ControlRequestMapEntry mapEntry = resolved.mapEntry();
 
 		MissionRuntimeState currentMissionRuntime = findMissionRuntime(missionId);
 		UpdateMissionRuntimeStateCommand missionCommand =
 			buildMissionRuntimeCommand(event, missionId, mapEntry, currentMissionRuntime, now);
 		if (shouldUpdateMissionRuntime(currentMissionRuntime, missionCommand, event, now)) {
 			updateMissionRuntimeState(missionCommand);
+		} else {
+			log.debug(
+				"미션 runtime 갱신 생략. reason=throttle_or_duplicate, missionId={}, taskStatus={}, progressPercent={}",
+				missionId,
+				event.taskStatus(),
+				event.progressPercent()
+			);
 		}
-		if (shouldPublishMissionWebSocket(currentMissionRuntime, event, missionId, now)) {
+		WebSocketPublishDecision webSocketDecision =
+			decideMissionWebSocketPublish(currentMissionRuntime, event, missionId, now);
+		if (webSocketDecision.publish()) {
 			boolean published = publishMissionWebSocketEvent(event, missionId, mapEntry, now);
 			if (published) {
 				markWebSocketPublished(missionId, event, now);
 			}
+		} else {
+			log.debug(
+				"미션 WebSocket 발행 생략. reason={}, missionId={}, taskStatus={}, progressPercent={}",
+				webSocketDecision.reason(),
+				missionId,
+				event.taskStatus(),
+				event.progressPercent()
+			);
 		}
 
 		if (isFinalEvent(event)) {
@@ -119,12 +144,23 @@ public class ControlPcTaskEventProcessor {
 		updateRobotRuntimeOffline(robotId, missionId);
 	}
 
-	private Long resolveMissionId(ControlPcTaskEvent event) {
+	private ResolvedMissionContext resolveMissionContext(ControlPcTaskEvent event) {
 		if (event.missionId() != null && event.missionId() != 0L) {
-			return event.missionId();
+			ControlRequestMapEntry entry = lookupControlRequestMap(event.controlRequestId());
+			return new ResolvedMissionContext(event.missionId(), "direct", entry);
 		}
-		ControlRequestMapEntry entry = lookupControlRequestMap(event.controlRequestId());
-		return entry != null ? entry.missionId() : null;
+		if (!StringUtils.hasText(event.controlRequestId())) {
+			return new ResolvedMissionContext(null, "blank_control_request_id", null);
+		}
+		ControlRequestMapStore store = controlRequestMapStoreProvider.getIfAvailable();
+		if (store == null) {
+			return new ResolvedMissionContext(null, "store_unavailable", null);
+		}
+		ControlRequestMapEntry entry = store.findByControlRequestId(event.controlRequestId()).orElse(null);
+		if (entry == null) {
+			return new ResolvedMissionContext(null, "map_miss", null);
+		}
+		return new ResolvedMissionContext(entry.missionId(), "map_hit", entry);
 	}
 
 	private ControlRequestMapEntry lookupControlRequestMap(String controlRequestId) {
@@ -136,6 +172,36 @@ public class ControlPcTaskEventProcessor {
 			return null;
 		}
 		return store.findByControlRequestId(controlRequestId).orElse(null);
+	}
+
+	private void logMissionResolution(ControlPcTaskEvent event, ResolvedMissionContext resolved) {
+		if (resolved.missionId() != null && isImportantTaskEvent(event)) {
+			log.info(
+				"Control PC missionId 해석 완료. source={}, missionId={}, controlRequestId={}, taskStatus={}",
+				resolved.source(),
+				resolved.missionId(),
+				event.controlRequestId(),
+				event.taskStatus()
+			);
+			return;
+		}
+		if (resolved.missionId() == null && shouldWarnMissingMissionContext(event)) {
+			log.warn(
+				"Control PC missionId 해석 실패. source={}, controlRequestId={}, robotId={}, taskStatus={}",
+				resolved.source(),
+				event.controlRequestId(),
+				event.robotId(),
+				event.taskStatus()
+			);
+			return;
+		}
+		log.debug(
+			"Control PC missionId 해석 완료. source={}, missionId={}, controlRequestId={}, taskStatus={}",
+			resolved.source(),
+			resolved.missionId(),
+			event.controlRequestId(),
+			event.taskStatus()
+		);
 	}
 
 	private MissionRuntimeState findMissionRuntime(Long missionId) {
@@ -184,9 +250,22 @@ public class ControlPcTaskEventProcessor {
 	private void updateMissionRuntimeState(UpdateMissionRuntimeStateCommand command) {
 		MissionRuntimeStateStore store = missionRuntimeStateStoreProvider.getIfAvailable();
 		if (store == null) {
+			log.debug(
+				"미션 runtime 갱신 생략. reason=store_unavailable, missionId={}, taskStatus={}",
+				command.missionId(),
+				command.taskStatus()
+			);
 			return;
 		}
 		store.update(command);
+		log.debug(
+			"미션 runtime 갱신 완료. missionId={}, missionStatus={}, taskStatus={}, currentStep={}, progressPercent={}",
+			command.missionId(),
+			command.missionStatus(),
+			command.taskStatus(),
+			command.currentStep(),
+			command.progressPercent()
+		);
 	}
 
 	private boolean publishMissionWebSocketEvent(
@@ -276,13 +355,31 @@ public class ControlPcTaskEventProcessor {
 
 	private void updateFinalActionLog(ControlPcTaskEvent event) {
 		if (!StringUtils.hasText(event.controlRequestId())) {
+			log.debug(
+				"로봇 액션 로그 최종 갱신 생략. reason=blank_control_request_id, taskStatus={}",
+				event.taskStatus()
+			);
 			return;
 		}
 		RobotActionLogRepository repository = robotActionLogRepositoryProvider.getIfAvailable();
 		if (repository == null) {
+			log.debug(
+				"로봇 액션 로그 최종 갱신 생략. reason=repository_unavailable, controlRequestId={}",
+				event.controlRequestId()
+			);
 			return;
 		}
-		repository.findByControlRequestId(event.controlRequestId()).ifPresent(actionLog -> {
+		Optional<com.armi.project.domain.robotactionlog.entity.RobotActionLog> actionLogOptional =
+			repository.findByControlRequestId(event.controlRequestId());
+		if (actionLogOptional.isEmpty()) {
+			log.warn(
+				"로봇 액션 로그 최종 갱신 생략. reason=action_log_not_found, controlRequestId={}, taskStatus={}",
+				event.controlRequestId(),
+				event.taskStatus()
+			);
+			return;
+		}
+		actionLogOptional.ifPresent(actionLog -> {
 			actionLog.recordResult(
 				toActionResult(event.taskStatus()),
 				toTaskStatus(event.taskStatus()),
@@ -295,6 +392,13 @@ public class ControlPcTaskEventProcessor {
 				actionLog.recordError(errorCode, failureReason(event));
 			}
 			repository.save(actionLog);
+			log.info(
+				"로봇 액션 로그 최종 갱신 완료. controlRequestId={}, taskStatus={}, result={}, errorCode={}",
+				event.controlRequestId(),
+				event.taskStatus(),
+				toActionResult(event.taskStatus()),
+				event.errorCode()
+			);
 		});
 	}
 
@@ -302,8 +406,15 @@ public class ControlPcTaskEventProcessor {
 		try {
 			Mission mission = missionService.getMission(missionId);
 			if (mission.getMissionStatus().isTerminal()) {
+				log.debug(
+					"미션 DB 최종 상태 반영 생략. reason=already_terminal, missionId={}, current={}, taskStatus={}",
+					missionId,
+					mission.getMissionStatus(),
+					event.taskStatus()
+				);
 				return;
 			}
+			MissionStatus before = mission.getMissionStatus();
 			String status = event.taskStatus() != null ? event.taskStatus().toUpperCase() : "";
 			if (COMPLETED_STATUSES.contains(status)) {
 				missionService.changeStatus(mission, MissionStatus.COMPLETED);
@@ -312,6 +423,14 @@ public class ControlPcTaskEventProcessor {
 			} else if (CANCELED_STATUSES.contains(status) || SAFETY_STOP_STATUSES.contains(status)) {
 				missionService.cancelMission(mission, failureReason(event));
 			}
+			log.info(
+				"Control PC 이벤트로 미션 최종 상태 반영. missionId={}, before={}, after={}, taskStatus={}, failReason={}",
+				missionId,
+				before,
+				mission.getMissionStatus(),
+				event.taskStatus(),
+				failureReason(event)
+			);
 		} catch (RuntimeException e) {
 			log.warn("Mission DB 상태 갱신 실패: missionId={}", missionId, e);
 		}
@@ -321,14 +440,28 @@ public class ControlPcTaskEventProcessor {
 		try {
 			TabletRuntimeStateStore store = tabletRuntimeStateStoreProvider.getIfAvailable();
 			if (store == null) {
+				log.debug(
+					"태블릿 runtime 최종 갱신 생략. reason=store_unavailable, missionId={}",
+					missionId
+				);
 				return;
 			}
 			String tabletId = resolveTabletId(missionId, mapEntry);
 			if (!StringUtils.hasText(tabletId)) {
+				log.debug(
+					"태블릿 runtime 최종 갱신 생략. reason=blank_tablet_id, missionId={}",
+					missionId
+				);
 				return;
 			}
 			TabletRuntimeState current = store.findByTabletId(tabletId).orElse(null);
 			if (current != null && !missionId.equals(current.missionId())) {
+				log.debug(
+					"태블릿 runtime 최종 갱신 생략. reason=mission_mismatch, missionId={}, tabletId={}, currentMissionId={}",
+					missionId,
+					tabletId,
+					current.missionId()
+				);
 				return;
 			}
 			OffsetDateTime updatedAt = OffsetDateTime.now();
@@ -345,6 +478,12 @@ public class ControlPcTaskEventProcessor {
 				current != null && current.hasActiveNurseCall(),
 				updatedAt
 			));
+			log.debug(
+				"태블릿 runtime 최종 갱신 완료. missionId={}, tabletId={}, taskStatus={}",
+				missionId,
+				tabletId,
+				event.taskStatus()
+			);
 		} catch (RuntimeException e) {
 			log.warn("Tablet runtime 상태 갱신 실패: missionId={}", missionId, e);
 		}
@@ -370,19 +509,43 @@ public class ControlPcTaskEventProcessor {
 		try {
 			RobotRuntimeStateStore store = robotRuntimeStateStoreProvider.getIfAvailable();
 			if (store == null) {
+				log.debug(
+					"로봇 runtime 갱신 생략. reason=store_unavailable, missionId={}, controlRequestId={}",
+					missionId,
+					event.controlRequestId()
+				);
 				return;
 			}
 			String robotId = valueFrom(event.robotId(), mapEntry != null ? mapEntry.robotId() : null);
 			if (!StringUtils.hasText(robotId)) {
+				log.debug(
+					"로봇 runtime 갱신 생략. reason=blank_robot_id, missionId={}, controlRequestId={}",
+					missionId,
+					event.controlRequestId()
+				);
 				return;
 			}
 			Optional<RobotRuntimeState> currentState = store.findByRobotId(robotId);
 			RobotRuntimeState current = currentState != null ? currentState.orElse(null) : null;
 			UpdateRobotRuntimeStateCommand command = buildRobotRuntimeCommand(event, robotId, missionId, now);
 			if (!shouldUpdateRobotRuntime(current, command, event, now)) {
+				log.debug(
+					"로봇 runtime 갱신 생략. reason=throttle_or_duplicate, missionId={}, robotId={}, taskStatus={}",
+					missionId,
+					robotId,
+					event.taskStatus()
+				);
 				return;
 			}
 			store.update(command);
+			log.debug(
+				"로봇 runtime 갱신 완료. missionId={}, robotId={}, robotStatus={}, taskStatus={}, errorCode={}",
+				missionId,
+				robotId,
+				command.robotStatus(),
+				command.lastTaskStatus(),
+				command.lastErrorCode()
+			);
 		} catch (RuntimeException e) {
 			log.warn("Robot runtime 상태 갱신 실패: missionId={}, controlRequestId={}",
 				missionId,
@@ -421,6 +584,10 @@ public class ControlPcTaskEventProcessor {
 
 	private boolean isSafetyStopEvent(ControlPcTaskEvent event) {
 		return SAFETY_STOP_STATUSES.contains(normalizeTaskStatus(event));
+	}
+
+	private boolean isImportantTaskEvent(ControlPcTaskEvent event) {
+		return isFinalEvent(event) || isSafetyStopEvent(event);
 	}
 
 	private boolean isRobotIdleHeartbeat(ControlPcTaskEvent event) {
@@ -466,27 +633,30 @@ public class ControlPcTaskEventProcessor {
 		return true;
 	}
 
-	private boolean shouldPublishMissionWebSocket(
+	private WebSocketPublishDecision decideMissionWebSocketPublish(
 		MissionRuntimeState current,
 		ControlPcTaskEvent event,
 		Long missionId,
 		OffsetDateTime now
 	) {
 		if (isFinalEvent(event) || isSafetyStopEvent(event)) {
-			return true;
+			return new WebSocketPublishDecision(true, "final_event");
 		}
 		MissionWebSocketPublishSnapshot lastPublishedSnapshot =
 			lastWebSocketPublishedSnapshotByMissionId.get(missionId);
 		if (lastPublishedSnapshot == null) {
-			return true;
+			return new WebSocketPublishDecision(true, "first_publish");
 		}
 		if (hasImportantWebSocketChange(lastPublishedSnapshot, event)) {
-			return true;
+			return new WebSocketPublishDecision(true, "important_change");
 		}
 		if (!Objects.equals(lastPublishedSnapshot.progressPercent(), event.progressPercent())) {
-			return shouldPublishByWebSocketThrottle(missionId, now);
+			if (shouldPublishByWebSocketThrottle(missionId, now)) {
+				return new WebSocketPublishDecision(true, "progress_throttle_due");
+			}
+			return new WebSocketPublishDecision(false, "progress_throttled");
 		}
-		return false;
+		return new WebSocketPublishDecision(false, "duplicate");
 	}
 
 	private boolean shouldPublishByWebSocketThrottle(Long missionId, OffsetDateTime now) {
@@ -765,6 +935,19 @@ public class ControlPcTaskEventProcessor {
 		Integer progressPercent,
 		String errorCode,
 		Integer retryCount
+	) {
+	}
+
+	private record ResolvedMissionContext(
+		Long missionId,
+		String source,
+		ControlRequestMapEntry mapEntry
+	) {
+	}
+
+	private record WebSocketPublishDecision(
+		boolean publish,
+		String reason
 	) {
 	}
 }

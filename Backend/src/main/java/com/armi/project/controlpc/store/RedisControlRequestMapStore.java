@@ -12,8 +12,11 @@ import com.armi.project.controlpc.dto.ControlRequestMapEntry;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import lombok.extern.slf4j.Slf4j;
+
 @Component
 @ConditionalOnBean(StringRedisTemplate.class)
+@Slf4j
 public class RedisControlRequestMapStore implements ControlRequestMapStore {
 
 	private static final String KEY_PREFIX = "control_request_map:";
@@ -30,11 +33,19 @@ public class RedisControlRequestMapStore implements ControlRequestMapStore {
 	@Override
 	public void save(ControlRequestMapEntry entry) {
 		if (!StringUtils.hasText(entry.controlRequestId())) {
+			log.debug("Control request 매핑 저장 생략. reason=blank_control_request_id");
 			return;
 		}
 		try {
 			String json = objectMapper.writeValueAsString(entry);
 			redisTemplate.opsForValue().set(key(entry.controlRequestId()), json, TTL);
+			log.debug(
+				"Control request 매핑 저장 완료. controlRequestId={}, missionId={}, robotId={}, ttlSeconds={}",
+				entry.controlRequestId(),
+				entry.missionId(),
+				entry.robotId(),
+				TTL.toSeconds()
+			);
 		} catch (JsonProcessingException e) {
 			throw new IllegalStateException("ControlRequestMapEntry 직렬화 실패: " + entry.controlRequestId(), e);
 		}

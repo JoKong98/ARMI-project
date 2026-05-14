@@ -54,6 +54,7 @@ public class GrpcControlBridgeService extends ControlBridgeServiceGrpc.ControlBr
 				if (message.hasTaskEvent()) {
 					try {
 						ControlPcTaskEvent event = fromProto(message.getTaskEvent());
+						logTaskEventReceived(event);
 						processor.process(event);
 					} catch (RuntimeException e) {
 						log.warn("Control PC 이벤트 처리 실패: {}", e.getMessage(), e);
@@ -193,6 +194,38 @@ public class GrpcControlBridgeService extends ControlBridgeServiceGrpc.ControlBr
 		}
 		String message = emptyToNull(proto.getMessage());
 		return message != null ? message : emptyToNull(proto.getErrorCode());
+	}
+
+	private void logTaskEventReceived(ControlPcTaskEvent event) {
+		if (isImportantTaskStatus(event.taskStatus())) {
+			log.info(
+				"Control PC task_event 수신. robotId={}, taskStatus={}, missionId={}, controlRequestId={}, errorCode={}",
+				event.robotId(),
+				event.taskStatus(),
+				event.missionId(),
+				event.controlRequestId(),
+				event.errorCode()
+			);
+			return;
+		}
+		log.debug(
+			"Control PC task_event 수신. robotId={}, taskStatus={}, missionId={}, controlRequestId={}, errorCode={}",
+			event.robotId(),
+			event.taskStatus(),
+			event.missionId(),
+			event.controlRequestId(),
+			event.errorCode()
+		);
+	}
+
+	private boolean isImportantTaskStatus(String taskStatus) {
+		if (!StringUtils.hasText(taskStatus)) {
+			return false;
+		}
+		return switch (taskStatus.trim().toUpperCase()) {
+			case "COMPLETED", "FAILED", "CANCELED", "HW_ERROR", "SAFETY_STOP" -> true;
+			default -> false;
+		};
 	}
 
 	private boolean isFailureStatus(String taskStatus) {

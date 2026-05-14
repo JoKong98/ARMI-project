@@ -41,6 +41,13 @@ public class GrpcControlPcClient implements ControlPcClient {
 			return new ControlSubmitResult(false, null, null,
 				"Control PC가 연결되어 있지 않습니다.", DISCONNECTED_ERROR_CODE);
 		}
+		log.info(
+			"Control PC submitTask 전송 완료. robotId={}, missionId={}, controlRequestId={}, taskType={}",
+			command.robotId(),
+			command.missionId(),
+			command.controlRequestId(),
+			command.controlTaskType()
+		);
 		return new ControlSubmitResult(true, command.controlRequestId(), "RECEIVED", null, null);
 	}
 
