@@ -26,8 +26,8 @@ from app.builders.response_builder import (
     build_response_text,
     info_answer_needs_polish,
     normalize_expected_answer_type,
-    safe_response_text,
     safe_info_answer_fallback,
+    safe_response_text,
     sanitize_info_response_text,
     search_results_need_polish,
     unwrap_response_text,
@@ -70,7 +70,6 @@ from app.prompts.router import (
     SYSTEM_CONTROL_SLOT_PROMPT,
 )
 from app.robot_objects import robot_object_alias_map, robot_object_policy_candidate
-from app.schemas.search_plan import SearchPlan, SearchValidation
 from app.schemas.enums import (
     ActionType,
     AgentStateStatus,
@@ -87,6 +86,7 @@ from app.schemas.node_outputs import (
     reflection_output_from_raw,
     router_output_from_raw,
 )
+from app.schemas.search_plan import SearchPlan, SearchValidation
 from app.validators.action_validator import validate_action_plan
 from app.validators.object_policy_validator import get_policy_data, validate_object_policy_response
 from app.validators.policy_guard import extract_direct_dangerous_object, is_direct_medical_request
@@ -109,7 +109,6 @@ from app.validators.route_guard import (
     is_small_talk_text,
     is_symptom_report_text,
     needs_recent_context,
-    requires_external_knowledge,
     requires_staff_message_routing,
     route_override_for_text,
     should_repair_nurse_call_to_staff_message,
@@ -1038,88 +1037,6 @@ class GraphNodes:
                 "latency": {"resolveReferenceLlmMs": llm_latency},
             },
             "resolveReferenceLlmMs",
-            node_start,
-        )
-
-    def problem_definition(self, state: dict[str, Any]) -> dict[str, Any]:
-        node_start = time.perf_counter()
-        if (
-            state.get("fast_path_used")
-            or state.get("agent_state") == AgentStateStatus.POLICY_BLOCKED.value
-        ):
-            return self._with_latency(
-                state,
-                self._trace_update(state, "problem_definition"),
-                "problemDefinitionLlmMs",
-                node_start,
-            )
-
-        if state.get("light_path_used"):
-            return self._light_path_problem_definition(state, node_start)
-
-        try:
-            llm_start = time.perf_counter()
-            analysis = self._call_async(self._reasoning_client().analyze, state)
-        except LLMJsonParseError as exc:
-            return self._with_latency(
-                state,
-                {
-                **self._trace_update(state, "problem_definition"),
-                "problem_type": TaskType.FALLBACK.value,
-                "problem_definition": "LLM 응답을 JSON으로 해석하지 못했다.",
-                "task_type": TaskType.FALLBACK.value,
-                "intent": Intent.UNKNOWN.value,
-                "intent_confidence": 0.0,
-                "entities": {},
-                "required_outcome": "추가 확인 요청",
-                "constraints": ["Agent는 직접 실행하지 않는다."],
-                **self._fallback_update(
-                    state,
-                    "LLM_JSON_PARSE_FAILED",
-                    str(exc),
-                    validation="ERROR",
-                ),
-                **self._llm_count_update(state),
-                "latency": {"problemDefinitionLlmMs": self._elapsed_ms(llm_start)},
-                },
-                "problemDefinitionLlmMs",
-                node_start,
-            )
-        except Exception as exc:
-            return self._with_latency(
-                state,
-                {
-                **self._trace_update(state, "problem_definition"),
-                "problem_type": TaskType.FALLBACK.value,
-                "problem_definition": "LLM 호출에 실패했다.",
-                "task_type": TaskType.FALLBACK.value,
-                "intent": Intent.UNKNOWN.value,
-                "intent_confidence": 0.0,
-                "entities": {},
-                "required_outcome": "추가 확인 요청",
-                "constraints": ["Agent는 직접 실행하지 않는다."],
-                **self._fallback_update(
-                    state,
-                    "LLM_REQUEST_FAILED",
-                    str(exc),
-                    validation="ERROR",
-                ),
-                **self._llm_count_update(state),
-                "latency": {"problemDefinitionLlmMs": self._elapsed_ms(llm_start)},
-                },
-                "problemDefinitionLlmMs",
-                node_start,
-            )
-        guarded_analysis = self._route_guard_update(state, analysis)
-        return self._with_latency(
-            state,
-            {
-                **self._trace_update(state, "problem_definition"),
-                **guarded_analysis,
-                **self._llm_count_update(state),
-                "latency": {"problemDefinitionLlmMs": self._elapsed_ms(llm_start)},
-            },
-            "problemDefinitionLlmMs",
             node_start,
         )
 
@@ -2301,158 +2218,6 @@ class GraphNodes:
     @staticmethod
     def _route_override_enabled() -> bool:
         return False
-
-    def _light_path_problem_definition(
-        self,
-        state: dict[str, Any],
-        node_start: float,
-    ) -> dict[str, Any]:
-        reason = state.get("light_path_reason")
-        trace = self._trace_update(state, "problem_definition")
-        if reason == LIGHT_PATH_CLEAR_INFO_REQUEST:
-            return self._with_latency(
-                state,
-                {
-                    **trace,
-                    "problem_type": TaskType.INFO_REQUEST.value,
-                    "problem_definition": "명확한 정보 요청이 Light Path에서 분류되었다.",
-                    "task_type": TaskType.INFO_REQUEST.value,
-                    "intent": Intent.INFO_REQUEST.value,
-                    "intent_confidence": 0.9,
-                    "entities": {**state.get("entities", {}), "query": state["utterance"]},
-                    "required_outcome": "검색 결과를 바탕으로 환자에게 자연어로 안내",
-                    "constraints": ["Agent는 직접 실행하지 않는다."],
-                },
-                "problemDefinitionLlmMs",
-                node_start,
-            )
-
-        if reason == LIGHT_PATH_CLEAR_SMALL_TALK:
-            return self._with_latency(
-                state,
-                {
-                    **trace,
-                    "problem_type": TaskType.SMALL_TALK.value,
-                    "problem_definition": "명확한 일반 대화 요청이 Light Path에서 분류되었다.",
-                    "task_type": TaskType.SMALL_TALK.value,
-                    "intent": Intent.SMALL_TALK.value,
-                    "intent_confidence": 0.9,
-                    "entities": state.get("entities", {}),
-                    "required_outcome": "환자에게 자연어 대화 응답 생성",
-                    "constraints": ["Agent는 직접 실행하지 않는다."],
-                },
-                "problemDefinitionLlmMs",
-                node_start,
-            )
-
-        if reason != LIGHT_PATH_CONTEXT_REFERENCE_DELIVERY:
-            return self._with_latency(state, trace, "problemDefinitionLlmMs", node_start)
-
-        deterministic_target = self._deterministic_reference_target(state)
-        if deterministic_target:
-            return self._with_latency(
-                state,
-                {
-                    **trace,
-                    "problem_type": TaskType.ROBOT_ACTION.value,
-                    "problem_definition": (
-                        "최근 대화 맥락의 참조 물품 전달 요청이 "
-                        "deterministic shortcut으로 해소되었다."
-                    ),
-                    "task_type": TaskType.ROBOT_ACTION.value,
-                    "intent": Intent.DELIVER_OBJECT.value,
-                    "intent_confidence": 0.85,
-                    "entities": {
-                        **state.get("entities", {}),
-                        "target_object": deterministic_target,
-                    },
-                    "required_outcome": "물품 정책 확인 후 로봇 전달 payload/actionPlan 생성",
-                    "constraints": ["Agent는 직접 실행하지 않는다."],
-                    "reference_resolution_mode": "DETERMINISTIC",
-                    "latency": {"resolveReferenceLlmMs": 0},
-                },
-                "problemDefinitionLlmMs",
-                node_start,
-            )
-
-        llm_start = time.perf_counter()
-        try:
-            resolution = self._call_async_with_timeout(
-                self._reference_resolution_client().complete_json,
-                self.dependencies.settings.reference_model_timeout_seconds,
-                self._llm_messages(
-                    REFERENCE_RESOLUTION_PROMPT,
-                    state,
-                    node_name="reference_resolution",
-                ),
-                schema_name="reference_resolution",
-            )
-        except Exception:
-            resolution = {
-                "resolvedTargetObject": None,
-                "confidence": 0.0,
-                "reason": "reference resolution LLM failed",
-            }
-        llm_latency = self._elapsed_ms(llm_start)
-        target_object = self._coerce_optional_string(
-            resolution.get("resolvedTargetObject") or resolution.get("resolved_target_object")
-        )
-        confidence = self._coerce_float(resolution.get("confidence"), default=0.0)
-        if not target_object or confidence < 0.6:
-            fallback_state = {
-                **state,
-                "agent_state": AgentStateStatus.FALLBACK.value,
-                "task_type": TaskType.FALLBACK.value,
-                "intent": Intent.UNKNOWN.value,
-                "error_code": "REFERENCE_RESOLUTION_FAILED",
-            }
-            return self._with_latency(
-                state,
-                {
-                    **trace,
-                    **self._fallback_update(
-                        state,
-                        "REFERENCE_RESOLUTION_FAILED",
-                        "참조한 물품을 최근 대화에서 확인하지 못했습니다.",
-                        validation="ERROR",
-                    ),
-                    "task_type": TaskType.FALLBACK.value,
-                    "intent": Intent.UNKNOWN.value,
-                    "intent_confidence": confidence,
-                    "problem_type": TaskType.FALLBACK.value,
-                    "problem_definition": "참조 표현의 대상 물품을 확인하지 못했다.",
-                    "required_outcome": "물품 확인 요청 안내",
-                    "entities": state.get("entities", {}),
-                    "response_text": build_response_text(fallback_state),
-                    "reference_resolution_mode": "LLM",
-                    **self._llm_count_update(state),
-                    "latency": {"resolveReferenceLlmMs": llm_latency},
-                },
-                "problemDefinitionLlmMs",
-                node_start,
-            )
-
-        return self._with_latency(
-            state,
-            {
-                **trace,
-                "problem_type": TaskType.ROBOT_ACTION.value,
-                "problem_definition": (
-                    "최근 대화 맥락의 참조 물품 전달 요청이 Light Path에서 해소되었다."
-                ),
-                "task_type": TaskType.ROBOT_ACTION.value,
-                "intent": Intent.DELIVER_OBJECT.value,
-                "intent_confidence": confidence,
-                "entities": {**state.get("entities", {}), "target_object": target_object},
-                "required_outcome": "물품 정책 확인 후 로봇 전달 payload/actionPlan 생성",
-                "constraints": ["Agent는 직접 실행하지 않는다."],
-                "reference_resolution_mode": "LLM",
-                **self._llm_count_update(state),
-                "latency": {"resolveReferenceLlmMs": llm_latency},
-            },
-            "problemDefinitionLlmMs",
-            node_start,
-        )
 
     def action_selection(self, state: dict[str, Any]) -> dict[str, Any]:
         node_start = time.perf_counter()
