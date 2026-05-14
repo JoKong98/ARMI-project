@@ -461,9 +461,19 @@ def extract_target_object(text: str) -> str:
     candidate = normalize_text(text)
     for token in DELIVERY_REMOVE_TOKENS:
         candidate = candidate.replace(token, " ")
-    for particle in PARTICLES:
-        candidate = candidate.replace(particle, " ")
-    return normalize_text(candidate)
+    cleaned_tokens = []
+    for token in candidate.split():
+        if token in PARTICLES:
+            continue
+        cleaned_tokens.append(_strip_trailing_particle(token))
+    return normalize_text(" ".join(cleaned_tokens))
+
+
+def _strip_trailing_particle(token: str) -> str:
+    for particle in ("을", "를", "이", "가", "은", "는"):
+        if token.endswith(particle) and len(token) > len(particle):
+            return token[: -len(particle)]
+    return token
 
 
 def is_emergency_stop_text(text: str) -> bool:
@@ -852,4 +862,3 @@ def _looks_like_targeted_knowledge_question(text: str) -> bool:
         return False
     tokens = [token for token in text.split() if token not in {"뭐야", "뭔지", "어때", "알아", "뜻", "설명", "좀", "이거", "그거", "저거"}]
     return bool(tokens)
-

@@ -63,11 +63,11 @@ def test_agent_plan_response_matches_spring_wrapper_contract() -> None:
     request_payload = data["payload"]["requestRecordPayload"]
     assert robot_payload["requestId"] == 7001
     assert robot_payload["handoverTargetLocation"] == "PATIENT_REACHABLE_AREA"
-    assert robot_payload["targetObject"] == "휴대폰"
+    assert robot_payload["targetObject"] == "cell_phone"
     assert "missionId" not in robot_payload
     assert "policyInfo" not in robot_payload
     assert request_payload["originalUtterance"] == "휴대폰 줘"
-    assert request_payload["normalizedTargetObject"] == "휴대폰"
+    assert request_payload["normalizedTargetObject"] == "cell_phone"
     assert "targetObject" not in request_payload
 
     assert [action["actionId"] for action in data["actionPlan"]] == ["ACT-001", "ACT-002"]

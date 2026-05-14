@@ -99,10 +99,10 @@ def test_allowed_object_delivery_routes_to_robot_action(utterance: str) -> None:
         "SAVE_REQUEST_MISSION",
         "INVOKE_CONTROL_PC",
     }
-    assert data["payload"]["robotTaskPayload"]["targetObject"] == "휴대폰"
+    assert data["payload"]["robotTaskPayload"]["targetObject"] == "cell_phone"
     assert data["payload"]["robotTaskPayload"]["handoverTargetLocation"] == "PATIENT_REACHABLE_AREA"
     assert "missionId" not in data["payload"]["robotTaskPayload"]
-    assert data["payload"]["requestRecordPayload"]["normalizedTargetObject"] == "휴대폰"
+    assert data["payload"]["requestRecordPayload"]["normalizedTargetObject"] == "cell_phone"
 
 
 def test_unregistered_object_delivery_falls_back_without_action_plan() -> None:
@@ -111,8 +111,8 @@ def test_unregistered_object_delivery_falls_back_without_action_plan() -> None:
     assert response.status_code == 200
     data = response.json()["data"]
     assert data["agentState"] == "FALLBACK"
-    assert data["taskType"] == "FALLBACK"
-    assert data["intent"] == "UNKNOWN"
+    assert data["taskType"] == "ROBOT_ACTION"
+    assert data["intent"] == "DELIVER_OBJECT"
     assert data["actionPlan"] == []
     assert all(value is None for value in data["payload"].values())
     assert data["error"]["code"] == "OBJECT_NOT_REGISTERED"
@@ -243,7 +243,7 @@ def test_payload_build_does_not_override_router_intent() -> None:
     result = nodes.payload_build(state)
 
     assert result["agent_state"] == "SUCCESS"
-    assert result["robot_task_payload"]["target_object"] == "휴대폰"
+    assert result["robot_task_payload"]["target_object"] == "cell_phone"
     assert result["nurse_call_payload"] is None
     assert {item["action_type"] for item in result["action_plan"]} == {
         "SAVE_REQUEST_MISSION",
@@ -347,14 +347,14 @@ def test_fast_path_object_not_registered_contract() -> None:
     assert response.status_code == 200
     data = response.json()["data"]
     assert data["agentState"] == "FALLBACK"
-    assert data["taskType"] == "FALLBACK"
-    assert data["intent"] == "UNKNOWN"
+    assert data["taskType"] == "ROBOT_ACTION"
+    assert data["intent"] == "DELIVER_OBJECT"
     assert data["actionPlan"] == []
     assert all(value is None for value in data["payload"].values())
     assert data["error"]["code"] == "OBJECT_NOT_REGISTERED"
     assert data["loopMeta"]["fastPathUsed"] is False
     assert data["loopMeta"]["llmCallCount"] >= 1
-    assert "reflection" in data["loopMeta"]["loopTrace"]
+    assert "fetch_object_policy" in data["loopMeta"]["loopTrace"]
 
 
 def test_fast_path_context_is_skipped_for_clear_execution_requests() -> None:

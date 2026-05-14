@@ -91,12 +91,24 @@ DELIVERY_SLOT_PROMPT = """
 Extract only delivery slots for a hospital care robot.
 Return only one JSON object:
 {
-  "targetObject": "object name or null",
+  "targetObject": "robot object name or null",
   "targetLocationHint": "source/location hint or null",
   "handoverTargetLocation": "handover location or null",
   "replaceActiveRobotMission": false,
   "missingFields": []
 }
+Map the patient's wording to the closest robot-recognized object name:
+cell_phone, remote_control, cup, tissue, comb, drinks, bottles, oranges.
+Examples:
+- 휴대폰, 핸드폰, 폰 -> cell_phone
+- 리모컨, TV 리모컨 -> remote_control
+- 컵, 종이컵, 물컵, 음료, 주스, 마실 것 -> cup
+- 휴지, 티슈 -> tissue
+- 빗, 머리빗 -> comb
+- 박카스, 비타오백, 오로나민씨 같은 작은 병음료 -> drinks
+- 물, 생수, 생수병, 물병 -> bottles
+- 오렌지, 귤, 감귤, 오렌지류의 둥근 과일 -> oranges
+Use null when the requested object cannot be matched to one of these names.
 Do not decide safety policy. Object policy is checked by a runtime tool.
 """
 
@@ -300,5 +312,3 @@ Classify current information questions as INFO_REQUEST/INFO_REQUEST:
 - "오늘 날씨 알려줘", "오늘 뉴스 알려줘"
 - "지금 몇 시야", "오늘 날짜가 뭐야" use SYSTEM_TIME and infoKind.
 """
-
-

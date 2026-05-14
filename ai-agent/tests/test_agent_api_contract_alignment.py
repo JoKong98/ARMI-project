@@ -40,8 +40,8 @@ def test_fast_path_deliver_object_action_plan_contract() -> None:
 def test_synonym_object_normalization() -> None:
     data = _post("핸드폰 가져다줘")
 
-    assert data["payload"]["robotTaskPayload"]["targetObject"] == "휴대폰"
-    assert data["payload"]["requestRecordPayload"]["normalizedTargetObject"] == "휴대폰"
+    assert data["payload"]["robotTaskPayload"]["targetObject"] == "cell_phone"
+    assert data["payload"]["requestRecordPayload"]["normalizedTargetObject"] == "cell_phone"
     assert data["intentConfidence"] == 0.94
 
 
@@ -170,7 +170,7 @@ def test_info_request_uses_search_result_in_response() -> None:
 def test_context_reference_delivery_shortcut() -> None:
     data = _post("그거 가져다줘")
 
-    assert data["payload"]["robotTaskPayload"]["targetObject"] == "리모컨"
+    assert data["payload"]["robotTaskPayload"]["targetObject"] == "remote_control"
     assert data["loopMeta"]["referenceResolutionMode"] == "DETERMINISTIC"
     assert data["loopMeta"]["llmCallCount"] >= 2
     assert data["loopMeta"]["lightPathUsed"] is False

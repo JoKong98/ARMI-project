@@ -14,7 +14,6 @@ from app.builders.action_plan_builder import build_action_plan
 from app.builders.fast_path_builder import (
     build_emergency_stop_response,
     build_nurse_call_response,
-    build_object_not_registered_response,
     build_policy_blocked_response,
     build_robot_delivery_response,
     build_staff_message_response,
@@ -70,6 +69,7 @@ from app.prompts.router import (
     STAFF_MESSAGE_SLOT_PROMPT,
     SYSTEM_CONTROL_SLOT_PROMPT,
 )
+from app.robot_objects import robot_object_alias_map, robot_object_policy_candidate
 from app.schemas.search_plan import SearchPlan, SearchValidation
 from app.schemas.enums import (
     ActionType,
@@ -802,11 +802,7 @@ class GraphNodes:
                 "fast_path_reason": "object_delivery_policy_dangerous",
             }
         if policy_update.get("target_object_validation") == "NOT_REGISTERED":
-            return {
-                **build_object_not_registered_response(state, target_object=target_object),
-                **common_update,
-                "fast_path_reason": "object_delivery_not_registered",
-            }
+            return None
         return {
             **self._fallback_update(
                 state,
@@ -2641,13 +2637,20 @@ class GraphNodes:
                 "intent": Intent.UNKNOWN.value,
             }
 
+        policy_candidate = robot_object_policy_candidate(candidate_object)
+        metadata = {
+            **(state.get("metadata", {}) if isinstance(state.get("metadata"), dict) else {}),
+            "requestedObject": candidate_object,
+        }
+        if policy_candidate != candidate_object:
+            metadata["robotObjectPolicyCandidate"] = policy_candidate
         payload = {
             "requestId": state["request_id"],
             "sessionId": state["session_id"],
             "tabletId": state["tablet_id"],
             "patientId": state["patient_id"],
-            "candidateObject": candidate_object,
-            "metadata": state.get("metadata", {}),
+            "candidateObject": policy_candidate,
+            "metadata": metadata,
         }
         update = {
             **update,
@@ -2759,13 +2762,20 @@ class GraphNodes:
         state: dict[str, Any],
         candidate_object: str,
     ) -> dict[str, Any]:
+        policy_candidate = robot_object_policy_candidate(candidate_object)
+        metadata = {
+            **(state.get("metadata", {}) if isinstance(state.get("metadata"), dict) else {}),
+            "requestedObject": candidate_object,
+        }
+        if policy_candidate != candidate_object:
+            metadata["robotObjectPolicyCandidate"] = policy_candidate
         payload = {
             "requestId": state["request_id"],
             "sessionId": state["session_id"],
             "tabletId": state["tablet_id"],
             "patientId": state["patient_id"],
-            "candidateObject": candidate_object,
-            "metadata": state.get("metadata", {}),
+            "candidateObject": policy_candidate,
+            "metadata": metadata,
         }
         try:
             policy_response = self._call_async(
@@ -6845,14 +6855,7 @@ class GraphNodes:
 
     @staticmethod
     def _allowed_object_alias_map(state: dict[str, Any]) -> dict[str, str]:
-        alias_map = {
-            "휴대폰": "휴대폰",
-            "핸드폰": "휴대폰",
-            "폰": "휴대폰",
-            "리모컨": "리모컨",
-            "휴지": "휴지",
-            "티슈": "휴지",
-        }
+        alias_map = robot_object_alias_map(use_display_name=True)
         allowed_objects = state.get("allowed_objects", [])
         if not isinstance(allowed_objects, list):
             return alias_map
