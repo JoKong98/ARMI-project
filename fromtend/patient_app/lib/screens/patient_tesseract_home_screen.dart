@@ -11,6 +11,8 @@ import '../features/api/models/armi_api_models.dart';
 import '../features/api/repositories/spring_armi_api_repository.dart';
 import '../features/realtime/armi_realtime_event.dart';
 import '../features/realtime/armi_realtime_service.dart';
+import '../features/onboarding/armi_speaker_enrollment_screen.dart';
+import '../features/onboarding/toss_page_route.dart';
 import '../features/voice/armi_wake_word_engine.dart';
 import '../features/voice/armi_voice_engine.dart';
 import '../features/voice/native_android_wake_word_engine.dart';
@@ -512,6 +514,15 @@ class _PatientTesseractHomeScreenState
       );
     } catch (error) {
       debugPrint('[WS FALLBACK] fetchMissionState failed (non-fatal): $error');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('연결이 불안정합니다. 현재 상태가 최신이 아닐 수 있어요.'),
+            duration: Duration(seconds: 3),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
     }
   }
 
@@ -1411,6 +1422,21 @@ class _PatientTesseractHomeScreenState
     } catch (error, stackTrace) {
       debugPrint('[ARMI WakeWord] start failed: $error');
       debugPrintStack(stackTrace: stackTrace);
+    }
+  }
+
+  Future<void> _navigateToVoiceTraining() async {
+    final wasListening = _wakeWordEngine.isListening;
+    if (wasListening) await _wakeWordEngine.stopListening();
+
+    if (!mounted) return;
+    await Navigator.push<void>(
+      context,
+      TossPageRoute(page: const ArmiSpeakerEnrollmentScreen()),
+    );
+
+    if (mounted && wasListening) {
+      unawaited(_startWakeWordListening());
     }
   }
 
@@ -2649,6 +2675,36 @@ class _PatientTesseractHomeScreenState
                   borderRadius: BorderRadius.circular(22),
                 ),
                 backgroundColor: accent.withValues(alpha: 0.06),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            height: buttonHeight * 0.70,
+            width: double.infinity,
+            child: TextButton.icon(
+              onPressed: _isBusy ? null : _navigateToVoiceTraining,
+              icon: Icon(
+                Icons.record_voice_over_rounded,
+                size: buttonTextSize,
+              ),
+              label: Text(
+                '음성 학습 추가하기',
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: buttonTextSize * 0.82,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              style: TextButton.styleFrom(
+                foregroundColor: _isNightMode
+                    ? const Color(0xFF94A3B8)
+                    : const Color(0xFF5C6E86),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18),
+                ),
               ),
             ),
           ),

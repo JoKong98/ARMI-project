@@ -113,6 +113,9 @@ class _ArmiSpeakerEnrollmentScreenState
   static const int _totalRounds = 5;
   final List<Float32List> _collectedSamples = [];
   bool _verificationPassed = false;
+  /// _initialize()가 기존 임베딩 프로필을 발견하여 success로 바로 진입한 경우 true.
+  /// 홈에서 "음성 학습 추가하기"로 진입 시 추가 등록 UI를 표시하는 데 사용.
+  bool _isExistingProfile = false;
   String? _errorMessage;
   double _recordingDuration = 0.0;
   Timer? _durationTimer;
@@ -208,6 +211,7 @@ class _ArmiSpeakerEnrollmentScreenState
     if (hasEmbedding) {
       debugPrint('[SpeakerEnroll] native 임베딩 프로파일 발견 → success로 바로 이동');
       _verificationPassed = true;
+      _isExistingProfile = true;
       setState(() => _step = _EnrollmentStep.success);
       await _avatarKey.currentState?.setAvatarState(ArmiAvatarState.confirm);
       return;
@@ -556,7 +560,7 @@ class _ArmiSpeakerEnrollmentScreenState
 
   // ── 재시작 ────────────────────────────────────────────────────────────────
 
-  /// 처음부터 전체 다시 시작 (currentSample = 0 리셋)
+  /// 처음부터 전체 다시 시작 (currentSample / currentRound 모두 리셋)
   void _resetAll() {
     _cancelVad();
     _durationTimer?.cancel();
@@ -564,9 +568,11 @@ class _ArmiSpeakerEnrollmentScreenState
     _collectedSamples.clear();
     setState(() {
       _currentSample = 0;
+      _currentRound = 0;
       _errorMessage = null;
       _recordingDuration = 0.0;
       _verificationPassed = false;
+      _isExistingProfile = false;
       _isRecordingFailure = false;
     });
     _goToPreRecording();
@@ -637,7 +643,11 @@ void _onMicTap() {
       unawaited(_stopVerificationRecording());
 
     case _EnrollmentStep.success:
-      unawaited(_proceedToNext());
+      if (_isExistingProfile) {
+        Navigator.of(context).pop();
+      } else {
+        unawaited(_proceedToNext());
+      }
 
     default:
       break;
@@ -756,6 +766,7 @@ void _onMicTap() {
       case _EnrollmentStep.verifyProcessing:
         return '등록 결과를 확인하고 있어요';
       case _EnrollmentStep.success:
+        if (_verificationPassed && _isExistingProfile) return '음성이 이미 등록되어 있어요 ✅';
         return _verificationPassed ? '음성 등록이 완료되었어요! ✅' : '음성 등록 완료';
       case _EnrollmentStep.failed:
         return '다시 시도해 주세요';
@@ -781,6 +792,9 @@ void _onMicTap() {
       case _EnrollmentStep.verifyProcessing:
         return '잠시만 기다려주세요...';
       case _EnrollmentStep.success:
+        if (_verificationPassed && _isExistingProfile) {
+          return '음성을 추가 학습하거나 초기화할 수 있어요';
+        }
         return _verificationPassed
             ? '확인 버튼을 눌러 시작하세요'
             : '음성 인식이 정확하지 않을 수 있어요\n그냥 진행하거나 다시 등록할 수 있어요';
@@ -790,7 +804,9 @@ void _onMicTap() {
   }
 
  IconData get _micIcon {
-  if (_step == _EnrollmentStep.success) return Icons.check;
+  if (_step == _EnrollmentStep.success) {
+    return _isExistingProfile ? Icons.close : Icons.check;
+  }
   if (_isRecording) return Icons.stop;
   return Icons.mic_rounded;
 }
@@ -1164,6 +1180,26 @@ Color get _micColor {
                         // success + 검증 통과
                         ] else if (_step == _EnrollmentStep.success &&
                             _verificationPassed) ...[
+                          if (_isExistingProfile) ...[
+                            // 홈에서 진입한 경우: 추가 학습 버튼
+                            ElevatedButton.icon(
+                              onPressed: _resetAll,
+                              icon: const Icon(Icons.add_rounded, size: 20),
+                              label: const Text('음성 추가 학습'),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: ArmiColors.primary,
+                                foregroundColor: Colors.white,
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: bodySize * 1.5,
+                                  vertical: bodySize * 0.6,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(24),
+                                ),
+                              ),
+                            ),
+                            SizedBox(height: bodySize * 0.2),
+                          ],
                           TextButton(
                             onPressed: () =>
                                 unawaited(_clearAndReset()),

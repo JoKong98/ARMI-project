@@ -45,6 +45,9 @@ enum WsConnectionState {
 class ArmiRealtimeService {
   static const String _defaultSocketUrl = 'wss://k14a208.p.ssafy.io/ws';
 
+  /// 연속 재연결 실패 허용 횟수. 초과 시 [WsConnectionState.failed] 로 전환.
+  static const int _maxReconnectAttempts = 10;
+
   // ── 이벤트 스트림 ─────────────────────────────────────────────────────────────
 
   final StreamController<ArmiRealtimeEvent> _controller =
@@ -83,6 +86,11 @@ class ArmiRealtimeService {
   /// 중복 reconnect 방지 lock.
   bool _isReconnecting = false;
   Timer? _reconnectTimer;
+
+  /// 현재 연결 사이클의 연속 재연결 시도 횟수.
+  ///
+  /// [_onConnected] 또는 [connect]/[disconnect] 호출 시 0 으로 리셋된다.
+  int _reconnectAttempts = 0;
 
   /// 한 번이라도 onConnect 성공한 적 있는지 (초기 연결 vs 재연결 구분).
   bool _everConnected = false;
@@ -124,6 +132,7 @@ class ArmiRealtimeService {
     _tabletId = tabletId;
     _token = token;
     _registeredTabletId = tabletId;
+    _reconnectAttempts = 0;
 
     _setState(WsConnectionState.connecting);
     _createAndActivate();
@@ -185,6 +194,7 @@ class ArmiRealtimeService {
   /// 모든 구독을 해제하고 STOMP 연결을 종료한다. 재연결하지 않는다.
   Future<void> disconnect() async {
     _isReconnecting = false;
+    _reconnectAttempts = 0;
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
 
@@ -294,6 +304,7 @@ class ArmiRealtimeService {
     final wasReconnect = _everConnected;
     _everConnected = true;
     _isReconnecting = false;
+    _reconnectAttempts = 0;
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
 
@@ -353,6 +364,15 @@ class ArmiRealtimeService {
       return;
     }
 
+    _reconnectAttempts++;
+    if (_reconnectAttempts > _maxReconnectAttempts) {
+      debugPrint(
+        '[WS RECONNECT] max attempts ($_maxReconnectAttempts) reached — giving up',
+      );
+      _setState(WsConnectionState.failed);
+      return;
+    }
+
     _isReconnecting = true;
     _setState(WsConnectionState.reconnecting);
 
@@ -361,7 +381,10 @@ class ArmiRealtimeService {
       const Duration(milliseconds: 3000),
       _attemptReconnect,
     );
-    debugPrint('[WS RECONNECT] scheduled in 3 s');
+    debugPrint(
+      '[WS RECONNECT] scheduled in 3 s '
+      '(attempt $_reconnectAttempts/$_maxReconnectAttempts)',
+    );
   }
 
   void _attemptReconnect() {
@@ -375,6 +398,12 @@ class ArmiRealtimeService {
       return;
     }
 
+    // _createAndActivate() 전에 lock을 해제한다.
+    // 연결 시도가 실패하면 _onDisconnectDetected() → _scheduleReconnect()가
+    // 다시 lock을 잡고 다음 시도를 예약해야 하기 때문이다.
+    // lock이 풀려 있는 짧은 구간에 중복 disconnect 이벤트가 오더라도
+    // _destroyClient()의 generation 증가가 구 클라이언트 콜백을 무효화한다.
+    _isReconnecting = false;
     debugPrint('[WS RECONNECT] attempting...');
     _createAndActivate();
   }
