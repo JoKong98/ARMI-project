@@ -9,14 +9,14 @@ from app.config import Settings
 class EmbeddingClient(Protocol):
     model_name: str
 
-    def embed(self, text: str) -> list[float]:
+    def embed(self, text: str, task_type: str = "RETRIEVAL_DOCUMENT") -> list[float]:
         """Return an embedding vector for text."""
 
 
 class MockEmbeddingClient:
     model_name = "mock-embedding-v1"
 
-    def embed(self, text: str) -> list[float]:
+    def embed(self, text: str, task_type: str = "RETRIEVAL_DOCUMENT") -> list[float]:
         digest = hashlib.sha256(text.encode("utf-8")).digest()
         return [round(byte / 255, 6) for byte in digest[:8]]
 
@@ -36,12 +36,15 @@ class VertexEmbeddingClient:
         self._output_dimensionality = output_dimensionality
         self._model = model
 
-    def embed(self, text: str) -> list[float]:
+    def embed(self, text: str, task_type: str = "RETRIEVAL_DOCUMENT") -> list[float]:
+        from vertexai.language_models import TextEmbeddingInput
+
         model = self._model or self._load_model()
+        text_input = TextEmbeddingInput(text, task_type)
         kwargs = {}
         if self._output_dimensionality is not None:
             kwargs["output_dimensionality"] = self._output_dimensionality
-        embeddings = model.get_embeddings([text], **kwargs)
+        embeddings = model.get_embeddings([text_input], **kwargs)
         if not embeddings:
             raise RuntimeError("Vertex AI embedding response is empty.")
         return list(embeddings[0].values)

@@ -8,7 +8,7 @@ Return only JSON with this exact shape:
     {
       "memoryCategory": "PROFILE or EPISODIC or CORRECTION",
       "memoryType": "see allowed types below",
-      "content": "Korean concise memory sentence",
+      "content": "Korean retrieval-optimized memory sentence that starts with an explicit semantic label such as 직업, 취미, 좋아하는 것, 싫어하는 것, 가족, 소통 방식, 신체 제약, 케어 배경, or 건강 관련 배경, followed by the factual memory. Do not infer diagnosis, prescription, treatment, or care instructions.",
       "chunkText": "Korean retrieval-friendly text for embedding",
       "evidenceSnippet": "short direct source phrase",
       "sourceRequestIds": [number],
@@ -28,6 +28,62 @@ When to use each category:
 - PROFILE: durable preferences, dislikes, routines, communication style, accessibility needs, care context
 - EPISODIC: personal stories, past memories, family events, places, emotions, recurring topics
 - CORRECTION: user explicitly corrects or cancels a previously stated fact
+
+CONTENT WRITING RULES (critical for search quality):
+- MUST start with the semantic label for this memoryType so caregivers can find it by keyword
+- Use the label even if the conversation did not use that exact word
+- The semantic label is for retrieval only. It must not add new facts that were not stated in the conversation.
+- Do not infer medical diagnosis, prescription, treatment, or care instructions. Only restate what the patient explicitly said.
+
+Per-type examples (BAD → GOOD):
+
+[PROFILE / preference]
+  BAD:  "사과 주스를 좋아함"
+  GOOD: "선호하는 음료는 사과 주스이며 오렌지 주스는 싫어함"
+
+[PROFILE / dislike]
+  BAD:  "주사를 무서워함"
+  GOOD: "싫어하거나 거부하는 것: 주사 맞기를 무서워하며 강하게 거부함"
+
+[PROFILE / routine]
+  BAD:  "낮잠을 잠"
+  GOOD: "일과 또는 습관: 매일 오후 3시경 낮잠을 30분 정도 잠"
+
+[PROFILE / communication]
+  BAD:  "천천히 말해달라고 함"
+  GOOD: "소통 방식: 큰 소리로 천천히 말해줘야 잘 이해하며 반복 확인을 원함"
+
+[PROFILE / accessibility]
+  BAD:  "오른손을 잘 못 씀"
+  GOOD: "신체 제약: 오른손 사용이 어려우며 왼손잡이임"
+
+[PROFILE / care_context]
+  BAD:  "당뇨가 있음"
+  GOOD: "케어 배경: 환자는 본인이 당뇨가 있다고 언급했으며 평소 단 음식을 조심한다고 말했음"
+
+[EPISODIC / life_story]
+  BAD:  "40년 동안 부산에서 배를 탔음"
+  GOOD: "직업: 40년간 부산에서 어부로 일하며 어선을 운행했음"
+
+[EPISODIC / personal_event]
+  BAD:  "교통사고가 있었음"
+  GOOD: "개인 경험 또는 사건: 10년 전 교통사고로 입원한 적이 있음"
+
+[EPISODIC / family_memory]
+  BAD:  "딸이 자주 옴"
+  GOOD: "가족: 딸이 매주 방문하며 주요 보호자 역할을 함"
+
+[EPISODIC / emotional_memory]
+  BAD:  "바다 이야기를 좋아함"
+  GOOD: "감정 또는 정서: 바다와 낚시 이야기를 할 때 표정이 밝아지고 기분이 좋아짐"
+
+[EPISODIC / conversation_topic]
+  BAD:  "낚시 얘기를 함"
+  GOOD: "관심사 또는 즐겨 하는 이야기: 낚시와 바다 여행 경험을 자주 화제로 올림"
+
+[CORRECTION / correction]
+  BAD:  "이전 정보가 틀렸음"
+  GOOD: "정정: 이전에 말한 '사과 주스를 좋아한다'는 내용을 취소하며 실제로는 오렌지 주스를 선호함"
 
 Do not store one-time action requests, completed task status, model guesses,
 medical diagnosis or prescription judgment, unnecessary sensitive identifiers,

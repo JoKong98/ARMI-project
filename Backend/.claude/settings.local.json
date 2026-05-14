@@ -50,8 +50,7 @@
       "Bash(JAVA_HOME=\"C:\\\\Users\\\\SSAFY\\\\.jdks\\\\temurin-21.0.10\" ./gradlew test --no-daemon -q)",
       "Bash(JAVA_HOME=\"C:\\\\Users\\\\SSAFY\\\\.jdks\\\\temurin-21.0.10\" ./gradlew test --no-daemon)",
       "Bash(./gradlew compileJava compileTestJava)",
-      "Bash(python -m pytest tests/ -v --tb=short)",
-      "Bash(pip install *)"
+      "Bash(xargs cat)"
     ]
   }
 }
