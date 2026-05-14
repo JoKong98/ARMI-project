@@ -60,7 +60,7 @@ def test_agent_plan_can_use_ollama_client_with_mock_transport() -> None:
     assert response["agentState"] == "SUCCESS"
     assert response["taskType"] == "ROBOT_ACTION"
     assert response["intent"] == "DELIVER_OBJECT"
-    assert response["payload"]["robotTaskPayload"]["targetObject"] == "휴대폰"
+    assert response["payload"]["robotTaskPayload"]["targetObject"] == "cell_phone"
     assert all(
         item["actionType"] not in {"GET_RECENT_CONTEXT", "GET_OBJECT_POLICY", "WEB_SEARCH"}
         for item in response["actionPlan"]

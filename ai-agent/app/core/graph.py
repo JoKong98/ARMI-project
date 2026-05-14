@@ -8,7 +8,6 @@ from langgraph.graph import END, START, StateGraph
 
 from app.config import AgentDependencies, build_dependencies
 from app.core.nodes import GraphNodes
-from app.monitoring.loop_logger import log_node_exit, log_node_input, is_enabled
 from app.core.router import (
     route_after_action_selection,
     route_after_object_policy,
@@ -18,6 +17,7 @@ from app.core.router import (
     route_after_slot_fill,
 )
 from app.core.state import AgentState
+from app.monitoring.loop_logger import is_enabled, log_node_exit, log_node_input
 
 
 def compile_graph(
@@ -38,10 +38,6 @@ def compile_graph(
     graph.add_node(
         "reference_resolution",
         _with_node_progress("reference_resolution", nodes.reference_resolution),
-    )
-    graph.add_node(
-        "problem_definition",
-        _with_node_progress("problem_definition", nodes.problem_definition),
     )
     graph.add_node("planning", _with_node_progress("planning", nodes.planning))
     graph.add_node(

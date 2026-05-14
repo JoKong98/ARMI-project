@@ -24,6 +24,16 @@ def test_info_query_normalization_preserves_korean_result_keyword() -> None:
     assert not query.endswith("경기 결")
 
 
+def test_info_query_normalization_preserves_korean_opponent_question() -> None:
+    query = GraphNodes._normalize_info_request_query(
+        "KIA 타이거즈 경기 오늘 누구랑 해",
+        info_kind="GENERAL",
+    )
+
+    assert query == "KIA 타이거즈 경기 오늘 누구랑 해"
+    assert "누구랑" in query
+
+
 def test_info_query_normalization_does_not_strip_protected_final_gwa_words() -> None:
     for utterance in ("결과 알려줘", "효과 알려줘", "성과 알려줘", "인과 설명해줘"):
         query = GraphNodes._normalize_info_request_query(utterance, info_kind="GENERAL")
@@ -1097,6 +1107,36 @@ def test_current_sports_schedule_query_uses_web_search_without_context_dependenc
     assert data["responseText"]
 
 
+def test_world_cup_korea_first_match_query_builds_fixture_backups() -> None:
+    state = _invoke_state(
+        "월드컵 한국 첫 경기 누구랑 해",
+        reasoning_client=MockLLMClient(),
+        web_search_client=StaticSearchClient(
+            {
+                "success": True,
+                "provider": "test",
+                "answer": (
+                    "대한민국의 2026 월드컵 첫 경기 상대는 "
+                    "아직 검색 결과에서 확인되지 않았습니다."
+                ),
+                "results": [
+                    {
+                        "title": "2026 월드컵 경기 일정",
+                        "snippet": "대한민국 월드컵 경기 일정 정보입니다.",
+                    }
+                ],
+                "error": None,
+            }
+        ),
+        context_client=EmptyContextClient(),
+    )
+
+    assert state["search_plan"]["domainCategory"] == "sports"
+    assert state["search_plan"]["expectedAnswerType"] == "schedule"
+    assert "2026 FIFA World Cup South Korea fixtures" in state["search_plan"]["backupQueries"]
+    assert "2026 월드컵 한국 첫 경기 상대" in state["search_plan"]["backupQueries"]
+
+
 def test_compound_term_query_is_preserved_for_search() -> None:
     search_client = StaticSearchClient(
         {
@@ -1330,10 +1370,10 @@ def test_info_request_uses_backup_query_cascade_before_fallback() -> None:
 
     assert state["search_attempt_count"] == 2
     assert state["search_queries_tried"][:2] == [
-        "오픈AI 가격 정책 최근 뉴스",
-        "OpenAI pricing changes",
+        "오픈AI 가격 정책 최근 뉴스 as of 2026-04-24",
+        "OpenAI pricing changes as of 2026-04-24",
     ]
-    assert state["search_payload"]["query"] == "OpenAI pricing changes"
+    assert state["search_payload"]["query"] == "OpenAI pricing changes as of 2026-04-24"
 
 
 def test_nurse_call_response_reflects_pain_urgency() -> None:
@@ -2079,6 +2119,304 @@ def test_general_sports_query_keeps_sports_domain_category() -> None:
     )
 
     assert state["search_plan"]["domainCategory"] == "sports"
+
+
+def test_source_policy_applies_official_domains_and_debug_metadata() -> None:
+    query = "today sports schedule"
+    search_client = CapturingSearchClient(
+        {
+            "success": True,
+            "provider": "test",
+            "answer": None,
+            "results": [
+                {
+                    "title": "Official sports schedule",
+                    "snippet": "today sports schedule is available",
+                    "url": "https://sports.or.kr/schedule",
+                }
+            ],
+            "error": None,
+        }
+    )
+
+    state = _invoke_state(
+        query,
+        reasoning_client=ValidationSequenceReasoningClient(
+            router_response=INFO_REQUEST_ROUTER_RESPONSE,
+            info_slots={
+                "query": query,
+                "infoKind": "SPORTS",
+                "domainCategory": "sports",
+                "expectedAnswerType": "schedule",
+                "requiresWebSearch": True,
+                "missingFields": [],
+            },
+            validation_results=[
+                {
+                    "isRelevant": True,
+                    "isAnswerable": True,
+                    "needsClarification": False,
+                    "needsContext": False,
+                    "shouldRetry": False,
+                    "expectedAnswerType": "schedule",
+                }
+            ],
+        ),
+        web_search_client=search_client,
+    )
+
+    payload = search_client.payloads[0]
+    assert "sports.or.kr" in payload["includeDomains"]
+    assert "namu.wiki" in payload["excludeDomains"]
+    assert payload["sourcePolicyTier"] == 1
+    assert payload["selectedSourcePolicy"] == "sports_official_broad"
+    assert payload["deterministicExtractionPreferred"] is True
+    debug_metadata = state["search_debug"][0]["internalMetadata"]
+    assert debug_metadata["selectedSourcePolicy"] == "sports_official_broad"
+    assert "sports.or.kr" in debug_metadata["includeDomainsApplied"]
+    assert "namu.wiki" in debug_metadata["excludeDomainsApplied"]
+
+
+def test_relative_today_query_adds_requested_date_to_search_payload() -> None:
+    query = "today seoul weather"
+    search_client = CapturingSearchClient(
+        {
+            "success": True,
+            "provider": "test",
+            "answer": None,
+            "results": [
+                {
+                    "title": "Seoul weather",
+                    "snippet": "Seoul weather is clear.",
+                    "url": "https://weather.go.kr/weather",
+                }
+            ],
+            "error": None,
+        }
+    )
+
+    state = _invoke_state(
+        query,
+        reasoning_client=ValidationSequenceReasoningClient(
+            router_response=INFO_REQUEST_ROUTER_RESPONSE,
+            info_slots={
+                "query": query,
+                "infoKind": "WEATHER",
+                "domainCategory": "weather",
+                "expectedAnswerType": "current_status",
+                "requiresWebSearch": True,
+                "missingFields": [],
+            },
+            validation_results=[
+                {
+                    "isRelevant": True,
+                    "isAnswerable": True,
+                    "needsClarification": False,
+                    "needsContext": False,
+                    "shouldRetry": False,
+                    "expectedAnswerType": "current_status",
+                }
+            ],
+        ),
+        web_search_client=search_client,
+    )
+
+    assert search_client.payloads[0]["query"] == "today seoul weather 2026-04-24"
+    assert state["search_plan"]["primaryQuery"] == "today seoul weather 2026-04-24"
+    assert state["search_plan"]["absoluteDateHint"] == "2026-04-24"
+
+
+def test_relative_recent_and_this_week_queries_add_absolute_context() -> None:
+    nodes = GraphNodes(
+        AgentDependencies(
+            settings=Settings(llm_provider="mock"),
+            llm_client=MockLLMClient(),
+            reasoning_client=MockLLMClient(),
+            response_client=MockLLMClient(),
+            info_answer_client=MockLLMClient(),
+            reference_resolution_client=MockLLMClient(),
+            context_client=MockContextClient(),
+            object_policy_client=MockObjectPolicyClient(),
+            web_search_client=StaticSearchClient(
+                {"success": False, "provider": "test", "results": [], "error": None}
+            ),
+        )
+    )
+    state = {"metadata": {"requestedAt": "2026-04-24T10:00:00+09:00"}}
+
+    recent_query = nodes._query_with_absolute_date_context(
+        state,
+        "latest OpenAI pricing news",
+    )
+    week_query = nodes._query_with_absolute_date_context(
+        state,
+        "this week sports schedule",
+    )
+
+    assert recent_query == "latest OpenAI pricing news as of 2026-04-24"
+    assert week_query == "this week sports schedule 2026-04-20 to 2026-04-26"
+
+
+def test_source_policy_filters_low_trust_domains_from_mixed_results() -> None:
+    query = "today sports schedule"
+    state = _invoke_state(
+        query,
+        reasoning_client=ValidationSequenceReasoningClient(
+            router_response=INFO_REQUEST_ROUTER_RESPONSE,
+            info_slots={
+                "query": query,
+                "infoKind": "SPORTS",
+                "domainCategory": "sports",
+                "expectedAnswerType": "schedule",
+                "requiresWebSearch": True,
+                "missingFields": [],
+            },
+            validation_results=[
+                {
+                    "isRelevant": True,
+                    "isAnswerable": True,
+                    "needsClarification": False,
+                    "needsContext": False,
+                    "shouldRetry": False,
+                    "expectedAnswerType": "schedule",
+                }
+            ],
+        ),
+        web_search_client=StaticSearchClient(
+            {
+                "success": True,
+                "provider": "test",
+                "answer": None,
+                "results": [
+                    {
+                        "title": "Namu mirror",
+                        "snippet": "untrusted schedule text",
+                        "url": "https://namu.wiki/w/sports",
+                    },
+                    {
+                        "title": "Official sports schedule",
+                        "snippet": "trusted schedule text",
+                        "url": "https://sports.or.kr/schedule",
+                    },
+                ],
+                "error": None,
+            }
+        ),
+    )
+
+    urls = [item["url"] for item in state["search_results"]["results"]]
+    assert urls == ["https://sports.or.kr/schedule"]
+    assert state["search_debug"][0]["internalMetadata"]["excludedResultCount"] == 1
+
+
+def test_source_policy_fallback_tiers_expand_then_remove_include_domains() -> None:
+    query = "today sports schedule"
+    search_client = CapturingSequentialSearchClient(
+        [
+            {"success": False, "provider": "test", "answer": None, "results": [], "error": None},
+            {"success": False, "provider": "test", "answer": None, "results": [], "error": None},
+            {"success": False, "provider": "test", "answer": None, "results": [], "error": None},
+        ]
+    )
+
+    state = _invoke_state(
+        query,
+        reasoning_client=ValidationSequenceReasoningClient(
+            router_response=INFO_REQUEST_ROUTER_RESPONSE,
+            info_slots={
+                "query": query,
+                "infoKind": "SPORTS",
+                "domainCategory": "sports",
+                "expectedAnswerType": "schedule",
+                "requiresWebSearch": True,
+                "missingFields": [],
+            },
+            validation_results=[
+                {
+                    "isRelevant": False,
+                    "isAnswerable": False,
+                    "needsClarification": False,
+                    "needsContext": False,
+                    "failureType": "SEARCH_NO_RESULTS",
+                    "shouldRetry": False,
+                },
+                {
+                    "isRelevant": False,
+                    "isAnswerable": False,
+                    "needsClarification": False,
+                    "needsContext": False,
+                    "failureType": "SEARCH_NO_RESULTS",
+                    "shouldRetry": False,
+                },
+                {
+                    "isRelevant": False,
+                    "isAnswerable": False,
+                    "needsClarification": False,
+                    "needsContext": False,
+                    "failureType": "SEARCH_NO_RESULTS",
+                    "shouldRetry": False,
+                },
+            ],
+        ),
+        web_search_client=search_client,
+    )
+
+    assert state["search_attempt_count"] == 3
+    assert search_client.payloads[0]["sourcePolicyTier"] == 1
+    assert "sports.or.kr" in search_client.payloads[0]["includeDomains"]
+    assert search_client.payloads[1]["sourcePolicyTier"] == 2
+    assert "espn.com" in search_client.payloads[1]["includeDomains"]
+    assert search_client.payloads[2]["sourcePolicyTier"] == 3
+    assert "includeDomains" not in search_client.payloads[2]
+    assert "namu.wiki" in search_client.payloads[2]["excludeDomains"]
+
+
+def test_validation_rewrite_changing_proper_noun_is_discarded() -> None:
+    nodes = GraphNodes(
+        AgentDependencies(
+            settings=Settings(llm_provider="mock"),
+            llm_client=MockLLMClient(),
+            reasoning_client=MockLLMClient(),
+            response_client=MockLLMClient(),
+            info_answer_client=MockLLMClient(),
+            reference_resolution_client=MockLLMClient(),
+            context_client=MockContextClient(),
+            object_policy_client=MockObjectPolicyClient(),
+            web_search_client=StaticSearchClient(
+                {"success": False, "provider": "test", "results": [], "error": None}
+            ),
+        )
+    )
+
+    normalized = nodes._normalize_info_search_validation(
+        {
+            "isRelevant": False,
+            "isAnswerable": False,
+            "needsClarification": False,
+            "needsContext": False,
+            "shouldRetry": True,
+            "rewriteQuery": "TSLA stock price",
+        },
+        deterministic={
+            "is_relevant": False,
+            "is_answerable": False,
+            "needs_context": False,
+            "needs_clarification": False,
+        },
+        query="NVDA stock price",
+        state={
+            "utterance": "NVDA stock price",
+            "entities": {"aliasTerms": ["NVDA"]},
+            "search_plan": {
+                "domainCategory": "finance",
+                "expectedAnswerType": "numeric_value",
+                "aliasTerms": ["NVDA"],
+            },
+        },
+    )
+
+    assert normalized["rewrite_query"] is None
+    assert normalized["failure_type"] == "VALIDATION_REWRITE_INVALID"
 
 
 def test_broad_issue_summary_query_infers_summary() -> None:

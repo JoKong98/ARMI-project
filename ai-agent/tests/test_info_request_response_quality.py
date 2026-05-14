@@ -38,6 +38,25 @@ def test_build_info_answer_draft_filters_ui_artifact_weather_answer() -> None:
     assert draft == "오늘 서울은 대체로 맑고 최고 23도, 최저 14도예요."
 
 
+def test_build_info_answer_draft_filters_source_url_fragment() -> None:
+    draft = build_info_answer_draft(
+        {
+            "success": True,
+            "query": "월드컵 한국 첫 경기 누구랑 해",
+            "answer": "Maeil Business News Korea 매일경제 60 (https://www.mk.",
+            "results": [
+                {
+                    "title": "Maeil Business News Korea",
+                    "snippet": "Maeil Business News Korea 매일경제 60 (https://www.mk.",
+                }
+            ],
+        },
+        expected_answer_type="schedule",
+    )
+
+    assert draft is None
+
+
 def test_build_info_answer_draft_formats_weather_snippet_as_conversation() -> None:
     draft = build_info_answer_draft(
         {

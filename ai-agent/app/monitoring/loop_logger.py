@@ -1,12 +1,11 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
 import hashlib
 import json
 import logging
 import os
+from collections.abc import Mapping
 from typing import Any
-
 
 logger = logging.getLogger(__name__)
 
@@ -428,19 +427,6 @@ _NODE_INPUT_FIELD_MAP = {
         "recent_context",
         "intent_confidence",
         "reference_resolution_mode",
-    },
-    "problem_definition": {
-        "request_id",
-        "session_id",
-        "patient_id",
-        "utterance",
-        "normalized_text",
-        "task_type",
-        "intent",
-        "intent_confidence",
-        "entities",
-        "problem_definition",
-        "required_outcome",
     },
     "planning": {
         "request_id",

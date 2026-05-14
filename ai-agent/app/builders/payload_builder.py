@@ -2,8 +2,14 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.robot_objects import canonical_robot_object_name
 from app.schemas.enums import AgentStateStatus, Intent, TaskType
-from app.schemas.payloads import empty_payload
+from app.schemas.payloads import (
+    ALLOWED_HANDOVER_TARGET_LOCATIONS,
+    DEFAULT_HANDOVER_TARGET_LOCATION,
+    empty_payload,
+)
+from app.validators.object_policy_validator import get_matched_object
 from app.validators.task_intent_validator import guard_task_intent_pair
 
 
@@ -45,7 +51,7 @@ def _base_payload(state: dict[str, Any]) -> dict[str, Any]:
 
 def _with_delivery_payloads(state: dict[str, Any]) -> dict[str, Any | None]:
     payloads = empty_payload()
-    target_object = state.get("entities", {}).get("target_object")
+    target_object = _robot_target_object(state)
     handover_target_location = _handover_target_location(state)
     payloads["robot_task_payload"] = {
         **_base_payload(state),
@@ -64,6 +70,23 @@ def _with_delivery_payloads(state: dict[str, Any]) -> dict[str, Any | None]:
         normalized_target_object=target_object,
     )
     return payloads
+
+
+def _robot_target_object(state: dict[str, Any]) -> str | None:
+    object_policy = state.get("object_policy")
+    matched_object = get_matched_object(object_policy) if isinstance(object_policy, dict) else None
+    if isinstance(matched_object, dict):
+        for key in ("robotObjectName", "robot_object_name", "canonicalName", "canonical_name"):
+            canonical = canonical_robot_object_name(matched_object.get(key))
+            if canonical:
+                return canonical
+        canonical = canonical_robot_object_name(matched_object.get("displayName"))
+        if canonical:
+            return canonical
+
+    entities = state.get("entities", {}) if isinstance(state.get("entities"), dict) else {}
+    raw_target = entities.get("target_object") or entities.get("targetObject")
+    return canonical_robot_object_name(raw_target) or raw_target
 
 
 def _with_return_home_payload(state: dict[str, Any]) -> dict[str, Any | None]:
@@ -183,9 +206,11 @@ def _urgency(state: dict[str, Any]) -> str:
 
 def _handover_target_location(state: dict[str, Any]) -> str:
     location = state.get("entities", {}).get("handover_target_location")
-    if isinstance(location, str) and location.strip():
-        return location.strip()
-    return "PATIENT_REACHABLE_AREA"
+    if isinstance(location, str):
+        normalized = location.strip()
+        if normalized in ALLOWED_HANDOVER_TARGET_LOCATIONS:
+            return normalized
+    return DEFAULT_HANDOVER_TARGET_LOCATION
 
 
 def _classify_staff_message(text: str) -> str:
