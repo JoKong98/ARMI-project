@@ -105,6 +105,14 @@ public class WebSocketEventPublisher {
 		return publishFlat(WebSocketDestinations.staffInquiries(), type, payload);
 	}
 
+	public boolean publishToStaffRobots(WebSocketEvent<?> event) {
+		return publish(WebSocketDestinations.staffRobots(), event);
+	}
+
+	public boolean publishToStaffRobots(WebSocketEventType type, Object payload) {
+		return publishFlat(WebSocketDestinations.staffRobots(), type, payload);
+	}
+
 	private WebSocketEventType extractEventType(WebSocketEvent<?> event) {
 		if (event == null) {
 			return null;

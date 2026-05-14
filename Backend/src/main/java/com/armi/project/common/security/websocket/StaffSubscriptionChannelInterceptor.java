@@ -19,7 +19,8 @@ public class StaffSubscriptionChannelInterceptor implements ChannelInterceptor {
 	private static final String STAFF_TOPIC_PREFIX = "/topic/staff/";
 	private static final Set<String> ALLOWED_STAFF_TOPICS = Set.of(
 		"/topic/staff/nurse-calls",
-		"/topic/staff/inquiries"
+		"/topic/staff/inquiries",
+		"/topic/staff/robots"
 	);
 
 	@Override
