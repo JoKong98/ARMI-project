@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentMap;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -31,10 +32,12 @@ import com.armi.project.common.runtime.store.RobotRuntimeStateStore;
 import com.armi.project.common.runtime.store.TabletRuntimeStateStore;
 import com.armi.project.common.monitoring.ControlPcMetricsRecorder;
 import com.armi.project.common.websocket.dto.payload.MissionCanceledEventPayload;
+import com.armi.project.common.websocket.dto.payload.MissionCompletedEventPayload;
 import com.armi.project.common.websocket.dto.payload.MissionFailedEventPayload;
 import com.armi.project.common.websocket.dto.payload.MissionProgressEventPayload;
 import com.armi.project.common.websocket.dto.payload.SafetyStopEventPayload;
 import com.armi.project.common.websocket.publisher.MissionWebSocketPublisher;
+import com.armi.project.common.websocket.publisher.TabletWebSocketPublisher;
 import com.armi.project.controlpc.dto.ControlPcTaskEvent;
 import com.armi.project.controlpc.dto.ControlRequestMapEntry;
 import com.armi.project.controlpc.mapper.ControlPcMissionWebSocketMapper;
@@ -72,6 +75,9 @@ class ControlPcTaskEventProcessorTest {
 	private MissionWebSocketPublisher missionWebSocketPublisher;
 
 	@Mock
+	private TabletWebSocketPublisher tabletWebSocketPublisher;
+
+	@Mock
 	private MissionService missionService;
 
 	@Mock
@@ -82,6 +88,30 @@ class ControlPcTaskEventProcessorTest {
 
 	@Mock
 	private MissionRuntimeStateStore missionRuntimeStateStore;
+
+	@BeforeEach
+	void setUp() {
+		org.mockito.Mockito.lenient().when(tabletWebSocketPublisher.missionProgress(
+			org.mockito.ArgumentMatchers.anyString(),
+			org.mockito.ArgumentMatchers.any(MissionProgressEventPayload.class)
+		)).thenReturn(true);
+		org.mockito.Mockito.lenient().when(tabletWebSocketPublisher.missionFailed(
+			org.mockito.ArgumentMatchers.anyString(),
+			org.mockito.ArgumentMatchers.any(MissionFailedEventPayload.class)
+		)).thenReturn(true);
+		org.mockito.Mockito.lenient().when(tabletWebSocketPublisher.missionCompleted(
+			org.mockito.ArgumentMatchers.anyString(),
+			org.mockito.ArgumentMatchers.any(MissionCompletedEventPayload.class)
+		)).thenReturn(true);
+		org.mockito.Mockito.lenient().when(tabletWebSocketPublisher.missionCanceled(
+			org.mockito.ArgumentMatchers.anyString(),
+			org.mockito.ArgumentMatchers.any(MissionCanceledEventPayload.class)
+		)).thenReturn(true);
+		org.mockito.Mockito.lenient().when(tabletWebSocketPublisher.safetyStop(
+			org.mockito.ArgumentMatchers.anyString(),
+			org.mockito.ArgumentMatchers.any(SafetyStopEventPayload.class)
+		)).thenReturn(true);
+	}
 
 	@Test
 	@DisplayName("COMPLETED 이벤트는 RobotRuntime을 IDLE로 해제한다")
@@ -149,6 +179,22 @@ class ControlPcTaskEventProcessorTest {
 		ArgumentCaptor<MissionProgressEventPayload> captor =
 			ArgumentCaptor.forClass(MissionProgressEventPayload.class);
 		verify(missionWebSocketPublisher).publishMissionProgress(org.mockito.ArgumentMatchers.eq(5001L), captor.capture());
+		assertThat(captor.getValue().missionId()).isEqualTo(5001L);
+	}
+
+	@Test
+	@DisplayName("Control PC mission event is also published to tablet topic")
+	void process_mappedMissionEvent_publishesToTabletTopic() {
+		ControlPcTaskEventProcessor processor = createProcessor();
+		when(controlRequestMapStoreProvider.getIfAvailable()).thenReturn(controlRequestMapStore);
+		when(controlRequestMapStore.findByControlRequestId("ctrl-1"))
+			.thenReturn(Optional.of(controlRequestMapEntry()));
+
+		processor.process(taskEvent(null, "ROBOT-01", "EXECUTING", null));
+
+		ArgumentCaptor<MissionProgressEventPayload> captor =
+			ArgumentCaptor.forClass(MissionProgressEventPayload.class);
+		verify(tabletWebSocketPublisher).missionProgress(org.mockito.ArgumentMatchers.eq("TAB-05"), captor.capture());
 		assertThat(captor.getValue().missionId()).isEqualTo(5001L);
 	}
 
@@ -607,6 +653,7 @@ class ControlPcTaskEventProcessorTest {
 			robotActionLogRepositoryProvider,
 			new ControlPcMissionWebSocketMapper(),
 			missionWebSocketPublisher,
+			tabletWebSocketPublisher,
 			missionService,
 			metricsRecorder
 		);
