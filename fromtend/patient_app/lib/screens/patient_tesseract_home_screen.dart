@@ -600,6 +600,9 @@ class _PatientTesseractHomeScreenState
         _clearActiveMission();
         _isRobotMissionFlowActive = false;
       }
+      // registry에서 mission 구독 제거 — 재연결 시 불필요한 재구독 방지.
+      _realtimeService.unsubscribeMission();
+      _subscribedMissionId = null;
       unawaited(() async {
         await _switchState(
           avatarState: ArmiAvatarState.confirm,
@@ -621,6 +624,9 @@ class _PatientTesseractHomeScreenState
       } else {
         _isRobotMissionFlowActive = false;
       }
+      // registry에서 mission 구독 제거 — 재연결 시 불필요한 재구독 방지.
+      _realtimeService.unsubscribeMission();
+      _subscribedMissionId = null;
       const failedMessage = '요청을 처리하지 못했어요. 다시 한 번 말씀해 주세요.';
       unawaited(() async {
         await _autoCancelCurrentRequestAfterFailure(userMessage: failedMessage);

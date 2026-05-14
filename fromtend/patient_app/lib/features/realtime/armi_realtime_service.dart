@@ -71,6 +71,13 @@ class ArmiRealtimeService {
 
   StompClient? _client;
 
+  /// 클라이언트 세대 카운터.
+  ///
+  /// _destroyClient() 호출마다 증가한다.
+  /// 각 StompClient 의 콜백 클로저는 생성 시점의 세대 값을 캡처하여
+  /// 구 클라이언트의 지연 콜백이 현재 상태를 오염시키지 않도록 막는다.
+  int _clientGeneration = 0;
+
   // ── Reconnect 제어 ────────────────────────────────────────────────────────────
 
   /// 중복 reconnect 방지 lock.
@@ -105,10 +112,11 @@ class ArmiRealtimeService {
 
   /// STOMP 연결을 시작하고, 연결 성공 시 tablet 채널을 구독한다.
   ///
-  /// 이미 연결 중이거나 연결된 상태이면 아무것도 하지 않는다.
+  /// 이미 연결 중이거나, 연결된 상태이거나, 재연결 대기 중이면 아무것도 하지 않는다.
   void connect({required String tabletId, String? token}) {
     if (_state == WsConnectionState.connected ||
-        _state == WsConnectionState.connecting) {
+        _state == WsConnectionState.connecting ||
+        _state == WsConnectionState.reconnecting) {
       debugPrint('[WS CONNECT] skip — already $_state');
       return;
     }
@@ -219,6 +227,11 @@ class ArmiRealtimeService {
 
     _destroyClient();
 
+    // _destroyClient() 가 세대를 증가시켰으므로 현재 세대를 캡처한다.
+    // 아래 콜백들은 이 값과 현재 _clientGeneration 을 비교해
+    // 구 클라이언트에서 온 지연 콜백을 무시한다.
+    final int gen = _clientGeneration;
+
     final headers = <String, String>{
       'Authorization': 'Bearer $token',
       'accept-version': '1.2',
@@ -230,11 +243,22 @@ class ArmiRealtimeService {
         url: _defaultSocketUrl,
         stompConnectHeaders: headers,
         webSocketConnectHeaders: headers,
-        onConnect: _onConnected,
-        onDisconnect: (_) => _onDisconnectDetected('onDisconnect'),
-        onWebSocketError: (error) =>
-            _onDisconnectDetected('onWebSocketError: $error'),
-        onStompError: _onStompError,
+        onConnect: (frame) {
+          if (gen != _clientGeneration) return;
+          _onConnected(frame);
+        },
+        onDisconnect: (_) {
+          if (gen != _clientGeneration) return;
+          _onDisconnectDetected('onDisconnect');
+        },
+        onWebSocketError: (error) {
+          if (gen != _clientGeneration) return;
+          _onDisconnectDetected('onWebSocketError: $error');
+        },
+        onStompError: (frame) {
+          if (gen != _clientGeneration) return;
+          _onStompError(frame);
+        },
         onUnhandledFrame: (frame) =>
             debugPrint('[WS ERROR] unhandled frame: ${frame.command}'),
         onDebugMessage: kDebugMode
@@ -253,6 +277,8 @@ class ArmiRealtimeService {
   }
 
   void _destroyClient() {
+    // 세대를 먼저 증가시켜 기존 클라이언트의 모든 콜백을 무효화한다.
+    _clientGeneration++;
     try {
       _client?.deactivate();
     } catch (e) {
