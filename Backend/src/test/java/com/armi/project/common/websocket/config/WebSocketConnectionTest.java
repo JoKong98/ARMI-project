@@ -18,8 +18,10 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.scheduling.TaskScheduler;
 import org.springframework.messaging.simp.stomp.StompHeaders;
 import org.springframework.messaging.simp.stomp.StompSession;
 import org.springframework.messaging.simp.stomp.StompSessionHandlerAdapter;
@@ -42,6 +44,10 @@ class WebSocketConnectionTest {
 
 	@Autowired
 	private JwtProvider jwtProvider;
+
+	@Autowired
+	@Qualifier("webSocketHeartbeatScheduler")
+	private TaskScheduler webSocketHeartbeatScheduler;
 
 	@MockitoBean
 	TabletRepository tabletRepository;
@@ -91,6 +97,23 @@ class WebSocketConnectionTest {
 
 		assertThat(session.isConnected()).isTrue();
 		session.disconnect();
+	}
+
+	@Test
+	@DisplayName("STAFF JWT로 /ws STOMP CONNECT가 성공한다")
+	void connect_withStaffToken_success() throws Exception {
+		String accessToken = jwtProvider.issueStaffToken(1L, "staff01", "NURSE");
+
+		StompSession session = connect("Bearer " + accessToken);
+
+		assertThat(session.isConnected()).isTrue();
+		session.disconnect();
+	}
+
+	@Test
+	@DisplayName("WebSocket heartbeat scheduler bean이 등록된다")
+	void heartbeatSchedulerBean_loaded() {
+		assertThat(webSocketHeartbeatScheduler).isNotNull();
 	}
 
 	@Test
