@@ -4,6 +4,7 @@ import java.time.OffsetDateTime;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -38,6 +39,10 @@ public class GrpcControlBridgeService extends ControlBridgeServiceGrpc.ControlBr
 	private final ControlPcMetricsRecorder metricsRecorder;
 
 	private final ConcurrentHashMap<String, StreamObserver<SpringMessage>> channels = new ConcurrentHashMap<>();
+	private final ConcurrentHashMap<String, TaskEventLogSnapshot> lastTaskEventLogSnapshots = new ConcurrentHashMap<>();
+
+	@Value("${app.control-pc.grpc.event-log-throttle-ms:3000}")
+	private long eventLogThrottleMs = 3000L;
 
 	@Override
 	public StreamObserver<ControlPcMessage> openControlChannel(StreamObserver<SpringMessage> responseObserver) {
@@ -54,7 +59,7 @@ public class GrpcControlBridgeService extends ControlBridgeServiceGrpc.ControlBr
 				if (message.hasTaskEvent()) {
 					try {
 						ControlPcTaskEvent event = fromProto(message.getTaskEvent());
-						logTaskEventReceived(event);
+						logTaskEventReceivedThrottled(event);
 						processor.process(event);
 					} catch (RuntimeException e) {
 						log.warn("Control PC 이벤트 처리 실패: {}", e.getMessage(), e);
@@ -196,26 +201,108 @@ public class GrpcControlBridgeService extends ControlBridgeServiceGrpc.ControlBr
 		return message != null ? message : emptyToNull(proto.getErrorCode());
 	}
 
-	private void logTaskEventReceived(ControlPcTaskEvent event) {
-		if (isImportantTaskStatus(event.taskStatus())) {
+	private void logTaskEventReceivedThrottled(ControlPcTaskEvent event) {
+		long receivedAtMs = System.currentTimeMillis();
+		Long receiveLagMs = event.timestampUnixMs() == null ? null : Math.max(0L, receivedAtMs - event.timestampUnixMs());
+		if (shouldLogTaskEventInfo(event, receivedAtMs)) {
 			log.info(
-				"Control PC task_event 수신. robotId={}, taskStatus={}, missionId={}, controlRequestId={}, errorCode={}",
+				"Control PC task_event 수신. robotId={}, missionId={}, controlRequestId={}, taskStatus={}, currentStep={}, progressPercent={}, errorCode={}, timestampUnixMs={}, receiveLagMs={}",
 				event.robotId(),
-				event.taskStatus(),
 				event.missionId(),
 				event.controlRequestId(),
-				event.errorCode()
+				event.taskStatus(),
+				event.currentStep(),
+				event.progressPercent(),
+				event.errorCode(),
+				event.timestampUnixMs(),
+				receiveLagMs
 			);
+			markTaskEventInfoLogged(event, receivedAtMs);
 			return;
 		}
 		log.debug(
-			"Control PC task_event 수신. robotId={}, taskStatus={}, missionId={}, controlRequestId={}, errorCode={}",
+			"Control PC task_event 수신. robotId={}, missionId={}, controlRequestId={}, taskStatus={}, currentStep={}, progressPercent={}, errorCode={}, timestampUnixMs={}, receiveLagMs={}",
 			event.robotId(),
-			event.taskStatus(),
 			event.missionId(),
 			event.controlRequestId(),
-			event.errorCode()
+			event.taskStatus(),
+			event.currentStep(),
+			event.progressPercent(),
+			event.errorCode(),
+			event.timestampUnixMs(),
+			receiveLagMs
 		);
+	}
+
+	private boolean shouldLogTaskEventInfo(ControlPcTaskEvent event, long receivedAtMs) {
+		if (isImportantTaskStatus(event.taskStatus())) {
+			return true;
+		}
+		TaskEventLogSnapshot last = lastTaskEventLogSnapshots.get(logThrottleKey(event));
+		if (last == null) {
+			return true;
+		}
+		if (last.hasImportantChange(event)) {
+			return true;
+		}
+		return receivedAtMs - last.loggedAtMs() >= eventLogThrottleMillis();
+	}
+
+	private void markTaskEventInfoLogged(ControlPcTaskEvent event, long receivedAtMs) {
+		lastTaskEventLogSnapshots.put(logThrottleKey(event), TaskEventLogSnapshot.from(event, receivedAtMs));
+	}
+
+	private String logThrottleKey(ControlPcTaskEvent event) {
+		if (StringUtils.hasText(event.controlRequestId())) {
+			return "controlRequestId:" + event.controlRequestId();
+		}
+		if (event.missionId() != null && event.missionId() != 0L) {
+			return "missionId:" + event.missionId();
+		}
+		if (StringUtils.hasText(event.robotId())) {
+			return "robotId:" + event.robotId();
+		}
+		return "unknown";
+	}
+
+	private long eventLogThrottleMillis() {
+		return Math.max(0L, eventLogThrottleMs);
+	}
+
+	private record TaskEventLogSnapshot(
+		String taskStatus,
+		String currentStep,
+		Integer progressPercent,
+		String errorCode,
+		Integer retryCount,
+		long loggedAtMs
+	) {
+
+		static TaskEventLogSnapshot from(ControlPcTaskEvent event, long loggedAtMs) {
+			return new TaskEventLogSnapshot(
+				normalize(event.taskStatus()),
+				event.currentStep(),
+				event.progressPercent(),
+				event.errorCode(),
+				event.retryCount(),
+				loggedAtMs
+			);
+		}
+
+		boolean hasImportantChange(ControlPcTaskEvent event) {
+			return !same(taskStatus, normalize(event.taskStatus()))
+				|| !same(currentStep, event.currentStep())
+				|| !same(errorCode, event.errorCode())
+				|| !same(retryCount, event.retryCount());
+		}
+
+		private static String normalize(String value) {
+			return StringUtils.hasText(value) ? value.trim().toUpperCase() : "";
+		}
+
+		private static boolean same(Object left, Object right) {
+			return left == null ? right == null : left.equals(right);
+		}
 	}
 
 	private boolean isImportantTaskStatus(String taskStatus) {

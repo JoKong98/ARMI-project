@@ -18,6 +18,10 @@ server:
   port: 8080
   forward-headers-strategy: framework
 
+logging:
+  pattern:
+    dateformat: "yyyy-MM-dd HH:mm:ss.SSS,Asia/Seoul"
+
 app:
   swagger:
     local-url: http://localhost:8080
@@ -68,6 +72,7 @@ app:
     connect-timeout: ${CONTROL_PC_CONNECT_TIMEOUT:3s}
     robot-id: ${CONTROL_PC_ROBOT_ID:ROB-001}
     grpc:
+      event-log-throttle-ms: ${CONTROL_PC_GRPC_EVENT_LOG_THROTTLE_MS:3000}
       auth:
         enabled: ${CONTROL_PC_GRPC_AUTH_ENABLED:true}
         token: ${CONTROL_PC_GRPC_TOKEN:}
