@@ -36,7 +36,9 @@ import com.armi.project.common.websocket.dto.payload.MissionCompletedEventPayloa
 import com.armi.project.common.websocket.dto.payload.MissionFailedEventPayload;
 import com.armi.project.common.websocket.dto.payload.MissionProgressEventPayload;
 import com.armi.project.common.websocket.dto.payload.SafetyStopEventPayload;
+import com.armi.project.common.websocket.dto.payload.StaffRobotStatusEventPayload;
 import com.armi.project.common.websocket.publisher.MissionWebSocketPublisher;
+import com.armi.project.common.websocket.publisher.StaffRobotWebSocketPublisher;
 import com.armi.project.common.websocket.publisher.TabletWebSocketPublisher;
 import com.armi.project.controlpc.dto.ControlPcTaskEvent;
 import com.armi.project.controlpc.dto.ControlRequestMapEntry;
@@ -78,6 +80,9 @@ class ControlPcTaskEventProcessorTest {
 	private TabletWebSocketPublisher tabletWebSocketPublisher;
 
 	@Mock
+	private StaffRobotWebSocketPublisher staffRobotWebSocketPublisher;
+
+	@Mock
 	private MissionService missionService;
 
 	@Mock
@@ -110,6 +115,9 @@ class ControlPcTaskEventProcessorTest {
 		org.mockito.Mockito.lenient().when(tabletWebSocketPublisher.safetyStop(
 			org.mockito.ArgumentMatchers.anyString(),
 			org.mockito.ArgumentMatchers.any(SafetyStopEventPayload.class)
+		)).thenReturn(true);
+		org.mockito.Mockito.lenient().when(staffRobotWebSocketPublisher.publishStatusChanged(
+			org.mockito.ArgumentMatchers.any(StaffRobotStatusEventPayload.class)
 		)).thenReturn(true);
 	}
 
@@ -271,6 +279,46 @@ class ControlPcTaskEventProcessorTest {
 		assertThat(command.robotStatus()).isEqualTo(RobotRuntimeStatus.IDLE);
 		assertThat(command.currentMissionId()).isNull();
 		assertThat(command.lastTaskStatus()).isEqualTo(RobotTaskStatus.UNKNOWN);
+	}
+
+	@Test
+	@DisplayName("missionless READY event publishes staff robot status instead of mission topic")
+	void process_missionlessReadyEvent_publishesStaffRobotStatusOnly() {
+		ControlPcTaskEventProcessor processor = createProcessor();
+		when(robotRuntimeStateStoreProvider.getIfAvailable()).thenReturn(robotRuntimeStateStore);
+
+		processor.process(taskEventWithControlRequestId(null, "ROBOT-01", "READY", null, null, null));
+
+		UpdateRobotRuntimeStateCommand command = captureRobotRuntimeCommand();
+		assertThat(command.robotStatus()).isEqualTo(RobotRuntimeStatus.IDLE);
+		assertThat(command.lastTaskStatus()).isEqualTo(RobotTaskStatus.READY);
+		ArgumentCaptor<StaffRobotStatusEventPayload> captor =
+			ArgumentCaptor.forClass(StaffRobotStatusEventPayload.class);
+		verify(staffRobotWebSocketPublisher).publishStatusChanged(captor.capture());
+		assertThat(captor.getValue().robotId()).isEqualTo("ROBOT-01");
+		assertThat(captor.getValue().taskStatus()).isEqualTo("READY");
+		assertThat(captor.getValue().displayStatus()).isEqualTo("IDLE");
+		assertThat(captor.getValue().robotStatus()).isEqualTo("ACTIVE");
+		assertThat(captor.getValue().online()).isTrue();
+		verify(missionWebSocketPublisher, never()).publishMissionProgress(
+			org.mockito.ArgumentMatchers.anyLong(),
+			org.mockito.ArgumentMatchers.any(MissionProgressEventPayload.class)
+		);
+	}
+
+	@Test
+	@DisplayName("repeated missionless READY telemetry is not republished to FE")
+	void process_repeatedMissionlessReadyEvent_skipsDuplicateStaffRobotStatus() {
+		ControlPcTaskEventProcessor processor = createProcessor();
+		when(robotRuntimeStateStoreProvider.getIfAvailable()).thenReturn(robotRuntimeStateStore);
+
+		ControlPcTaskEvent event = taskEventWithControlRequestId(null, "ROBOT-01", "READY", null, null, null);
+		processor.process(event);
+		processor.process(event);
+
+		verify(staffRobotWebSocketPublisher, times(1)).publishStatusChanged(
+			org.mockito.ArgumentMatchers.any(StaffRobotStatusEventPayload.class)
+		);
 	}
 
 	@Test
@@ -654,6 +702,7 @@ class ControlPcTaskEventProcessorTest {
 			new ControlPcMissionWebSocketMapper(),
 			missionWebSocketPublisher,
 			tabletWebSocketPublisher,
+			staffRobotWebSocketPublisher,
 			missionService,
 			metricsRecorder
 		);
