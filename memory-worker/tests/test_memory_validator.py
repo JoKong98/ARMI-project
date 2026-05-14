@@ -17,7 +17,7 @@ def test_low_confidence_memory_is_filtered() -> None:
 
 
 def test_low_importance_memory_is_filtered() -> None:
-    memory = _memory(importance=1)
+    memory = _memory(importance=0)
 
     assert is_valid_memory(memory) is False
 

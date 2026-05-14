@@ -101,8 +101,8 @@ def test_build_transcript_sorts_messages_by_created_at() -> None:
     transcript = build_transcript(request.messages)
 
     assert transcript.splitlines() == [
-        "USER: 물 말고 주스가 좋아",
-        "AI: 주스를 가져다드릴게요.",
+        "[requestId=7001, chatMessageId=9001] USER: 물 말고 주스가 좋아",
+        "[requestId=7002, chatMessageId=9002] AI: 주스를 가져다드릴게요.",
     ]
 
 
