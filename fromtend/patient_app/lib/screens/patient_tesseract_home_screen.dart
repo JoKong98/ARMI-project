@@ -600,7 +600,8 @@ class _PatientTesseractHomeScreenState
     final missionStatus = event.missionStatus ?? _activeMissionStatus ?? '';
     final taskStatus = event.taskStatus ?? '';
 
-    if (_isCompletedStatus(missionStatus) || _isCompletedStatus(taskStatus)) {
+    if (_isCompletedStatus(missionStatus) || _isCompletedStatus(taskStatus) ||
+        event.eventType == 'MISSION_COMPLETED') {
       if (mounted) {
         setState(() {
           _selectedAction = null;
@@ -628,7 +629,10 @@ class _PatientTesseractHomeScreenState
       return;
     }
 
-    if (_isFailedStatus(missionStatus) || _isFailedStatus(taskStatus)) {
+    if (_isFailedStatus(missionStatus) || _isFailedStatus(taskStatus) ||
+        event.eventType == 'MISSION_FAILED' ||
+        event.eventType == 'MISSION_CANCELED' ||
+        event.eventType == 'SAFETY_STOP') {
       if (mounted) {
         setState(() {
           _isRobotMissionFlowActive = false;
@@ -693,8 +697,8 @@ class _PatientTesseractHomeScreenState
       'DETECTING' => ArmiAvatarState.searching,
       // 집기 / 실행 단계
       'PICKING' || 'EXECUTING' => ArmiAvatarState.grabbing,
-      // 이동 / 전달 단계
-      'DELIVERING' || 'PICKED' => ArmiAvatarState.moving,
+      // 이동 / 전달 단계 (PICKED은 집은 직후 DELIVERING 전 전환 상태)
+      'DELIVERING' || 'PICKED' || 'MOVING_TO_VIEW' => ArmiAvatarState.moving,
       // 말하기 단계
       'SPEAKING' => ArmiAvatarState.speaking,
       // 그 외 진행 중 (PENDING, READY, RECEIVED, VALIDATED, PLANNING,

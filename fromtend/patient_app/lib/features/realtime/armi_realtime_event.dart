@@ -58,9 +58,9 @@ class ArmiRealtimeEvent {
       taskStatus: json['taskStatus'] as String?,
       nurseCallStatus: json['nurseCallStatus'] as String?,
       currentStep: json['currentStep'] as String?,
-      progress: _parseInt(json['progress']),
+      progress: _parseInt(json['progressPercent'] ?? json['progress']),
       estimatedSeconds: _parseInt(json['estimatedSeconds']),
-      failCode: json['failCode'] as String?,
+      failCode: (json['errorCode'] ?? json['failCode']) as String?,
       message: json['message'] as String?,
       raw: json,
     );
