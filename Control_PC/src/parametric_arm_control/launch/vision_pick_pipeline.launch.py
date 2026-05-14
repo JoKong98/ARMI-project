@@ -304,6 +304,16 @@ def generate_launch_description():
         default_value="ROBOT-01",
         description="Control PC robot id registered to Spring.",
     )
+    idle_heartbeat_interval_sec_arg = DeclareLaunchArgument(
+        "idle_heartbeat_interval_sec",
+        default_value="0.1",
+        description="How often the Spring bridge repeats the latest task/IDLE status.",
+    )
+    idle_after_terminal_delay_sec_arg = DeclareLaunchArgument(
+        "idle_after_terminal_delay_sec",
+        default_value="5.0",
+        description="Delay before IDLE can be sent after a terminal task event.",
+    )
     obstacle_point_cloud_topic_arg = DeclareLaunchArgument(
         "obstacle_point_cloud_topic",
         default_value="/camera/camera/depth/color/points",
@@ -412,6 +422,8 @@ def generate_launch_description():
             "spring_grpc_host": LaunchConfiguration("spring_grpc_host"),
             "use_secure_channel": LaunchConfiguration("use_secure_channel"),
             "robot_id": LaunchConfiguration("robot_id"),
+            "idle_heartbeat_interval_sec": LaunchConfiguration("idle_heartbeat_interval_sec"),
+            "idle_after_terminal_delay_sec": LaunchConfiguration("idle_after_terminal_delay_sec"),
         }.items(),
         condition=IfCondition(LaunchConfiguration("use_grpc_spring_bridge")),
     )
@@ -465,7 +477,7 @@ def generate_launch_description():
                 "camera_timeout_sec": 5.0,
                 "require_diagnostics": True,
                 "diagnostics_topic": "/dynamixel_diagnostics",
-                "diagnostics_timeout_sec": 5.0,
+                "diagnostics_timeout_sec": 2.0,
                 "ignored_diagnostics_motor_ids": "9",
                 "ignored_diagnostics_joints": "gripper_finger_joint",
                 "startup_grace_sec": 20.0,
@@ -526,6 +538,8 @@ def generate_launch_description():
             spring_grpc_host_arg,
             use_secure_channel_arg,
             robot_id_arg,
+            idle_heartbeat_interval_sec_arg,
+            idle_after_terminal_delay_sec_arg,
             obstacle_point_cloud_topic_arg,
             obstacle_target_frame_arg,
             obstacle_roi_x_min_arg,

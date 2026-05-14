@@ -37,6 +37,8 @@ SUPPORTED_TASK_TYPES = {
 
 TERMINAL_TASK_STATUSES = {
     "COMPLETED",
+    "SUCCESS",
+    "SUCCEEDED",
     "FAILED",
     "HW_ERROR",
     "CANCELED",
@@ -73,6 +75,12 @@ class GrpcSpringBridgeClient:
         )
         self.startup_health_timeout_sec = float(
             self.ros_node.declare_parameter("startup_health_timeout_sec", 20.0).value
+        )
+        self.status_heartbeat_interval_sec = float(
+            self.ros_node.declare_parameter("idle_heartbeat_interval_sec", 0.1).value
+        )
+        self.idle_after_terminal_delay_sec = float(
+            self.ros_node.declare_parameter("idle_after_terminal_delay_sec", 5.0).value
         )
         self.use_secure_channel = _as_bool(
             self.ros_node.declare_parameter("use_secure_channel", True).value
@@ -113,6 +121,11 @@ class GrpcSpringBridgeClient:
 
         # Prevent sending the same robot status event repeatedly.
         self._last_sent_robot_status_key = ""
+        self._idle_suppressed_until_monotonic = 0.0
+        self._last_task_event_lock = threading.Lock()
+        self._last_task_event: Optional[bridge_pb2.ControlTaskEvent] = None
+        self._last_task_event_source = ""
+        self._last_heartbeat_log_monotonic = 0.0
 
         self.ros_node.create_subscription(
             String,
@@ -120,10 +133,17 @@ class GrpcSpringBridgeClient:
             self._handle_robot_health,
             10,
         )
+        if self.status_heartbeat_interval_sec > 0.0:
+            self.ros_node.create_timer(
+                self.status_heartbeat_interval_sec,
+                self._send_status_heartbeat_if_available,
+            )
 
         self.ros_node.get_logger().info(
             f"grpc_spring_bridge_client initialized: host={self.spring_host}, "
-            f"robot_id={self.robot_id}, health_topic={self.health_topic}"
+            f"robot_id={self.robot_id}, health_topic={self.health_topic}, "
+            f"status_heartbeat_interval_sec={self.status_heartbeat_interval_sec}, "
+            f"idle_after_terminal_delay_sec={self.idle_after_terminal_delay_sec}"
         )
 
     # -------------------------------------------------------------------------
@@ -133,10 +153,21 @@ class GrpcSpringBridgeClient:
     def _handle_ros_event(self, ros_event):
         context = self.context_store.find_by_ros_request_id(ros_event.request_id)
         if not context:
+            self.ros_node.get_logger().warn(
+                "Dropping ROS task event without Spring context: "
+                f"request_id={getattr(ros_event, 'request_id', '')}, "
+                f"status={getattr(ros_event, 'task_status', '')}, "
+                f"step={getattr(ros_event, 'current_step', '')}",
+                throttle_duration_sec=5.0,
+            )
             return
 
         spring_event = ControlBridgeMapper.ros_event_to_spring(ros_event, context)
-        self.outbound_queue.put(bridge_pb2.ControlPcMessage(task_event=spring_event))
+        self._queue_task_event(spring_event, source="ros_event")
+        self._suppress_idle_after_terminal_status(
+            getattr(ros_event, "task_status", ""),
+            reason="ros_event",
+        )
 
     def _send_connect_message(self):
         conn = bridge_pb2.ConnectMessage(robot_id=self.robot_id)
@@ -365,9 +396,71 @@ class GrpcSpringBridgeClient:
 
         self.ros_node.get_logger().warn(
             f"Skipping IDLE because robot health is not OK yet: "
-            f"status={status or '<none>'}, message={message}"
+            f"status={status or '<none>'}, message={message}",
+            throttle_duration_sec=2.0,
         )
         return False
+
+    def _suppress_idle_after_terminal_status(self, task_status: str, reason: str = ""):
+        if not self._is_terminal_status(task_status):
+            return
+
+        if self.idle_after_terminal_delay_sec <= 0.0:
+            return
+
+        self._idle_suppressed_until_monotonic = max(
+            self._idle_suppressed_until_monotonic,
+            time.monotonic() + self.idle_after_terminal_delay_sec,
+        )
+        self.ros_node.get_logger().info(
+            f"Suppressing IDLE for {self.idle_after_terminal_delay_sec:.1f}s "
+            f"after terminal status {task_status} ({reason or 'terminal'}).",
+            throttle_duration_sec=2.0,
+        )
+
+    def _idle_suppression_remaining_sec(self) -> float:
+        return max(0.0, self._idle_suppressed_until_monotonic - time.monotonic())
+
+    def _send_status_heartbeat_if_available(self):
+        if not self._connected:
+            return
+
+        with self._task_lock:
+            active_task_id = self._active_task_id
+
+        with self._last_task_event_lock:
+            last_event = bridge_pb2.ControlTaskEvent()
+            has_last_event = self._last_task_event is not None
+            if has_last_event:
+                last_event.CopyFrom(self._last_task_event)
+            last_source = self._last_task_event_source
+
+        if active_task_id and has_last_event and last_event.control_request_id == active_task_id:
+            last_event.timestamp_unix_ms = _now_ms()
+            self._queue_task_event(
+                last_event,
+                source=f"heartbeat:{last_source or 'task'}",
+                remember=False,
+            )
+            return
+        if active_task_id:
+            return
+
+        if (
+            not active_task_id
+            and has_last_event
+            and self._is_terminal_status(last_event.task_status)
+            and self._idle_suppression_remaining_sec() > 0.0
+        ):
+            last_event.timestamp_unix_ms = _now_ms()
+            self._queue_task_event(
+                last_event,
+                source=f"terminal_heartbeat:{last_source or 'task'}",
+                remember=False,
+            )
+            return
+
+        self._send_idle(reason="heartbeat")
 
     def _send_robot_status_once(
         self,
@@ -403,11 +496,7 @@ class GrpcSpringBridgeClient:
             error_code=error_code,
             result=task_status,
         )
-        self.outbound_queue.put(bridge_pb2.ControlPcMessage(task_event=event))
-        self.ros_node.get_logger().info(
-            f"Queued robot status: {task_status}, "
-            f"code={error_code}, message={message}"
-        )
+        self._queue_task_event(event, source="robot_status")
 
     # -------------------------------------------------------------------------
     # Task handling
@@ -568,8 +657,10 @@ class GrpcSpringBridgeClient:
                     ros_res,
                     context,
                 )
-                self.outbound_queue.put(
-                    bridge_pb2.ControlPcMessage(task_event=spring_event)
+                self._queue_task_event(spring_event, source="ros_response")
+                self._suppress_idle_after_terminal_status(
+                    ros_res.task_status,
+                    reason="ros_response",
                 )
 
                 if self._is_terminal_status(ros_res.task_status):
@@ -708,6 +799,34 @@ class GrpcSpringBridgeClient:
     # Event helpers
     # -------------------------------------------------------------------------
 
+    def _queue_task_event(self, event, source: str, remember: bool = True):
+        self.outbound_queue.put(bridge_pb2.ControlPcMessage(task_event=event))
+        if remember:
+            with self._last_task_event_lock:
+                self._last_task_event = bridge_pb2.ControlTaskEvent()
+                self._last_task_event.CopyFrom(event)
+                self._last_task_event_source = source
+
+        should_log = True
+        if "heartbeat" in source:
+            now = time.monotonic()
+            if now - self._last_heartbeat_log_monotonic < 1.0:
+                should_log = False
+            else:
+                self._last_heartbeat_log_monotonic = now
+
+        if should_log:
+            self.ros_node.get_logger().info(
+                "Queued Spring task_event "
+                f"({source}): control_request_id={event.control_request_id or '<none>'}, "
+                f"mission_id={event.mission_id}, "
+                f"status={event.task_status or '<none>'}, "
+                f"step={event.current_step or '<none>'}, "
+                f"progress={event.progress_percent:.1f}, "
+                f"result={event.result or '<none>'}, "
+                f"error_code={event.error_code or '<none>'}"
+            )
+
     def _send_error(self, cid, mid, tt, code, msg, task_status="FAILED"):
         if not cid:
             # Startup/robot-wide status should use _send_robot_status_once().
@@ -725,10 +844,19 @@ class GrpcSpringBridgeClient:
             msg,
             task_status=task_status,
         )
-        self.outbound_queue.put(bridge_pb2.ControlPcMessage(task_event=err_event))
+        self._queue_task_event(err_event, source="error")
+        self._suppress_idle_after_terminal_status(task_status, reason="error")
 
-    def _send_idle(self, cid="", mid=0, tt=""):
+    def _send_idle(self, cid="", mid=0, tt="", reason="task"):
         if not self._health_allows_idle():
+            return
+
+        remaining_sec = self._idle_suppression_remaining_sec()
+        if remaining_sec > 0.0:
+            self.ros_node.get_logger().info(
+                f"Skipping IDLE ({reason}) for {remaining_sec:.1f}s after terminal event.",
+                throttle_duration_sec=2.0,
+            )
             return
 
         idle_event = bridge_pb2.ControlTaskEvent(
@@ -744,15 +872,11 @@ class GrpcSpringBridgeClient:
             error_code="",
             result="IDLE",
         )
-        self.outbound_queue.put(bridge_pb2.ControlPcMessage(task_event=idle_event))
+        self._queue_task_event(idle_event, source=f"idle:{reason}")
 
         # Keep robot-wide dedupe key aligned so the next OK health packet does not
         # immediately send another identical IDLE event.
         self._last_sent_robot_status_key = "IDLE::Robot is ready for a new task."
-
-        self.ros_node.get_logger().info(
-            f"Queued IDLE status after task {cid or '<none>'}."
-        )
 
     def stop(self):
         self._stop_event.set()
