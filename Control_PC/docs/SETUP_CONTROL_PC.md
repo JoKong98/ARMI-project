@@ -1,17 +1,16 @@
-# Control_PC Reproduction Guide
+# Control_PC 재현 가이드
 
-This guide is for rebuilding the Control PC workspace on another machine from
-the git-tracked files.
+이 문서는 git에 올라간 파일만 기준으로 다른 PC에서 Control PC 워크스페이스를 다시 구성하기 위한 절차입니다.
 
-The current target environment is:
+현재 기준 환경:
 
 - Ubuntu 24.04
 - ROS 2 Jazzy
-- RealSense D435/D435i when perception is enabled
-- Arduino running `Arduino/main_code/main_code.ino`
-- Dynamixel IDs expected by the Arduino sketch and MoveIt config
+- perception 사용 시 RealSense D435/D435i
+- `Arduino/main_code/main_code.ino`가 업로드된 Arduino
+- Arduino 스케치와 MoveIt 설정이 기대하는 Dynamixel ID 구성
 
-## 1. Clone
+## 1. 저장소 클론
 
 ```bash
 mkdir -p ~/robot_ws
@@ -20,37 +19,37 @@ git clone <repo-url> Control_PC
 cd Control_PC
 ```
 
-If the repository is already cloned:
+이미 클론되어 있다면:
 
 ```bash
 cd ~/robot_ws/Control_PC
 git pull
 ```
 
-## 2. Bootstrap System Dependencies
+## 2. 시스템 의존성 설치
 
-Run the bootstrap script from the repository root:
+저장소 루트에서 bootstrap 스크립트를 실행합니다.
 
 ```bash
 scripts/bootstrap_control_pc.sh --yes --with-yolo --with-realsense
 ```
 
-For a machine that already has ROS 2 Jazzy and system dependencies:
+이미 ROS 2 Jazzy와 기본 시스템 패키지가 설치된 PC라면:
 
 ```bash
 scripts/bootstrap_control_pc.sh --skip-apt --yes
 ```
 
-The script does these things:
+스크립트가 하는 일:
 
-- installs ROS 2 Jazzy if `/opt/ros/jazzy` is missing
-- installs common build/runtime packages
-- runs `rosdep install --from-paths src --ignore-src`
-- optionally installs `ultralytics` for YOLO
-- copies `.env.controlpc.example` to `.env.controlpc` when missing
-- builds the workspace with `colcon build --symlink-install`
+- `/opt/ros/jazzy`가 없으면 ROS 2 Jazzy 설치
+- 빌드와 실행에 필요한 공통 패키지 설치
+- `rosdep install --from-paths src --ignore-src` 실행
+- 옵션에 따라 YOLO용 `ultralytics` 설치
+- `.env.controlpc`가 없으면 `.env.controlpc.example`에서 복사
+- `colcon build --symlink-install`로 워크스페이스 빌드
 
-After the script finishes, open a fresh shell or source the setup files:
+스크립트가 끝난 뒤 새 터미널을 열거나 setup 파일을 source 합니다.
 
 ```bash
 cd ~/robot_ws/Control_PC
@@ -58,50 +57,47 @@ source /opt/ros/jazzy/setup.bash
 source install/setup.bash
 ```
 
-## 3. Local Environment File
+## 3. 로컬 환경 파일
 
-`.env.controlpc` is ignored by git. Create it from the example and edit the
-token on each PC:
+`.env.controlpc`는 git에서 무시됩니다. PC마다 예시 파일을 복사해서 토큰과 환경값을 채웁니다.
 
 ```bash
 cp .env.controlpc.example .env.controlpc
 nano .env.controlpc
 ```
 
-Use it before launching the Spring bridge:
+Spring bridge를 실행하기 전에 source 합니다.
 
 ```bash
 source .env.controlpc
 ```
 
-Do not commit `.env.controlpc`.
+실제 `.env.controlpc`는 커밋하지 마세요.
 
-## 4. Arduino Firmware
+## 4. Arduino 펌웨어
 
-The firmware source is tracked in:
+펌웨어 소스는 여기에 있습니다.
 
 ```text
 Arduino/main_code/main_code.ino
 ```
 
-The required Arduino libraries are also tracked:
+필요한 Arduino 라이브러리도 저장소에 포함되어 있습니다.
 
 ```text
 Arduino/libraries/Dynamixel2Arduino
 Arduino/libraries/DynamixelShield
 ```
 
-Arduino IDE workflow:
+Arduino IDE 사용 절차:
 
-1. Open Arduino IDE.
-2. Set the sketchbook/libraries path so the IDE can see `Arduino/libraries`, or
-   copy those two library folders into your Arduino sketchbook `libraries`
-   directory.
-3. Open `Arduino/main_code/main_code.ino`.
-4. Select the board/port used by the controller.
-5. Upload.
+1. Arduino IDE를 엽니다.
+2. IDE가 `Arduino/libraries`를 볼 수 있도록 sketchbook/libraries 경로를 맞추거나, 두 라이브러리 폴더를 Arduino sketchbook의 `libraries` 디렉터리로 복사합니다.
+3. `Arduino/main_code/main_code.ino`를 엽니다.
+4. 컨트롤러에 맞는 board와 port를 선택합니다.
+5. 업로드합니다.
 
-Arduino CLI workflow, after setting the correct FQBN:
+Arduino CLI를 쓰는 경우, 올바른 FQBN을 넣어서 실행합니다.
 
 ```bash
 cd ~/robot_ws/Control_PC
@@ -109,40 +105,39 @@ arduino-cli compile --libraries Arduino/libraries --fqbn <board-fqbn> Arduino/ma
 arduino-cli upload -p /dev/ttyACM0 --fqbn <board-fqbn> Arduino/main_code
 ```
 
-Serial permission:
+시리얼 권한:
 
 ```bash
 sudo usermod -aG dialout,plugdev "$USER"
 ```
 
-Log out and back in after changing groups.
+그룹 변경 후에는 로그아웃했다가 다시 로그인합니다.
 
-## 5. Models
+## 5. 모델 파일
 
-YOLO model files live under:
+YOLO 모델 파일은 아래 폴더에 둡니다.
 
 ```text
 models/
 ```
 
-The common launch command expects:
+일반적인 런치 명령은 아래 파일을 기대합니다.
 
 ```text
 models/yolo11n-seg.pt
 ```
 
-Check before running perception:
+perception 실행 전에 확인합니다.
 
 ```bash
 ls -lh models/yolo11n-seg.pt
 ```
 
-If a model file is missing on the new PC, copy the same `.pt` file into
-`models/` or update the `model_path:=...` launch argument.
+새 PC에 모델 파일이 없다면 같은 `.pt` 파일을 `models/`에 복사하거나 `model_path:=...` 런치 인자를 바꿉니다.
 
-## 6. Build Manually
+## 6. 수동 빌드
 
-If you need to rebuild without the bootstrap script:
+bootstrap 스크립트 없이 직접 빌드해야 할 때:
 
 ```bash
 cd ~/robot_ws/Control_PC
@@ -152,9 +147,9 @@ colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=RelWithDebInfo
 source install/setup.bash
 ```
 
-## 7. Smoke Tests
+## 7. 기본 동작 확인
 
-Model/MoveIt only:
+모델과 MoveIt만 확인:
 
 ```bash
 ros2 launch parametric_arm_moveit_config demo.launch.py \
@@ -164,7 +159,7 @@ ros2 launch parametric_arm_moveit_config demo.launch.py \
   use_realsense_camera:=false
 ```
 
-Task stack without hardware/perception:
+하드웨어와 perception 없이 task stack 확인:
 
 ```bash
 ros2 launch parametric_arm_control vision_arm_demo.launch.py \
@@ -180,7 +175,7 @@ ros2 launch parametric_arm_control vision_arm_demo.launch.py \
   use_arduino_bridge:=false
 ```
 
-Hardware health checks:
+하드웨어 health 확인:
 
 ```bash
 ros2 topic echo /robot_health
@@ -188,16 +183,15 @@ ros2 topic echo /dynamixel_diagnostics
 ros2 topic echo /dynamixel_state_raw
 ```
 
-Arduino recovery command:
+Arduino recovery 명령:
 
 ```bash
 ros2 service call /arduino_recover std_srvs/srv/Trigger {}
 ```
 
-## 8. Current Real Hardware Launch
+## 8. 실제 하드웨어 전체 실행
 
-This is the known working style for the full demo. Adjust serial port, labels,
-camera calibration, and model path per PC.
+현재 전체 데모에서 쓰는 실행 방식입니다. PC마다 시리얼 포트, target label, 카메라 보정값, 모델 경로는 조정하세요.
 
 ```bash
 cd ~/robot_ws/Control_PC
@@ -248,10 +242,9 @@ ros2 launch parametric_arm_control vision_arm_demo.launch.py \
   realsense_base_yaw:=-1.570796
 ```
 
-## 9. Submit a Task Locally
+## 9. 로컬에서 task 제출
 
-Use this only for local debugging. Spring-originated requests are handled by
-`grpc_spring_bridge`.
+이 명령은 로컬 디버깅용입니다. Spring에서 들어오는 요청은 `grpc_spring_bridge`가 처리합니다.
 
 ```bash
 ros2 run parametric_arm_control grpc_task_client submit-watch \
@@ -265,39 +258,38 @@ ros2 run parametric_arm_control grpc_task_client submit-watch \
   --execute
 ```
 
-## 10. Spring Bridge Notes
+## 10. Spring Bridge 메모
 
-The Spring bridge uses:
+Spring bridge가 사용하는 것:
 
-- `CONTROL_PC_GRPC_TOKEN` from `.env.controlpc`
-- `spring_grpc_host` launch parameter
-- `/robot_health` to decide when IDLE may be sent
-- `/control_task_events` to stream live task progress
+- `.env.controlpc`의 `CONTROL_PC_GRPC_TOKEN`
+- `spring_grpc_host` 런치 파라미터
+- IDLE 전송 가능 여부를 판단하기 위한 `/robot_health`
+- 작업 진행 상태를 전달하기 위한 `/control_task_events`
 
-Recent behavior:
+현재 동작:
 
-- latest task/IDLE status is repeated every `0.1` seconds
-- terminal status is repeated for `5.0` seconds before IDLE is allowed
-- the bridge logs every meaningful Spring `task_event`; heartbeat logs are
-  throttled internally
+- 최신 task 상태 또는 IDLE 상태를 `0.1`초마다 반복 전송합니다.
+- 성공/실패 같은 종료 상태는 `5.0`초 동안 반복 전송한 뒤 IDLE로 돌아갈 수 있습니다.
+- 의미 있는 Spring `task_event`는 모두 로그로 남깁니다. heartbeat 로그는 내부에서 제한합니다.
 
-Standalone bridge launch:
+Spring bridge만 따로 실행:
 
 ```bash
 source .env.controlpc
 ros2 launch parametric_arm_control grpc_spring_bridge.launch.py
 ```
 
-## 11. Troubleshooting
+## 11. 문제 해결
 
-Serial port not found:
+시리얼 포트가 보이지 않을 때:
 
 ```bash
 ls -l /dev/ttyACM* /dev/ttyUSB*
 dmesg -w
 ```
 
-Arduino state stream stale:
+Arduino state stream이 stale일 때:
 
 ```bash
 ros2 topic echo /dynamixel_state_raw
@@ -305,7 +297,7 @@ ros2 topic echo /dynamixel_diagnostics
 ros2 service call /arduino_stream_on std_srvs/srv/Trigger {}
 ```
 
-RealSense topics:
+RealSense 토픽 확인:
 
 ```bash
 ros2 topic list | grep camera
@@ -313,22 +305,22 @@ ros2 topic hz /camera/camera/color/image_raw
 ros2 topic hz /camera/camera/aligned_depth_to_color/image_raw
 ```
 
-MoveIt start-state collision:
+MoveIt start-state collision이 날 때:
 
 ```bash
 ros2 launch parametric_arm_moveit_config demo.launch.py use_rviz:=true
 ```
 
-Then inspect the Planning Scene and RobotModel collision displays in RViz.
+RViz에서 Planning Scene과 RobotModel collision display를 켜고 충돌 링크를 확인합니다.
 
-Spring status not visible:
+Spring 상태가 보이지 않을 때:
 
 ```bash
 ros2 topic echo /robot_health
 ros2 topic echo /control_task_events
 ```
 
-Check `grpc_spring_bridge` logs for:
+`grpc_spring_bridge` 로그에서 아래 메시지를 확인합니다.
 
 ```text
 Queued Spring task_event
@@ -336,5 +328,4 @@ Dropping ROS task event without Spring context
 Stream closed by server
 ```
 
-`Dropping ROS task event without Spring context` is expected when the task was
-submitted locally instead of through the Spring bridge.
+`Dropping ROS task event without Spring context`는 Spring bridge를 거치지 않고 로컬에서 task를 제출했을 때 나올 수 있는 정상적인 로그입니다.
