@@ -354,19 +354,15 @@ class _PatientTesseractHomeScreenState
   }
 
   bool _isCompletedStatus(String value) {
-    final upper = value.toUpperCase();
-    return upper.contains('COMPLETED') ||
-        upper.contains('DONE') ||
-        upper.contains('SUCCESS') ||
-        upper.contains('FINISHED');
+    return value.toUpperCase() == 'COMPLETED';
   }
 
   bool _isFailedStatus(String value) {
     final upper = value.toUpperCase();
-    return upper.contains('FAILED') ||
-        upper.contains('ERROR') ||
-        upper.contains('CANCELED') ||
-        upper.contains('CANCELLED');
+    return upper == 'FAILED' ||
+        upper == 'CANCELED' ||
+        upper == 'HW_ERROR' ||
+        upper == 'SAFETY_STOP';
   }
 
   bool _isAgentUnavailable(Object error) {
@@ -690,10 +686,16 @@ class _PatientTesseractHomeScreenState
     }
 
     final missionAvatarState = switch (taskStatus.toUpperCase()) {
-      final value when value.contains('GRAB') => ArmiAvatarState.grabbing,
-      final value when value.contains('MOVE') => ArmiAvatarState.moving,
-      final value when value.contains('SEARCH') => ArmiAvatarState.searching,
-      final value when value.contains('SPEAK') => ArmiAvatarState.speaking,
+      // 탐색 단계
+      'DETECTING' => ArmiAvatarState.searching,
+      // 집기 / 실행 단계
+      'PICKING' || 'EXECUTING' => ArmiAvatarState.grabbing,
+      // 이동 / 전달 단계
+      'DELIVERING' || 'PICKED' => ArmiAvatarState.moving,
+      // 말하기 단계
+      'SPEAKING' => ArmiAvatarState.speaking,
+      // 그 외 진행 중 (PENDING, READY, RECEIVED, VALIDATED, PLANNING,
+      //   TARGET_SELECTED, WAITING_CONFIRMATION 등) → 생각 중
       _ => ArmiAvatarState.thinking,
     };
 
