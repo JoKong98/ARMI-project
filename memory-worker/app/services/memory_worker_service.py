@@ -56,9 +56,9 @@ class MemoryWorkerService:
                 },
             )
             logger.info(
-                "Stored memory: category=%s type=%s importance=%s confidence=%s content=%s",
+                "Stored memory: category=%s type=%s importance=%s confidence=%s content=%s | chunkText=%s",
                 memory.memory_category, memory.memory_type,
-                memory.importance, memory.confidence, memory.content,
+                memory.importance, memory.confidence, memory.content, memory.chunk_text,
             )
             if self.spring_be_client is not None:
                 try:
