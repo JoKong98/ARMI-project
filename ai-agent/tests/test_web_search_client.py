@@ -199,6 +199,77 @@ def test_tavily_web_search_client_sends_only_allowed_request_body_fields() -> No
     assert internal_metadata["mustIncludeConcepts"] == [["KBO"], ["Lotte Giants"]]
 
 
+def test_tavily_web_search_client_applies_source_policy_domains_and_disables_answer() -> None:
+    seen_bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_bodies.append(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json={
+                "query": seen_bodies[-1]["query"],
+                "answer": "provider answer should not win",
+                "results": [
+                    {
+                        "title": "Official schedule",
+                        "url": "https://sports.or.kr/schedule",
+                        "content": "Official schedule snippet",
+                    }
+                ],
+            },
+        )
+
+    client = TavilyWebSearchClient(
+        api_key="tvly-test",
+        timeout_seconds=1,
+        transport=httpx.MockTransport(handler),
+    )
+
+    result = _run(
+        client.search(
+            {
+                "query": "today sports schedule",
+                "topic": "general",
+                "domainCategory": "sports",
+                "expectedAnswerType": "schedule",
+                "includeDomains": ["sports.or.kr"],
+                "excludeDomains": ["namu.wiki", "blog.naver.com"],
+                "selectedSourcePolicy": "sports_official_broad",
+                "sourcePolicyTier": 1,
+                "deterministicExtractionPreferred": True,
+                "includeAnswer": None,
+            }
+        )
+    )
+
+    assert seen_bodies[0]["include_domains"] == ["sports.or.kr"]
+    assert seen_bodies[0]["exclude_domains"] == ["namu.wiki", "blog.naver.com"]
+    assert "include_answer" not in seen_bodies[0]
+    assert result["answer"] == "Official schedule snippet"
+    internal_metadata = result["metadata"]["internalMetadata"]
+    assert internal_metadata["selectedSourcePolicy"] == "sports_official_broad"
+    assert internal_metadata["includeDomainsApplied"] == ["sports.or.kr"]
+    assert internal_metadata["excludeDomainsApplied"] == ["namu.wiki", "blog.naver.com"]
+    assert internal_metadata["sourcePolicyTier"] == 1
+    assert internal_metadata["deterministicExtractionPreferred"] is True
+
+
+def test_build_tavily_request_normalizes_include_answer_values() -> None:
+    omitted_body, _ = build_tavily_request({"query": "q"})
+    none_body, _ = build_tavily_request({"query": "q", "includeAnswer": "none"})
+    false_body, _ = build_tavily_request({"query": "q", "includeAnswer": False})
+    true_body, _ = build_tavily_request({"query": "q", "includeAnswer": True})
+    basic_body, _ = build_tavily_request({"query": "q", "includeAnswer": "basic"})
+    advanced_body, _ = build_tavily_request({"query": "q", "includeAnswer": "advanced"})
+
+    assert "include_answer" not in omitted_body
+    assert "include_answer" not in none_body
+    assert "include_answer" not in false_body
+    assert true_body["include_answer"] == "basic"
+    assert basic_body["include_answer"] == "basic"
+    assert advanced_body["include_answer"] == "advanced"
+
+
 def test_tavily_web_search_client_logs_request_body_and_http_error_body(
     caplog: pytest.LogCaptureFixture,
 ) -> None:

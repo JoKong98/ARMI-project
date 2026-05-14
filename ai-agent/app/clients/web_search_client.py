@@ -8,6 +8,7 @@ from typing import Any, Protocol
 import httpx
 
 from app.monitoring.httpx_client_logging import build_httpx_hooks, log_httpx_error
+from app.search_source_policy import merge_domains
 
 TAVILY_SEARCH_URL = "https://api.tavily.com/search"
 TAVILY_REQUEST_ALLOWED_FIELDS = {
@@ -28,6 +29,7 @@ TAVILY_REQUEST_ALLOWED_FIELDS = {
 TAVILY_ALLOWED_TOPICS = {"general", "news", "finance"}
 TAVILY_ALLOWED_TIME_RANGES = {"day", "week", "month", "year", "d", "w", "m", "y"}
 TAVILY_ALLOWED_SEARCH_DEPTHS = {"basic", "advanced", "fast", "ultra-fast"}
+TAVILY_ALLOWED_INCLUDE_ANSWERS = {"basic", "advanced"}
 TAVILY_DOMAIN_TOPIC_MAP = {
     "sports": "general",
     "esports": "general",
@@ -219,6 +221,15 @@ class TavilyWebSearchClient:
             include_domains = (
                 self._news_include_domains if looks_like_news else self._include_domains
             )
+        exclude_domains = merge_domains(
+            payload.get("excludeDomains") or payload.get("exclude_domains") or [],
+            self._exclude_domains,
+        )
+        deterministic_extraction_preferred = _coerce_bool(
+            payload.get("deterministicExtractionPreferred")
+            or payload.get("deterministic_extraction_preferred"),
+            False,
+        )
         request_body, request_debug = build_tavily_request(
             {
                 **payload,
@@ -237,11 +248,7 @@ class TavilyWebSearchClient:
                     self._search_depth,
                 ),
                 "includeDomains": include_domains,
-                "excludeDomains": (
-                    payload.get("excludeDomains")
-                    or payload.get("exclude_domains")
-                    or self._exclude_domains
-                ),
+                "excludeDomains": exclude_domains,
             }
         )
         sanitized_body = dict(request_body)
@@ -309,6 +316,7 @@ class TavilyWebSearchClient:
                     "title": item.get("title"),
                     "url": item.get("url"),
                     "snippet": item.get("content"),
+                    "rawContent": item.get("raw_content"),
                     "score": item.get("score"),
                     "source": "tavily",
                 }
@@ -318,9 +326,11 @@ class TavilyWebSearchClient:
         results = [item for item in results if item["title"] or item["snippet"] or item["url"]]
         provider_answer = _clean_text(data.get("answer"))
         snippet_answer = _answer_from_results(results, prefer_korean=_contains_korean(query))
-        answer = provider_answer or snippet_answer
+        answer = snippet_answer if deterministic_extraction_preferred else provider_answer or snippet_answer
         if _contains_korean(query) and provider_answer and not _contains_korean(provider_answer):
             answer = snippet_answer or provider_answer
+        if deterministic_extraction_preferred and snippet_answer:
+            answer = snippet_answer
         return {
             "success": bool(answer or results),
             "provider": "tavily",
@@ -352,6 +362,11 @@ class TavilyWebSearchClient:
                     "domainCategory": domain_category or None,
                     "expectedAnswerType": expected_answer_type or None,
                     "mustIncludeConcepts": must_include_concepts or None,
+                    "selectedSourcePolicy": payload.get("selectedSourcePolicy") or None,
+                    "includeDomainsApplied": request_body.get("include_domains", []),
+                    "excludeDomainsApplied": request_body.get("exclude_domains", []),
+                    "sourcePolicyTier": payload.get("sourcePolicyTier") or None,
+                    "deterministicExtractionPreferred": deterministic_extraction_preferred,
                     "topicOverrideReason": request_debug.get("topicOverrideReason"),
                     "countrySkippedReason": request_debug.get("countrySkippedReason"),
                     "timeRangeSkippedReason": request_debug.get("timeRangeSkippedReason"),
@@ -403,6 +418,9 @@ class CachingWebSearchClient:
         include_domains = ";".join(
             sorted(_clean_text(item) for item in (payload.get("includeDomains") or []))
         ).strip(";")
+        exclude_domains = ";".join(
+            sorted(_clean_text(item) for item in (payload.get("excludeDomains") or []))
+        ).strip(";")
         request_body_country = country if topic == "general" else ""
         domain_category = _clean_text(
             payload.get("domainCategory") or payload.get("domain_category")
@@ -413,6 +431,8 @@ class CachingWebSearchClient:
             f"requestTimeRange={_clean_text(payload.get('timeRange')).lower()}",
             f"requestCountry={request_body_country}",
             f"requestIncludeDomains={include_domains}",
+            f"requestExcludeDomains={exclude_domains}",
+            f"sourcePolicyTier={_clean_text(payload.get('sourcePolicyTier'))}",
             f"metaCountry={country}",
             f"metaLanguage={_clean_text(payload.get('language')).lower()}",
             f"metaDomainCategory={domain_category}",
@@ -477,6 +497,13 @@ def build_tavily_request(search_plan: dict[str, Any]) -> tuple[dict[str, Any], d
         search_plan.get("includeImages") or search_plan.get("include_images"),
         False,
     )
+    include_answer = _normalize_tavily_include_answer(
+        _first_present(
+            search_plan,
+            ("includeAnswer", "include_answer"),
+            None,
+        )
+    )
     body: dict[str, Any] = {
         "query": query,
         "max_results": _normalize_tavily_max_results(
@@ -484,9 +511,6 @@ def build_tavily_request(search_plan: dict[str, Any]) -> tuple[dict[str, Any], d
         ),
         "search_depth": search_depth,
         "topic": provider_topic,
-        "include_answer": (
-            search_plan.get("includeAnswer") or search_plan.get("include_answer") or "basic"
-        ),
         "include_raw_content": _coerce_bool(
             search_plan.get("includeRawContent") or search_plan.get("include_raw_content"),
             False,
@@ -494,6 +518,8 @@ def build_tavily_request(search_plan: dict[str, Any]) -> tuple[dict[str, Any], d
         "include_images": include_images,
         "time_range": time_range,
     }
+    if include_answer is not None:
+        body["include_answer"] = include_answer
     if include_images:
         image_descriptions = search_plan.get("includeImageDescriptions")
         if image_descriptions is None:
@@ -685,6 +711,21 @@ def _normalize_tavily_search_depth(value: Any) -> str:
     if normalized in TAVILY_ALLOWED_SEARCH_DEPTHS:
         return normalized
     return "basic"
+
+
+def _normalize_tavily_include_answer(value: Any) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return "basic" if value else None
+    normalized = _clean_text(value).lower()
+    if normalized in {"", "none", "false", "0", "no", "n", "off"}:
+        return None
+    if normalized in {"true", "1", "yes", "y", "on"}:
+        return "basic"
+    if normalized in TAVILY_ALLOWED_INCLUDE_ANSWERS:
+        return normalized
+    return None
 
 
 def _normalize_tavily_max_results(value: Any) -> int:

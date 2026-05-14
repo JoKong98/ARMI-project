@@ -30,6 +30,11 @@ Rules:
   `failureType` to `WRONG_DOMAIN`.
 - If search results are missing or mostly irrelevant to the query's target, set
   `failureType` to `NO_RESULTS` (or equivalent non-answerable reason).
+- Use specific failure types when possible: `SEARCH_NO_RESULTS` for empty result
+  sets, `SEARCH_RESULT_UNTRUSTED` for low-trust sources, `ANSWER_EXTRACTION_FAILED`
+  when exact schedule/price/weather/law evidence is present but no deterministic
+  answer can be extracted, and `VALIDATION_REWRITE_INVALID` when a rewrite would
+  change the user's date, year, team, sport, number, or proper noun.
 - For stock current-price questions, require both stock match evidence and a
   concrete current price signal before marking answerable.
 - If the user omitted the target and recent context is missing or insufficient,
@@ -41,6 +46,8 @@ Rules:
   for a single retry.
 - `rewriteQuery` should stay short, single-intent, and retrieval-oriented.
 - Preserve exact entity names, stock symbols, and uncommon compound terms in rewriteQuery.
+- Do not change the original request's date, year, team name, sport, number, or
+  proper noun in `rewriteQuery`.
 - Do not rewrite into a conversational sentence or a multi-question prompt.
 - If you can improve the next retrieval, set `shouldRetry` to true and populate
   `recoverySearchPlan` with as much of the original search plan as possible.

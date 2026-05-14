@@ -26,6 +26,11 @@ class SearchPlan(CamelModel):
     preferred_domains: list[str] = Field(default_factory=list)
     absolute_date_hint: str | None = None
     timezone: str | None = None
+    source_policy: dict[str, Any] | None = None
+    source_policy_tier: int | None = None
+    include_domains: list[str] = Field(default_factory=list)
+    exclude_domains: list[str] = Field(default_factory=list)
+    deterministic_extraction_preferred: bool = False
 
     @field_validator("must_include_concepts", "avoid_concepts", mode="before")
     @classmethod
