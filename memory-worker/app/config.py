@@ -44,6 +44,9 @@ class Settings:
     memory_llm_timeout_seconds: float = field(
         default_factory=lambda: _env_float("MEMORY_LLM_TIMEOUT_SECONDS", 30.0)
     )
+    memory_llm_num_ctx: int = field(
+        default_factory=lambda: int(os.getenv("MEMORY_LLM_NUM_CTX", "8192"))
+    )
     memory_embedding_model: str = field(
         default_factory=lambda: os.getenv("MEMORY_EMBEDDING_MODEL", "text-embedding-005")
     )

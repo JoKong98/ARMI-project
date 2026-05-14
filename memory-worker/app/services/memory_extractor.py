@@ -68,12 +68,14 @@ class LlmMemoryExtractor:
         model: str,
         api_key: str | None = None,
         timeout_seconds: float = 30.0,
+        num_ctx: int = 8192,
         client: httpx.Client | None = None,
     ) -> None:
         self._base_url = base_url.rstrip("/")
         self._model = model
         self._api_key = api_key
         self._timeout_seconds = timeout_seconds
+        self._num_ctx = num_ctx
         self._client = client
 
     def extract(self, request: SessionMemoryRequest, transcript: str) -> list[ExtractedMemory]:
@@ -98,6 +100,7 @@ class LlmMemoryExtractor:
             ],
             "temperature": 0,
             "response_format": {"type": "json_object"},
+            "options": {"num_ctx": self._num_ctx},
         }
         client = self._client or httpx.Client(timeout=self._timeout_seconds)
         should_close = self._client is None
@@ -124,6 +127,7 @@ def build_memory_extractor(settings: Settings) -> MemoryExtractor:
             model=settings.memory_llm_model,
             api_key=settings.memory_llm_api_key,
             timeout_seconds=settings.memory_llm_timeout_seconds,
+            num_ctx=settings.memory_llm_num_ctx,
         )
     raise ValueError(f"Unsupported memory extractor provider: {settings.memory_extractor_provider}")
 
