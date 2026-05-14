@@ -44,6 +44,17 @@ class StaffSubscriptionChannelInterceptorTest {
 	}
 
 	@Test
+	@DisplayName("STAFF principal로 /topic/staff/robots 구독 성공")
+	void subscribe_robots_withStaffToken_allows() {
+		Message<byte[]> message = buildSubscribeMessage("/topic/staff/robots", staffAuthentication());
+
+		Message<?> result = interceptor.preSend(message, channel);
+
+		StompHeaderAccessor accessor = MessageHeaderAccessor.getAccessor(result, StompHeaderAccessor.class);
+		assertThat(accessor.getDestination()).isEqualTo("/topic/staff/robots");
+	}
+
+	@Test
 	@DisplayName("TABLET principal로 /topic/staff/nurse-calls 구독 실패")
 	void subscribe_nurseCalls_withTabletToken_throws() {
 		Message<byte[]> message = buildSubscribeMessage("/topic/staff/nurse-calls", tabletAuthentication());

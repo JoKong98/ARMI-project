@@ -28,8 +28,10 @@ import com.armi.project.common.websocket.dto.payload.MissionCompletedEventPayloa
 import com.armi.project.common.websocket.dto.payload.MissionFailedEventPayload;
 import com.armi.project.common.websocket.dto.payload.MissionProgressEventPayload;
 import com.armi.project.common.websocket.dto.payload.SafetyStopEventPayload;
+import com.armi.project.common.websocket.dto.payload.StaffRobotStatusEventPayload;
 import com.armi.project.common.websocket.enums.WebSocketEventType;
 import com.armi.project.common.websocket.publisher.MissionWebSocketPublisher;
+import com.armi.project.common.websocket.publisher.StaffRobotWebSocketPublisher;
 import com.armi.project.common.websocket.publisher.TabletWebSocketPublisher;
 import com.armi.project.controlpc.dto.ControlPcTaskEvent;
 import com.armi.project.controlpc.dto.ControlRequestMapEntry;
@@ -72,10 +74,13 @@ public class ControlPcTaskEventProcessor {
 	private final ControlPcMissionWebSocketMapper webSocketMapper;
 	private final MissionWebSocketPublisher missionWebSocketPublisher;
 	private final TabletWebSocketPublisher tabletWebSocketPublisher;
+	private final StaffRobotWebSocketPublisher staffRobotWebSocketPublisher;
 	private final MissionService missionService;
 	private final ControlPcMetricsRecorder metricsRecorder;
 	private final ConcurrentMap<Long, OffsetDateTime> lastWebSocketPublishedAtByMissionId = new ConcurrentHashMap<>();
 	private final ConcurrentMap<Long, MissionWebSocketPublishSnapshot> lastWebSocketPublishedSnapshotByMissionId =
+		new ConcurrentHashMap<>();
+	private final ConcurrentMap<String, GlobalRobotStatusPublishSnapshot> lastGlobalRobotStatusPublishedSnapshotByRobotId =
 		new ConcurrentHashMap<>();
 
 	@Transactional
@@ -87,6 +92,7 @@ public class ControlPcTaskEventProcessor {
 		logMissionResolution(event, resolved);
 		if (missionId == null || missionId == 0L) {
 			updateRobotRuntimeState(event, null, null, now);
+			publishGlobalRobotStatusIfNeeded(event, now);
 			log.debug(
 				"미션 WebSocket 발행 생략. reason=no_mission_id, controlRequestId={}, robotId={}, taskStatus={}",
 				event.controlRequestId(),
@@ -286,18 +292,33 @@ public class ControlPcTaskEventProcessor {
 			String tabletId = resolveTabletId(missionId, mapEntry);
 			if (CANCELED_STATUSES.contains(normalizedStatus)) {
 				MissionCanceledEventPayload payload = new MissionCanceledEventPayload(
+					timestampUnixMs(event),
+					event.controlRequestId(),
 					missionId,
 					mapEntry != null ? mapEntry.requestId() : null,
 					mapEntry != null ? mapEntry.sessionId() : null,
 					tabletId,
+					valueFrom(event.robotId(), mapEntry != null ? mapEntry.robotId() : null),
 					MissionStatus.CANCELED,
+					event.taskType(),
 					failureReason(event),
 					event.message(),
 					now,
 					event.taskStatus(),
 					event.currentStep(),
+					event.progressPercent(),
 					event.errorCode(),
-					event.retryCount()
+					event.result(),
+					event.selectedLabel(),
+					event.selectedScore(),
+					event.selectedPosition(),
+					event.selectedGraspType(),
+					event.selectedGraspQuality(),
+					event.selectedGraspSource(),
+					event.planMode(),
+					event.snapshotPath(),
+					event.retryCount(),
+					event.executionTimeMs()
 				);
 				boolean missionPublished = missionWebSocketPublisher.publishCanceled(missionId, payload);
 				boolean tabletPublished = publishTabletWebSocketEvent(tabletId, WebSocketEventType.MISSION_CANCELED, payload);
@@ -654,10 +675,77 @@ public class ControlPcTaskEventProcessor {
 	}
 
 	private boolean isRobotIdleHeartbeat(ControlPcTaskEvent event) {
-		return "IDLE".equals(normalizeTaskStatus(event))
+		String status = normalizeTaskStatus(event);
+		return ("IDLE".equals(status) || "READY".equals(status))
 			&& (event.missionId() == null || event.missionId() == 0L)
 			&& !StringUtils.hasText(event.controlRequestId())
 			&& StringUtils.hasText(event.robotId());
+	}
+
+	private boolean isGlobalRobotStatusEvent(ControlPcTaskEvent event) {
+		if (event.missionId() != null && event.missionId() != 0L) {
+			return false;
+		}
+		String status = normalizeTaskStatus(event);
+		return StringUtils.hasText(event.robotId()) && ("READY".equals(status) || "IDLE".equals(status));
+	}
+
+	private void publishGlobalRobotStatusIfNeeded(ControlPcTaskEvent event, OffsetDateTime now) {
+		if (!isGlobalRobotStatusEvent(event)) {
+			return;
+		}
+		StaffRobotStatusEventPayload payload = toStaffRobotStatusPayload(event, now);
+		GlobalRobotStatusPublishSnapshot snapshot = GlobalRobotStatusPublishSnapshot.from(payload);
+		GlobalRobotStatusPublishSnapshot previous =
+			lastGlobalRobotStatusPublishedSnapshotByRobotId.get(event.robotId());
+		if (snapshot.equals(previous)) {
+			return;
+		}
+		if (staffRobotWebSocketPublisher.publishStatusChanged(payload)) {
+			lastGlobalRobotStatusPublishedSnapshotByRobotId.put(event.robotId(), snapshot);
+		}
+	}
+
+	private StaffRobotStatusEventPayload toStaffRobotStatusPayload(ControlPcTaskEvent event, OffsetDateTime now) {
+		RobotRuntimeStatus runtimeStatus = toRobotRuntimeStatus(event.taskStatus());
+		return new StaffRobotStatusEventPayload(
+			WebSocketEventType.ROBOT_STATUS_CHANGED.name(),
+			event.timestampUnixMs() != null ? event.timestampUnixMs() : now.toInstant().toEpochMilli(),
+			event.robotId(),
+			toStaffRobotStatus(runtimeStatus),
+			event.taskStatus(),
+			toDisplayStatus(runtimeStatus),
+			runtimeStatus != RobotRuntimeStatus.OFFLINE,
+			valueFrom(event.message(), defaultGlobalRobotStatusMessage(event))
+		);
+	}
+
+	private String defaultGlobalRobotStatusMessage(ControlPcTaskEvent event) {
+		String status = normalizeTaskStatus(event);
+		if ("READY".equals(status) || "IDLE".equals(status)) {
+			return "로봇이 대기 중입니다.";
+		}
+		return null;
+	}
+
+	private String toStaffRobotStatus(RobotRuntimeStatus status) {
+		return switch (status) {
+			case ERROR -> "ERROR";
+			case OFFLINE -> "OFFLINE";
+			case STOPPED -> "STOPPED";
+			default -> "ACTIVE";
+		};
+	}
+
+	private String toDisplayStatus(RobotRuntimeStatus status) {
+		return switch (status) {
+			case IDLE -> "IDLE";
+			case EXECUTING, RETURNING_HOME -> "BUSY";
+			case ERROR -> "ERROR";
+			case OFFLINE -> "OFFLINE";
+			case STOPPED -> "STOPPED";
+			case UNKNOWN -> "UNKNOWN";
+		};
 	}
 
 	private boolean shouldUpdateRobotRuntime(
@@ -816,11 +904,6 @@ public class ControlPcTaskEventProcessor {
 
 	private void logMissingMissionContext(ControlPcTaskEvent event) {
 		if (isRobotIdleHeartbeat(event)) {
-			log.debug(
-				"Control PC IDLE heartbeat: robotId={}, taskStatus={}",
-				event.robotId(),
-				event.taskStatus()
-			);
 			return;
 		}
 		if (shouldWarnMissingMissionContext(event)) {
@@ -896,7 +979,7 @@ public class ControlPcTaskEventProcessor {
 		if (FAILED_STATUSES.contains(normalizedStatus)) {
 			return RobotRuntimeStatus.ERROR;
 		}
-		if ("IDLE".equals(normalizedStatus)) {
+		if ("IDLE".equals(normalizedStatus) || "READY".equals(normalizedStatus)) {
 			return RobotRuntimeStatus.IDLE;
 		}
 		return RobotRuntimeStatus.UNKNOWN;
@@ -987,6 +1070,10 @@ public class ControlPcTaskEventProcessor {
 		return valueFrom(event.failReason(), valueFrom(event.message(), event.errorCode()));
 	}
 
+	private long timestampUnixMs(ControlPcTaskEvent event) {
+		return event.timestampUnixMs() != null ? event.timestampUnixMs() : System.currentTimeMillis();
+	}
+
 	private boolean sameValue(Object left, Object right) {
 		return left == null ? right == null : left.equals(right);
 	}
@@ -999,6 +1086,24 @@ public class ControlPcTaskEventProcessor {
 		String errorCode,
 		Integer retryCount
 	) {
+	}
+
+	private record GlobalRobotStatusPublishSnapshot(
+		String robotStatus,
+		String taskStatus,
+		String displayStatus,
+		Boolean online,
+		String message
+	) {
+		static GlobalRobotStatusPublishSnapshot from(StaffRobotStatusEventPayload payload) {
+			return new GlobalRobotStatusPublishSnapshot(
+				payload.robotStatus(),
+				payload.taskStatus(),
+				payload.displayStatus(),
+				payload.online(),
+				payload.message()
+			);
+		}
 	}
 
 	private record ResolvedMissionContext(

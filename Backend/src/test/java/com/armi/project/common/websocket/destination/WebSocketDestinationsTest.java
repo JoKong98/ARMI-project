@@ -49,6 +49,14 @@ class WebSocketDestinationsTest {
 	}
 
 	@Test
+	@DisplayName("staff robot topic destination을 생성한다")
+	void staffRobots_returnsStaffRobotsDestination() {
+		String destination = WebSocketDestinations.staffRobots();
+
+		assertThat(destination).isEqualTo("/topic/staff/robots");
+	}
+
+	@Test
 	@DisplayName("tabletId와 nurseCallId로 tablet nurse call topic destination을 생성한다")
 	void tabletNurseCall_returnsTabletNurseCallDestination() {
 		String destination = WebSocketDestinations.tabletNurseCall("TAB-001", 5001L);
