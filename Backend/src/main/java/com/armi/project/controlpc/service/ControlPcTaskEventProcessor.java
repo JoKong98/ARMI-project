@@ -42,6 +42,7 @@ import com.armi.project.domain.mission.entity.Mission;
 import com.armi.project.domain.mission.entity.MissionStatus;
 import com.armi.project.domain.mission.service.MissionService;
 import com.armi.project.domain.robotactionlog.entity.RobotActionResult;
+import com.armi.project.domain.robotactionlog.entity.RobotActionLog;
 import com.armi.project.domain.robotactionlog.entity.RobotErrorCode;
 import com.armi.project.domain.robotactionlog.entity.RobotTaskStatus;
 import com.armi.project.domain.robotactionlog.repository.RobotActionLogRepository;
@@ -59,6 +60,7 @@ public class ControlPcTaskEventProcessor {
 	private static final Set<String> CANCELED_STATUSES = Set.of("CANCELED");
 	private static final Set<String> SAFETY_STOP_STATUSES = Set.of("SAFETY_STOP");
 	private static final long ROBOT_RUNTIME_REFRESH_INTERVAL_SECONDS = 30L;
+	private static final int TERMINAL_REDIS_FINAL_UPDATE_MAX_ATTEMPTS = 3;
 	public static final String ROBOT_DISCONNECTED_ERROR_CODE = "ROBOT_DISCONNECTED";
 	private static final String ROBOT_DISCONNECTED_STEP = "grpc_disconnected";
 	private static final String ROBOT_DISCONNECTED_MESSAGE = "로봇 제어 PC 연결이 끊겼습니다.";
@@ -120,7 +122,40 @@ public class ControlPcTaskEventProcessor {
 		OffsetDateTime now
 	) {
 		Long missionId = context.missionId();
-		if (!finalizeTerminalDbState(event, missionId)) {
+		Optional<Mission> missionOptional = findMissionForTerminalEvent(missionId);
+		if (missionOptional.isEmpty()) {
+			log.warn(
+				"TERMINAL_FINALIZATION_FAILED. missionId={}, controlRequestId={}, taskStatus={}",
+				missionId,
+				event.controlRequestId(),
+				event.taskStatus()
+			);
+			return;
+		}
+		Mission mission = missionOptional.get();
+		if (mission.getMissionStatus().isTerminal()) {
+			supplementFinalActionLogIfNeeded(event);
+			if (!missionWebSocketPublishGate.hasTerminalPublished(missionId)) {
+				log.info(
+					"TERMINAL_DUPLICATE_RETRY_REGISTERED. reason=terminal_marker_missing, missionId={}, current={}, controlRequestId={}, taskStatus={}",
+					missionId,
+					mission.getMissionStatus(),
+					event.controlRequestId(),
+					event.taskStatus()
+				);
+				registerTerminalAfterCommitPublish(
+					event,
+					context,
+					null,
+					now,
+					false
+				);
+				return;
+			}
+			missionWebSocketPublishGate.decide(event, missionId, now);
+			return;
+		}
+		if (!finalizeTerminalDbState(event, mission)) {
 			log.warn(
 				"TERMINAL_FINALIZATION_FAILED. missionId={}, controlRequestId={}, taskStatus={}",
 				missionId,
@@ -171,8 +206,17 @@ public class ControlPcTaskEventProcessor {
 		updateRobotRuntimeOffline(robotId, missionId);
 	}
 
-	private boolean finalizeTerminalDbState(ControlPcTaskEvent event, Long missionId) {
-		return updateFinalActionLog(event) && updateMissionStatusInDb(event, missionId);
+	private Optional<Mission> findMissionForTerminalEvent(Long missionId) {
+		try {
+			return Optional.of(missionService.getMission(missionId));
+		} catch (RuntimeException e) {
+			log.warn("Mission DB 상태 조회 실패: missionId={}", missionId, e);
+			return Optional.empty();
+		}
+	}
+
+	private boolean finalizeTerminalDbState(ControlPcTaskEvent event, Mission mission) {
+		return updateFinalActionLog(event) && updateMissionStatusInDb(event, mission);
 	}
 
 	private void registerTerminalAfterCommitPublish(
@@ -180,6 +224,16 @@ public class ControlPcTaskEventProcessor {
 		ControlPcMissionResolutionResult context,
 		TerminalRuntimeUpdatePlan terminalPlan,
 		OffsetDateTime now
+	) {
+		registerTerminalAfterCommitPublish(event, context, terminalPlan, now, true);
+	}
+
+	private void registerTerminalAfterCommitPublish(
+		ControlPcTaskEvent event,
+		ControlPcMissionResolutionResult context,
+		TerminalRuntimeUpdatePlan terminalPlan,
+		OffsetDateTime now,
+		boolean updateRedis
 	) {
 		Long missionId = context.missionId();
 		MissionPublishDecision decision = missionWebSocketPublishGate.decide(event, missionId, now);
@@ -213,7 +267,7 @@ public class ControlPcTaskEventProcessor {
 		TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
 			@Override
 			public void afterCommit() {
-				runTerminalAfterCommitPublish(event, context, terminalPlan, now, decision);
+				runTerminalAfterCommitPublish(event, context, terminalPlan, now, decision, updateRedis);
 			}
 		});
 	}
@@ -223,18 +277,18 @@ public class ControlPcTaskEventProcessor {
 		ControlPcMissionResolutionResult context,
 		TerminalRuntimeUpdatePlan terminalPlan,
 		OffsetDateTime now,
-		MissionPublishDecision decision
+		MissionPublishDecision decision,
+		boolean updateRedis
 	) {
 		Long missionId = context.missionId();
 		try {
-			if (!updateTerminalRedisState(event, terminalPlan)) {
+			if (updateRedis && !updateTerminalRedisStateWithRetry(event, terminalPlan)) {
 				log.error(
 					"TERMINAL_REDIS_FINAL_UPDATE_FAILED. missionId={}, controlRequestId={}, taskStatus={}",
 					missionId,
 					event.controlRequestId(),
 					event.taskStatus()
 				);
-				return;
 			}
 			MissionPublishResult publishResult =
 				publishMissionWebSocketEvent(event, context, now, decision);
@@ -265,6 +319,31 @@ public class ControlPcTaskEventProcessor {
 				e
 			);
 		}
+	}
+
+	private boolean updateTerminalRedisStateWithRetry(ControlPcTaskEvent event, TerminalRuntimeUpdatePlan terminalPlan) {
+		for (int attempt = 1; attempt <= TERMINAL_REDIS_FINAL_UPDATE_MAX_ATTEMPTS; attempt++) {
+			if (updateTerminalRedisState(event, terminalPlan)) {
+				if (attempt > 1) {
+					log.info(
+						"TERMINAL_REDIS_FINAL_UPDATE_RETRY_SUCCEEDED. controlRequestId={}, taskStatus={}, attempt={}",
+						event.controlRequestId(),
+						event.taskStatus(),
+						attempt
+					);
+				}
+				return true;
+			}
+			if (attempt < TERMINAL_REDIS_FINAL_UPDATE_MAX_ATTEMPTS) {
+				log.warn(
+					"TERMINAL_REDIS_FINAL_UPDATE_RETRY_SCHEDULED. controlRequestId={}, taskStatus={}, nextAttempt={}",
+					event.controlRequestId(),
+					event.taskStatus(),
+					attempt + 1
+				);
+			}
+		}
+		return false;
 	}
 
 	private boolean updateTerminalRedisState(ControlPcTaskEvent event, TerminalRuntimeUpdatePlan terminalPlan) {
@@ -598,7 +677,7 @@ public class ControlPcTaskEventProcessor {
 			return true;
 		}
 		try {
-			Optional<com.armi.project.domain.robotactionlog.entity.RobotActionLog> actionLogOptional =
+			Optional<RobotActionLog> actionLogOptional =
 				repository.findByControlRequestId(event.controlRequestId());
 			if (actionLogOptional.isEmpty()) {
 				log.warn(
@@ -641,9 +720,95 @@ public class ControlPcTaskEventProcessor {
 		}
 	}
 
-	private boolean updateMissionStatusInDb(ControlPcTaskEvent event, Long missionId) {
+	private void supplementFinalActionLogIfNeeded(ControlPcTaskEvent event) {
+		if (!StringUtils.hasText(event.controlRequestId())) {
+			return;
+		}
+		RobotActionLogRepository repository = robotActionLogRepositoryProvider.getIfAvailable();
+		if (repository == null) {
+			log.debug(
+				"로봇 액션 로그 최종 보완 생략. reason=repository_unavailable, controlRequestId={}",
+				event.controlRequestId()
+			);
+			return;
+		}
 		try {
-			Mission mission = missionService.getMission(missionId);
+			Optional<RobotActionLog> actionLogOptional = repository.findByControlRequestId(event.controlRequestId());
+			if (actionLogOptional.isEmpty()) {
+				log.warn(
+					"로봇 액션 로그 최종 보완 생략. reason=action_log_not_found, controlRequestId={}, taskStatus={}",
+					event.controlRequestId(),
+					event.taskStatus()
+				);
+				return;
+			}
+			RobotActionLog actionLog = actionLogOptional.get();
+			if (!shouldSupplementFinalActionLog(actionLog, event)) {
+				log.debug(
+					"로봇 액션 로그 최종 보완 생략. reason=no_more_specific_final_info, controlRequestId={}, taskStatus={}",
+					event.controlRequestId(),
+					event.taskStatus()
+				);
+				return;
+			}
+			String incomingMessage = failureReason(event);
+			String message = moreSpecificText(actionLog.getMessage(), incomingMessage)
+				? incomingMessage
+				: actionLog.getMessage();
+			RobotErrorCode incomingErrorCode = toErrorCode(event.errorCode());
+			RobotErrorCode errorCode = incomingErrorCode != null ? incomingErrorCode : actionLog.getErrorCode();
+			String errorDetails = errorCode != null && moreSpecificText(actionLog.getErrorDetails(), incomingMessage)
+				? incomingMessage
+				: actionLog.getErrorDetails();
+			actionLog.recordResult(
+				actionLog.getResult() != null ? actionLog.getResult() : toActionResult(event.taskStatus()),
+				actionLog.getTaskStatus() != null ? actionLog.getTaskStatus() : toTaskStatus(event.taskStatus()),
+				message,
+				actionLog.getExecutionTimeMs() != null ? actionLog.getExecutionTimeMs() : event.executionTimeMs(),
+				actionLog.getRetryCount() != null ? actionLog.getRetryCount() : event.retryCount()
+			);
+			if (errorCode != null) {
+				actionLog.recordError(errorCode, errorDetails);
+			}
+			repository.save(actionLog);
+			log.info(
+				"로봇 액션 로그 최종 보완 완료. controlRequestId={}, taskStatus={}, errorCode={}",
+				event.controlRequestId(),
+				event.taskStatus(),
+				event.errorCode()
+			);
+		} catch (RuntimeException e) {
+			log.warn(
+				"로봇 액션 로그 최종 보완 실패. controlRequestId={}, taskStatus={}",
+				event.controlRequestId(),
+				event.taskStatus(),
+				e
+			);
+		}
+	}
+
+	private boolean shouldSupplementFinalActionLog(RobotActionLog actionLog, ControlPcTaskEvent event) {
+		return actionLog.getResult() == null
+			|| actionLog.getTaskStatus() == null
+			|| moreSpecificText(actionLog.getMessage(), failureReason(event))
+			|| toErrorCode(event.errorCode()) != null && actionLog.getErrorCode() == null
+			|| (toErrorCode(event.errorCode()) != null || actionLog.getErrorCode() != null)
+				&& moreSpecificText(actionLog.getErrorDetails(), failureReason(event));
+	}
+
+	private boolean moreSpecificText(String current, String incoming) {
+		if (!StringUtils.hasText(incoming)) {
+			return false;
+		}
+		if (!StringUtils.hasText(current)) {
+			return true;
+		}
+		return !sameValue(current, incoming) && incoming.length() > current.length();
+	}
+
+	private boolean updateMissionStatusInDb(ControlPcTaskEvent event, Mission mission) {
+		Long missionId = mission.getMissionId();
+		try {
 			if (mission.getMissionStatus().isTerminal()) {
 				log.debug(
 					"미션 DB 최종 상태 반영 생략. reason=already_terminal, missionId={}, current={}, taskStatus={}",
