@@ -15,6 +15,7 @@ import '../api/repositories/spring_armi_api_repository.dart';
 import '../api/armi_api_exception.dart';
 import '../voice/audio_capture_service.dart';
 import '../voice/native_speaker_verification_client.dart';
+import '../../screens/patient_tesseract_home_screen.dart';
 import 'armi_loading_screen.dart';
 import 'armi_result_screen.dart';
 import 'toss_page_route.dart';
@@ -682,6 +683,16 @@ void _onMicTap() {
   // ── 헬퍼 ─────────────────────────────────────────────────────────────────
 
   /// 모든 VAD 관련 타이머 / 구독을 취소한다.
+  void _skipToHome() {
+    _cancelVad();
+    unawaited(_audioCaptureService.stopRecording());
+    if (!mounted) return;
+    Navigator.of(context).pushAndRemoveUntil(
+      TossPageRoute(page: const PatientTesseractHomeScreen()),
+      (_) => false,
+    );
+  }
+
   void _cancelVad() {
     _prepareTimer?.cancel();
     _prepareTimer = null;
@@ -1173,8 +1184,7 @@ Color get _micColor {
                         if (_step == _EnrollmentStep.failed &&
                             _isRecordingFailure) ...[
                           TextButton(
-                            onPressed: () =>
-                                Navigator.of(context).pop(),
+                            onPressed: _skipToHome,
                             child: Text(
                               '건너뛰기',
                               style: TextStyle(
@@ -1191,8 +1201,7 @@ Color get _micColor {
                             child: const Text('처음부터 다시 시도'),
                           ),
                           TextButton(
-                            onPressed: () =>
-                                Navigator.of(context).pop(),
+                            onPressed: _skipToHome,
                             child: Text(
                               '건너뛰기',
                               style: TextStyle(
@@ -1264,8 +1273,7 @@ Color get _micColor {
                         ] else if (_step ==
                             _EnrollmentStep.verifyReady) ...[
                           TextButton(
-                            onPressed: () =>
-                                Navigator.of(context).pop(),
+                            onPressed: _skipToHome,
                             child: Text(
                               '건너뛰기',
                               style: TextStyle(
@@ -1280,8 +1288,7 @@ Color get _micColor {
                                 _EnrollmentStep.preRecording ||
                             _step == _EnrollmentStep.listening) ...[
                           TextButton(
-                            onPressed: () =>
-                                Navigator.of(context).pop(),
+                            onPressed: _skipToHome,
                             child: Text(
                               '건너뛰기',
                               style: TextStyle(

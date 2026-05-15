@@ -90,6 +90,49 @@ class _RailClipper extends CustomClipper<Path> {
 }
 
 // ────────────────────────────────────────────────────────────────────────────
+// Press button helper
+// ────────────────────────────────────────────────────────────────────────────
+
+/// 눌렸을 때 scale + opacity 피드백을 주는 범용 버튼 래퍼.
+class _ArmiPressButton extends StatefulWidget {
+  const _ArmiPressButton({
+    required this.onTap,
+    required this.child,
+    this.disabled = false,
+  });
+  final VoidCallback? onTap;
+  final Widget child;
+  final bool disabled;
+
+  @override
+  State<_ArmiPressButton> createState() => _ArmiPressButtonState();
+}
+
+class _ArmiPressButtonState extends State<_ArmiPressButton> {
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: widget.disabled ? null : widget.onTap,
+      onTapDown: widget.disabled ? null : (_) => setState(() => _pressed = true),
+      onTapUp: (_) => setState(() => _pressed = false),
+      onTapCancel: () => setState(() => _pressed = false),
+      child: AnimatedScale(
+        scale: (widget.disabled || !_pressed) ? 1.0 : 0.96,
+        duration: const Duration(milliseconds: 80),
+        curve: Curves.easeOutCubic,
+        child: AnimatedOpacity(
+          opacity: widget.disabled ? 0.60 : 1.0,
+          duration: const Duration(milliseconds: 150),
+          child: widget.child,
+        ),
+      ),
+    );
+  }
+}
+
+// ────────────────────────────────────────────────────────────────────────────
 // Widget
 // ────────────────────────────────────────────────────────────────────────────
 
@@ -197,6 +240,9 @@ class _PatientTesseractHomeScreenState
   bool _isNurseCallFlowActive = false;
   bool _isNightMode = false;
   bool _isSendingEmergencyStop = false;
+  bool _isSendingRobotReturnHome = false;
+  bool _isRobotStopped = false;
+  int? _activeNurseCallId;
 
   // ── Realtime (WebSocket/STOMP) ─────────────────────────────────────────────
   final ArmiRealtimeService _realtimeService = ArmiRealtimeService();
@@ -636,9 +682,11 @@ class _PatientTesseractHomeScreenState
       if (mounted) {
         setState(() {
           _isRobotMissionFlowActive = false;
+          if (event.eventType == 'SAFETY_STOP') _isRobotStopped = true;
         });
       } else {
         _isRobotMissionFlowActive = false;
+        if (event.eventType == 'SAFETY_STOP') _isRobotStopped = true;
       }
       // registry에서 mission 구독 제거 — 재연결 시 불필요한 재구독 방지.
       _realtimeService.unsubscribeMission();
@@ -664,6 +712,19 @@ class _PatientTesseractHomeScreenState
   void _handleRealtimeNurseCallEvent(ArmiRealtimeEvent event) {
     if (!_isNurseCallFlowActive) return;
     final status = event.nurseCallStatus;
+    final upper = status?.toUpperCase() ?? '';
+    // 완료/실패 등 terminal 상태이면 flow 플래그 해제
+    if (_isCompletedStatus(upper) || _isFailedStatus(upper)) {
+      if (mounted) {
+        setState(() {
+          _isNurseCallFlowActive = false;
+          _activeNurseCallId = null;
+        });
+      } else {
+        _isNurseCallFlowActive = false;
+        _activeNurseCallId = null;
+      }
+    }
     unawaited(_switchState(
       avatarState: _nurseCallAvatarState(status),
       title: _nurseCallTitleForStatus(status),
@@ -963,6 +1024,9 @@ class _PatientTesseractHomeScreenState
     _isNurseCallFlowActive = false;
     _isDirectInputModeActive = false;
     _selectedAction = null;
+    _activeNurseCallId = null;
+    _isRobotStopped = false;
+    _isSendingRobotReturnHome = false;
     _clearActiveMission();
     _textController.clear();
     _textFocusNode.unfocus();
@@ -1055,10 +1119,6 @@ class _PatientTesseractHomeScreenState
       return;
     }
 
-    if (missionId == null) {
-      return;
-    }
-
     debugPrint('[EmergencyStop] button pressed missionId=$missionId');
 
     final confirmed = await showDialog<bool>(
@@ -1097,6 +1157,13 @@ class _PatientTesseractHomeScreenState
     try {
       await _repository.emergencyStopRobot(robotId: robotId);
       debugPrint('[EmergencyStop] rest fallback success');
+      if (mounted) {
+        setState(() {
+          _isRobotStopped = true;
+        });
+      } else {
+        _isRobotStopped = true;
+      }
       _appendConversationMessage(
         isUser: false,
         text: '로봇 정지 명령을 보냈어요.',
@@ -1125,6 +1192,32 @@ class _PatientTesseractHomeScreenState
         });
       } else {
         _isSendingEmergencyStop = false;
+      }
+    }
+  }
+
+  Future<void> _handleRobotReturnHome() async {
+    if (_isSendingRobotReturnHome) return;
+    setState(() {
+      _isSendingRobotReturnHome = true;
+    });
+    try {
+      _appendConversationMessage(
+        isUser: false,
+        text: '복귀 명령 API가 아직 연결되지 않았어요.',
+      );
+      await _switchState(
+        avatarState: ArmiAvatarState.confused,
+        title: '복귀 기능 준비 중',
+        subtitle: '복귀 명령 API가 아직 연결되지 않았어요.',
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSendingRobotReturnHome = false;
+        });
+      } else {
+        _isSendingRobotReturnHome = false;
       }
     }
   }
@@ -1924,6 +2017,20 @@ class _PatientTesseractHomeScreenState
 
   Future<void> _triggerEmergency() async {
     if (_isBusy) return;
+
+    // 이미 진행 중인 호출이 있으면 중복 전송 방지
+    if (_isNurseCallFlowActive || _activeNurseCallId != null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('이미 간호사 호출이 진행 중입니다.'),
+            duration: Duration(seconds: 2),
+          ),
+        );
+      }
+      return;
+    }
+
     _isBusy = true;
     debugPrint('[EmergencyActionUI] emergency call pressed');
     debugPrint('[UI FLOW] nurse call started');
@@ -1944,7 +2051,7 @@ class _PatientTesseractHomeScreenState
         return;
       }
 
-      await _repository.createNurseCall(
+      final nurseCallRes = await _repository.createNurseCall(
         tabletId: ArmiTabletSessionStore.tabletId!,
         request: const CreateNurseCallReqDto(
           priority: 'EMERGENCY',
@@ -1952,7 +2059,16 @@ class _PatientTesseractHomeScreenState
           requestText: '긴급 도움이 필요합니다',
         ),
       );
-      debugPrint('[UI FLOW] nurse call created');
+      debugPrint('[UI FLOW] nurse call created id=${nurseCallRes.nurseCallId}');
+      if (mounted) {
+        setState(() {
+          _activeNurseCallId = nurseCallRes.nurseCallId;
+          _isNurseCallFlowActive = true;
+        });
+      } else {
+        _activeNurseCallId = nurseCallRes.nurseCallId;
+        _isNurseCallFlowActive = true;
+      }
       await _switchState(
         avatarState: ArmiAvatarState.alert,
         title: '긴급 호출이 전달됐어요.',
@@ -2103,7 +2219,10 @@ class _PatientTesseractHomeScreenState
       }
 
       // ── 완료 처리 ──
-      if (_isCompletedStatus(status.requestStatus)) {
+      // robotMission 플로우는 requestStatus 가 dispatch 시점에 COMPLETED 로 마킹되므로
+      // request 레벨 완료 판단을 건너뛰고 mission 상태로 판단한다.
+      if (_isCompletedStatus(status.requestStatus) &&
+          flowType != _RequestUxFlowType.robotMission) {
         if (mounted) {
           setState(() {
             _selectedAction = null;
@@ -2403,7 +2522,7 @@ class _PatientTesseractHomeScreenState
     required double btnSize,
     required Color accent,
   }) {
-    return GestureDetector(
+    return _ArmiPressButton(
       onTap: () => unawaited(_handleRailAction(action)),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
@@ -3029,20 +3148,22 @@ class _PatientTesseractHomeScreenState
     required double height,
     required double textSize,
   }) {
-    return GestureDetector(
+    final isDisabled = _isNurseCallFlowActive || _activeNurseCallId != null;
+    return _ArmiPressButton(
       onTap: _triggerEmergency,
-        child: Container(
-          width: width,
-          height: height,
-          padding: const EdgeInsets.symmetric(horizontal: 11),
-          decoration: BoxDecoration(
-            color: const Color(0x99E53935),
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(
-              color: const Color(0xFFE53935),
-              width: 1.6,
-            ),
-            boxShadow: const [
+      disabled: isDisabled,
+      child: Container(
+        width: width,
+        height: height,
+        padding: const EdgeInsets.symmetric(horizontal: 11),
+        decoration: BoxDecoration(
+          color: const Color(0x99E53935),
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(
+            color: const Color(0xFFE53935),
+            width: 1.6,
+          ),
+          boxShadow: const [
             BoxShadow(
               color: Color(0x33E53935),
               blurRadius: 20,
@@ -3080,55 +3201,70 @@ class _PatientTesseractHomeScreenState
     required double height,
     required double textSize,
   }) {
-    return GestureDetector(
-      onTap: _isSendingEmergencyStop
+    final bool isReturnMode = _isRobotStopped;
+    final bool isLoading =
+        isReturnMode ? _isSendingRobotReturnHome : _isSendingEmergencyStop;
+
+    return _ArmiPressButton(
+      onTap: isLoading
           ? null
-          : () {
-              unawaited(_sendRobotEmergencyStop());
-            },
-        child: AnimatedOpacity(
-          duration: const Duration(milliseconds: 180),
-          opacity: _isSendingEmergencyStop ? 0.72 : 1.0,
-            child: Container(
-              width: width,
-              height: height,
-              padding: const EdgeInsets.symmetric(horizontal: 11),
-              decoration: BoxDecoration(
-                color: const Color(0x99EAB308),
-                borderRadius: BorderRadius.circular(19),
-                border: Border.all(
-                  color: const Color(0xFFEAB308),
-                  width: 1.6,
-                ),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Color(0x33EAB308),
-                    blurRadius: 18,
-                    spreadRadius: -4,
-                    offset: Offset(0, 8),
+          : () => unawaited(
+                isReturnMode
+                    ? _handleRobotReturnHome()
+                    : _sendRobotEmergencyStop(),
               ),
-            ],
+      disabled: isLoading,
+      child: Container(
+        width: width,
+        height: height,
+        padding: const EdgeInsets.symmetric(horizontal: 11),
+        decoration: BoxDecoration(
+          color: const Color(0x99EAB308),
+          borderRadius: BorderRadius.circular(19),
+          border: Border.all(
+            color: const Color(0xFFEAB308),
+            width: 1.6,
           ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x33EAB308),
+              blurRadius: 18,
+              spreadRadius: -4,
+              offset: Offset(0, 8),
+            ),
+          ],
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (isLoading)
+              const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                ),
+              )
+            else
               Icon(
-                Icons.stop_circle_rounded,
+                isReturnMode
+                    ? Icons.home_rounded
+                    : Icons.stop_circle_rounded,
                 color: Colors.white,
                 size: textSize + 2.4,
               ),
-              const SizedBox(width: 6),
-              Text(
-                '로봇 정지',
-                style: TextStyle(
-                  fontSize: textSize,
-                  fontWeight: FontWeight.w800,
-                  color: Colors.white,
-                  letterSpacing: -0.2,
-                ),
+            const SizedBox(width: 6),
+            Text(
+              isReturnMode ? '제자리로 돌아오기' : '로봇 정지',
+              style: TextStyle(
+                fontSize: textSize,
+                fontWeight: FontWeight.w800,
+                color: Colors.white,
+                letterSpacing: -0.2,
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

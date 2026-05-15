@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../theme/armi_colors.dart';
 
@@ -338,7 +339,10 @@ class _ArmiConversationSheetState extends State<ArmiConversationSheet> {
                                         ),
                                         iconSize: 48,
                                         splashRadius: 30,
-                                        onPressed: widget.onClose,
+                                        onPressed: () {
+                                          HapticFeedback.lightImpact();
+                                          widget.onClose();
+                                        },
                                         icon: const Icon(Icons.close_rounded),
                                         color: ArmiColors.textSecondary,
                                         tooltip: '대화 모드 닫기',
