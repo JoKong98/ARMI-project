@@ -1,0 +1,11 @@
+package com.armi.project.controlpc.service;
+
+public enum PublishDecisionReason {
+	FIRST_EVENT,
+	IMPORTANT_STATUS_CHANGED,
+	PROGRESS_THROTTLE_ELAPSED,
+	DUPLICATE_SKIPPED,
+	THROTTLED,
+	TERMINAL_BYPASS,
+	SAFETY_BYPASS
+}
