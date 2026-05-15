@@ -71,6 +71,7 @@ from app.prompts.router import (
 )
 from app.robot_objects import robot_object_alias_map, robot_object_policy_candidate
 from app.search_source_policy import (
+    SOURCE_POLICIES,
     filter_excluded_results,
     normalize_policy_tier,
     select_source_policy,
@@ -304,31 +305,211 @@ INFO_EXPECTED_TYPE_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 
 INFO_DOMAIN_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("entertainment", ("드라마", "영화", "노래", "유튜브", "youtube", "가수", "배우", "콘텐츠", "OTT", "출연진", "라인업")),
     ("weather", ("날씨", "기온", "비", "눈", "미세먼지", "예보")),
     ("finance", ("주가", "환율", "금리", "현재가", "삼성전자", "코스피", "코스닥")),
-    (
-        "sports",
-        (
-            "야구",
-            "축구",
-            "농구",
-            "경기",
-            "월드컵",
-            "FIFA",
-            "fixture",
-            "fixtures",
-            "롯데 자이언츠",
-            "기아타이거즈",
-            "기아 타이거즈",
-            "KBO",
-        ),
-    ),
+    ("sports", ("야구", "축구", "농구", "경기", "월드컵", "FIFA", "올림픽", "KBO", "K리그", "MLB", "NBA", "NFL", "NHL", "UFC", "e스포츠", "e스포츠", "esports", "롤", "리그 오브 레전드", "리그오브레전드", "LOL", "배틀그라운드", "배그", "PUBG")),
     ("politics", ("대통령", "국회", "선거", "지지율", "정당", "정부")),
     ("international_affairs", ("국제", "국제 정세", "국제정세", "해외 뉴스", "해외뉴스", "세계 뉴스", "세계뉴스")),
-    ("entertainment", ("드라마", "영화", "가수", "배우", "출연진")),
     ("social_issue", ("논란", "사건", "사고", "이슈")),
 )
 
+
+RULE_BASED_INFO_DOMAIN_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (
+        "esports",
+        (
+            "esports",
+            "e-sports",
+            "lck",
+            "lol",
+            "league of legends",
+            "t1",
+            "valorant",
+            "vct",
+            "overwatch",
+            "owcs",
+            "pubg",
+            "battlegrounds",
+            "\ud2f0\uc6d0",
+            "gen.g",
+            "dk",
+            "\ub514\ucf00\uc774",
+            "\ub864",
+            "\ubc1c\ub85c\ub780\ud2b8",
+            "\uc624\ubc84\uc6cc\uce58",
+            "\ubc30\ud2c0\uadf8\ub77c\uc6b4\ub4dc",
+            "\ubc30\uadf8",
+            "\uc774\uc2a4\ud3ec\uce20",
+        ),
+    ),
+    (
+        "weather",
+        (
+            "weather",
+            "temperature",
+            "precipitation",
+            "rain",
+            "snow",
+            "\ub0a0\uc528",
+            "\uae30\uc628",
+            "\uac15\uc218",
+            "\ube44",
+            "\ub208",
+            "\ubbf8\uc138\uba3c\uc9c0",
+        ),
+    ),
+    (
+        "finance",
+        (
+            "stock",
+            "stocks",
+            "share price",
+            "stock price",
+            "quote",
+            "market",
+            "kospi",
+            "kosdaq",
+            "exchange rate",
+            "\uc8fc\uc2dd",
+            "\uc8fc\uac00",
+            "\ucf54\uc2a4\ud53c",
+            "\ucf54\uc2a4\ub2e5",
+            "\ud658\uc728",
+        ),
+    ),
+    (
+        "sports",
+        (
+            "sports",
+            "baseball",
+            "soccer",
+            "football",
+            "basketball",
+            "kbo",
+            "mlb",
+            "nba",
+            "match",
+            "score",
+            "fixture",
+            "\uc2a4\ud3ec\uce20",
+            "\uc57c\uad6c",
+            "\ucd95\uad6c",
+            "\ub18d\uad6c",
+            "\uacbd\uae30",
+            "\uc810\uc218",
+            "\uc2a4\ucf54\uc5b4",
+            "\uc77c\uc815",
+        ),
+    ),
+    (
+        "entertainment",
+        (
+            "movie",
+            "drama",
+            "youtube",
+            "song",
+            "music",
+            "ott",
+            "netflix",
+            "\uc601\ud654",
+            "\ub4dc\ub77c\ub9c8",
+            "\ub178\ub798",
+            "\uc720\ud29c\ube0c",
+            "\uc5d4\ud130",
+            "\uc5f0\uc608",
+        ),
+    ),
+    (
+        "social_issue",
+        (
+            "news",
+            "headline",
+            "breaking",
+            "politics",
+            "society",
+            "economy",
+            "\ub274\uc2a4",
+            "\uc18d\ubcf4",
+            "\uc815\uce58",
+            "\uc0ac\ud68c",
+            "\uacbd\uc81c",
+            "\uc774\uc288",
+        ),
+    ),
+)
+RULE_BASED_EXPECTED_TYPE_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (
+        "numeric_value",
+        (
+            "price",
+            "quote",
+            "rate",
+            "index",
+            "kospi",
+            "kosdaq",
+            "\uc8fc\uac00",
+            "\ud604\uc7ac\uac00",
+            "\ud658\uc728",
+            "\uc9c0\uc218",
+            "\uac00\uaca9",
+        ),
+    ),
+    (
+        "forecast",
+        (
+            "weather",
+            "temperature",
+            "precipitation",
+            "forecast",
+            "\ub0a0\uc528",
+            "\uae30\uc628",
+            "\uac15\uc218",
+            "\uc608\ubcf4",
+            "\ubbf8\uc138\uba3c\uc9c0",
+        ),
+    ),
+    (
+        "schedule",
+        (
+            "schedule",
+            "fixture",
+            "when",
+            "opponent",
+            "\uc77c\uc815",
+            "\uc5b8\uc81c",
+            "\uc0c1\ub300",
+            "\uc2dc\uac04",
+            "\uacbd\uae30",
+        ),
+    ),
+    (
+        "result",
+        (
+            "result",
+            "score",
+            "won",
+            "lost",
+            "\uacb0\uacfc",
+            "\uc810\uc218",
+            "\uc2a4\ucf54\uc5b4",
+            "\uc774\uacbc",
+            "\uc84c",
+        ),
+    ),
+    (
+        "definition",
+        ("definition", "meaning", "what is", "\ub73b", "\uc758\ubbf8", "\uc6a9\uc5b4"),
+    ),
+    (
+        "list",
+        ("list", "ranking", "rank", "\ubaa9\ub85d", "\uc21c\uc704", "\ub7ad\ud0b9"),
+    ),
+    (
+        "summary",
+        ("summary", "news", "issue", "\uc694\uc57d", "\ub274\uc2a4", "\uc774\uc288", "\uadfc\ud669"),
+    ),
+)
 
 SEARCH_QUERY_MAX_CHARS = 120
 SEARCH_QUERY_PREFIX_PATTERNS = (
@@ -653,6 +834,22 @@ class GraphNodes:
                     **update,
                     **self._slot_state_update(state, {}),
                     "slot_fill_completed": True,
+                    "latency": {"slotFillLlmMs": 0},
+                },
+                "slotFillLlmMs",
+                node_start,
+            )
+
+        rule_slots = self._rule_based_info_slots(state)
+        if rule_slots is not None:
+            slot_update = self._slot_state_update(state, rule_slots)
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    **slot_update,
+                    "slot_fill_completed": True,
+                    "rule_based_slot_fill": True,
                     "latency": {"slotFillLlmMs": 0},
                 },
                 "slotFillLlmMs",
@@ -1410,12 +1607,28 @@ class GraphNodes:
             return None
         if decision.task_type != TaskType.INFO_REQUEST.value:
             return None
+        if not self._should_use_rule_based_info_router(normalized_text, state):
+            return None
 
         return self._route_decision_router_update(
             state,
             decision,
             route_override_reason=decision.reason,
         )
+
+    def _should_use_rule_based_info_router(
+        self,
+        text: str,
+        state: dict[str, Any],
+    ) -> bool:
+        entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+        domain_category = self._infer_domain_category(
+            text,
+            entities=entities,
+            base_payload={},
+            info_kind=str(entities.get("info_kind") or entities.get("infoKind") or ""),
+        )
+        return domain_category in {"weather", "finance", "sports", "esports", "entertainment"}
 
     def _route_decision_router_update(
         self,
@@ -1604,6 +1817,9 @@ class GraphNodes:
                 "preferred_domains",
                 "absolute_date_hint",
                 "timezone",
+                "max_results",
+                "search_depth",
+                "include_images",
             }
             compacted: dict[str, Any] = {}
             for key, value in entities.items():
@@ -1680,6 +1896,117 @@ class GraphNodes:
                 compacted["...truncatedKeys"] = len(value) - SLOT_FILL_ENTITY_LIST_MAX
             return compacted
         return truncate_text(str(value), max_chars=SLOT_FILL_ENTITY_LIST_ITEM_MAX_CHARS)
+
+    def _rule_based_info_slots(self, state: dict[str, Any]) -> dict[str, Any] | None:
+        if state.get("intent") != Intent.INFO_REQUEST.value:
+            return None
+        if not (state.get("route_override_applied") or state.get("light_path_used")):
+            return None
+        if self._info_request_needs_context_clarification(state):
+            return None
+
+        entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+        raw_query = self._coerce_optional_string(entities.get("query")) or str(
+            state.get("utterance") or ""
+        )
+        if not raw_query.strip():
+            return None
+
+        query = self._normalize_info_request_query(raw_query, info_kind="")
+        if len(query) < 2:
+            return None
+
+        if is_current_time_request(query):
+            return {
+                "query": query,
+                "infoKind": "CURRENT_TIME",
+                "requiresWebSearch": False,
+                "missingFields": [],
+                "ruleBased": True,
+            }
+        if is_current_date_request(query):
+            return {
+                "query": query,
+                "infoKind": "CURRENT_DATE",
+                "requiresWebSearch": False,
+                "missingFields": [],
+                "ruleBased": True,
+            }
+
+        base_payload: dict[str, Any] = {}
+        domain_category = self._infer_domain_category(
+            query,
+            entities=entities,
+            base_payload=base_payload,
+            info_kind=str(entities.get("info_kind") or entities.get("infoKind") or ""),
+        )
+        expected_answer_type = self._infer_expected_answer_type(
+            query,
+            entities=entities,
+            base_payload=base_payload,
+        )
+        info_kind = self._rule_based_info_kind(domain_category, expected_answer_type)
+        search_topic = "news" if domain_category in {
+            "politics",
+            "social_issue",
+            "international_affairs",
+        } or self._looks_like_news_info_request(state, query) else None
+        search_time_range = "day" if search_topic == "news" else None
+        requires_web_search = not self._is_deterministic_current_info_request(
+            {**state, "entities": {**entities, "query": query}}
+        )
+
+        slots: dict[str, Any] = {
+            "query": query,
+            "infoKind": info_kind,
+            "domainCategory": domain_category,
+            "expectedAnswerType": expected_answer_type,
+            "requiresWebSearch": requires_web_search,
+            "missingFields": [],
+            "ruleBased": True,
+        }
+        exact_terms, alias_terms = self._rule_based_exact_alias_terms(query)
+        if exact_terms:
+            slots["exactTerms"] = exact_terms
+        if alias_terms:
+            slots["aliasTerms"] = alias_terms
+        if search_topic:
+            slots["searchTopic"] = search_topic
+        if search_time_range:
+            slots["searchTimeRange"] = search_time_range
+        if domain_category == "finance" and expected_answer_type == "numeric_value":
+            symbol = entities.get("finance_symbol") or entities.get("financeSymbol")
+            if symbol:
+                slots["financeSymbol"] = symbol
+            slots["financeMetric"] = "CURRENT_PRICE"
+        return slots
+
+    @staticmethod
+    def _rule_based_info_kind(
+        domain_category: str | None,
+        expected_answer_type: str | None,
+    ) -> str:
+        if domain_category == "weather":
+            return "WEATHER"
+        if domain_category == "finance" and expected_answer_type == "numeric_value":
+            return "FINANCE_QUOTE"
+        if domain_category == "finance":
+            return "FINANCE"
+        if domain_category in {"sports", "esports"}:
+            return "SPORTS"
+        if domain_category in {"politics", "social_issue", "international_affairs"}:
+            return "NEWS"
+        if domain_category == "entertainment":
+            return "ENTERTAINMENT"
+        return "GENERAL"
+
+    @staticmethod
+    def _rule_based_exact_alias_terms(query: str) -> tuple[list[str], list[str]]:
+        exact_terms = [
+            match.group(0)
+            for match in re.finditer(r"\b[A-Z][A-Z0-9]*(?:\.[A-Z0-9]+)*\b", str(query or ""))
+        ]
+        return GraphNodes._dedupe_strings(exact_terms), []
 
     def _slot_state_update(
         self,
@@ -2223,7 +2550,7 @@ class GraphNodes:
 
     @staticmethod
     def _route_override_enabled() -> bool:
-        return False
+        return True
 
     def action_selection(self, state: dict[str, Any]) -> dict[str, Any]:
         node_start = time.perf_counter()
@@ -2803,7 +3130,6 @@ class GraphNodes:
                             {
                                 "title": truncate_text(item.get("title"), max_chars=140),
                                 "snippet": truncate_text(item.get("snippet"), max_chars=180),
-                                "url": truncate_text(item.get("url"), max_chars=160),
                             }
                         )
                 previous_failure_type = None
@@ -2840,6 +3166,7 @@ class GraphNodes:
                             "should_retry": bool(validation.get("should_retry")),
                             "final_fallback_reason": validation.get("final_fallback_reason"),
                             "decisive": bool(validation.get("decisive")),
+                            "validation_mode": validation.get("validation_mode"),
                             "reason": validation.get("reason"),
                             "rewrite_query": self._coerce_optional_string(validation.get("rewrite_query")),
                             "missing_concepts": validation.get("missing_concepts", []),
@@ -2854,20 +3181,12 @@ class GraphNodes:
                             "previousMissingConcepts": previous_missing_concepts,
                             "executedQuery": current_query,
                             "country": payload.get("country"),
-                            "language": payload.get("language"),
-                            "domainCategory": payload.get("domainCategory"),
-                            "expectedAnswerType": payload.get("expectedAnswerType"),
-                            "selectedSourcePolicy": payload.get("selectedSourcePolicy"),
                             "includeDomainsApplied": payload.get("includeDomainsApplied")
                             or payload.get("includeDomains")
                             or [],
                             "excludeDomainsApplied": payload.get("excludeDomainsApplied")
                             or payload.get("excludeDomains")
                             or [],
-                            "sourcePolicyTier": payload.get("sourcePolicyTier"),
-                            "deterministicExtractionPreferred": payload.get(
-                                "deterministicExtractionPreferred"
-                            ),
                         },
                     }
                 )
@@ -2923,11 +3242,25 @@ class GraphNodes:
                             continue
                     break
 
+                if self._should_continue_with_planned_search_candidate(
+                    validation=validation,
+                    candidate_queries=candidate_queries,
+                ):
+                    previous_validation = validation
+                    continue
+
                 retry_queries = self._build_retry_queries(
                     current_query=current_query,
                     search_plan=search_plan,
                     validation=validation,
                 )
+                source_policy_retry = self._build_source_policy_retry_queries(
+                    current_query=current_query,
+                    payload=payload,
+                    validation=validation,
+                )
+                if source_policy_retry:
+                    retry_queries = source_policy_retry + retry_queries
                 existing_query_keys = {
                     self._search_attempt_key(item[0], item[1]) for item in candidate_queries
                 } | attempted_query_keys
@@ -3101,7 +3434,6 @@ class GraphNodes:
                     {
                         "title": truncate_text(item.get("title"), max_chars=120),
                         "snippet": truncate_text(item.get("snippet"), max_chars=220),
-                        "url": truncate_text(item.get("url"), max_chars=160),
                     }
                 )
         return {
@@ -3146,9 +3478,9 @@ class GraphNodes:
         payload: dict[str, Any],
     ) -> dict[str, Any]:
         enriched = dict(search_results)
+        enriched.pop("directAnswer", None)
+        enriched.pop("direct_answer", None)
         for source_key, target_key in (
-            ("direct_answer", "directAnswer"),
-            ("directAnswer", "directAnswer"),
             ("grounded_summary", "groundedSummary"),
             ("groundedSummary", "groundedSummary"),
             ("expected_answer_type", "expectedAnswerType"),
@@ -3232,6 +3564,36 @@ class GraphNodes:
                 "finance_quote_query": finance_quote_query,
             }
 
+        if (
+            requested_dates
+            and result_dates
+            and not date_matched
+            and finance_quote_query
+            and self._finance_quote_target_matches(
+                query,
+                content,
+                anchor_terms=anchor_terms,
+            )
+            and self._looks_like_finance_quote_answerable_text(content, anchor_terms=[])
+        ):
+            return {
+                "is_relevant": True,
+                "is_answerable": True,
+                "needs_clarification": False,
+                "needs_context": False,
+                "clarification_question": None,
+                "rewrite_query": None,
+                "reason": "finance quote result contains the requested entity and a numeric price candidate; page dates can be unrelated",
+                "decisive": False,
+                "anchor_terms": anchor_terms,
+                "matched_anchor_terms": matched_anchor_terms,
+                "requested_dates": sorted(requested_dates),
+                "result_dates": sorted(result_dates),
+                "date_matched": False,
+                "weather_like_query": weather_like_query,
+                "finance_quote_query": finance_quote_query,
+            }
+
         if requested_dates and result_dates and not date_matched:
             return {
                 "is_relevant": False,
@@ -3268,6 +3630,24 @@ class GraphNodes:
                         "clarification_question": None,
                         "rewrite_query": None,
                         "reason": "finance quote result contains the requested entity and a numeric price candidate",
+                        "decisive": False,
+                        "anchor_terms": anchor_terms,
+                        "matched_anchor_terms": matched_anchor_terms,
+                        "weather_like_query": weather_like_query,
+                        "finance_quote_query": finance_quote_query,
+                    }
+                code_retry_query = self._finance_code_retry_query(query, content)
+                if code_retry_query:
+                    return {
+                        "is_relevant": True,
+                        "is_answerable": False,
+                        "needs_clarification": False,
+                        "needs_context": False,
+                        "clarification_question": None,
+                        "rewrite_query": code_retry_query,
+                        "reason": "finance quote result identifies a market code but lacks a reliable current price",
+                        "failure_type": "ANSWER_EXTRACTION_FAILED",
+                        "should_retry": True,
                         "decisive": False,
                         "anchor_terms": anchor_terms,
                         "matched_anchor_terms": matched_anchor_terms,
@@ -3346,14 +3726,19 @@ class GraphNodes:
             content,
             anchor_terms=anchor_terms,
         ):
+            code_retry_query = self._finance_code_retry_query(query, content)
             return {
                 "is_relevant": True,
                 "is_answerable": False,
                 "needs_clarification": False,
                 "needs_context": False,
                 "clarification_question": None,
-                "rewrite_query": None,
-                "reason": "finance quote results do not contain a reliable current price",
+                "rewrite_query": code_retry_query,
+                "reason": (
+                    "finance quote result identifies a market code but lacks a reliable current price"
+                    if code_retry_query
+                    else "finance quote results do not contain a reliable current price"
+                ),
                 "failure_type": "ANSWER_EXTRACTION_FAILED",
                 "should_retry": True,
                 "raw_content_retry": "needed",
@@ -3380,6 +3765,16 @@ class GraphNodes:
                 "finance_quote_query": finance_quote_query,
             }
 
+        rule_fast_path = self._rule_based_search_validation_accepts(
+            state,
+            query=query,
+            search_results=search_results,
+            content=content,
+            anchor_terms=anchor_terms,
+            matched_anchor_terms=matched_anchor_terms,
+            weather_like_query=weather_like_query,
+            finance_quote_query=finance_quote_query,
+        )
         return {
             "is_relevant": True,
             "is_answerable": True,
@@ -3387,13 +3782,82 @@ class GraphNodes:
             "needs_context": False,
             "clarification_question": None,
             "rewrite_query": None,
-            "reason": "deterministic checks did not find an obvious mismatch",
-            "decisive": False,
+            "reason": (
+                "rule-based validation accepted search result"
+                if rule_fast_path
+                else "deterministic checks did not find an obvious mismatch"
+            ),
+            "decisive": rule_fast_path,
+            "validation_mode": "rule_fast_path" if rule_fast_path else "deterministic_precheck",
             "anchor_terms": anchor_terms,
             "matched_anchor_terms": matched_anchor_terms,
             "weather_like_query": weather_like_query,
             "finance_quote_query": finance_quote_query,
         }
+
+    def _rule_based_search_validation_accepts(
+        self,
+        state: dict[str, Any],
+        *,
+        query: str,
+        search_results: dict[str, Any],
+        content: str,
+        anchor_terms: list[str],
+        matched_anchor_terms: list[str],
+        weather_like_query: bool,
+        finance_quote_query: bool,
+    ) -> bool:
+        if not isinstance(search_results, dict) or not search_results.get("success"):
+            return False
+        results = search_results.get("results")
+        if not isinstance(results, list) or not results:
+            return False
+        if not state.get("rule_based_slot_fill"):
+            return False
+        if not content or len(content) < 24:
+            return False
+        if anchor_terms and not matched_anchor_terms:
+            return False
+        search_plan = state.get("search_plan") if isinstance(state.get("search_plan"), dict) else {}
+        domain_category = self._coerce_optional_string(
+            search_plan.get("domainCategory") or search_plan.get("domain_category")
+        ) or self._infer_domain_category(
+            query,
+            entities=state.get("entities") if isinstance(state.get("entities"), dict) else {},
+            base_payload={},
+            info_kind="",
+        )
+        expected_answer_type = normalize_expected_answer_type(
+            self._coerce_optional_string(
+                search_plan.get("expectedAnswerType")
+                or search_plan.get("expected_answer_type")
+            )
+        )
+        if weather_like_query or domain_category == "weather":
+            return self._looks_like_weather_answerable_text(content)
+        if finance_quote_query or (
+            domain_category == "finance" and expected_answer_type == "numeric_value"
+        ):
+            return self._looks_like_finance_quote_answerable_text(
+                content,
+                anchor_terms=anchor_terms,
+            )
+        if domain_category in {
+            "sports",
+            "esports",
+            "finance",
+            "politics",
+            "social_issue",
+            "international_affairs",
+            "entertainment",
+            "general",
+        }:
+            return True
+        metadata = search_results.get("metadata") if isinstance(search_results.get("metadata"), dict) else {}
+        internal_metadata = (
+            metadata.get("internalMetadata") if isinstance(metadata.get("internalMetadata"), dict) else {}
+        )
+        return bool(internal_metadata.get("selectedSourcePolicy"))
 
     def _normalize_info_search_validation(
         self,
@@ -3430,7 +3894,10 @@ class GraphNodes:
             or deterministic.get("clarification_question")
         )
         rewrite_query = self._coerce_optional_string(
-            raw_result.get("rewriteQuery") or raw_result.get("rewrite_query")
+            raw_result.get("rewriteQuery")
+            or raw_result.get("rewrite_query")
+            or deterministic.get("rewrite_query")
+            or deterministic.get("rewriteQuery")
         )
         rewrite_invalid = False
         if rewrite_query:
@@ -3510,9 +3977,29 @@ class GraphNodes:
             if "groundedSummary" in raw_result
             else raw_result.get("grounded_summary")
         )
+        model_marked_unusable = not is_relevant or not is_answerable
+        has_explicit_failure_detail = bool(
+            failure_type
+            or missing_concepts
+            or bad_matches
+            or rewrite_invalid
+        )
+        has_supported_answer = bool(
+            (direct_answer or grounded_summary)
+            and not needs_context
+            and not needs_clarification
+            and not should_retry
+            and not has_explicit_failure_detail
+        )
 
         is_relevant = bool(deterministic.get("is_relevant", True) and is_relevant)
         is_answerable = bool(deterministic.get("is_answerable", True) and is_answerable)
+        if has_supported_answer:
+            is_relevant = True
+            is_answerable = True
+            should_retry = False
+            failure_type = None
+            final_fallback_reason = None
 
         if needs_context:
             is_relevant = False
@@ -3531,6 +4018,8 @@ class GraphNodes:
             bad_matches=bad_matches,
         )
         reason = self._coerce_optional_string(raw_result.get("reason")) or deterministic.get("reason")
+        if has_supported_answer and model_marked_unusable:
+            reason = "validation returned a supported answer but marked the result unusable"
         normalized = SearchValidation.model_validate(
             {
                 "decisive": bool(deterministic.get("decisive", False)),
@@ -3792,36 +4281,29 @@ class GraphNodes:
         if base_plan is not None:
             if not recovery_plan.country:
                 recovery_plan.country = base_plan.country
-            if not recovery_plan.language:
-                recovery_plan.language = base_plan.language
-            if not recovery_plan.domain_category:
-                recovery_plan.domain_category = base_plan.domain_category
-            if not recovery_plan.expected_answer_type:
-                recovery_plan.expected_answer_type = base_plan.expected_answer_type
-            if not recovery_plan.must_include_concepts:
-                recovery_plan.must_include_concepts = base_plan.must_include_concepts
-            if not recovery_plan.avoid_concepts:
-                recovery_plan.avoid_concepts = base_plan.avoid_concepts
+            if not recovery_plan.topic:
+                recovery_plan.topic = base_plan.topic
+            if not recovery_plan.time_range:
+                recovery_plan.time_range = base_plan.time_range
+            if not recovery_plan.search_depth:
+                recovery_plan.search_depth = base_plan.search_depth
+            if not recovery_plan.max_results:
+                recovery_plan.max_results = base_plan.max_results
+            if not recovery_plan.include_domains:
+                recovery_plan.include_domains = base_plan.include_domains
+            if not recovery_plan.exclude_domains:
+                recovery_plan.exclude_domains = base_plan.exclude_domains
 
         effective_rewrite_query = rewrite_query or query
         if effective_rewrite_query and effective_rewrite_query not in recovery_plan.queries:
             recovery_plan.queries = self._dedupe_strings([effective_rewrite_query] + recovery_plan.queries)
         if rewrite_query and rewrite_query not in recovery_plan.backup_queries:
             recovery_plan.backup_queries = self._dedupe_strings([rewrite_query] + recovery_plan.backup_queries)
-
-        if missing_concepts:
-            recovery_plan.must_include_concepts = self._extend_concept_groups(
-                recovery_plan.must_include_concepts,
-                missing_concepts,
-            )
-        if bad_matches:
-            recovery_plan.avoid_concepts = self._extend_concept_groups(
-                recovery_plan.avoid_concepts,
-                bad_matches,
-            )
+        del missing_concepts, bad_matches
 
         if rewrite_query:
             recovery_plan.primary_query = rewrite_query
+            recovery_plan.query = rewrite_query
 
         return recovery_plan.model_dump()
 
@@ -3897,71 +4379,139 @@ class GraphNodes:
 
         metadata = recovery_metadata or primary_plan
         if not metadata:
-            self._apply_source_policy_to_payload(
-                payload,
-                retry_source=retry_source,
-                base_tier=None,
-            )
             if retry_source == "rawContentRetry":
                 payload["searchDepth"] = "advanced"
                 payload["includeRawContent"] = True
                 payload["chunksPerSource"] = 3
             if retry_source == "financeTopicRetry":
                 payload["topic"] = "finance"
-                self._apply_source_policy_to_payload(
-                    payload,
-                    retry_source=retry_source,
-                    base_tier=None,
-                )
             return payload
 
         if metadata.get("country"):
             payload["country"] = metadata.get("country")
-        if metadata.get("language"):
-            payload["language"] = metadata.get("language")
-        if metadata.get("domainCategory"):
-            payload["domainCategory"] = metadata.get("domainCategory")
-        elif metadata.get("domain_category"):
-            payload["domainCategory"] = metadata.get("domain_category")
-
-        expected_answer_type = metadata.get("expectedAnswerType")
-        if not expected_answer_type:
-            expected_answer_type = metadata.get("expected_answer_type")
-        if expected_answer_type:
-            payload["expectedAnswerType"] = expected_answer_type
-        must_include_concepts = metadata.get("mustIncludeConcepts")
-        if not must_include_concepts:
-            must_include_concepts = metadata.get("must_include_concepts")
-        if must_include_concepts:
-            payload["mustIncludeConcepts"] = must_include_concepts
-        avoid_concepts = metadata.get("avoidConcepts")
-        if not avoid_concepts:
-            avoid_concepts = metadata.get("avoid_concepts")
-        if avoid_concepts:
-            payload["avoidConcepts"] = avoid_concepts
+        if metadata.get("topic"):
+            payload["topic"] = metadata.get("topic")
+        if metadata.get("timeRange"):
+            payload["timeRange"] = metadata.get("timeRange")
+        elif metadata.get("time_range"):
+            payload["timeRange"] = metadata.get("time_range")
+        if metadata.get("searchDepth"):
+            payload["searchDepth"] = metadata.get("searchDepth")
+        elif metadata.get("search_depth"):
+            payload["searchDepth"] = metadata.get("search_depth")
+        if metadata.get("maxResults"):
+            payload["maxResults"] = metadata.get("maxResults")
+        elif metadata.get("max_results"):
+            payload["maxResults"] = metadata.get("max_results")
+        if metadata.get("includeImages") is not None:
+            payload["includeImages"] = metadata.get("includeImages")
+        elif metadata.get("include_images") is not None:
+            payload["includeImages"] = metadata.get("include_images")
+        if metadata.get("includeImageDescriptions") is not None:
+            payload["includeImageDescriptions"] = metadata.get("includeImageDescriptions")
+        elif metadata.get("include_image_descriptions") is not None:
+            payload["includeImageDescriptions"] = metadata.get("include_image_descriptions")
+        if metadata.get("chunksPerSource"):
+            payload["chunksPerSource"] = metadata.get("chunksPerSource")
+        elif metadata.get("chunks_per_source"):
+            payload["chunksPerSource"] = metadata.get("chunks_per_source")
         include_domains = metadata.get("includeDomains") or metadata.get("include_domains")
         if include_domains:
             payload["includeDomains"] = include_domains
         exclude_domains = metadata.get("excludeDomains") or metadata.get("exclude_domains")
         if exclude_domains:
             payload["excludeDomains"] = exclude_domains
-        self._apply_source_policy_to_payload(
-            payload,
-            retry_source=retry_source,
-            base_tier=metadata.get("sourcePolicyTier") or metadata.get("source_policy_tier"),
-        )
+        if retry_source in {"sourcePolicyTier2", "sourcePolicyTier3"}:
+            self._apply_source_policy_retry_to_payload(
+                payload,
+                metadata=metadata,
+                retry_source=retry_source,
+            )
         if retry_source == "rawContentRetry":
             payload["searchDepth"] = "advanced"
             payload["includeRawContent"] = True
             payload["chunksPerSource"] = 3
         if retry_source == "financeTopicRetry":
             payload["topic"] = "finance"
-            self._apply_source_policy_to_payload(
-                payload,
-                retry_source=retry_source,
-                base_tier=metadata.get("sourcePolicyTier") or metadata.get("source_policy_tier"),
-            )
         return payload
+
+    def _apply_source_policy_retry_to_payload(
+        self,
+        payload: dict[str, Any],
+        *,
+        metadata: dict[str, Any],
+        retry_source: str,
+    ) -> None:
+        source_category = self._coerce_optional_string(
+            metadata.get("sourcePolicyCategory")
+            or metadata.get("source_policy_category")
+            or payload.get("sourcePolicyCategory")
+            or payload.get("source_policy_category")
+            or payload.get("domainCategory")
+            or payload.get("domain_category")
+        )
+        if not source_category:
+            source_category = self._infer_source_policy_category_from_domains(
+                metadata.get("includeDomains")
+                or metadata.get("include_domains")
+                or payload.get("includeDomains")
+                or payload.get("include_domains")
+            )
+        if not source_category:
+            return
+
+        expected_answer_type = self._coerce_optional_string(
+            payload.get("expectedAnswerType") or payload.get("expected_answer_type")
+        )
+        policy = select_source_policy(
+            domain_category=source_category,
+            expected_answer_type=expected_answer_type,
+            language=self._coerce_optional_string(payload.get("language")),
+            country=self._coerce_optional_string(payload.get("country")),
+            topic=self._coerce_optional_string(payload.get("topic")),
+        )
+        policy_request = source_policy_payload(
+            policy,
+            tier=self._source_policy_tier_for_retry(
+                retry_source=retry_source,
+                base_tier=metadata.get("sourcePolicyTier") or payload.get("sourcePolicyTier"),
+            ),
+            expected_answer_type=expected_answer_type,
+        )
+        include_domains = policy_request["includeDomains"]
+        if include_domains:
+            payload["includeDomains"] = include_domains
+        else:
+            payload.pop("includeDomains", None)
+        payload["excludeDomains"] = policy_request["excludeDomains"]
+        payload["selectedSourcePolicy"] = policy_request["selectedSourcePolicy"]
+        payload["sourcePolicyCategory"] = policy_request["sourcePolicyCategory"]
+        payload["sourcePolicyTier"] = policy_request["sourcePolicyTier"]
+        payload["searchDomain"] = policy_request["searchDomain"]
+        payload["includeDomainsApplied"] = policy_request["includeDomainsApplied"]
+        payload["excludeDomainsApplied"] = policy_request["excludeDomainsApplied"]
+
+    @staticmethod
+    def _infer_source_policy_category_from_domains(domains: Any) -> str | None:
+        normalized_domains = {
+            str(domain or "").strip().lower().lstrip("www.")
+            for domain in domains or []
+            if str(domain or "").strip()
+        }
+        if not normalized_domains:
+            return None
+        best_category: str | None = None
+        best_score = 0
+        for category, policy in SOURCE_POLICIES.items():
+            policy_domains = {
+                str(domain or "").strip().lower().lstrip("www.")
+                for domain in (*policy.official_domains, *policy.trusted_domains)
+            }
+            score = len(normalized_domains & policy_domains)
+            if score > best_score:
+                best_category = category
+                best_score = score
+        return best_category
 
     def _apply_source_policy_to_payload(
         self,
@@ -4000,14 +4550,14 @@ class GraphNodes:
         payload["selectedSourcePolicy"] = policy_request["selectedSourcePolicy"]
         payload["sourcePolicyCategory"] = policy_request["sourcePolicyCategory"]
         payload["sourcePolicyTier"] = policy_request["sourcePolicyTier"]
+        payload["searchDomain"] = policy_request["searchDomain"]
         payload["includeDomainsApplied"] = policy_request["includeDomainsApplied"]
         payload["excludeDomainsApplied"] = policy_request["excludeDomainsApplied"]
+        payload["includeAnswer"] = False
+        payload["includeRawContent"] = False
         payload["deterministicExtractionPreferred"] = policy_request[
             "deterministicExtractionPreferred"
         ]
-        if policy_request["deterministicExtractionPreferred"]:
-            payload.pop("includeAnswer", None)
-            payload.pop("include_answer", None)
 
     @staticmethod
     def _source_policy_tier_for_retry(*, retry_source: str, base_tier: Any) -> int:
@@ -4057,44 +4607,41 @@ class GraphNodes:
         country = source_plan.get("country")
         if country:
             metadata["country"] = country
-        language = source_plan.get("language")
-        if language:
-            metadata["language"] = language
-        expected_answer_type = source_plan.get("expectedAnswerType") or source_plan.get("expected_answer_type")
-        if expected_answer_type:
-            metadata["expectedAnswerType"] = expected_answer_type
-        domain_category = source_plan.get("domainCategory") or source_plan.get("domain_category")
-        if domain_category:
-            metadata["domainCategory"] = domain_category
-        must_include_concepts = source_plan.get("mustIncludeConcepts")
-        if not must_include_concepts:
-            must_include_concepts = source_plan.get("must_include_concepts")
-        if must_include_concepts:
-            metadata["mustIncludeConcepts"] = must_include_concepts
-        avoid_concepts = source_plan.get("avoidConcepts")
-        if not avoid_concepts:
-            avoid_concepts = source_plan.get("avoid_concepts")
-        if avoid_concepts:
-            metadata["avoidConcepts"] = avoid_concepts
+        topic = source_plan.get("topic")
+        if topic:
+            metadata["topic"] = topic
+        time_range = source_plan.get("timeRange") or source_plan.get("time_range")
+        if time_range:
+            metadata["timeRange"] = time_range
+        search_depth = source_plan.get("searchDepth") or source_plan.get("search_depth")
+        if search_depth:
+            metadata["searchDepth"] = search_depth
+        max_results = source_plan.get("maxResults") or source_plan.get("max_results")
+        if max_results:
+            metadata["maxResults"] = max_results
+        include_images = (
+            source_plan.get("includeImages")
+            if "includeImages" in source_plan
+            else source_plan.get("include_images")
+        )
+        if include_images is not None:
+            metadata["includeImages"] = include_images
+        include_image_descriptions = (
+            source_plan.get("includeImageDescriptions")
+            if "includeImageDescriptions" in source_plan
+            else source_plan.get("include_image_descriptions")
+        )
+        if include_image_descriptions is not None:
+            metadata["includeImageDescriptions"] = include_image_descriptions
+        chunks_per_source = source_plan.get("chunksPerSource") or source_plan.get("chunks_per_source")
+        if chunks_per_source:
+            metadata["chunksPerSource"] = chunks_per_source
         include_domains = source_plan.get("includeDomains") or source_plan.get("include_domains")
         if include_domains:
             metadata["includeDomains"] = include_domains
         exclude_domains = source_plan.get("excludeDomains") or source_plan.get("exclude_domains")
         if exclude_domains:
             metadata["excludeDomains"] = exclude_domains
-        source_policy = source_plan.get("sourcePolicy") or source_plan.get("source_policy")
-        if source_policy:
-            metadata["sourcePolicy"] = source_policy
-        source_policy_tier = source_plan.get("sourcePolicyTier") or source_plan.get("source_policy_tier")
-        if source_policy_tier:
-            metadata["sourcePolicyTier"] = source_policy_tier
-        deterministic_extraction = (
-            source_plan.get("deterministicExtractionPreferred")
-            if "deterministicExtractionPreferred" in source_plan
-            else source_plan.get("deterministic_extraction_preferred")
-        )
-        if deterministic_extraction is not None:
-            metadata["deterministicExtractionPreferred"] = deterministic_extraction
         return metadata
 
     def _should_try_planned_backup_before_fallback(
@@ -4149,6 +4696,33 @@ class GraphNodes:
             return False
         return any(source in {"backupQuery", "originalSearchPlan"} for _, source in candidate_queries)
 
+    def _should_continue_with_planned_search_candidate(
+        self,
+        *,
+        validation: dict[str, Any],
+        candidate_queries: list[tuple[str, str]],
+    ) -> bool:
+        if not candidate_queries:
+            return False
+        if validation.get("needs_context") or validation.get("needs_clarification"):
+            return False
+        if validation.get("rewrite_query") or validation.get("recovery_search_plan"):
+            return False
+        if self._coerce_optional_string(validation.get("raw_content_retry")) == "needed":
+            return False
+        failure_type = self._coerce_optional_string(
+            validation.get("failure_type") or validation.get("failureType")
+        )
+        if failure_type not in {
+            "NO_RESULTS",
+            "SEARCH_NO_RESULTS",
+            "DATE_MISMATCH",
+            "SEARCH_RESULT_UNTRUSTED",
+            "INSUFFICIENT_RESULTS",
+        }:
+            return False
+        return any(source in {"backupQuery", "originalSearchPlan"} for _, source in candidate_queries)
+
     def _build_retry_queries(
         self,
         *,
@@ -4167,13 +4741,6 @@ class GraphNodes:
         ):
             candidates.append((current_query, "financeTopicRetry"))
 
-        if self._should_retry_with_raw_content(
-            current_query=current_query,
-            search_plan=search_plan,
-            validation=validation,
-        ):
-            candidates.append((current_query, "rawContentRetry"))
-
         recovery_plan = validation.get("recovery_search_plan")
         if isinstance(recovery_plan, dict):
             primary_query = self._coerce_optional_string(recovery_plan.get("primary_query"))
@@ -4187,6 +4754,13 @@ class GraphNodes:
         rewrite_query = self._coerce_optional_string(validation.get("rewrite_query"))
         if rewrite_query:
             candidates.append((rewrite_query, "rewriteQuery"))
+
+        if self._should_retry_with_raw_content(
+            current_query=current_query,
+            search_plan=search_plan,
+            validation=validation,
+        ):
+            candidates.append((current_query, "rawContentRetry"))
 
         for query in search_plan.get("backupQueries") or search_plan.get("backup_queries") or []:
             backup = self._coerce_optional_string(query)
@@ -4225,13 +4799,6 @@ class GraphNodes:
         if domain_category != "finance" or expected_answer_type != "numeric_value":
             return query
         normalized = " ".join(str(query or "").split())
-        lowered = normalized.lower()
-        if "nvda" in lowered and "엔비디아" in normalized and "주가" in normalized:
-            return "엔비디아 NVDA 주가"
-        if "nvda" in lowered and "주가" in normalized:
-            return "NVDA 주가"
-        if "엔비디아" in normalized and "주가" in normalized:
-            return "엔비디아 주가 현재가"
         for noisy_term in ("실시간", "가격"):
             normalized = re.sub(re.escape(noisy_term), " ", normalized, flags=re.IGNORECASE)
         return re.sub(r"\s+", " ", normalized).strip()
@@ -4300,15 +4867,43 @@ class GraphNodes:
             return []
         if validation.get("needs_context") or validation.get("needs_clarification"):
             return []
+        if not bool(validation.get("should_retry")):
+            return []
         current_tier = normalize_policy_tier(payload.get("sourcePolicyTier"))
         if current_tier >= 3:
             return []
-        if not payload.get("selectedSourcePolicy"):
+        has_source_policy = bool(
+            payload.get("selectedSourcePolicy")
+            or payload.get("sourcePolicyCategory")
+            or payload.get("source_policy_category")
+            or payload.get("includeDomains")
+            or payload.get("includeDomainsApplied")
+        )
+        if not has_source_policy:
+            return []
+        source_category = self._coerce_optional_string(
+            payload.get("sourcePolicyCategory") or payload.get("source_policy_category")
+        ) or self._infer_source_policy_category_from_domains(
+            payload.get("includeDomains") or payload.get("includeDomainsApplied")
+        )
+        if source_category not in {"sports", "esports", "finance"}:
             return []
         failure_type = self._coerce_optional_string(
             validation.get("failure_type") or validation.get("failureType")
         )
-        if failure_type not in {"SEARCH_NO_RESULTS", "SEARCH_RESULT_UNTRUSTED"}:
+        if source_category == "finance" and failure_type not in {
+            "DATE_MISMATCH",
+            "ANSWER_EXTRACTION_FAILED",
+            "SEARCH_RESULT_UNTRUSTED",
+        }:
+            return []
+        if failure_type not in {
+            "SEARCH_NO_RESULTS",
+            "NO_RESULTS",
+            "SEARCH_RESULT_UNTRUSTED",
+            "DATE_MISMATCH",
+            "ANSWER_EXTRACTION_FAILED",
+        }:
             return []
         next_tier = current_tier + 1
         return [(current_query, f"sourcePolicyTier{next_tier}")]
@@ -4557,6 +5152,16 @@ class GraphNodes:
         normalized["preferred_domains"] = self._normalize_string_list(
             normalized.get("preferred_domains") or normalized.get("preferredDomains")
         )
+        normalized["max_results"] = self._coerce_int(
+            normalized.get("max_results") or normalized.get("maxResults")
+        )
+        normalized["search_depth"] = self._coerce_optional_string(
+            normalized.get("search_depth") or normalized.get("searchDepth")
+        )
+        normalized["include_images"] = self._coerce_bool(
+            normalized.get("include_images") or normalized.get("includeImages"),
+            False,
+        )
         normalized["absolute_date_hint"] = self._coerce_optional_string(
             normalized.get("absolute_date_hint")
             or normalized.get("absoluteDateHint")
@@ -4783,18 +5388,6 @@ class GraphNodes:
             str(base_payload.get("query") or state.get("utterance") or ""),
             info_kind=info_kind,
         )
-        date_query_hint = self._relative_date_query_hint(
-            state,
-            text=" ".join(
-                str(value or "")
-                for value in (raw_primary_query, state.get("utterance"))
-            ),
-        )
-        primary_query = self._query_with_absolute_date_context(
-            state,
-            raw_primary_query,
-            reference_text=str(state.get("utterance") or raw_primary_query),
-        )
         inferred_expected_answer_type = self._infer_expected_answer_type(
             raw_primary_query,
             entities=entities,
@@ -4806,6 +5399,22 @@ class GraphNodes:
             base_payload=base_payload,
             info_kind=info_kind,
         )
+        finance_numeric_search = (
+            inferred_domain_category == "finance"
+            and inferred_expected_answer_type == "numeric_value"
+        )
+        if finance_numeric_search:
+            raw_primary_query = (
+                self._finance_numeric_search_query(raw_primary_query, entities=entities)
+                or raw_primary_query
+            )
+            primary_query = raw_primary_query
+        else:
+            primary_query = self._query_with_absolute_date_context(
+                state,
+                raw_primary_query,
+                reference_text=str(state.get("utterance") or raw_primary_query),
+            )
         inferred_country = self._coerce_optional_string(entities.get("country"))
         if (
             not inferred_country
@@ -4813,50 +5422,63 @@ class GraphNodes:
             and inferred_expected_answer_type == "numeric_value"
         ):
             inferred_country = "south korea"
-        inferred_language = self._coerce_optional_string(entities.get("language"))
+        tavily_topic = self._tavily_topic_for_search_plan(
+            base_topic=self._coerce_optional_string(base_payload.get("topic")),
+            domain_category=inferred_domain_category,
+            query=raw_primary_query,
+        )
         source_policy = select_source_policy(
             domain_category=inferred_domain_category,
             expected_answer_type=inferred_expected_answer_type,
-            language=inferred_language,
+            language=self._coerce_optional_string(entities.get("language")),
             country=inferred_country,
-            topic=self._coerce_optional_string(base_payload.get("topic")),
+            topic=tavily_topic,
         )
         source_policy_request = source_policy_payload(
             source_policy,
             tier=1,
             expected_answer_type=inferred_expected_answer_type,
         )
+        include_domains = self._dedupe_strings(
+            self._normalize_string_list(
+                entities.get("preferred_domains")
+                or entities.get("preferredDomains")
+            )
+            + self._normalize_string_list(source_policy_request.get("includeDomains"))
+        )
         llm_backup_queries = self._normalize_query_candidates(
             entities.get("backup_queries") or entities.get("backupQueries"),
             info_kind=info_kind,
         )
-        llm_backup_queries = [
-            self._query_with_absolute_date_context(
-                state,
-                query,
-                reference_text=" ".join(
-                    str(value or "")
-                    for value in (query, raw_primary_query, state.get("utterance"))
-                ),
-            )
-            for query in llm_backup_queries
-        ]
+        if not finance_numeric_search:
+            llm_backup_queries = [
+                self._query_with_absolute_date_context(
+                    state,
+                    query,
+                    reference_text=" ".join(
+                        str(value or "")
+                        for value in (query, raw_primary_query, state.get("utterance"))
+                    ),
+                )
+                for query in llm_backup_queries
+            ]
         heuristic_backup_queries = self._heuristic_backup_queries(
             state,
             primary_query=raw_primary_query,
             info_kind=info_kind,
         )
-        heuristic_backup_queries = [
-            self._query_with_absolute_date_context(
-                state,
-                query,
-                reference_text=" ".join(
-                    str(value or "")
-                    for value in (query, raw_primary_query, state.get("utterance"))
-                ),
-            )
-            for query in heuristic_backup_queries
-        ]
+        if not finance_numeric_search:
+            heuristic_backup_queries = [
+                self._query_with_absolute_date_context(
+                    state,
+                    query,
+                    reference_text=" ".join(
+                        str(value or "")
+                        for value in (query, raw_primary_query, state.get("utterance"))
+                    ),
+                )
+                for query in heuristic_backup_queries
+            ]
         backup_queries = self._dedupe_strings(
             heuristic_backup_queries + llm_backup_queries
         )
@@ -4866,6 +5488,20 @@ class GraphNodes:
         alias_terms = self._normalize_string_list(
             entities.get("alias_terms") or entities.get("aliasTerms")
         )
+        if inferred_domain_category == "esports" and inferred_expected_answer_type in {
+            "schedule",
+            "current_status",
+            "summary",
+        }:
+            backup_queries = self._dedupe_strings(
+                self._esports_schedule_backup_queries(
+                    state,
+                    primary_query=raw_primary_query,
+                    exact_terms=exact_terms,
+                    alias_terms=alias_terms,
+                )
+                + backup_queries
+            )
         for alias_term in alias_terms:
             if alias_term:
                 backup_queries.append(alias_term)
@@ -4876,56 +5512,155 @@ class GraphNodes:
             alias_terms=alias_terms,
         )
         search_plan = SearchPlan(
+            query=primary_query,
             primary_query=primary_query,
             backup_queries=backup_queries,
-            exact_terms=exact_terms,
-            alias_terms=alias_terms,
             queries=queries,
-            topic=base_payload.get("topic"),
+            topic=tavily_topic,
             time_range=base_payload.get("timeRange"),
-            search_intent=self._coerce_optional_string(
-                entities.get("search_intent") or entities.get("searchIntent")
-            ),
-            domain_category=inferred_domain_category,
             country=inferred_country,
-            language=inferred_language,
-            expected_answer_type=inferred_expected_answer_type,
-            must_include_concepts=(
-                self._normalize_concept_groups(
-                    entities.get("must_include_concepts")
-                    or entities.get("mustIncludeConcepts")
+            search_depth=(
+                self._coerce_optional_string(
+                    entities.get("search_depth")
+                    or entities.get("searchDepth")
+                    or base_payload.get("searchDepth")
+                    or base_payload.get("search_depth")
                 )
             ),
-            avoid_concepts=(
-                self._normalize_concept_groups(
-                    entities.get("avoid_concepts") or entities.get("avoidConcepts")
+            max_results=(
+                self._coerce_int(
+                    entities.get("max_results")
+                    or entities.get("maxResults")
+                    or base_payload.get("maxResults")
+                    or base_payload.get("max_results")
                 )
             ),
-            preferred_domains=self._normalize_string_list(
-                entities.get("preferred_domains")
-                or entities.get("preferredDomains")
+            include_images=self._coerce_bool(
+                entities.get("include_images")
+                or entities.get("includeImages")
+                or base_payload.get("includeImages")
+                or base_payload.get("include_images"),
+                False,
             ),
-            absolute_date_hint=self._coerce_optional_string(
-                entities.get("absolute_date_hint")
-                or entities.get("absoluteDateHint")
-            )
-            or date_query_hint,
-            timezone=self._coerce_optional_string(
-                entities.get("timezone")
-                or entities.get("timeZone")
-                or entities.get("time_zone")
-            ),
-            source_policy=source_policy.to_metadata(),
-            source_policy_tier=1,
-            include_domains=source_policy_request["includeDomains"],
-            exclude_domains=source_policy_request["excludeDomains"],
-            deterministic_extraction_preferred=bool(
-                source_policy_request["deterministicExtractionPreferred"]
-            ),
+            include_domains=include_domains,
         )
         return search_plan.model_dump(
             by_alias=True,
         )
+
+    def _tavily_topic_for_search_plan(
+        self,
+        *,
+        base_topic: str | None,
+        domain_category: str | None,
+        query: str,
+    ) -> str:
+        normalized_topic = str(base_topic or "").strip().lower()
+        if domain_category == "finance":
+            return "finance"
+        if normalized_topic in {"general", "news", "finance"}:
+            return normalized_topic
+        if domain_category in {"politics", "social_issue", "international_affairs"}:
+            return "news"
+        if self._looks_like_news_info_request({}, query):
+            return "news"
+        return "general"
+
+    @classmethod
+    def _finance_numeric_search_query(
+        cls,
+        query: str,
+        *,
+        entities: dict[str, Any],
+    ) -> str:
+        text = re.sub(r"\s+", " ", str(query or "")).strip()
+        symbol = str(
+            entities.get("finance_symbol")
+            or entities.get("financeSymbol")
+            or extract_finance_symbol(text)
+            or text
+        ).strip()
+        subject = cls._finance_numeric_subject(symbol or text)
+        if not subject:
+            return text
+        lowered_subject = subject.lower()
+        if re.fullmatch(r"[A-Z]{1,6}(?:\.[A-Z]{1,4})?", subject):
+            return f"{subject} stock price"
+        if cls._looks_like_finance_index_subject(subject):
+            return f"{subject} index current price"
+        if "지수" in subject and not any(token in text for token in ("주가", "현재가", "시세", "오늘", "지금", "현재")):
+            return subject
+        return f"{subject} 주가 현재가"
+
+    @classmethod
+    def _should_add_finance_numeric_backup_queries(cls, query: str) -> bool:
+        normalized = str(query or "").lower()
+        if not cls._looks_like_finance_numeric_query_text(normalized):
+            return False
+        return any(
+            token in normalized
+            for token in (
+                "오늘",
+                "지금",
+                "현재",
+                "주가",
+                "현재가",
+                "시세",
+                "kospi",
+                "kosdaq",
+                "코스피",
+                "코스닥",
+            )
+        )
+
+    @staticmethod
+    def _looks_like_finance_index_subject(text: str) -> bool:
+        lowered = str(text or "").lower()
+        return any(
+            token in lowered
+            for token in (
+                "index",
+                "kospi",
+                "kosdaq",
+                "nasdaq",
+                "s&p",
+                "dow",
+                "지수",
+                "코스피",
+                "코스닥",
+                "나스닥",
+            )
+        )
+
+    @staticmethod
+    def _finance_numeric_subject(text: str) -> str:
+        subject = re.sub(r"\s+", " ", str(text or "")).strip()
+        if not subject:
+            return ""
+        for token in (
+            "오늘",
+            "지금",
+            "요즘",
+            "최근",
+            "현재",
+            "주식",
+            "주가",
+            "현재가",
+            "시세",
+            "가격",
+            "얼마야",
+            "얼마",
+            "몇",
+            "알려줘",
+            "알아",
+            "어때",
+            "?",
+        ):
+            subject = re.sub(re.escape(token), " ", subject, flags=re.IGNORECASE)
+        subject = re.sub(r"\b(?:stock|share|price|quote|current|index)\b", " ", subject, flags=re.IGNORECASE)
+        subject = re.sub(r"\s+", " ", subject).strip()
+        subject = re.sub(r"(?:은|는|이|가|을|를|의)$", "", subject).strip()
+        return subject
 
     def _infer_expected_answer_type(
         self,
@@ -4957,6 +5692,17 @@ class GraphNodes:
         normalized_text = str(text or "")
         if self._looks_like_finance_numeric_query_text(normalized_text):
             return "numeric_value"
+        lowered_text = normalized_text.lower()
+        result_terms = next(
+            terms for answer_type, terms in RULE_BASED_EXPECTED_TYPE_RULES if answer_type == "result"
+        )
+        if any(term in lowered_text for term in result_terms):
+            return "result"
+        for answer_type, terms in RULE_BASED_EXPECTED_TYPE_RULES:
+            if answer_type == "result":
+                continue
+            if any(term in lowered_text for term in terms):
+                return answer_type
         for answer_type, terms in INFO_EXPECTED_TYPE_RULES:
             if any(term in normalized_text for term in terms):
                 return answer_type
@@ -4982,8 +5728,12 @@ class GraphNodes:
         if explicit == "esports":
             return explicit
         normalized_text = str(text or "")
+        lowered_text = normalized_text.lower()
         if self._looks_like_finance_numeric_query_text(normalized_text):
             return "finance"
+        for domain, terms in RULE_BASED_INFO_DOMAIN_RULES:
+            if any(term in lowered_text for term in terms):
+                return domain
         for domain, terms in INFO_DOMAIN_RULES:
             if any(term in normalized_text for term in terms):
                 return domain
@@ -5094,6 +5844,8 @@ class GraphNodes:
             return []
 
         backups: list[str] = []
+        if self._should_add_finance_numeric_backup_queries(normalized):
+            return self._dedupe_strings(self._finance_numeric_backup_queries(normalized))
         if self._is_current_web_search_request({**state, "entities": {"query": normalized}}):
             anchor_terms = self._info_request_anchor_terms(normalized)
             simplified = " ".join(anchor_terms).strip()
@@ -5131,6 +5883,134 @@ class GraphNodes:
                 ):
                     backups.append("2026 월드컵 한국 조편성")
         return self._dedupe_strings(backups)
+
+    @classmethod
+    def _finance_numeric_backup_queries(cls, query: str) -> list[str]:
+        text = re.sub(r"\s+", " ", str(query or "")).strip()
+        subject = cls._finance_numeric_subject(text)
+        if not subject:
+            return []
+        if cls._looks_like_finance_index_subject(subject):
+            return [
+                f"{subject} 지수 현재가",
+                f"{subject} index current price",
+                f"{subject} 네이버 증권",
+            ]
+        if re.fullmatch(r"[A-Z]{1,6}(?:\.[A-Z]{1,4})?", subject):
+            return [
+                f"{subject} stock quote",
+                f"{subject} stock price",
+                f"{subject} finance quote",
+            ]
+        return [
+            f"{subject} 종목코드 현재가",
+            f"{subject} 네이버 증권 현재가",
+            f"{subject} 주가 현재가",
+        ]
+
+    def _esports_schedule_backup_queries(
+        self,
+        state: dict[str, Any],
+        *,
+        primary_query: str,
+        exact_terms: list[str],
+        alias_terms: list[str],
+    ) -> list[str]:
+        lowered = str(primary_query or "").lower()
+        game_label = self._esports_game_label(primary_query)
+        if not game_label and "esports" not in lowered and "\uc774\uc2a4\ud3ec\uce20" not in lowered:
+            return []
+        if not any(
+            term in lowered
+            for term in ("schedule", "match", "fixture", "game", "\uacbd\uae30", "\uc77c\uc815", "\uc624\ub298")
+        ):
+            return []
+
+        subjects = self._esports_subject_terms(
+            primary_query,
+            exact_terms=exact_terms,
+            alias_terms=alias_terms,
+        )
+        requested = self._requested_datetime(state)
+        date_iso = f"{requested:%Y-%m-%d}"
+        year = f"{requested:%Y}"
+        game_text = game_label or "esports"
+        queries: list[str] = []
+        if subjects:
+            for subject in subjects[:3]:
+                queries.extend(
+                    [
+                        f"{date_iso} {subject} {game_text} schedule",
+                        f"{subject} esports match schedule {date_iso}",
+                        f"{year} {game_text} fixtures {subject} {date_iso}",
+                    ]
+                )
+        else:
+            queries.extend(
+                [
+                    f"{date_iso} {game_text} esports schedule",
+                    f"{year} {game_text} fixtures {date_iso}",
+                ]
+            )
+        return self._dedupe_strings(queries)
+
+    @staticmethod
+    def _esports_game_label(query: str) -> str:
+        lowered = str(query or "").lower()
+        game_rules = (
+            ("LCK League of Legends", ("lck", "league of legends", "lol", "\ub864")),
+            ("VCT Valorant", ("vct", "valorant", "\ubc1c\ub85c\ub780\ud2b8")),
+            ("OWCS Overwatch", ("owcs", "overwatch", "\uc624\ubc84\uc6cc\uce58")),
+            (
+                "PUBG",
+                ("pubg", "battlegrounds", "\ubc30\ud2c0\uadf8\ub77c\uc6b4\ub4dc", "\ubc30\uadf8"),
+            ),
+        )
+        for label, terms in game_rules:
+            if any(term in lowered for term in terms):
+                return label
+        return ""
+
+    @classmethod
+    def _esports_subject_terms(
+        cls,
+        query: str,
+        *,
+        exact_terms: list[str],
+        alias_terms: list[str],
+    ) -> list[str]:
+        candidates = [*alias_terms, *exact_terms]
+        candidates.extend(
+            match.group(0)
+            for match in re.finditer(r"\b[A-Z][A-Z0-9]*(?:\.[A-Z0-9]+)*\b", str(query or ""))
+        )
+        ignored = {
+            "LCK",
+            "LOL",
+            "VCT",
+            "OWCS",
+            "PUBG",
+            "ESPORTS",
+            "FIFA",
+            "KBO",
+            "MLB",
+            "NBA",
+            "NFL",
+            "NHL",
+            "UFC",
+        }
+        subjects: list[str] = []
+        seen: set[str] = set()
+        for candidate in candidates:
+            subject = re.sub(r"\s+", " ", str(candidate or "")).strip(" \"'")
+            if not subject:
+                continue
+            key = subject.lower()
+            if subject.upper() in ignored or key in seen:
+                continue
+            seen.add(key)
+            subjects.append(subject)
+        return subjects
 
     @staticmethod
     def _looks_like_kbo_team_query(query: str) -> bool:
@@ -5215,7 +6095,7 @@ class GraphNodes:
             for item in results[:3]:
                 if not isinstance(item, dict):
                     continue
-                for key in ("title", "snippet", "url"):
+                for key in ("title", "snippet", "content", "rawContent", "url"):
                     value = item.get(key)
                     if isinstance(value, str) and value.strip():
                         pieces.append(value.strip().lower())
@@ -5363,8 +6243,6 @@ class GraphNodes:
         if anchor_terms and any(term in lowered_text for term in anchor_terms):
             return True
         alias_groups = (
-            (("엔비디아", "nvidia", "nvda"), ("nvidia", "nvda")),
-            (("삼성전자", "samsung", "005930"), ("samsung", "005930")),
             (("코스피", "kospi"), ("kospi",)),
             (("코스닥", "kosdaq"), ("kosdaq",)),
             (("환율", "exchange rate", "usd", "krw"), ("exchange rate", "usd", "krw")),
@@ -5374,6 +6252,57 @@ class GraphNodes:
                 return any(alias in lowered_text for alias in text_aliases)
         ticker_match = re.search(r"\b[A-Z]{1,6}\b", query)
         return bool(ticker_match and ticker_match.group(0).lower() in lowered_text)
+
+    @staticmethod
+    def _finance_code_retry_query(query: str, text: str) -> str | None:
+        lowered = str(text or "").lower()
+        if not any(
+            hint in lowered
+            for hint in (
+                "code",
+                "ticker",
+                "quote",
+                "stock",
+                "price",
+                "finance",
+                "증권",
+                "종목",
+                "종목코드",
+                "단축코드",
+                "주가",
+                "현재가",
+                "시세",
+                "code=",
+            )
+        ):
+            return None
+        for match in re.finditer(r"(?<!\d)(\d{6})(?:\.(ks|kq))?(?!\d)", str(text or ""), re.IGNORECASE):
+            window = lowered[max(0, match.start() - 80) : match.end() + 80]
+            if not any(
+                hint in window
+                for hint in (
+                    "code",
+                    "ticker",
+                    "quote",
+                    "stock",
+                    "price",
+                    "finance",
+                    "증권",
+                    "종목",
+                    "단축코드",
+                    "주가",
+                    "현재가",
+                    "시세",
+                    "code=",
+                )
+            ):
+                continue
+            suffix = f".{match.group(2).upper()}" if match.group(2) else ""
+            subject = GraphNodes._finance_numeric_subject(query)
+            if subject and not re.search(rf"(?<!\d){re.escape(match.group(1))}(?!\d)", subject):
+                return f"{subject} {match.group(1)}{suffix} 주가 현재가"
+            return f"{match.group(1)}{suffix} 주가 현재가"
+        return None
 
     @staticmethod
     def _looks_like_finance_quote_answerable_text(
@@ -6195,11 +7124,18 @@ class GraphNodes:
         llm_latency = 0
         llm_update: dict[str, int] = {}
 
-        should_polish = (
-            RuntimeTool.WEB_SEARCH.value in state.get("used_tools", [])
-        ) or self.dependencies.settings.info_answer_polish_enabled or (
-            deterministic_draft is not None and info_answer_needs_polish(deterministic_draft)
-        ) or search_results_need_polish(state.get("search_results"))
+        rule_fast_answer = (
+            isinstance(state.get("search_validation"), dict)
+            and state["search_validation"].get("validation_mode") == "rule_fast_path"
+        )
+        if rule_fast_answer and not self.dependencies.settings.info_answer_polish_enabled:
+            should_polish = False
+        else:
+            should_polish = (
+                RuntimeTool.WEB_SEARCH.value in state.get("used_tools", [])
+            ) or self.dependencies.settings.info_answer_polish_enabled or (
+                deterministic_draft is not None and info_answer_needs_polish(deterministic_draft)
+            ) or search_results_need_polish(state.get("search_results"))
 
         if not should_polish:
             response_text = self._limit_sentences(
@@ -6230,9 +7166,8 @@ class GraphNodes:
                     "deterministicAnswerDraft": response_text,
                     "fallbackResponseText": response_text,
                     "expectedAnswerType": expected_answer_type,
-                    "directAnswer": direct_answer,
                     "groundedSummary": grounded_summary,
-                    "bestEvidenceText": grounded_summary or direct_answer or deterministic_draft,
+                    "bestEvidenceText": grounded_summary or deterministic_draft,
                 }
             )
             return self._with_latency(
@@ -6272,9 +7207,8 @@ class GraphNodes:
             "deterministicAnswerDraft": response_text,
             "fallbackResponseText": response_text,
             "expectedAnswerType": expected_answer_type,
-            "directAnswer": direct_answer,
             "groundedSummary": grounded_summary,
-            "bestEvidenceText": grounded_summary or direct_answer or deterministic_draft,
+            "bestEvidenceText": grounded_summary or deterministic_draft,
         }
         prompt_messages = build_json_messages(
             INFO_ANSWER_POLISH_PROMPT,
@@ -6876,6 +7810,15 @@ class GraphNodes:
             return float(value)
         except (TypeError, ValueError):
             return default
+
+    @staticmethod
+    def _coerce_int(value: Any) -> int | None:
+        if value in (None, ""):
+            return None
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return None
 
     @staticmethod
     def _coerce_optional_string(value: Any) -> str | None:

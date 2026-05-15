@@ -385,6 +385,7 @@ def route_override_for_text(
 
     if is_info_request_text(normalized):
         info_kind = None
+        problem_definition = "환자가 정보성 답변을 요청했다."
         required_outcome = "정보 검색 결과를 바탕으로 응답 생성"
         if is_current_time_request(normalized):
             info_kind = "CURRENT_TIME"
@@ -394,6 +395,7 @@ def route_override_for_text(
             required_outcome = "요청 시각 또는 서버 현재 시각을 바탕으로 오늘 날짜 응답 생성"
         if is_finance_quote_request(normalized):
             info_kind = "FINANCE_QUOTE"
+            problem_definition = "환자가 주가, 지수, 환율 같은 금융 숫자 정보를 요청했다."
             required_outcome = "검색 결과에서 종목과 현재가를 함께 확인하고, 확인되지 않으면 가격을 추정하지 않는다."
         return RouteDecision(
             task_type=TaskType.INFO_REQUEST.value,
@@ -405,7 +407,7 @@ def route_override_for_text(
                 "finance_symbol": extract_finance_symbol(normalized) if info_kind == "FINANCE_QUOTE" else None,
                 "finance_metric": "CURRENT_PRICE" if info_kind == "FINANCE_QUOTE" else None,
             },
-            problem_definition="환자가 정보성 답변을 요청했다.",
+            problem_definition=problem_definition,
             required_outcome=required_outcome,
             reason="keyword:info_request",
         )

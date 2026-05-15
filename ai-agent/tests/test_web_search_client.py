@@ -59,7 +59,7 @@ def test_tavily_web_search_client_maps_provider_response() -> None:
 
     assert result["success"] is True
     assert result["provider"] == "tavily"
-    assert result["answer"] == "Seoul is clear today."
+    assert result["answer"] == "Seoul weather details"
     assert result["results"][0]["url"] == "https://example.com/weather"
     assert result["metadata"]["requestId"] == "req-1"
 
@@ -69,12 +69,12 @@ def test_tavily_web_search_client_ignores_domain_category_in_request_body() -> N
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen_bodies.append(json.loads(request.content))
+        assert str(request.url) == TAVILY_SEARCH_URL
         return httpx.Response(
             200,
             json={
                 "query": seen_bodies[-1]["query"],
-                "answer": "ok",
-                "results": [],
+                "results": [{"title": "ok", "url": "https://example.com", "content": "ok"}],
             },
         )
 
@@ -98,7 +98,7 @@ def test_tavily_web_search_client_ignores_domain_category_in_request_body() -> N
 
     assert "domain_category" not in seen_bodies[0]
     assert "domainCategory" not in seen_bodies[0]
-    assert result["metadata"]["internalMetadata"]["domainCategory"] == "korean_baseball"
+    assert "domainCategory" not in result["metadata"]["internalMetadata"]
 
 
 def test_tavily_web_search_client_ignores_language_in_request_body() -> None:
@@ -192,11 +192,11 @@ def test_tavily_web_search_client_sends_only_allowed_request_body_fields() -> No
     assert "expectedAnswerType" not in seen_bodies[0]
     assert "mustIncludeConcepts" not in seen_bodies[0]
     internal_metadata = result["metadata"]["internalMetadata"]
-    assert internal_metadata["language"] == "ko"
-    assert internal_metadata["timezone"] == "Asia/Seoul"
-    assert internal_metadata["domainCategory"] == "sports"
-    assert internal_metadata["expectedAnswerType"] == "match_result"
-    assert internal_metadata["mustIncludeConcepts"] == [["KBO"], ["Lotte Giants"]]
+    assert "language" not in internal_metadata
+    assert "timezone" not in internal_metadata
+    assert "domainCategory" not in internal_metadata
+    assert "expectedAnswerType" not in internal_metadata
+    assert "mustIncludeConcepts" not in internal_metadata
 
 
 def test_tavily_web_search_client_applies_source_policy_domains_and_disables_answer() -> None:
@@ -204,16 +204,18 @@ def test_tavily_web_search_client_applies_source_policy_domains_and_disables_ans
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen_bodies.append(json.loads(request.content))
+        assert str(request.url) == TAVILY_SEARCH_URL
         return httpx.Response(
             200,
             json={
                 "query": seen_bodies[-1]["query"],
-                "answer": "provider answer should not win",
+                "answer": "Provider answer should be ignored",
                 "results": [
                     {
-                        "title": "Official schedule",
-                        "url": "https://sports.or.kr/schedule",
+                        "title": "Schedule",
+                        "url": "https://www.flashscore.co.kr/match/test",
                         "content": "Official schedule snippet",
+                        "score": 0.8,
                     }
                 ],
             },
@@ -232,9 +234,10 @@ def test_tavily_web_search_client_applies_source_policy_domains_and_disables_ans
                 "topic": "general",
                 "domainCategory": "sports",
                 "expectedAnswerType": "schedule",
-                "includeDomains": ["sports.or.kr"],
+                "searchDomain": "SPORTS",
+                "includeDomains": ["flashscore.co.kr"],
                 "excludeDomains": ["namu.wiki", "blog.naver.com"],
-                "selectedSourcePolicy": "sports_official_broad",
+                "selectedSourcePolicy": "sports_flashscore",
                 "sourcePolicyTier": 1,
                 "deterministicExtractionPreferred": True,
                 "includeAnswer": None,
@@ -242,16 +245,66 @@ def test_tavily_web_search_client_applies_source_policy_domains_and_disables_ans
         )
     )
 
-    assert seen_bodies[0]["include_domains"] == ["sports.or.kr"]
+    assert seen_bodies[0]["query"] == "today sports schedule"
+    assert seen_bodies[0]["include_domains"] == ["flashscore.co.kr"]
     assert seen_bodies[0]["exclude_domains"] == ["namu.wiki", "blog.naver.com"]
-    assert "include_answer" not in seen_bodies[0]
+    assert seen_bodies[0]["include_answer"] is False
+    assert seen_bodies[0]["include_raw_content"] is False
     assert result["answer"] == "Official schedule snippet"
+    assert result["metadata"]["providerEndpoint"] == "search"
     internal_metadata = result["metadata"]["internalMetadata"]
-    assert internal_metadata["selectedSourcePolicy"] == "sports_official_broad"
-    assert internal_metadata["includeDomainsApplied"] == ["sports.or.kr"]
+    assert "selectedSourcePolicy" not in internal_metadata
+    assert "searchDomain" not in internal_metadata
+    assert "queryPrefix" not in internal_metadata
+    assert internal_metadata["includeDomainsApplied"] == ["flashscore.co.kr"]
     assert internal_metadata["excludeDomainsApplied"] == ["namu.wiki", "blog.naver.com"]
-    assert internal_metadata["sourcePolicyTier"] == 1
-    assert internal_metadata["deterministicExtractionPreferred"] is True
+    assert "sourcePolicyTier" not in internal_metadata
+    assert "deterministicExtractionPreferred" not in internal_metadata
+
+
+def test_tavily_web_search_client_ignores_legacy_query_prefix() -> None:
+    seen_bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_bodies.append(json.loads(request.content))
+        assert str(request.url) == TAVILY_SEARCH_URL
+        return httpx.Response(
+            200,
+            json={
+                "query": seen_bodies[-1]["query"],
+                "results": [
+                    {
+                        "title": "Forecast",
+                        "url": "https://www.weather.go.kr/w/weather/forecast/short-term.do",
+                        "content": "Seoul forecast details",
+                    }
+                ],
+            },
+        )
+
+    client = TavilyWebSearchClient(
+        api_key="tvly-test",
+        timeout_seconds=12,
+        transport=httpx.MockTransport(handler),
+    )
+
+    result = _run(
+        client.search(
+            {
+                "query": "today seoul weather",
+                "domainCategory": "weather",
+                "expectedAnswerType": "forecast",
+                "searchDomain": "WEATHER",
+                "queryPrefix": "site:weather.go.kr",
+                "includeDomains": ["weather.go.kr"],
+            }
+        )
+    )
+
+    assert seen_bodies[0]["query"] == "today seoul weather"
+    assert seen_bodies[0]["include_domains"] == ["weather.go.kr"]
+    assert "searchDomain" not in result["metadata"]["internalMetadata"]
+    assert "queryPrefix" not in result["metadata"]["internalMetadata"]
 
 
 def test_build_tavily_request_normalizes_include_answer_values() -> None:
@@ -262,12 +315,12 @@ def test_build_tavily_request_normalizes_include_answer_values() -> None:
     basic_body, _ = build_tavily_request({"query": "q", "includeAnswer": "basic"})
     advanced_body, _ = build_tavily_request({"query": "q", "includeAnswer": "advanced"})
 
-    assert "include_answer" not in omitted_body
-    assert "include_answer" not in none_body
-    assert "include_answer" not in false_body
-    assert true_body["include_answer"] == "basic"
-    assert basic_body["include_answer"] == "basic"
-    assert advanced_body["include_answer"] == "advanced"
+    assert omitted_body["include_answer"] is False
+    assert none_body["include_answer"] is False
+    assert false_body["include_answer"] is False
+    assert true_body["include_answer"] is False
+    assert basic_body["include_answer"] is False
+    assert advanced_body["include_answer"] is False
 
 
 def test_tavily_web_search_client_logs_request_body_and_http_error_body(
@@ -482,9 +535,9 @@ def test_tavily_web_search_client_uses_news_domains_only_for_global_news_query()
     _run(run_queries())
 
     assert "include_domains" not in seen_bodies[0]
-    assert seen_bodies[1]["topic"] == "news"
-    assert "country" not in seen_bodies[1]
     assert seen_bodies[1]["include_domains"] == ["yna.co.kr", "kbs.co.kr"]
+    assert "country" not in seen_bodies[1]
+    assert seen_bodies[1]["query"] == "latest international news"
 
 
 def test_tavily_web_search_client_uses_payload_topic_and_time_range() -> None:
@@ -712,6 +765,34 @@ def test_build_tavily_request_sanitizes_invalid_controls() -> None:
     assert "exclude_domains" not in body
     assert "include_image_descriptions" not in body
     assert "safe_search" not in body
+
+
+def test_build_tavily_request_passes_quality_controls_for_general_search() -> None:
+    body, debug = build_tavily_request(
+        {
+            "query": "서울 주말 행사",
+            "topic": "general",
+            "country": "KR",
+            "maxResults": 12,
+            "searchDepth": "advanced",
+            "includeImages": True,
+            "includeImageDescriptions": True,
+            "chunksPerSource": 3,
+            "includeDomains": ["visitseoul.net"],
+        }
+    )
+
+    assert body["query"] == "서울 주말 행사"
+    assert body["topic"] == "general"
+    assert body["country"] == "south korea"
+    assert body["max_results"] == 12
+    assert body["search_depth"] == "advanced"
+    assert body["include_images"] is True
+    assert body["include_image_descriptions"] is True
+    assert body["chunks_per_source"] == 3
+    assert body["include_domains"] == ["visitseoul.net"]
+    assert debug["countryIncludedInRequest"] is True
+    assert debug["countrySkippedReason"] is None
 
 
 def test_caching_web_search_client_reuses_successful_result() -> None:

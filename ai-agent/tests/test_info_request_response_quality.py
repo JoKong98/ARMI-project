@@ -7,6 +7,7 @@ from app.builders.response_builder import (
     build_info_answer_draft,
     build_response_text,
     sanitize_info_response_text,
+    validate_info_answer_matches_expected_type,
     validate_polish_preserves_draft_facts,
 )
 from app.clients.context_client import MockContextClient
@@ -70,6 +71,39 @@ def test_build_info_answer_draft_formats_weather_snippet_as_conversation() -> No
     assert draft == "오늘은 흐리고 중부에는 약한 비가 와요."
 
 
+def test_build_info_answer_draft_ignores_direct_answer_candidate() -> None:
+    draft = build_info_answer_draft(
+        {
+            "success": True,
+            "query": "recent social issues",
+            "directAnswer": "Election campaigns, strikes, and diplomatic debates.",
+            "groundedSummary": (
+                "Recent social issues include active local election campaigning and labor disputes. "
+                "Diplomatic and security debates are also drawing attention."
+            ),
+            "answer": "Election campaigns, strikes, and diplomatic debates.",
+            "results": [],
+        },
+        expected_answer_type="summary",
+    )
+
+    assert draft == (
+        "Recent social issues include active local election campaigning and labor disputes. "
+        "Diplomatic and security debates are also drawing attention라고 해요."
+    )
+
+
+def test_info_answer_validation_does_not_require_direct_answer_literal() -> None:
+    valid, reason = validate_info_answer_matches_expected_type(
+        "Recent social issues include active local election campaigning and labor disputes.",
+        expected_answer_type="summary",
+        direct_answer="Election campaigns, strikes, and diplomatic debates.",
+    )
+
+    assert valid is True
+    assert reason is None
+
+
 def test_build_response_text_uses_query_aware_info_fallback() -> None:
     response_text = build_response_text(
         {
@@ -84,19 +118,19 @@ def test_build_response_text_uses_query_aware_info_fallback() -> None:
 
 def test_build_info_request_fallback_text_by_reason() -> None:
     assert build_info_request_fallback_text(SearchFallbackReason.USER_QUERY_UNCLEAR.value) == (
-        "원하시는 정보를 바로 답하기엔 내용이 조금 부족해요. 무엇을 알고 싶은지 조금만 더 구체적으로 말씀해주시겠어요?"
+        "질문이 조금 넓어서 바로 답하기 어려워요. 알고 싶은 주제나 범위를 조금만 더 구체적으로 말해주시면 찾아볼게요."
     )
     assert build_info_request_fallback_text(SearchFallbackReason.SEARCH_NO_RELEVANT_RESULTS.value) == (
-        "검색 결과에서 해당 정보를 확인하지 못했어요. 팀명이나 날짜가 맞는지 확인해주시면 다시 찾아볼게요."
+        "검색 결과에서 요청하신 정보를 충분히 확인하지 못했어요. 키워드를 조금 더 구체적으로 말해주시면 다시 찾아볼게요."
     )
     assert build_info_request_fallback_text(
         SearchFallbackReason.ANSWER_UNSUPPORTED_BY_RESULTS.value
-    ) == "관련 자료는 찾았지만, 정확히 답할 만큼 충분한 근거를 확인하지 못했어요."
+    ) == "검색 결과에 일부 단서는 있었지만 답으로 확정할 만큼 근거가 충분하지 않았어요."
     assert build_info_request_fallback_text(SearchFallbackReason.SEARCH_PROVIDER_ERROR.value) == (
-        "지금은 검색 서비스 연결이 원활하지 않아 정보를 확인하지 못했어요."
+        "검색 서비스 연결에 문제가 있어서 지금은 정보를 확인하지 못했어요."
     )
     assert build_info_request_fallback_text(SearchFallbackReason.SEARCH_TIMEOUT.value) == (
-        "검색 응답이 지연되어 지금은 정보를 확인하지 못했어요."
+        "검색 응답이 늦어져서 지금은 정보를 확인하지 못했어요. 잠시 뒤 다시 시도해주세요."
     )
 
 
@@ -211,7 +245,7 @@ def test_failed_web_search_keeps_info_request_intent() -> None:
     assert data["taskType"] == "INFO_REQUEST"
     assert data["intent"] == "INFO_REQUEST"
     assert data["error"]["code"] == "WEB_SEARCH_FAILED"
-    assert data["responseText"] == "지금은 검색 서비스 연결이 원활하지 않아 정보를 확인하지 못했어요."
+    assert data["responseText"] == "검색 서비스 연결에 문제가 있어서 지금은 정보를 확인하지 못했어요."
 
 
 def test_low_quality_info_draft_triggers_info_polish_even_when_disabled() -> None:

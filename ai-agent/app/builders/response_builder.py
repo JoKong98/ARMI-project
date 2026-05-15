@@ -315,10 +315,9 @@ def validate_info_answer_matches_expected_type(
     expected_answer_type: str | None = None,
     direct_answer: str | None = None,
 ) -> tuple[bool, str | None]:
+    del direct_answer
     answer_type = normalize_expected_answer_type(expected_answer_type)
     text = _normalize_fact_guard_text(response_text)
-    if direct_answer and direct_answer.strip() and direct_answer.strip() not in text:
-        return False, "missing_direct_answer"
     if answer_type == "schedule":
         if _looks_like_result_text(text):
             return False, "schedule_answer_contains_result_signal"
@@ -335,19 +334,17 @@ def safe_info_answer_fallback(
     draft_text: str | None = None,
     expected_answer_type: str | None = None,
 ) -> str:
-    for candidate in (grounded_summary, direct_answer, draft_text):
+    del direct_answer
+    for candidate in (grounded_summary, draft_text):
         if not isinstance(candidate, str) or not candidate.strip():
             continue
         text = _ensure_info_sentence_ending(_limit_info_answer(candidate.strip()))
         valid, _ = validate_info_answer_matches_expected_type(
             text,
             expected_answer_type=expected_answer_type,
-            direct_answer=direct_answer,
         )
         if valid:
             return text
-    if direct_answer:
-        return _ensure_info_sentence_ending(direct_answer.strip())
     return _info_response_unavailable_text()
 
 
@@ -404,10 +401,6 @@ def _search_answer(
         return None
     query = _search_query(search_results)
     candidates: list[tuple[str, str]] = []
-
-    direct_answer = _normalize_search_text(search_results.get("directAnswer"), query=query)
-    if direct_answer:
-        candidates.append(("direct", direct_answer))
 
     grounded_summary = _normalize_search_text(search_results.get("groundedSummary"), query=query)
     if grounded_summary:
@@ -604,15 +597,15 @@ def _default_info_request_error_text() -> str:
 
 def build_info_request_fallback_text(reason: str | None) -> str:
     if reason == SearchFallbackReason.USER_QUERY_UNCLEAR.value:
-        return "원하시는 정보를 바로 답하기엔 내용이 조금 부족해요. 무엇을 알고 싶은지 조금만 더 구체적으로 말씀해주시겠어요?"
+        return "질문이 조금 넓어서 바로 답하기 어려워요. 알고 싶은 주제나 범위를 조금만 더 구체적으로 말해주시면 찾아볼게요."
     if reason == SearchFallbackReason.SEARCH_NO_RELEVANT_RESULTS.value:
-        return "검색 결과에서 해당 정보를 확인하지 못했어요. 팀명이나 날짜가 맞는지 확인해주시면 다시 찾아볼게요."
+        return "검색 결과에서 요청하신 정보를 충분히 확인하지 못했어요. 키워드를 조금 더 구체적으로 말해주시면 다시 찾아볼게요."
     if reason == SearchFallbackReason.ANSWER_UNSUPPORTED_BY_RESULTS.value:
-        return "관련 자료는 찾았지만, 정확히 답할 만큼 충분한 근거를 확인하지 못했어요."
+        return "검색 결과에 일부 단서는 있었지만 답으로 확정할 만큼 근거가 충분하지 않았어요."
     if reason == SearchFallbackReason.SEARCH_PROVIDER_ERROR.value:
-        return "지금은 검색 서비스 연결이 원활하지 않아 정보를 확인하지 못했어요."
+        return "검색 서비스 연결에 문제가 있어서 지금은 정보를 확인하지 못했어요."
     if reason == SearchFallbackReason.SEARCH_TIMEOUT.value:
-        return "검색 응답이 지연되어 지금은 정보를 확인하지 못했어요."
+        return "검색 응답이 늦어져서 지금은 정보를 확인하지 못했어요. 잠시 뒤 다시 시도해주세요."
     return _default_info_request_error_text()
 
 
@@ -755,10 +748,9 @@ def _search_answer_score(
     expected_answer_type: str | None = None,
 ) -> int:
     score = min(len(text), 240)
-    if source == "direct":
-        score += 1000
+    answer_type = normalize_expected_answer_type(expected_answer_type)
     if source == "grounded":
-        score += 900
+        score += 500
     if source == "answer":
         score += 5
     if re.search(r"\d", text):
@@ -770,7 +762,6 @@ def _search_answer_score(
             score += 20
         if re.search(r"\d+\s*(?:도|°|%)", text):
             score += 10
-    answer_type = normalize_expected_answer_type(expected_answer_type)
     if answer_type:
         terms = ANSWER_TYPE_TERMS.get(answer_type, {})
         for term in terms.get("prefer", ()):

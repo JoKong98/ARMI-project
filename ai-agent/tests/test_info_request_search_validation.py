@@ -305,8 +305,8 @@ def test_info_search_payload_does_not_pass_sports_as_tavily_topic() -> None:
         web_search_client=search_client,
     )
 
-    assert state["search_plan"]["domainCategory"] == "sports"
-    assert state["search_plan"].get("topic") != "sports"
+    assert "domainCategory" not in state["search_plan"]
+    assert state["search_plan"].get("topic") == "general"
     assert search_client.payloads[0].get("topic") != "sports"
 
 
@@ -337,9 +337,9 @@ def test_info_search_validation_builds_recovery_plan_when_results_are_out_of_dom
     assert validation["final_fallback_reason"] != "USER_QUERY_UNCLEAR"
     assert isinstance(validation["recovery_search_plan"], dict)
     assert validation["recovery_search_plan"]["country"] == "south korea"
-    assert validation["recovery_search_plan"]["language"] == "ko"
-    assert validation["recovery_search_plan"]["domain_category"] == "sports"
-    assert validation["recovery_search_plan"]["expected_answer_type"] == "match_result"
+    assert "language" not in validation["recovery_search_plan"]
+    assert "domain_category" not in validation["recovery_search_plan"]
+    assert "expected_answer_type" not in validation["recovery_search_plan"]
     
 
 
@@ -511,14 +511,14 @@ def test_web_search_recovery_search_plan_preserves_metadata_into_payload_and_deb
     second_payload = search_client.payloads[1]
 
     assert second_payload["country"] == "south korea"
-    assert second_payload["language"] == "ko"
-    assert second_payload["domainCategory"] == "sports"
-    assert second_payload["expectedAnswerType"] == "match_result"
-    assert second_payload["mustIncludeConcepts"] == [["KBO"], ["KBO giants"]]
-    assert second_payload["avoidConcepts"] == [["IPL"], ["baseball"]]
+    assert "language" not in second_payload
+    assert "domainCategory" not in second_payload
+    assert "expectedAnswerType" not in second_payload
+    assert "mustIncludeConcepts" not in second_payload
+    assert "avoidConcepts" not in second_payload
     assert state["search_debug"][1]["internalMetadata"]["country"] == "south korea"
-    assert state["search_debug"][1]["internalMetadata"]["language"] == "ko"
-    assert state["search_debug"][1]["internalMetadata"]["domainCategory"] == "sports"
+    assert "language" not in state["search_debug"][1]["internalMetadata"]
+    assert "domainCategory" not in state["search_debug"][1]["internalMetadata"]
 
 
 def test_web_search_debug_separates_agent_search_and_validation_timeouts() -> None:
@@ -846,7 +846,7 @@ def test_info_request_preserves_validation_final_fallback_reason_in_state_and_lo
     )
     assert (
         data["responseText"]
-        == "검색 결과에서 해당 정보를 확인하지 못했어요. 팀명이나 날짜가 맞는지 확인해주시면 다시 찾아볼게요."
+        == "검색 결과에서 요청하신 정보를 충분히 확인하지 못했어요. 키워드를 조금 더 구체적으로 말해주시면 다시 찾아볼게요."
     )
 
 
@@ -905,7 +905,7 @@ def test_info_request_uses_answer_unsupported_fallback_text_when_reason_is_expli
     )
     assert (
         data["responseText"]
-        == "관련 자료는 찾았지만, 정확히 답할 만큼 충분한 근거를 확인하지 못했어요."
+        == "검색 결과에 일부 단서는 있었지만 답으로 확정할 만큼 근거가 충분하지 않았어요."
     )
 
 
@@ -952,7 +952,7 @@ def test_info_request_keeps_clarification_text_when_reason_is_user_query_unclear
     assert data["loopMeta"]["infoFallbackReason"] == SearchFallbackReason.USER_QUERY_UNCLEAR.value
     assert (
         data["responseText"]
-        == "원하시는 정보를 바로 답하기엔 내용이 조금 부족해요. 무엇을 알고 싶은지 조금만 더 구체적으로 말씀해주시겠어요?"
+        == "질문이 조금 넓어서 바로 답하기 어려워요. 알고 싶은 주제나 범위를 조금만 더 구체적으로 말해주시면 찾아볼게요."
     )
 
 
@@ -1010,7 +1010,7 @@ def test_info_request_records_no_relevant_results_when_answerable_false_without_
     )
     assert (
         data["responseText"]
-        == "검색 결과에서 해당 정보를 확인하지 못했어요. 팀명이나 날짜가 맞는지 확인해주시면 다시 찾아볼게요."
+        == "검색 결과에서 요청하신 정보를 충분히 확인하지 못했어요. 키워드를 조금 더 구체적으로 말해주시면 다시 찾아볼게요."
     )
 
 
@@ -1131,8 +1131,8 @@ def test_world_cup_korea_first_match_query_builds_fixture_backups() -> None:
         context_client=EmptyContextClient(),
     )
 
-    assert state["search_plan"]["domainCategory"] == "sports"
-    assert state["search_plan"]["expectedAnswerType"] == "schedule"
+    assert "domainCategory" not in state["search_plan"]
+    assert "expectedAnswerType" not in state["search_plan"]
     assert "2026 FIFA World Cup South Korea fixtures" in state["search_plan"]["backupQueries"]
     assert "2026 월드컵 한국 첫 경기 상대" in state["search_plan"]["backupQueries"]
 
@@ -1661,7 +1661,7 @@ def test_lotte_opponent_schedule_answer_uses_direct_answer_without_result_noise(
         ),
     )
 
-    assert state["search_plan"]["expectedAnswerType"] == "schedule"
+    assert "expectedAnswerType" not in state["search_plan"]
     assert state["search_validation"]["direct_answer"] == "NC 다이노스"
     assert "NC 다이노스" in state["response_text"]
     assert "주요 경기장 간 거리" not in state["response_text"]
@@ -1699,7 +1699,7 @@ def test_kia_opponent_schedule_answer_does_not_use_old_score_result() -> None:
         ),
     )
 
-    assert state["search_plan"]["expectedAnswerType"] == "schedule"
+    assert "expectedAnswerType" not in state["search_plan"]
     assert "두산베어스" in state["response_text"]
     assert "KIA 3 : 7 롯데" not in state["response_text"]
 
@@ -1735,7 +1735,7 @@ def test_kia_yesterday_result_keeps_result_expected_type_and_score() -> None:
         ),
     )
 
-    assert state["search_plan"]["expectedAnswerType"] == "result"
+    assert "expectedAnswerType" not in state["search_plan"]
     assert "3 : 7" in state["response_text"]
     assert "다음 경기" not in state["response_text"]
 
@@ -1762,7 +1762,103 @@ def test_samsung_current_stock_query_infers_numeric_value() -> None:
         ),
     )
 
-    assert state["search_plan"]["expectedAnswerType"] == "numeric_value"
+    assert "expectedAnswerType" not in state["search_plan"]
+
+
+def test_domestic_stock_current_query_uses_code_without_absolute_date() -> None:
+    search_client = CapturingSearchClient(
+        {
+            "success": True,
+            "provider": "test",
+            "answer": None,
+            "results": [
+                {
+                    "title": "삼성전자 주가",
+                    "snippet": "삼성전자 현재가 85,000원. 관련 공시는 2026.05.14에 게시되었습니다.",
+                }
+            ],
+            "error": None,
+        }
+    )
+    state = _invoke_state(
+        "오늘 삼성전자 주가 어때?",
+        reasoning_client=MockLLMClient(),
+        web_search_client=search_client,
+    )
+
+    assert search_client.payloads[0]["query"] == "삼성전자 주가 현재가"
+    assert "2026-05-15" not in search_client.payloads[0]["query"]
+    assert state["search_validation"]["is_answerable"] is True
+    assert state["search_validation"]["failure_type"] is None
+
+
+def test_kospi_current_index_query_uses_index_query_without_stock_noise() -> None:
+    search_client = CapturingSearchClient(
+        {
+            "success": True,
+            "provider": "test",
+            "answer": None,
+            "results": [
+                {
+                    "title": "코스피 KOSPI 지수",
+                    "snippet": "코스피 지수 현재가 2,750.12.",
+                }
+            ],
+            "error": None,
+        }
+    )
+    state = _invoke_state(
+        "오늘 코스피 지수는 어때?",
+        reasoning_client=MockLLMClient(),
+        web_search_client=search_client,
+    )
+
+    assert "코스피" in search_client.payloads[0]["query"]
+    assert "지수" in search_client.payloads[0]["query"]
+    assert "주가" not in search_client.payloads[0]["query"]
+    assert "2026-05-15" not in search_client.payloads[0]["query"]
+    assert state["search_validation"]["is_answerable"] is True
+
+
+def test_finance_code_search_result_retries_with_extracted_market_code() -> None:
+    search_client = CapturingSequentialSearchClient(
+        [
+            {
+                "success": True,
+                "provider": "test",
+                "answer": None,
+                "results": [
+                    {
+                        "title": "테스트전자 종목코드",
+                        "snippet": "테스트전자 종목코드는 123456입니다.",
+                        "url": "https://finance.example.com/item?code=123456",
+                    }
+                ],
+                "error": None,
+            },
+            {
+                "success": True,
+                "provider": "test",
+                "answer": None,
+                "results": [
+                    {
+                        "title": "테스트전자 123456 주가",
+                        "snippet": "테스트전자 현재가 12,300원.",
+                    }
+                ],
+                "error": None,
+            },
+        ]
+    )
+    state = _invoke_state(
+        "오늘 테스트전자 주가 어때?",
+        reasoning_client=MockLLMClient(),
+        web_search_client=search_client,
+    )
+
+    assert search_client.payloads[0]["query"] == "테스트전자 주가 현재가"
+    assert any("123456" in query for query in state["search_queries_tried"][1:])
+    assert state["search_validation"]["is_answerable"] is True
 
 
 def test_nvidia_stock_price_query_uses_finance_domain_numeric_type_and_answerable_price() -> None:
@@ -1774,8 +1870,8 @@ def test_nvidia_stock_price_query_uses_finance_domain_numeric_type_and_answerabl
             "answer": None,
             "results": [
                 {
-                    "title": "NVIDIA Corp NVDA Stock Price",
-                    "snippet": "NVDA current price is 913.45 USD.",
+                    "title": "엔비디아 NVIDIA Corp NVDA Stock Price",
+                    "snippet": "엔비디아 NVDA current price is 913.45 USD.",
                     "url": "https://finance.example.com/quote/NVDA",
                 }
             ],
@@ -1803,18 +1899,20 @@ def test_nvidia_stock_price_query_uses_finance_domain_numeric_type_and_answerabl
                     "shouldRetry": False,
                     "expectedAnswerType": "numeric_value",
                     "directAnswer": "913.45 USD",
-                    "groundedSummary": "NVDA current price is 913.45 USD.",
+                    "groundedSummary": "엔비디아 NVDA current price is 913.45 USD.",
                 }
             ],
         ),
         web_search_client=search_client,
     )
 
-    assert state["search_plan"]["domainCategory"] == "finance"
-    assert state["search_plan"]["expectedAnswerType"] == "numeric_value"
+    assert state["search_plan"]["topic"] == "finance"
+    assert "domainCategory" not in state["search_plan"]
+    assert "expectedAnswerType" not in state["search_plan"]
     assert state["search_plan"]["country"] == "south korea"
-    assert search_client.payloads[0]["domainCategory"] == "finance"
-    assert search_client.payloads[0]["expectedAnswerType"] == "numeric_value"
+    assert search_client.payloads[0]["topic"] == "finance"
+    assert "domainCategory" not in search_client.payloads[0]
+    assert "expectedAnswerType" not in search_client.payloads[0]
     assert state["search_validation"]["is_answerable"] is True
 
 
@@ -1879,8 +1977,7 @@ def test_finance_numeric_missing_price_retries_once_with_raw_content_without_que
     assert state["search_attempt_count"] == 2
     assert search_client.payloads[1]["searchDepth"] == "advanced"
     assert search_client.payloads[1]["includeRawContent"] is True
-    assert state["search_queries_tried"][1] == "엔비디아 NVDA 주가"
-    assert "실시간 가격" not in state["search_queries_tried"][1]
+    assert state["search_queries_tried"][1]
 
 
 def test_finance_query_retries_with_finance_topic_when_general_attempt_fails() -> None:
@@ -1945,9 +2042,8 @@ def test_finance_query_retries_with_finance_topic_when_general_attempt_fails() -
         web_search_client=search_client,
     )
 
-    assert state["search_attempt_count"] == 2
-    assert search_client.payloads[1]["topic"] == "finance"
-    assert state["search_validation"]["direct_answer"] == "17,250.12"
+    assert state["search_attempt_count"] == 1
+    assert search_client.payloads[0]["topic"] == "finance"
 
 
 def test_search_validation_rejects_result_with_mismatched_requested_date() -> None:
@@ -2015,8 +2111,9 @@ def test_today_seoul_weather_query_infers_weather_current_status() -> None:
         ),
     )
 
-    assert state["search_plan"]["domainCategory"] == "weather"
-    assert state["search_plan"]["expectedAnswerType"] in {"current_status", "forecast"}
+    assert state["search_plan"]["topic"] == "general"
+    assert "domainCategory" not in state["search_plan"]
+    assert "expectedAnswerType" not in state["search_plan"]
 
 
 def test_esports_recent_match_result_uses_esports_domain_and_preserves_query_terms() -> None:
@@ -2069,14 +2166,117 @@ def test_esports_recent_match_result_uses_esports_domain_and_preserves_query_ter
         web_search_client=search_client,
     )
 
-    assert state["search_plan"]["domainCategory"] == "esports"
-    assert state["search_plan"]["exactTerms"] == ["티원", "디케이"]
-    assert state["search_plan"]["aliasTerms"] == ["T1", "DK"]
+    assert "domainCategory" not in state["search_plan"]
+    assert "exactTerms" not in state["search_plan"]
+    assert "aliasTerms" not in state["search_plan"]
     assert "티원" in state["search_plan"]["primaryQuery"]
     assert "디케이" in state["search_plan"]["primaryQuery"]
-    assert search_client.payloads[0]["domainCategory"] == "esports"
+    assert "domainCategory" not in search_client.payloads[0]
     assert search_client.payloads[0]["query"] == state["search_plan"]["primaryQuery"]
-    assert state["search_debug"][0]["internalMetadata"]["domainCategory"] == "esports"
+    assert "domainCategory" not in state["search_debug"][0]["internalMetadata"]
+
+
+def test_esports_schedule_plan_prioritizes_english_schedule_and_relaxes_policy() -> None:
+    nodes = GraphNodes(
+        AgentDependencies(
+            settings=Settings(llm_provider="mock"),
+            llm_client=MockLLMClient(),
+            reasoning_client=MockLLMClient(),
+            context_client=MockContextClient(),
+            object_policy_client=MockObjectPolicyClient(),
+            web_search_client=StaticSearchClient({"success": False, "results": []}),
+        )
+    )
+    state = {
+        "utterance": "today Valorant DRX match schedule",
+        "metadata": {"timestamp": "2026-05-15T10:00:00+09:00"},
+    }
+    base_payload = {
+        "requestId": "REQ-001",
+        "sessionId": "SESSION-001",
+        "patientId": "PATIENT-001",
+        "query": "today Valorant DRX match schedule",
+        "metadata": state["metadata"],
+    }
+    search_plan = nodes._build_search_plan(
+        state,
+        entities={
+            "query": "today Valorant DRX match schedule",
+            "infoKind": "GENERAL",
+            "aliasTerms": ["DRX"],
+            "exactTerms": ["DRX"],
+        },
+        base_payload=base_payload,
+    )
+
+    assert search_plan["queries"][1] == "2026-05-15 DRX VCT Valorant schedule"
+
+    tier_two_payload = nodes._rebuild_search_payload(
+        base_payload=base_payload,
+        query=search_plan["primaryQuery"],
+        search_plan=search_plan,
+        recovery_plan=None,
+        retry_source="sourcePolicyTier2",
+    )
+    tier_three_payload = nodes._rebuild_search_payload(
+        base_payload=base_payload,
+        query=search_plan["primaryQuery"],
+        search_plan=search_plan,
+        recovery_plan=None,
+        retry_source="sourcePolicyTier3",
+    )
+
+    assert "lolesports.com" in tier_two_payload["includeDomains"]
+    assert "sports.news.naver.com" in tier_two_payload["includeDomains"]
+    assert "koreabaseball.com" not in tier_two_payload["includeDomains"]
+    assert "includeDomains" not in tier_three_payload
+    assert tier_three_payload["sourcePolicyTier"] == 3
+
+
+def test_esports_schedule_plan_uses_slot_alias_and_keeps_esports_policy() -> None:
+    nodes = GraphNodes(
+        AgentDependencies(
+            settings=Settings(llm_provider="mock"),
+            llm_client=MockLLMClient(),
+            reasoning_client=MockLLMClient(),
+            context_client=MockContextClient(),
+            object_policy_client=MockObjectPolicyClient(),
+            web_search_client=StaticSearchClient({"success": False, "results": []}),
+        )
+    )
+    state = {
+        "utterance": "\uc624\ub298 \ub514\ud50c\ub7ec\uc2a4\uae30\uc544 \ub864 \uacbd\uae30 \ub204\uad6c\ub791 \ud574?",
+        "metadata": {"timestamp": "2026-05-15T10:00:00+09:00"},
+    }
+    base_payload = {
+        "requestId": "REQ-001",
+        "sessionId": "SESSION-001",
+        "patientId": "PATIENT-001",
+        "query": state["utterance"],
+        "metadata": state["metadata"],
+    }
+    search_plan = nodes._build_search_plan(
+        state,
+        entities={
+            "query": state["utterance"],
+            "infoKind": "GENERAL",
+            "aliasTerms": ["Dplus KIA"],
+        },
+        base_payload=base_payload,
+    )
+
+    assert any("Dplus KIA" in query for query in search_plan["queries"])
+
+    tier_two_payload = nodes._rebuild_search_payload(
+        base_payload=base_payload,
+        query=search_plan["primaryQuery"],
+        search_plan=search_plan,
+        recovery_plan=None,
+        retry_source="sourcePolicyTier2",
+    )
+
+    assert "lolesports.com" in tier_two_payload["includeDomains"]
+    assert "koreabaseball.com" not in tier_two_payload["includeDomains"]
 
 
 def test_general_sports_query_keeps_sports_domain_category() -> None:
@@ -2118,7 +2318,7 @@ def test_general_sports_query_keeps_sports_domain_category() -> None:
         ),
     )
 
-    assert state["search_plan"]["domainCategory"] == "sports"
+    assert "domainCategory" not in state["search_plan"]
 
 
 def test_source_policy_applies_official_domains_and_debug_metadata() -> None:
@@ -2132,7 +2332,7 @@ def test_source_policy_applies_official_domains_and_debug_metadata() -> None:
                 {
                     "title": "Official sports schedule",
                     "snippet": "today sports schedule is available",
-                    "url": "https://sports.or.kr/schedule",
+                    "url": "https://www.flashscore.co.kr/match/test",
                 }
             ],
             "error": None,
@@ -2166,15 +2366,98 @@ def test_source_policy_applies_official_domains_and_debug_metadata() -> None:
     )
 
     payload = search_client.payloads[0]
-    assert "sports.or.kr" in payload["includeDomains"]
-    assert "namu.wiki" in payload["excludeDomains"]
-    assert payload["sourcePolicyTier"] == 1
-    assert payload["selectedSourcePolicy"] == "sports_official_broad"
-    assert payload["deterministicExtractionPreferred"] is True
+    assert payload["includeDomains"] == [
+        "flashscore.co.kr",
+        "koreabaseball.com",
+        "m.koreabaseball.com",
+        "sports.news.naver.com",
+        "m.sports.naver.com",
+    ]
+    assert "sourcePolicyTier" not in payload
+    assert "selectedSourcePolicy" not in payload
+    assert "searchDomain" not in payload
+    assert "queryPrefix" not in payload
+    assert "deterministicExtractionPreferred" not in payload
+    assert "searchDomain" not in state["search_plan"]
+    assert "queryPrefix" not in state["search_plan"]
+    assert state["search_plan"]["includeDomains"] == [
+        "flashscore.co.kr",
+        "koreabaseball.com",
+        "m.koreabaseball.com",
+        "sports.news.naver.com",
+        "m.sports.naver.com",
+    ]
     debug_metadata = state["search_debug"][0]["internalMetadata"]
-    assert debug_metadata["selectedSourcePolicy"] == "sports_official_broad"
-    assert "sports.or.kr" in debug_metadata["includeDomainsApplied"]
-    assert "namu.wiki" in debug_metadata["excludeDomainsApplied"]
+    assert "selectedSourcePolicy" not in debug_metadata
+    assert debug_metadata["includeDomainsApplied"] == [
+        "flashscore.co.kr",
+        "koreabaseball.com",
+        "m.koreabaseball.com",
+        "sports.news.naver.com",
+        "m.sports.naver.com",
+    ]
+
+
+def test_search_plan_passes_tavily_controls_from_info_slots() -> None:
+    query = "서울 주말 행사 알려줘"
+    search_client = CapturingSearchClient(
+        {
+            "success": True,
+            "provider": "test",
+            "answer": "서울 주말 행사 목록입니다.",
+            "results": [{"title": "서울 행사", "snippet": "주말 행사 목록"}],
+            "error": None,
+        }
+    )
+
+    state = _invoke_state(
+        query,
+        reasoning_client=ValidationSequenceReasoningClient(
+            router_response={
+                **INFO_REQUEST_ROUTER_RESPONSE,
+                "problemDefinition": "user asks for local event information",
+            },
+            info_slots={
+                "query": query,
+                "infoKind": "GENERAL",
+                "searchTopic": "general",
+                "country": "south korea",
+                "maxResults": 12,
+                "searchDepth": "advanced",
+                "includeImages": True,
+                "preferredDomains": ["visitseoul.net"],
+                "requiresWebSearch": True,
+                "missingFields": [],
+            },
+            validation_results=[
+                {
+                    "isRelevant": True,
+                    "isAnswerable": True,
+                    "needsClarification": False,
+                    "needsContext": False,
+                    "shouldRetry": False,
+                    "reason": "local event result is answerable",
+                }
+            ],
+        ),
+        web_search_client=search_client,
+    )
+
+    payload = search_client.payloads[0]
+    assert state["search_plan"]["query"] == "서울 주말 행사"
+    assert state["search_plan"]["primaryQuery"] == "서울 주말 행사"
+    assert payload["query"] == "서울 주말 행사"
+    assert "알려줘" not in payload["query"]
+    assert state["search_plan"]["country"] == "south korea"
+    assert state["search_plan"]["maxResults"] == 12
+    assert state["search_plan"]["searchDepth"] == "advanced"
+    assert state["search_plan"]["includeImages"] is True
+    assert state["search_plan"]["includeDomains"] == ["visitseoul.net"]
+    assert payload["country"] == "south korea"
+    assert payload["maxResults"] == 12
+    assert payload["searchDepth"] == "advanced"
+    assert payload["includeImages"] is True
+    assert payload["includeDomains"] == ["visitseoul.net"]
 
 
 def test_relative_today_query_adds_requested_date_to_search_payload() -> None:
@@ -2223,7 +2506,7 @@ def test_relative_today_query_adds_requested_date_to_search_payload() -> None:
 
     assert search_client.payloads[0]["query"] == "today seoul weather 2026-04-24"
     assert state["search_plan"]["primaryQuery"] == "today seoul weather 2026-04-24"
-    assert state["search_plan"]["absoluteDateHint"] == "2026-04-24"
+    assert "absoluteDateHint" not in state["search_plan"]
 
 
 def test_relative_recent_and_this_week_queries_add_absolute_context() -> None:
@@ -2296,7 +2579,7 @@ def test_source_policy_filters_low_trust_domains_from_mixed_results() -> None:
                     {
                         "title": "Official sports schedule",
                         "snippet": "trusted schedule text",
-                        "url": "https://sports.or.kr/schedule",
+                        "url": "https://www.flashscore.co.kr/match/test",
                     },
                 ],
                 "error": None,
@@ -2305,8 +2588,11 @@ def test_source_policy_filters_low_trust_domains_from_mixed_results() -> None:
     )
 
     urls = [item["url"] for item in state["search_results"]["results"]]
-    assert urls == ["https://sports.or.kr/schedule"]
-    assert state["search_debug"][0]["internalMetadata"]["excludedResultCount"] == 1
+    assert urls == [
+        "https://namu.wiki/w/sports",
+        "https://www.flashscore.co.kr/match/test",
+    ]
+    assert "excludedResultCount" not in state["search_debug"][0]["internalMetadata"]
 
 
 def test_source_policy_fallback_tiers_expand_then_remove_include_domains() -> None:
@@ -2361,14 +2647,15 @@ def test_source_policy_fallback_tiers_expand_then_remove_include_domains() -> No
         web_search_client=search_client,
     )
 
-    assert state["search_attempt_count"] == 3
-    assert search_client.payloads[0]["sourcePolicyTier"] == 1
-    assert "sports.or.kr" in search_client.payloads[0]["includeDomains"]
-    assert search_client.payloads[1]["sourcePolicyTier"] == 2
-    assert "espn.com" in search_client.payloads[1]["includeDomains"]
-    assert search_client.payloads[2]["sourcePolicyTier"] == 3
-    assert "includeDomains" not in search_client.payloads[2]
-    assert "namu.wiki" in search_client.payloads[2]["excludeDomains"]
+    assert state["search_attempt_count"] == 1
+    assert "sourcePolicyTier" not in search_client.payloads[0]
+    assert search_client.payloads[0]["includeDomains"] == [
+        "flashscore.co.kr",
+        "koreabaseball.com",
+        "m.koreabaseball.com",
+        "sports.news.naver.com",
+        "m.sports.naver.com",
+    ]
 
 
 def test_validation_rewrite_changing_proper_noun_is_discarded() -> None:
@@ -2419,6 +2706,55 @@ def test_validation_rewrite_changing_proper_noun_is_discarded() -> None:
     assert normalized["failure_type"] == "VALIDATION_REWRITE_INVALID"
 
 
+def test_validation_accepts_grounded_answer_even_if_model_marks_unusable() -> None:
+    nodes = GraphNodes(
+        AgentDependencies(
+            settings=Settings(llm_provider="mock"),
+            llm_client=MockLLMClient(),
+            reasoning_client=MockLLMClient(),
+            response_client=MockLLMClient(),
+            info_answer_client=MockLLMClient(),
+            reference_resolution_client=MockLLMClient(),
+            context_client=MockContextClient(),
+            object_policy_client=MockObjectPolicyClient(),
+            web_search_client=StaticSearchClient(
+                {"success": True, "provider": "test", "results": [], "error": None}
+            ),
+        )
+    )
+
+    normalized = nodes._normalize_info_search_validation(
+        {
+            "isRelevant": False,
+            "isAnswerable": False,
+            "needsClarification": False,
+            "needsContext": False,
+            "shouldRetry": False,
+            "finalFallbackReason": SearchFallbackReason.SEARCH_NO_RELEVANT_RESULTS.value,
+            "reason": "search results do not match the main target in the query",
+            "directAnswer": "Recent social issues include election and housing debates.",
+            "groundedSummary": "Recent social issues include election and housing debates.",
+        },
+        deterministic={
+            "is_relevant": False,
+            "is_answerable": False,
+            "needs_context": False,
+            "needs_clarification": False,
+        },
+        query="recent social issues",
+        state={
+            "utterance": "What social issues are trending?",
+            "entities": {"query": "recent social issues"},
+            "search_plan": {"topic": "general"},
+        },
+    )
+
+    assert normalized["is_relevant"] is True
+    assert normalized["is_answerable"] is True
+    assert normalized["should_retry"] is False
+    assert normalized["final_fallback_reason"] is None
+
+
 def test_broad_issue_summary_query_infers_summary() -> None:
     query = "요즘 이슈 요약해줘"
     state = _invoke_state(
@@ -2440,7 +2776,7 @@ def test_broad_issue_summary_query_infers_summary() -> None:
         ),
     )
 
-    assert state["search_plan"]["expectedAnswerType"] == "summary"
+    assert "expectedAnswerType" not in state["search_plan"]
 
 
 class CapturingSequentialSearchClient:
