@@ -108,7 +108,7 @@ class ControlPcGrpcAuthServerInterceptorTest {
 			"127.0.0.1:50051",
 			Duration.ofSeconds(3),
 			"ROBOT-01",
-			new ControlPcProperties.Grpc(new ControlPcProperties.Auth(enabled, token))
+			new ControlPcProperties.Grpc(new ControlPcProperties.Auth(enabled, token), 0L)
 		);
 		return new ControlPcGrpcAuthServerInterceptor(properties);
 	}

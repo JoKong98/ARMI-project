@@ -13,6 +13,7 @@ import com.armi.project.common.runtime.model.RobotRuntimeStatus;
 import com.armi.project.common.runtime.model.UpdateRobotRuntimeStateCommand;
 import com.armi.project.common.runtime.store.RobotRuntimeStateStore;
 import com.armi.project.common.monitoring.ControlPcMetricsRecorder;
+import com.armi.project.controlpc.config.ControlPcProperties;
 import com.armi.project.controlpc.dto.ControlPcTaskEvent;
 import com.armi.project.controlpc.dto.PointCommand;
 import com.armi.project.controlpc.grpc.ConnectMessage;
@@ -37,6 +38,7 @@ public class GrpcControlBridgeService extends ControlBridgeServiceGrpc.ControlBr
 	private final ControlPcTaskEventProcessor processor;
 	private final ObjectProvider<RobotRuntimeStateStore> robotRuntimeStateStoreProvider;
 	private final ControlPcMetricsRecorder metricsRecorder;
+	private final ControlPcProperties controlPcProperties;
 
 	private final ConcurrentHashMap<String, StreamObserver<SpringMessage>> channels = new ConcurrentHashMap<>();
 	private final ConcurrentHashMap<String, TaskEventLogSnapshot> lastTaskEventLogSnapshots = new ConcurrentHashMap<>();
@@ -162,6 +164,13 @@ public class GrpcControlBridgeService extends ControlBridgeServiceGrpc.ControlBr
 			Point p = proto.getSelectedPosition();
 			selectedPosition = new PointCommand(p.getX(), p.getY(), p.getZ());
 		}
+
+		Long rawTimestampUnixMs = proto.getTimestampUnixMs() != 0L ? proto.getTimestampUnixMs() : null;
+		Long correctedTimestampUnixMs = rawTimestampUnixMs;
+		if (rawTimestampUnixMs != null && controlPcProperties != null && controlPcProperties.grpc() != null) {
+			correctedTimestampUnixMs = rawTimestampUnixMs + controlPcProperties.grpc().timestampCorrectionMs();
+		}
+
 		return new ControlPcTaskEvent(
 			proto.getMissionId() != 0L ? proto.getMissionId() : null,
 			emptyToNull(proto.getRobotId()),
@@ -174,7 +183,7 @@ public class GrpcControlBridgeService extends ControlBridgeServiceGrpc.ControlBr
 			failReasonFrom(proto),
 			emptyToNull(proto.getResult()),
 			proto.getRetryCount(),
-			proto.getTimestampUnixMs() != 0L ? proto.getTimestampUnixMs() : null,
+			correctedTimestampUnixMs,
 			emptyToNull(proto.getSelectedLabel()),
 			proto.getSelectedScore() != 0f ? proto.getSelectedScore() : null,
 			selectedPosition,

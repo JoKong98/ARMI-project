@@ -2,6 +2,11 @@ package com.armi.project.common.websocket.publisher;
 
 import com.armi.project.common.websocket.destination.WebSocketDestinations;
 import com.armi.project.common.websocket.dto.WebSocketEvent;
+import com.armi.project.common.websocket.dto.payload.MissionCanceledEventPayload;
+import com.armi.project.common.websocket.dto.payload.MissionCompletedEventPayload;
+import com.armi.project.common.websocket.dto.payload.MissionFailedEventPayload;
+import com.armi.project.common.websocket.dto.payload.MissionProgressEventPayload;
+import com.armi.project.common.websocket.dto.payload.SafetyStopEventPayload;
 import com.armi.project.common.websocket.enums.WebSocketEventType;
 import java.time.Instant;
 import java.util.Map;
@@ -39,6 +44,7 @@ public class WebSocketEventPublisher {
 				extractEventType(event),
 				extractEventId(event)
 			);
+			logMissionPayloadSummary(destination, extractEventType(event), event.payload());
 			return true;
 		} catch (RuntimeException e) {
 			log.warn(
@@ -50,6 +56,36 @@ public class WebSocketEventPublisher {
 			);
 			return false;
 		}
+	}
+
+	private void logMissionPayloadSummary(String destination, WebSocketEventType eventType, Object payload) {
+		if (payload == null) {
+			return;
+		}
+
+		if (payload instanceof MissionProgressEventPayload p) {
+			log.debug("WebSocket mission payload. destination={}, eventType={}, missionId={}, controlRequestId={}, robotId={}, missionStatus={}, taskType={}, taskStatus={}, currentStep={}, progressPercent={}, message={}, errorCode={}, result={}, selectedLabel={}, selectedScore={}, timestampUnixMs={}, selectedPosition={}",
+				destination, eventType, p.missionId(), p.controlRequestId(), p.robotId(), p.missionStatus(), p.taskType(), p.taskStatus(), p.currentStep(), p.progressPercent(), p.message(), p.errorCode(), p.result(), p.selectedLabel(), p.selectedScore(), p.timestampUnixMs(), formatPosition(p.selectedPosition()));
+		} else if (payload instanceof MissionCompletedEventPayload p) {
+			log.debug("WebSocket mission payload. destination={}, eventType={}, missionId={}, controlRequestId={}, robotId={}, missionStatus={}, taskType={}, taskStatus={}, currentStep={}, progressPercent={}, message={}, errorCode={}, result={}, selectedLabel={}, selectedScore={}, timestampUnixMs={}, selectedPosition={}",
+				destination, eventType, p.missionId(), p.controlRequestId(), p.robotId(), p.missionStatus(), p.taskType(), p.taskStatus(), p.currentStep(), p.progressPercent(), p.message(), p.errorCode(), p.result(), p.selectedLabel(), p.selectedScore(), p.timestampUnixMs(), formatPosition(p.selectedPosition()));
+		} else if (payload instanceof MissionFailedEventPayload p) {
+			log.debug("WebSocket mission payload. destination={}, eventType={}, missionId={}, controlRequestId={}, robotId={}, missionStatus={}, taskType={}, taskStatus={}, currentStep={}, progressPercent={}, message={}, errorCode={}, result={}, selectedLabel={}, selectedScore={}, timestampUnixMs={}, selectedPosition={}",
+				destination, eventType, p.missionId(), p.controlRequestId(), p.robotId(), p.missionStatus(), p.taskType(), p.taskStatus(), p.currentStep(), p.progressPercent(), p.message(), p.errorCode(), p.result(), p.selectedLabel(), p.selectedScore(), p.timestampUnixMs(), formatPosition(p.selectedPosition()));
+		} else if (payload instanceof MissionCanceledEventPayload p) {
+			log.debug("WebSocket mission payload. destination={}, eventType={}, missionId={}, controlRequestId={}, robotId={}, missionStatus={}, taskType={}, taskStatus={}, currentStep={}, progressPercent={}, message={}, errorCode={}, result={}, selectedLabel={}, selectedScore={}, timestampUnixMs={}, selectedPosition={}",
+				destination, eventType, p.missionId(), p.controlRequestId(), p.robotId(), p.missionStatus(), p.taskType(), p.taskStatus(), p.currentStep(), p.progressPercent(), p.message(), p.errorCode(), p.result(), p.selectedLabel(), p.selectedScore(), p.timestampUnixMs(), formatPosition(p.selectedPosition()));
+		} else if (payload instanceof SafetyStopEventPayload p) {
+			log.debug("WebSocket mission payload. destination={}, eventType={}, missionId={}, controlRequestId={}, robotId={}, missionStatus={}, taskType={}, taskStatus={}, currentStep={}, progressPercent={}, message={}, errorCode={}, result={}, selectedLabel={}, selectedScore={}, timestampUnixMs={}, selectedPosition={}",
+				destination, eventType, p.missionId(), p.controlRequestId(), p.robotId(), p.missionStatus(), p.taskType(), p.taskStatus(), p.currentStep(), p.progressPercent(), p.message(), p.errorCode(), p.result(), p.selectedLabel(), p.selectedScore(), p.timestampUnixMs(), formatPosition(p.selectedPosition()));
+		}
+	}
+
+	private String formatPosition(com.armi.project.controlpc.dto.PointCommand pos) {
+		if (pos == null) {
+			return "null";
+		}
+		return String.format("{x=%s, y=%s, z=%s}", pos.x(), pos.y(), pos.z());
 	}
 
 	public boolean publishFlat(String destination, WebSocketEventType type, Object payload) {
@@ -68,6 +104,7 @@ public class WebSocketEventPublisher {
 				type,
 				event.eventId()
 			);
+			logMissionPayloadSummary(destination, type, payload);
 			return true;
 		} catch (RuntimeException e) {
 			log.warn(
