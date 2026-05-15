@@ -33,6 +33,7 @@ import {
 } from './api';
 
 const MOCK_STAFF = '담당 간호사';
+const ACTIVE_TAB_STORAGE_KEY = 'armi_medical_dashboard_active_tab';
 
 type ApiLoadState = 'idle' | 'loading' | 'success' | 'fallback';
 type SortMode = 'latest' | 'oldest' | 'priority';
@@ -214,7 +215,10 @@ export default function App() {
   const [inquiriesLoadState, setInquiriesLoadState] =
     useState<ApiLoadState>('idle');
 
-  const [activeTab, setActiveTab] = useState<'queue' | 'memo'>('queue');
+  const [activeTab, setActiveTab] = useState<'queue' | 'memo'>(() => {
+    const stored = window.sessionStorage.getItem(ACTIVE_TAB_STORAGE_KEY);
+    return stored === 'memo' ? 'memo' : 'queue';
+  });
   const [cancelingRequestIds, setCancelingRequestIds] = useState<Set<string>>(
     () => new Set(),
   );
@@ -314,6 +318,10 @@ export default function App() {
 
     return () => window.clearTimeout(timer);
   }, [patientSearch]);
+
+  useEffect(() => {
+    window.sessionStorage.setItem(ACTIVE_TAB_STORAGE_KEY, activeTab);
+  }, [activeTab]);
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -454,6 +462,7 @@ export default function App() {
     setUpdatingRequestIds(new Set());
     setActiveFilter('all');
     setActiveTab('queue');
+    window.sessionStorage.removeItem(ACTIVE_TAB_STORAGE_KEY);
   };
 
   const handleLoginSuccess = (params: {
