@@ -73,6 +73,7 @@ app:
     robot-id: ${CONTROL_PC_ROBOT_ID:ROB-001}
     grpc:
       event-log-throttle-ms: ${CONTROL_PC_GRPC_EVENT_LOG_THROTTLE_MS:3000}
+      timestamp-correction-ms: ${CONTROL_PC_TIMESTAMP_CORRECTION_MS:0}
       auth:
         enabled: ${CONTROL_PC_GRPC_AUTH_ENABLED:true}
         token: ${CONTROL_PC_GRPC_TOKEN:}

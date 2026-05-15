@@ -41,6 +41,7 @@ app:
     connect-timeout: ${CONTROL_PC_CONNECT_TIMEOUT:3s}
     robot-id: ${CONTROL_PC_ROBOT_ID}
     grpc:
+      timestamp-correction-ms: ${CONTROL_PC_TIMESTAMP_CORRECTION_MS:0}
       auth:
         enabled: ${CONTROL_PC_GRPC_AUTH_ENABLED:true}
         token: ${CONTROL_PC_GRPC_TOKEN:}

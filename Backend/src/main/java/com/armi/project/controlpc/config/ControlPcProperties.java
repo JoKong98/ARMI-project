@@ -12,7 +12,10 @@ public record ControlPcProperties(
 	Grpc grpc
 ) {
 
-	public record Grpc(Auth auth) {
+	public record Grpc(
+		Auth auth,
+		long timestampCorrectionMs
+	) {
 	}
 
 	public record Auth(
