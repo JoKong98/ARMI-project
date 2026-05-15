@@ -4,8 +4,8 @@ import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.Optional;
 
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
 import com.armi.project.common.runtime.model.MissionRuntimeState;
@@ -15,7 +15,7 @@ import com.armi.project.domain.mission.entity.MissionStatus;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 @Component
-@ConditionalOnBean(StringRedisTemplate.class)
+@Profile("!test")
 public class RedisMissionRuntimeStateStore extends RedisRuntimeStateStoreSupport implements MissionRuntimeStateStore {
 
 	private static final String KEY_PREFIX = "mission_state:";
