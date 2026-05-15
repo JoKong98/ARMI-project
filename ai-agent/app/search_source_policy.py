@@ -31,12 +31,22 @@ DETERMINISTIC_ANSWER_TYPES = {
     "forecast",
 }
 
+ALLOWED_SEARCH_DOMAINS = {
+    "SPORTS",
+    "FINANCE",
+    "NEWS",
+    "GENERAL_KNOWLEDGE",
+    "WEATHER",
+    "ENTERTAINMENT",
+}
+
 
 @dataclass(frozen=True)
 class SourcePolicy:
     name: str
     category: str
-    crawl_root_urls: tuple[str, ...] = field(default_factory=tuple)
+    search_domain: str = "GENERAL_KNOWLEDGE"
+    query_prefix: str = ""
     official_domains: tuple[str, ...] = field(default_factory=tuple)
     trusted_domains: tuple[str, ...] = field(default_factory=tuple)
     exclude_domains: tuple[str, ...] = DEFAULT_EXCLUDE_DOMAINS
@@ -55,7 +65,8 @@ class SourcePolicy:
         return {
             "name": self.name,
             "category": self.category,
-            "crawlRootUrls": list(self.crawl_root_urls),
+            "searchDomain": self.search_domain,
+            "queryPrefix": self.query_prefix,
             "officialDomains": list(self.official_domains),
             "trustedDomains": list(self.trusted_domains),
             "excludeDomains": list(self.exclude_domains),
@@ -65,45 +76,38 @@ class SourcePolicy:
 
 SOURCE_POLICIES: dict[str, SourcePolicy] = {
     "sports": SourcePolicy(
-        name="sports_flashscore_only",
+        name="sports_flashscore",
         category="sports",
-        crawl_root_urls=(
-            "https://www.flashscore.co.kr/",
-        ),
-        official_domains=(
-            "flashscore.co.kr",
-        ),
+        search_domain="SPORTS",
+        query_prefix="site:flashscore.co.kr",
+        official_domains=("flashscore.co.kr",),
     ),
     "esports": SourcePolicy(
-        name="esports_flashscore_only",
+        name="esports_flashscore",
         category="esports",
-        crawl_root_urls=(
-            "https://www.flashscore.co.kr/",
-        ),
+        search_domain="SPORTS",
+        query_prefix="site:flashscore.co.kr",
         official_domains=("flashscore.co.kr",),
     ),
     "finance": SourcePolicy(
-        name="finance_naver_only",
+        name="finance_naver",
         category="finance",
-        crawl_root_urls=(
-            "https://finance.naver.com/",
-        ),
+        search_domain="FINANCE",
+        query_prefix="site:finance.naver.com",
         official_domains=("finance.naver.com",),
     ),
     "weather": SourcePolicy(
-        name="weather_kma_only",
+        name="weather_kma",
         category="weather",
-        crawl_root_urls=(
-            "https://www.weather.go.kr/w/index.do",
-        ),
+        search_domain="WEATHER",
+        query_prefix="site:weather.go.kr",
         official_domains=("weather.go.kr",),
     ),
     "public_policy": SourcePolicy(
-        name="public_policy_news_naver_only",
+        name="public_policy_news_naver",
         category="news",
-        crawl_root_urls=(
-            "https://news.naver.com/",
-        ),
+        search_domain="NEWS",
+        query_prefix="site:news.naver.com",
         official_domains=("news.naver.com",),
         deterministic_answer_types=(
             "current_status",
@@ -115,30 +119,27 @@ SOURCE_POLICIES: dict[str, SourcePolicy] = {
         ),
     ),
     "news": SourcePolicy(
-        name="news_naver_only",
+        name="news_naver",
         category="news",
-        crawl_root_urls=(
-            "https://news.naver.com/",
-        ),
+        search_domain="NEWS",
+        query_prefix="site:news.naver.com",
         official_domains=("news.naver.com",),
         deterministic_answer_types=(),
     ),
     "content": SourcePolicy(
-        name="content_naver_entertain_only",
+        name="entertainment_naver",
         category="content",
-        crawl_root_urls=(
-            "https://m.entertain.naver.com/home",
-        ),
-        official_domains=("m.entertain.naver.com",),
+        search_domain="ENTERTAINMENT",
+        query_prefix="site:entertain.naver.com OR site:m.entertain.naver.com",
+        official_domains=("entertain.naver.com", "m.entertain.naver.com"),
         deterministic_answer_types=(),
     ),
     "general": SourcePolicy(
-        name="general_google_only",
+        name="general_knowledge_open",
         category="general",
-        crawl_root_urls=(
-            "https://www.google.com/",
-        ),
-        official_domains=("google.com",),
+        search_domain="GENERAL_KNOWLEDGE",
+        query_prefix="",
+        official_domains=(),
         deterministic_answer_types=(),
     ),
 }
@@ -185,7 +186,8 @@ def source_policy_payload(
         "selectedSourcePolicy": policy.name,
         "sourcePolicyCategory": policy.category,
         "sourcePolicyTier": normalized_tier,
-        "crawlRootUrls": list(policy.crawl_root_urls),
+        "searchDomain": policy.search_domain,
+        "queryPrefix": policy.query_prefix,
         "includeDomains": include_domains,
         "excludeDomains": exclude_domains,
         "includeDomainsApplied": include_domains,

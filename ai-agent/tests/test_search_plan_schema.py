@@ -20,7 +20,8 @@ def test_search_plan_schema_parses_extended_fields() -> None:
         "mustIncludeConcepts": [["KBO", "프로야구"], ["롯데 자이언츠", "Lotte Giants"]],
         "avoidConcepts": [["MLB", "San Francisco Giants"], ["Dodgers"]],
         "preferredDomains": ["www.koreabaseball.com", "sports.daum.net"],
-        "crawlRootUrls": ["https://www.flashscore.co.kr/"],
+        "searchDomain": "SPORTS",
+        "queryPrefix": "site:flashscore.co.kr",
         "absoluteDateHint": "2026-05-10T00:00:00+09:00",
         "timezone": "Asia/Seoul",
     }
@@ -32,7 +33,8 @@ def test_search_plan_schema_parses_extended_fields() -> None:
     assert plan.domain_category == "korean_baseball"
     assert plan.must_include_concepts[0] == ["KBO", "프로야구"]
     assert plan.preferred_domains == ["www.koreabaseball.com", "sports.daum.net"]
-    assert plan.crawl_root_urls == ["https://www.flashscore.co.kr/"]
+    assert plan.search_domain == "SPORTS"
+    assert plan.query_prefix == "site:flashscore.co.kr"
 
 
 def test_search_plan_schema_parses_mock_llm_output_with_new_fields() -> None:

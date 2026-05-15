@@ -2169,12 +2169,14 @@ def test_source_policy_applies_official_domains_and_debug_metadata() -> None:
     assert "flashscore.co.kr" in payload["includeDomains"]
     assert "namu.wiki" in payload["excludeDomains"]
     assert payload["sourcePolicyTier"] == 1
-    assert payload["selectedSourcePolicy"] == "sports_flashscore_only"
-    assert payload["crawlRootUrls"][0] == "https://www.flashscore.co.kr/"
+    assert payload["selectedSourcePolicy"] == "sports_flashscore"
+    assert payload["searchDomain"] == "SPORTS"
+    assert payload["queryPrefix"] == "site:flashscore.co.kr"
     assert payload["deterministicExtractionPreferred"] is True
-    assert state["search_plan"]["crawlRootUrls"][0] == "https://www.flashscore.co.kr/"
+    assert state["search_plan"]["searchDomain"] == "SPORTS"
+    assert state["search_plan"]["queryPrefix"] == "site:flashscore.co.kr"
     debug_metadata = state["search_debug"][0]["internalMetadata"]
-    assert debug_metadata["selectedSourcePolicy"] == "sports_flashscore_only"
+    assert debug_metadata["selectedSourcePolicy"] == "sports_flashscore"
     assert "flashscore.co.kr" in debug_metadata["includeDomainsApplied"]
     assert "namu.wiki" in debug_metadata["excludeDomainsApplied"]
 

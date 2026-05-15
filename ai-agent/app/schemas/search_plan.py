@@ -1,9 +1,6 @@
 from __future__ import annotations
-
 from typing import Any
-
 from pydantic import Field, field_validator
-
 from app.schemas.base import CamelModel
 
 
@@ -26,9 +23,10 @@ class SearchPlan(CamelModel):
     preferred_domains: list[str] = Field(default_factory=list)
     absolute_date_hint: str | None = None
     timezone: str | None = None
+    search_domain: str | None = None
+    query_prefix: str | None = None
     source_policy: dict[str, Any] | None = None
     source_policy_tier: int | None = None
-    crawl_root_urls: list[str] = Field(default_factory=list)
     include_domains: list[str] = Field(default_factory=list)
     exclude_domains: list[str] = Field(default_factory=list)
     deterministic_extraction_preferred: bool = False

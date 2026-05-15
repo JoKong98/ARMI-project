@@ -314,6 +314,192 @@ INFO_DOMAIN_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 
 
+RULE_BASED_INFO_DOMAIN_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (
+        "esports",
+        (
+            "esports",
+            "e-sports",
+            "lck",
+            "lol",
+            "league of legends",
+            "t1",
+            "\ud2f0\uc6d0",
+            "gen.g",
+            "dk",
+            "\ub514\ucf00\uc774",
+            "\ub864",
+            "\uc774\uc2a4\ud3ec\uce20",
+        ),
+    ),
+    (
+        "weather",
+        (
+            "weather",
+            "temperature",
+            "precipitation",
+            "rain",
+            "snow",
+            "\ub0a0\uc528",
+            "\uae30\uc628",
+            "\uac15\uc218",
+            "\ube44",
+            "\ub208",
+            "\ubbf8\uc138\uba3c\uc9c0",
+        ),
+    ),
+    (
+        "finance",
+        (
+            "stock",
+            "stocks",
+            "share price",
+            "stock price",
+            "quote",
+            "market",
+            "kospi",
+            "kosdaq",
+            "exchange rate",
+            "\uc8fc\uc2dd",
+            "\uc8fc\uac00",
+            "\ucf54\uc2a4\ud53c",
+            "\ucf54\uc2a4\ub2e5",
+            "\ud658\uc728",
+        ),
+    ),
+    (
+        "sports",
+        (
+            "sports",
+            "baseball",
+            "soccer",
+            "football",
+            "basketball",
+            "kbo",
+            "mlb",
+            "nba",
+            "match",
+            "score",
+            "fixture",
+            "\uc2a4\ud3ec\uce20",
+            "\uc57c\uad6c",
+            "\ucd95\uad6c",
+            "\ub18d\uad6c",
+            "\uacbd\uae30",
+            "\uc810\uc218",
+            "\uc2a4\ucf54\uc5b4",
+            "\uc77c\uc815",
+        ),
+    ),
+    (
+        "entertainment",
+        (
+            "movie",
+            "drama",
+            "youtube",
+            "song",
+            "music",
+            "ott",
+            "netflix",
+            "\uc601\ud654",
+            "\ub4dc\ub77c\ub9c8",
+            "\ub178\ub798",
+            "\uc720\ud29c\ube0c",
+            "\uc5d4\ud130",
+            "\uc5f0\uc608",
+        ),
+    ),
+    (
+        "social_issue",
+        (
+            "news",
+            "headline",
+            "breaking",
+            "politics",
+            "society",
+            "economy",
+            "\ub274\uc2a4",
+            "\uc18d\ubcf4",
+            "\uc815\uce58",
+            "\uc0ac\ud68c",
+            "\uacbd\uc81c",
+            "\uc774\uc288",
+        ),
+    ),
+)
+RULE_BASED_EXPECTED_TYPE_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (
+        "numeric_value",
+        (
+            "price",
+            "quote",
+            "rate",
+            "index",
+            "kospi",
+            "kosdaq",
+            "\uc8fc\uac00",
+            "\ud604\uc7ac\uac00",
+            "\ud658\uc728",
+            "\uc9c0\uc218",
+            "\uac00\uaca9",
+        ),
+    ),
+    (
+        "forecast",
+        (
+            "weather",
+            "temperature",
+            "precipitation",
+            "forecast",
+            "\ub0a0\uc528",
+            "\uae30\uc628",
+            "\uac15\uc218",
+            "\uc608\ubcf4",
+            "\ubbf8\uc138\uba3c\uc9c0",
+        ),
+    ),
+    (
+        "schedule",
+        (
+            "schedule",
+            "fixture",
+            "when",
+            "opponent",
+            "\uc77c\uc815",
+            "\uc5b8\uc81c",
+            "\uc0c1\ub300",
+            "\uc2dc\uac04",
+            "\uacbd\uae30",
+        ),
+    ),
+    (
+        "result",
+        (
+            "result",
+            "score",
+            "won",
+            "lost",
+            "\uacb0\uacfc",
+            "\uc810\uc218",
+            "\uc2a4\ucf54\uc5b4",
+            "\uc774\uacbc",
+            "\uc84c",
+        ),
+    ),
+    (
+        "definition",
+        ("definition", "meaning", "what is", "\ub73b", "\uc758\ubbf8", "\uc6a9\uc5b4"),
+    ),
+    (
+        "list",
+        ("list", "ranking", "rank", "\ubaa9\ub85d", "\uc21c\uc704", "\ub7ad\ud0b9"),
+    ),
+    (
+        "summary",
+        ("summary", "news", "issue", "\uc694\uc57d", "\ub274\uc2a4", "\uc774\uc288", "\uadfc\ud669"),
+    ),
+)
+
 SEARCH_QUERY_MAX_CHARS = 120
 SEARCH_QUERY_PREFIX_PATTERNS = (
     r"^(?:please\s+)?(?:tell|show|find|search|explain|summarize)(?:\s+me)?\s+",
@@ -637,6 +823,22 @@ class GraphNodes:
                     **update,
                     **self._slot_state_update(state, {}),
                     "slot_fill_completed": True,
+                    "latency": {"slotFillLlmMs": 0},
+                },
+                "slotFillLlmMs",
+                node_start,
+            )
+
+        rule_slots = self._rule_based_info_slots(state)
+        if rule_slots is not None:
+            slot_update = self._slot_state_update(state, rule_slots)
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    **slot_update,
+                    "slot_fill_completed": True,
+                    "rule_based_slot_fill": True,
                     "latency": {"slotFillLlmMs": 0},
                 },
                 "slotFillLlmMs",
@@ -1394,12 +1596,28 @@ class GraphNodes:
             return None
         if decision.task_type != TaskType.INFO_REQUEST.value:
             return None
+        if not self._should_use_rule_based_info_router(normalized_text, state):
+            return None
 
         return self._route_decision_router_update(
             state,
             decision,
             route_override_reason=decision.reason,
         )
+
+    def _should_use_rule_based_info_router(
+        self,
+        text: str,
+        state: dict[str, Any],
+    ) -> bool:
+        entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+        domain_category = self._infer_domain_category(
+            text,
+            entities=entities,
+            base_payload={},
+            info_kind=str(entities.get("info_kind") or entities.get("infoKind") or ""),
+        )
+        return domain_category in {"weather", "finance", "sports", "esports", "entertainment"}
 
     def _route_decision_router_update(
         self,
@@ -1664,6 +1882,132 @@ class GraphNodes:
                 compacted["...truncatedKeys"] = len(value) - SLOT_FILL_ENTITY_LIST_MAX
             return compacted
         return truncate_text(str(value), max_chars=SLOT_FILL_ENTITY_LIST_ITEM_MAX_CHARS)
+
+    def _rule_based_info_slots(self, state: dict[str, Any]) -> dict[str, Any] | None:
+        if state.get("intent") != Intent.INFO_REQUEST.value:
+            return None
+        if not (state.get("route_override_applied") or state.get("light_path_used")):
+            return None
+        if self._info_request_needs_context_clarification(state):
+            return None
+
+        entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
+        raw_query = self._coerce_optional_string(entities.get("query")) or str(
+            state.get("utterance") or ""
+        )
+        if not raw_query.strip():
+            return None
+
+        query = self._normalize_info_request_query(raw_query, info_kind="")
+        if len(query) < 2:
+            return None
+
+        if is_current_time_request(query):
+            return {
+                "query": query,
+                "infoKind": "CURRENT_TIME",
+                "requiresWebSearch": False,
+                "missingFields": [],
+                "ruleBased": True,
+            }
+        if is_current_date_request(query):
+            return {
+                "query": query,
+                "infoKind": "CURRENT_DATE",
+                "requiresWebSearch": False,
+                "missingFields": [],
+                "ruleBased": True,
+            }
+
+        base_payload: dict[str, Any] = {}
+        domain_category = self._infer_domain_category(
+            query,
+            entities=entities,
+            base_payload=base_payload,
+            info_kind=str(entities.get("info_kind") or entities.get("infoKind") or ""),
+        )
+        expected_answer_type = self._infer_expected_answer_type(
+            query,
+            entities=entities,
+            base_payload=base_payload,
+        )
+        info_kind = self._rule_based_info_kind(domain_category, expected_answer_type)
+        search_topic = "news" if domain_category in {
+            "politics",
+            "social_issue",
+            "international_affairs",
+        } or self._looks_like_news_info_request(state, query) else None
+        search_time_range = "day" if search_topic == "news" else None
+        requires_web_search = not self._is_deterministic_current_info_request(
+            {**state, "entities": {**entities, "query": query}}
+        )
+
+        slots: dict[str, Any] = {
+            "query": query,
+            "infoKind": info_kind,
+            "domainCategory": domain_category,
+            "expectedAnswerType": expected_answer_type,
+            "requiresWebSearch": requires_web_search,
+            "missingFields": [],
+            "ruleBased": True,
+        }
+        exact_terms, alias_terms = self._rule_based_exact_alias_terms(query)
+        if exact_terms:
+            slots["exactTerms"] = exact_terms
+        if alias_terms:
+            slots["aliasTerms"] = alias_terms
+        if search_topic:
+            slots["searchTopic"] = search_topic
+        if search_time_range:
+            slots["searchTimeRange"] = search_time_range
+        if domain_category == "finance" and expected_answer_type == "numeric_value":
+            symbol = entities.get("finance_symbol") or entities.get("financeSymbol")
+            if symbol:
+                slots["financeSymbol"] = symbol
+            slots["financeMetric"] = "CURRENT_PRICE"
+        return slots
+
+    @staticmethod
+    def _rule_based_info_kind(
+        domain_category: str | None,
+        expected_answer_type: str | None,
+    ) -> str:
+        if domain_category == "weather":
+            return "WEATHER"
+        if domain_category == "finance" and expected_answer_type == "numeric_value":
+            return "FINANCE_QUOTE"
+        if domain_category == "finance":
+            return "FINANCE"
+        if domain_category in {"sports", "esports"}:
+            return "SPORTS"
+        if domain_category in {"politics", "social_issue", "international_affairs"}:
+            return "NEWS"
+        if domain_category == "entertainment":
+            return "ENTERTAINMENT"
+        return "GENERAL"
+
+    @staticmethod
+    def _rule_based_exact_alias_terms(query: str) -> tuple[list[str], list[str]]:
+        lowered = str(query or "").lower()
+        pairs = (
+            ("\ud2f0\uc6d0", "T1"),
+            ("t1", "T1"),
+            ("\ub514\ucf00\uc774", "DK"),
+            ("dk", "DK"),
+            ("gen.g", "Gen.G"),
+            ("\uc820\uc9c0", "Gen.G"),
+        )
+        exact_terms: list[str] = []
+        alias_terms: list[str] = []
+        for needle, alias in pairs:
+            if needle not in lowered:
+                continue
+            exact = needle if not needle.isascii() else alias
+            if exact not in exact_terms:
+                exact_terms.append(exact)
+            if alias not in alias_terms:
+                alias_terms.append(alias)
+        return exact_terms, alias_terms
 
     def _slot_state_update(
         self,
@@ -2207,7 +2551,7 @@ class GraphNodes:
 
     @staticmethod
     def _route_override_enabled() -> bool:
-        return False
+        return True
 
     def action_selection(self, state: dict[str, Any]) -> dict[str, Any]:
         node_start = time.perf_counter()
@@ -2787,7 +3131,6 @@ class GraphNodes:
                             {
                                 "title": truncate_text(item.get("title"), max_chars=140),
                                 "snippet": truncate_text(item.get("snippet"), max_chars=180),
-                                "url": truncate_text(item.get("url"), max_chars=160),
                             }
                         )
                 previous_failure_type = None
@@ -2824,6 +3167,7 @@ class GraphNodes:
                             "should_retry": bool(validation.get("should_retry")),
                             "final_fallback_reason": validation.get("final_fallback_reason"),
                             "decisive": bool(validation.get("decisive")),
+                            "validation_mode": validation.get("validation_mode"),
                             "reason": validation.get("reason"),
                             "rewrite_query": self._coerce_optional_string(validation.get("rewrite_query")),
                             "missing_concepts": validation.get("missing_concepts", []),
@@ -3085,7 +3429,6 @@ class GraphNodes:
                     {
                         "title": truncate_text(item.get("title"), max_chars=120),
                         "snippet": truncate_text(item.get("snippet"), max_chars=220),
-                        "url": truncate_text(item.get("url"), max_chars=160),
                     }
                 )
         return {
@@ -3364,6 +3707,16 @@ class GraphNodes:
                 "finance_quote_query": finance_quote_query,
             }
 
+        rule_fast_path = self._rule_based_search_validation_accepts(
+            state,
+            query=query,
+            search_results=search_results,
+            content=content,
+            anchor_terms=anchor_terms,
+            matched_anchor_terms=matched_anchor_terms,
+            weather_like_query=weather_like_query,
+            finance_quote_query=finance_quote_query,
+        )
         return {
             "is_relevant": True,
             "is_answerable": True,
@@ -3371,13 +3724,82 @@ class GraphNodes:
             "needs_context": False,
             "clarification_question": None,
             "rewrite_query": None,
-            "reason": "deterministic checks did not find an obvious mismatch",
-            "decisive": False,
+            "reason": (
+                "rule-based validation accepted search result"
+                if rule_fast_path
+                else "deterministic checks did not find an obvious mismatch"
+            ),
+            "decisive": rule_fast_path,
+            "validation_mode": "rule_fast_path" if rule_fast_path else "deterministic_precheck",
             "anchor_terms": anchor_terms,
             "matched_anchor_terms": matched_anchor_terms,
             "weather_like_query": weather_like_query,
             "finance_quote_query": finance_quote_query,
         }
+
+    def _rule_based_search_validation_accepts(
+        self,
+        state: dict[str, Any],
+        *,
+        query: str,
+        search_results: dict[str, Any],
+        content: str,
+        anchor_terms: list[str],
+        matched_anchor_terms: list[str],
+        weather_like_query: bool,
+        finance_quote_query: bool,
+    ) -> bool:
+        if not isinstance(search_results, dict) or not search_results.get("success"):
+            return False
+        results = search_results.get("results")
+        if not isinstance(results, list) or not results:
+            return False
+        if not state.get("rule_based_slot_fill"):
+            return False
+        if not content or len(content) < 24:
+            return False
+        if anchor_terms and not matched_anchor_terms:
+            return False
+        search_plan = state.get("search_plan") if isinstance(state.get("search_plan"), dict) else {}
+        domain_category = self._coerce_optional_string(
+            search_plan.get("domainCategory") or search_plan.get("domain_category")
+        ) or self._infer_domain_category(
+            query,
+            entities=state.get("entities") if isinstance(state.get("entities"), dict) else {},
+            base_payload={},
+            info_kind="",
+        )
+        expected_answer_type = normalize_expected_answer_type(
+            self._coerce_optional_string(
+                search_plan.get("expectedAnswerType")
+                or search_plan.get("expected_answer_type")
+            )
+        )
+        if weather_like_query or domain_category == "weather":
+            return self._looks_like_weather_answerable_text(content)
+        if finance_quote_query or (
+            domain_category == "finance" and expected_answer_type == "numeric_value"
+        ):
+            return self._looks_like_finance_quote_answerable_text(
+                content,
+                anchor_terms=anchor_terms,
+            )
+        if domain_category in {
+            "sports",
+            "esports",
+            "finance",
+            "politics",
+            "social_issue",
+            "international_affairs",
+            "entertainment",
+            "general",
+        }:
+            return True
+        metadata = search_results.get("metadata") if isinstance(search_results.get("metadata"), dict) else {}
+        internal_metadata = (
+            metadata.get("internalMetadata") if isinstance(metadata.get("internalMetadata"), dict) else {}
+        )
+        return bool(internal_metadata.get("selectedSourcePolicy"))
 
     def _normalize_info_search_validation(
         self,
@@ -3926,9 +4348,12 @@ class GraphNodes:
         include_domains = metadata.get("includeDomains") or metadata.get("include_domains")
         if include_domains:
             payload["includeDomains"] = include_domains
-        crawl_root_urls = metadata.get("crawlRootUrls") or metadata.get("crawl_root_urls")
-        if crawl_root_urls:
-            payload["crawlRootUrls"] = crawl_root_urls
+        search_domain = metadata.get("searchDomain") or metadata.get("search_domain")
+        if search_domain:
+            payload["searchDomain"] = search_domain
+        query_prefix = metadata.get("queryPrefix") or metadata.get("query_prefix")
+        if query_prefix:
+            payload["queryPrefix"] = query_prefix
         exclude_domains = metadata.get("excludeDomains") or metadata.get("exclude_domains")
         if exclude_domains:
             payload["excludeDomains"] = exclude_domains
@@ -3987,15 +4412,15 @@ class GraphNodes:
         payload["selectedSourcePolicy"] = policy_request["selectedSourcePolicy"]
         payload["sourcePolicyCategory"] = policy_request["sourcePolicyCategory"]
         payload["sourcePolicyTier"] = policy_request["sourcePolicyTier"]
-        payload["crawlRootUrls"] = policy_request["crawlRootUrls"]
+        payload["searchDomain"] = policy_request["searchDomain"]
+        payload["queryPrefix"] = policy_request["queryPrefix"]
         payload["includeDomainsApplied"] = policy_request["includeDomainsApplied"]
         payload["excludeDomainsApplied"] = policy_request["excludeDomainsApplied"]
+        payload["includeAnswer"] = False
+        payload["includeRawContent"] = False
         payload["deterministicExtractionPreferred"] = policy_request[
             "deterministicExtractionPreferred"
         ]
-        if policy_request["deterministicExtractionPreferred"]:
-            payload.pop("includeAnswer", None)
-            payload.pop("include_answer", None)
 
     @staticmethod
     def _source_policy_tier_for_retry(*, retry_source: str, base_tier: Any) -> int:
@@ -4067,9 +4492,12 @@ class GraphNodes:
         include_domains = source_plan.get("includeDomains") or source_plan.get("include_domains")
         if include_domains:
             metadata["includeDomains"] = include_domains
-        crawl_root_urls = source_plan.get("crawlRootUrls") or source_plan.get("crawl_root_urls")
-        if crawl_root_urls:
-            metadata["crawlRootUrls"] = crawl_root_urls
+        search_domain = source_plan.get("searchDomain") or source_plan.get("search_domain")
+        if search_domain:
+            metadata["searchDomain"] = search_domain
+        query_prefix = source_plan.get("queryPrefix") or source_plan.get("query_prefix")
+        if query_prefix:
+            metadata["queryPrefix"] = query_prefix
         exclude_domains = source_plan.get("excludeDomains") or source_plan.get("exclude_domains")
         if exclude_domains:
             metadata["excludeDomains"] = exclude_domains
@@ -4906,9 +5334,10 @@ class GraphNodes:
                 or entities.get("timeZone")
                 or entities.get("time_zone")
             ),
+            search_domain=source_policy_request["searchDomain"],
+            query_prefix=source_policy_request["queryPrefix"],
             source_policy=source_policy.to_metadata(),
             source_policy_tier=1,
-            crawl_root_urls=source_policy_request["crawlRootUrls"],
             include_domains=source_policy_request["includeDomains"],
             exclude_domains=source_policy_request["excludeDomains"],
             deterministic_extraction_preferred=bool(
@@ -4949,6 +5378,17 @@ class GraphNodes:
         normalized_text = str(text or "")
         if self._looks_like_finance_numeric_query_text(normalized_text):
             return "numeric_value"
+        lowered_text = normalized_text.lower()
+        result_terms = next(
+            terms for answer_type, terms in RULE_BASED_EXPECTED_TYPE_RULES if answer_type == "result"
+        )
+        if any(term in lowered_text for term in result_terms):
+            return "result"
+        for answer_type, terms in RULE_BASED_EXPECTED_TYPE_RULES:
+            if answer_type == "result":
+                continue
+            if any(term in lowered_text for term in terms):
+                return answer_type
         for answer_type, terms in INFO_EXPECTED_TYPE_RULES:
             if any(term in normalized_text for term in terms):
                 return answer_type
@@ -4974,8 +5414,12 @@ class GraphNodes:
         if explicit == "esports":
             return explicit
         normalized_text = str(text or "")
+        lowered_text = normalized_text.lower()
         if self._looks_like_finance_numeric_query_text(normalized_text):
             return "finance"
+        for domain, terms in RULE_BASED_INFO_DOMAIN_RULES:
+            if any(term in lowered_text for term in terms):
+                return domain
         for domain, terms in INFO_DOMAIN_RULES:
             if any(term in normalized_text for term in terms):
                 return domain
@@ -5207,7 +5651,7 @@ class GraphNodes:
             for item in results[:3]:
                 if not isinstance(item, dict):
                     continue
-                for key in ("title", "snippet", "url"):
+                for key in ("title", "snippet", "content", "rawContent"):
                     value = item.get(key)
                     if isinstance(value, str) and value.strip():
                         pieces.append(value.strip().lower())
@@ -6187,11 +6631,18 @@ class GraphNodes:
         llm_latency = 0
         llm_update: dict[str, int] = {}
 
-        should_polish = (
-            RuntimeTool.WEB_SEARCH.value in state.get("used_tools", [])
-        ) or self.dependencies.settings.info_answer_polish_enabled or (
-            deterministic_draft is not None and info_answer_needs_polish(deterministic_draft)
-        ) or search_results_need_polish(state.get("search_results"))
+        rule_fast_answer = (
+            isinstance(state.get("search_validation"), dict)
+            and state["search_validation"].get("validation_mode") == "rule_fast_path"
+        )
+        if rule_fast_answer and not self.dependencies.settings.info_answer_polish_enabled:
+            should_polish = False
+        else:
+            should_polish = (
+                RuntimeTool.WEB_SEARCH.value in state.get("used_tools", [])
+            ) or self.dependencies.settings.info_answer_polish_enabled or (
+                deterministic_draft is not None and info_answer_needs_polish(deterministic_draft)
+            ) or search_results_need_polish(state.get("search_results"))
 
         if not should_polish:
             response_text = self._limit_sentences(
