@@ -1,58 +1,52 @@
 from __future__ import annotations
-from typing import Any
-from pydantic import Field, field_validator
-from app.schemas.base import CamelModel
+
+from pydantic import ConfigDict, Field, field_validator
+
+from app.schemas.base import CamelModel, to_camel
 
 
 class SearchPlan(CamelModel):
+    model_config = ConfigDict(
+        alias_generator=to_camel,
+        populate_by_name=True,
+        use_enum_values=True,
+        extra="ignore",
+    )
+
+    query: str | None = None
     primary_query: str | None = None
     backup_queries: list[str] = Field(default_factory=list)
-    exact_terms: list[str] = Field(default_factory=list)
-    alias_terms: list[str] = Field(default_factory=list)
     queries: list[str] = Field(default_factory=list)
     topic: str | None = None
     time_range: str | None = Field(default=None, alias="timeRange")
-
-    search_intent: str | None = None
-    domain_category: str | None = None
     country: str | None = None
-    language: str | None = None
-    expected_answer_type: str | None = None
-    must_include_concepts: list[list[str]] = Field(default_factory=list)
-    avoid_concepts: list[list[str]] = Field(default_factory=list)
-    preferred_domains: list[str] = Field(default_factory=list)
-    absolute_date_hint: str | None = None
-    timezone: str | None = None
-    search_domain: str | None = None
-    query_prefix: str | None = None
-    source_policy: dict[str, Any] | None = None
-    source_policy_tier: int | None = None
+    search_depth: str | None = None
+    max_results: int | None = None
+    include_answer: bool | str | None = None
+    include_raw_content: bool | None = None
+    include_images: bool | None = None
+    include_image_descriptions: bool | None = None
+    chunks_per_source: int | None = None
     include_domains: list[str] = Field(default_factory=list)
     exclude_domains: list[str] = Field(default_factory=list)
-    deterministic_extraction_preferred: bool = False
 
-    @field_validator("must_include_concepts", "avoid_concepts", mode="before")
+    @field_validator("include_domains", "exclude_domains", mode="before")
     @classmethod
-    def _normalize_concept_groups(
+    def _normalize_domain_list(
         cls,
-        value: Any,
-    ) -> list[list[str]]:
+        value: object,
+    ) -> list[str]:
         if value is None:
             return []
         if not isinstance(value, list):
             return []
-        normalized: list[list[str]] = []
+        normalized: list[str] = []
+        seen: set[str] = set()
         for item in value:
-            if isinstance(item, (list, tuple)):
-                terms = [str(term).strip() for term in item]
-                terms = [term for term in terms if term]
-                if terms:
-                    normalized.append(terms)
-                continue
-            if isinstance(item, str):
-                text = item.strip()
-                if text:
-                    normalized.append([text])
+            text = str(item or "").strip()
+            if text and text not in seen:
+                seen.add(text)
+                normalized.append(text)
         return normalized
 
 

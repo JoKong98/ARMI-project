@@ -128,18 +128,10 @@ Return only one JSON object:
   "searchTopic": "general | news | null",
   "searchTimeRange": "day | week | month | year | null",
   "backupQueries": [],
-  "exactTerms": [],
-  "aliasTerms": [],
-  "searchIntent": "short intent summary",
-  "domainCategory": "sports | esports | finance | politics | weather | datetime | social_issue | international_affairs | entertainment | general | null",
   "country": "south korea | null",
-  "language": "ko | en | null",
-  "expectedAnswerType": "current_status | schedule | result | numeric_value | summary | reason | forecast | list | definition | how_to | null",
-  "mustIncludeConcepts": [],
-  "avoidConcepts": [],
-  "preferredDomains": [],
-  "absoluteDateHint": "ISO8601 date/time | null",
-  "timezone": "Asia/Seoul | null",
+  "maxResults": null,
+  "searchDepth": "basic | advanced | null",
+  "includeImages": false,
   "requiresWebSearch": true,
   "missingFields": []
 }
@@ -159,10 +151,6 @@ full sentences.
 If the user asks for multiple facts in one sentence, keep only one primary
 intent in query and put the others in backupQueries.
 Also return 1 to 3 backupQueries that would be useful if the first query fails.
-Use exactTerms for names that must remain unchanged in retrieval.
-Use aliasTerms for alternate language names, official English names, or
-common alternate spellings of the same entity.
-AliasTerms should be reflected in primaryQuery or backupQueries.
 Remove filler such as "please", "tell me", "explain easily", or repeated
 politeness when it does not change retrieval.
 Do not pack multiple questions into one query. Keep only the core retrieval target.
@@ -172,17 +160,11 @@ tokens and output the cleaned retrieval phrase.
 For query generation, avoid truncated words such as "cut fragments". Use natural
 words like "result", "match result", or "score".
 For local, location-sensitive lookups (results, schedules, scores, weather, or
-regional factual queries), prefer searchTopic="general" and fill both country and
-language when available.
+regional factual queries), prefer searchTopic="general" and fill country when
+available.
 Use searchTopic="news" only for explicit news-summary requests.
 Do not add time words like "today", "currently", or "now" into query
 when they can be represented as searchTopic or searchTimeRange.
-When the question is Korean or contains Korean entities (for example sports teams),
-fill both country and language with non-empty values when possible.
-Use domainCategory="sports" for ordinary sports such as football, baseball,
-and basketball.
-Use domainCategory="esports" for esports match, team, league, or game
-questions such as LoL, LCK, T1, DK, Gen.G, or Hanwha Life.
 Use searchTopic/searchTimeRange for news or recentness constraints instead of
 stuffing every condition into query when possible.
 Return null query only when the retrieval target is not extractable.

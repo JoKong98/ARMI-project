@@ -3,96 +3,86 @@ from __future__ import annotations
 from app.schemas.search_plan import SearchPlan, SearchValidation
 
 
-def test_search_plan_schema_parses_extended_fields() -> None:
+def test_search_plan_schema_parses_tavily_request_fields() -> None:
     raw = {
-        "primaryQuery": "KBO 롯데 자이언츠 경기 결과",
-        "backupQueries": ["롯데 자이언츠 경기", "Lotte Giants match result"],
-        "exactTerms": ["KBO"],
-        "aliasTerms": ["Lotte Giants"],
-        "queries": ["KBO 롯데 자이언츠 경기 결과", "롯데 자이언츠 스코어"],
-        "topic": "news",
-        "timeRange": "day",
-        "searchIntent": "sports_schedule",
-        "domainCategory": "korean_baseball",
-        "country": "south korea",
-        "language": "ko",
-        "expectedAnswerType": "match_result",
-        "mustIncludeConcepts": [["KBO", "프로야구"], ["롯데 자이언츠", "Lotte Giants"]],
-        "avoidConcepts": [["MLB", "San Francisco Giants"], ["Dodgers"]],
-        "preferredDomains": ["www.koreabaseball.com", "sports.daum.net"],
-        "searchDomain": "SPORTS",
-        "queryPrefix": "site:flashscore.co.kr",
-        "absoluteDateHint": "2026-05-10T00:00:00+09:00",
-        "timezone": "Asia/Seoul",
-    }
-
-    plan = SearchPlan.model_validate(raw)
-
-    assert plan.primary_query == "KBO 롯데 자이언츠 경기 결과"
-    assert plan.search_intent == "sports_schedule"
-    assert plan.domain_category == "korean_baseball"
-    assert plan.must_include_concepts[0] == ["KBO", "프로야구"]
-    assert plan.preferred_domains == ["www.koreabaseball.com", "sports.daum.net"]
-    assert plan.search_domain == "SPORTS"
-    assert plan.query_prefix == "site:flashscore.co.kr"
-
-
-def test_search_plan_schema_parses_mock_llm_output_with_new_fields() -> None:
-    raw = {
-        "primary_query": "OpenAI 뉴스",
-        "backup_queries": ["OpenAI latest"],
-        "exact_terms": ["OpenAI"],
-        "alias_terms": ["OpenAI Inc."],
-        "queries": ["OpenAI 뉴스", "OpenAI latest"],
+        "query": "KBO Lotte Giants result",
+        "primaryQuery": "KBO Lotte Giants result",
+        "backupQueries": ["Lotte Giants score"],
+        "queries": ["KBO Lotte Giants result", "Lotte Giants score"],
         "topic": "general",
-        "timeRange": None,
-        "search_intent": "factual_answer",
-        "domain_category": "general_news",
+        "timeRange": "day",
         "country": "south korea",
-        "language": "en",
-        "expected_answer_type": "news_summary",
-        "must_include_concepts": [["OpenAI", "AI"]],
-        "avoid_concepts": [],
-        "preferred_domains": ["news.ycombinator.com"],
-        "absolute_date_hint": None,
-        "timezone": "Asia/Seoul",
+        "maxResults": 8,
+        "searchDepth": "advanced",
+        "includeImages": True,
+        "includeImageDescriptions": True,
+        "chunksPerSource": 3,
+        "includeDomains": ["koreabaseball.com"],
+        "excludeDomains": ["example.com", "example.com"],
     }
+
     plan = SearchPlan.model_validate(raw)
 
-    assert plan.search_intent == "factual_answer"
+    assert plan.query == "KBO Lotte Giants result"
+    assert plan.primary_query == "KBO Lotte Giants result"
+    assert plan.backup_queries == ["Lotte Giants score"]
+    assert plan.queries == ["KBO Lotte Giants result", "Lotte Giants score"]
+    assert plan.topic == "general"
+    assert plan.time_range == "day"
     assert plan.country == "south korea"
-    assert plan.language == "en"
-    assert plan.must_include_concepts == [["OpenAI", "AI"]]
+    assert plan.max_results == 8
+    assert plan.search_depth == "advanced"
+    assert plan.include_images is True
+    assert plan.include_image_descriptions is True
+    assert plan.chunks_per_source == 3
+    assert plan.include_domains == ["koreabaseball.com"]
+    assert plan.exclude_domains == ["example.com"]
 
 
-def test_search_plan_schema_backward_compatible_with_old_output() -> None:
+def test_search_plan_schema_ignores_legacy_constraint_fields() -> None:
+    raw = {
+        "primaryQuery": "OpenAI news",
+        "topic": "news",
+        "searchIntent": "factual_answer",
+        "domainCategory": "general_news",
+        "language": "en",
+        "expectedAnswerType": "news_summary",
+        "mustIncludeConcepts": [["OpenAI", "AI"]],
+        "avoidConcepts": [["rumor"]],
+        "preferredDomains": ["news.example.com"],
+        "searchDomain": "NEWS",
+        "queryPrefix": "site:news.example.com",
+        "sourcePolicyTier": 1,
+    }
+
+    plan = SearchPlan.model_validate(raw)
+    dumped = plan.model_dump(by_alias=True)
+
+    assert plan.primary_query == "OpenAI news"
+    assert plan.topic == "news"
+    assert "domainCategory" not in dumped
+    assert "mustIncludeConcepts" not in dumped
+    assert "queryPrefix" not in dumped
+    assert "sourcePolicyTier" not in dumped
+
+
+def test_search_plan_schema_backward_compatible_with_old_minimal_output() -> None:
     legacy_raw = {
-        "primaryQuery": "오늘 날씨",
+        "primaryQuery": "weather today",
         "backupQueries": [],
         "exactTerms": [],
         "aliasTerms": [],
-        "queries": ["오늘 날씨"],
+        "queries": ["weather today"],
         "topic": "general",
         "timeRange": "day",
     }
 
     plan = SearchPlan.model_validate(legacy_raw)
 
-    assert plan.primary_query == "오늘 날씨"
-    assert plan.search_intent is None
-    assert plan.domain_category is None
-    assert plan.preferred_domains == []
-
-
-def test_search_plan_schema_accepts_esports_domain_category() -> None:
-    plan = SearchPlan.model_validate(
-        {
-            "primaryQuery": "T1 DK latest match result",
-            "domainCategory": "esports",
-        }
-    )
-
-    assert plan.domain_category == "esports"
+    assert plan.primary_query == "weather today"
+    assert plan.queries == ["weather today"]
+    assert plan.topic == "general"
+    assert plan.time_range == "day"
 
 
 def test_search_validation_schema_parses_existing_output() -> None:
@@ -116,26 +106,24 @@ def test_search_validation_schema_parses_existing_output() -> None:
     assert validation.bad_matches == []
 
 
-def test_search_validation_schema_parses_new_fields() -> None:
+def test_search_validation_recovery_plan_uses_tavily_fields() -> None:
     raw = {
-        "decisive": False,
         "isRelevant": False,
         "isAnswerable": False,
-        "needsClarification": False,
-        "needsContext": False,
-        "clarificationQuestion": None,
-        "rewriteQuery": "KBO 2026-05-12 Lotte Giants result",
+        "rewriteQuery": "KBO Lotte Giants result",
         "failureType": "WRONG_DOMAIN",
-        "missingConcepts": ["KBO", "롯데 자이언츠"],
-        "badMatches": ["MLB", "IPL"],
+        "missingConcepts": ["KBO"],
+        "badMatches": ["MLB"],
         "shouldRetry": True,
         "recoverySearchPlan": {
+            "query": "KBO Lotte Giants result",
+            "topic": "general",
+            "timeRange": "day",
             "country": "south korea",
-            "language": "ko",
+            "maxResults": 8,
+            "searchDepth": "advanced",
             "domainCategory": "sports",
-            "expectedAnswerType": "match_result",
-            "mustIncludeConcepts": [["KBO"], ["롯데 자이언츠"]],
-            "avoidConcepts": [["MLB"]],
+            "mustIncludeConcepts": [["KBO"]],
         },
         "finalFallbackReason": "SEARCH_NO_RELEVANT_RESULTS",
         "reason": "results come from unrelated sports league",
@@ -146,9 +134,11 @@ def test_search_validation_schema_parses_new_fields() -> None:
     assert validation.failure_type == "WRONG_DOMAIN"
     assert validation.should_retry is True
     assert validation.recovery_search_plan is not None
+    assert validation.recovery_search_plan.query == "KBO Lotte Giants result"
+    assert validation.recovery_search_plan.topic == "general"
+    assert validation.recovery_search_plan.time_range == "day"
     assert validation.recovery_search_plan.country == "south korea"
-    assert validation.recovery_search_plan.language == "ko"
-    assert validation.recovery_search_plan.domain_category == "sports"
-    assert validation.recovery_search_plan.expected_answer_type == "match_result"
-    assert validation.missing_concepts == ["KBO", "롯데 자이언츠"]
-    assert validation.bad_matches == ["MLB", "IPL"]
+    assert validation.recovery_search_plan.max_results == 8
+    assert validation.recovery_search_plan.search_depth == "advanced"
+    assert validation.missing_concepts == ["KBO"]
+    assert validation.bad_matches == ["MLB"]

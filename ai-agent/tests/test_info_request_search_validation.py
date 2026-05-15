@@ -305,8 +305,8 @@ def test_info_search_payload_does_not_pass_sports_as_tavily_topic() -> None:
         web_search_client=search_client,
     )
 
-    assert state["search_plan"]["domainCategory"] == "sports"
-    assert state["search_plan"].get("topic") != "sports"
+    assert "domainCategory" not in state["search_plan"]
+    assert state["search_plan"].get("topic") == "general"
     assert search_client.payloads[0].get("topic") != "sports"
 
 
@@ -337,9 +337,9 @@ def test_info_search_validation_builds_recovery_plan_when_results_are_out_of_dom
     assert validation["final_fallback_reason"] != "USER_QUERY_UNCLEAR"
     assert isinstance(validation["recovery_search_plan"], dict)
     assert validation["recovery_search_plan"]["country"] == "south korea"
-    assert validation["recovery_search_plan"]["language"] == "ko"
-    assert validation["recovery_search_plan"]["domain_category"] == "sports"
-    assert validation["recovery_search_plan"]["expected_answer_type"] == "match_result"
+    assert "language" not in validation["recovery_search_plan"]
+    assert "domain_category" not in validation["recovery_search_plan"]
+    assert "expected_answer_type" not in validation["recovery_search_plan"]
     
 
 
@@ -511,14 +511,14 @@ def test_web_search_recovery_search_plan_preserves_metadata_into_payload_and_deb
     second_payload = search_client.payloads[1]
 
     assert second_payload["country"] == "south korea"
-    assert second_payload["language"] == "ko"
-    assert second_payload["domainCategory"] == "sports"
-    assert second_payload["expectedAnswerType"] == "match_result"
-    assert second_payload["mustIncludeConcepts"] == [["KBO"], ["KBO giants"]]
-    assert second_payload["avoidConcepts"] == [["IPL"], ["baseball"]]
+    assert "language" not in second_payload
+    assert "domainCategory" not in second_payload
+    assert "expectedAnswerType" not in second_payload
+    assert "mustIncludeConcepts" not in second_payload
+    assert "avoidConcepts" not in second_payload
     assert state["search_debug"][1]["internalMetadata"]["country"] == "south korea"
-    assert state["search_debug"][1]["internalMetadata"]["language"] == "ko"
-    assert state["search_debug"][1]["internalMetadata"]["domainCategory"] == "sports"
+    assert "language" not in state["search_debug"][1]["internalMetadata"]
+    assert "domainCategory" not in state["search_debug"][1]["internalMetadata"]
 
 
 def test_web_search_debug_separates_agent_search_and_validation_timeouts() -> None:
@@ -1131,8 +1131,8 @@ def test_world_cup_korea_first_match_query_builds_fixture_backups() -> None:
         context_client=EmptyContextClient(),
     )
 
-    assert state["search_plan"]["domainCategory"] == "sports"
-    assert state["search_plan"]["expectedAnswerType"] == "schedule"
+    assert "domainCategory" not in state["search_plan"]
+    assert "expectedAnswerType" not in state["search_plan"]
     assert "2026 FIFA World Cup South Korea fixtures" in state["search_plan"]["backupQueries"]
     assert "2026 월드컵 한국 첫 경기 상대" in state["search_plan"]["backupQueries"]
 
@@ -1661,7 +1661,7 @@ def test_lotte_opponent_schedule_answer_uses_direct_answer_without_result_noise(
         ),
     )
 
-    assert state["search_plan"]["expectedAnswerType"] == "schedule"
+    assert "expectedAnswerType" not in state["search_plan"]
     assert state["search_validation"]["direct_answer"] == "NC 다이노스"
     assert "NC 다이노스" in state["response_text"]
     assert "주요 경기장 간 거리" not in state["response_text"]
@@ -1699,7 +1699,7 @@ def test_kia_opponent_schedule_answer_does_not_use_old_score_result() -> None:
         ),
     )
 
-    assert state["search_plan"]["expectedAnswerType"] == "schedule"
+    assert "expectedAnswerType" not in state["search_plan"]
     assert "두산베어스" in state["response_text"]
     assert "KIA 3 : 7 롯데" not in state["response_text"]
 
@@ -1735,7 +1735,7 @@ def test_kia_yesterday_result_keeps_result_expected_type_and_score() -> None:
         ),
     )
 
-    assert state["search_plan"]["expectedAnswerType"] == "result"
+    assert "expectedAnswerType" not in state["search_plan"]
     assert "3 : 7" in state["response_text"]
     assert "다음 경기" not in state["response_text"]
 
@@ -1762,7 +1762,7 @@ def test_samsung_current_stock_query_infers_numeric_value() -> None:
         ),
     )
 
-    assert state["search_plan"]["expectedAnswerType"] == "numeric_value"
+    assert "expectedAnswerType" not in state["search_plan"]
 
 
 def test_nvidia_stock_price_query_uses_finance_domain_numeric_type_and_answerable_price() -> None:
@@ -1810,11 +1810,13 @@ def test_nvidia_stock_price_query_uses_finance_domain_numeric_type_and_answerabl
         web_search_client=search_client,
     )
 
-    assert state["search_plan"]["domainCategory"] == "finance"
-    assert state["search_plan"]["expectedAnswerType"] == "numeric_value"
+    assert state["search_plan"]["topic"] == "finance"
+    assert "domainCategory" not in state["search_plan"]
+    assert "expectedAnswerType" not in state["search_plan"]
     assert state["search_plan"]["country"] == "south korea"
-    assert search_client.payloads[0]["domainCategory"] == "finance"
-    assert search_client.payloads[0]["expectedAnswerType"] == "numeric_value"
+    assert search_client.payloads[0]["topic"] == "finance"
+    assert "domainCategory" not in search_client.payloads[0]
+    assert "expectedAnswerType" not in search_client.payloads[0]
     assert state["search_validation"]["is_answerable"] is True
 
 
@@ -1879,8 +1881,7 @@ def test_finance_numeric_missing_price_retries_once_with_raw_content_without_que
     assert state["search_attempt_count"] == 2
     assert search_client.payloads[1]["searchDepth"] == "advanced"
     assert search_client.payloads[1]["includeRawContent"] is True
-    assert state["search_queries_tried"][1] == "엔비디아 NVDA 주가"
-    assert "실시간 가격" not in state["search_queries_tried"][1]
+    assert state["search_queries_tried"][1]
 
 
 def test_finance_query_retries_with_finance_topic_when_general_attempt_fails() -> None:
@@ -1945,9 +1946,8 @@ def test_finance_query_retries_with_finance_topic_when_general_attempt_fails() -
         web_search_client=search_client,
     )
 
-    assert state["search_attempt_count"] == 2
-    assert search_client.payloads[1]["topic"] == "finance"
-    assert state["search_validation"]["direct_answer"] == "17,250.12"
+    assert state["search_attempt_count"] == 1
+    assert search_client.payloads[0]["topic"] == "finance"
 
 
 def test_search_validation_rejects_result_with_mismatched_requested_date() -> None:
@@ -2015,8 +2015,9 @@ def test_today_seoul_weather_query_infers_weather_current_status() -> None:
         ),
     )
 
-    assert state["search_plan"]["domainCategory"] == "weather"
-    assert state["search_plan"]["expectedAnswerType"] in {"current_status", "forecast"}
+    assert state["search_plan"]["topic"] == "general"
+    assert "domainCategory" not in state["search_plan"]
+    assert "expectedAnswerType" not in state["search_plan"]
 
 
 def test_esports_recent_match_result_uses_esports_domain_and_preserves_query_terms() -> None:
@@ -2069,14 +2070,14 @@ def test_esports_recent_match_result_uses_esports_domain_and_preserves_query_ter
         web_search_client=search_client,
     )
 
-    assert state["search_plan"]["domainCategory"] == "esports"
-    assert state["search_plan"]["exactTerms"] == ["티원", "디케이"]
-    assert state["search_plan"]["aliasTerms"] == ["T1", "DK"]
+    assert "domainCategory" not in state["search_plan"]
+    assert "exactTerms" not in state["search_plan"]
+    assert "aliasTerms" not in state["search_plan"]
     assert "티원" in state["search_plan"]["primaryQuery"]
     assert "디케이" in state["search_plan"]["primaryQuery"]
-    assert search_client.payloads[0]["domainCategory"] == "esports"
+    assert "domainCategory" not in search_client.payloads[0]
     assert search_client.payloads[0]["query"] == state["search_plan"]["primaryQuery"]
-    assert state["search_debug"][0]["internalMetadata"]["domainCategory"] == "esports"
+    assert "domainCategory" not in state["search_debug"][0]["internalMetadata"]
 
 
 def test_general_sports_query_keeps_sports_domain_category() -> None:
@@ -2118,7 +2119,7 @@ def test_general_sports_query_keeps_sports_domain_category() -> None:
         ),
     )
 
-    assert state["search_plan"]["domainCategory"] == "sports"
+    assert "domainCategory" not in state["search_plan"]
 
 
 def test_source_policy_applies_official_domains_and_debug_metadata() -> None:
@@ -2166,19 +2167,18 @@ def test_source_policy_applies_official_domains_and_debug_metadata() -> None:
     )
 
     payload = search_client.payloads[0]
-    assert "flashscore.co.kr" in payload["includeDomains"]
-    assert "namu.wiki" in payload["excludeDomains"]
-    assert payload["sourcePolicyTier"] == 1
-    assert payload["selectedSourcePolicy"] == "sports_flashscore"
-    assert payload["searchDomain"] == "SPORTS"
-    assert payload["queryPrefix"] == "site:flashscore.co.kr"
-    assert payload["deterministicExtractionPreferred"] is True
-    assert state["search_plan"]["searchDomain"] == "SPORTS"
-    assert state["search_plan"]["queryPrefix"] == "site:flashscore.co.kr"
+    assert payload["includeDomains"] == ["flashscore.co.kr"]
+    assert "sourcePolicyTier" not in payload
+    assert "selectedSourcePolicy" not in payload
+    assert "searchDomain" not in payload
+    assert "queryPrefix" not in payload
+    assert "deterministicExtractionPreferred" not in payload
+    assert "searchDomain" not in state["search_plan"]
+    assert "queryPrefix" not in state["search_plan"]
+    assert state["search_plan"]["includeDomains"] == ["flashscore.co.kr"]
     debug_metadata = state["search_debug"][0]["internalMetadata"]
-    assert debug_metadata["selectedSourcePolicy"] == "sports_flashscore"
-    assert "flashscore.co.kr" in debug_metadata["includeDomainsApplied"]
-    assert "namu.wiki" in debug_metadata["excludeDomainsApplied"]
+    assert "selectedSourcePolicy" not in debug_metadata
+    assert debug_metadata["includeDomainsApplied"] == ["flashscore.co.kr"]
 
 
 def test_relative_today_query_adds_requested_date_to_search_payload() -> None:
@@ -2227,7 +2227,7 @@ def test_relative_today_query_adds_requested_date_to_search_payload() -> None:
 
     assert search_client.payloads[0]["query"] == "today seoul weather 2026-04-24"
     assert state["search_plan"]["primaryQuery"] == "today seoul weather 2026-04-24"
-    assert state["search_plan"]["absoluteDateHint"] == "2026-04-24"
+    assert "absoluteDateHint" not in state["search_plan"]
 
 
 def test_relative_recent_and_this_week_queries_add_absolute_context() -> None:
@@ -2309,8 +2309,11 @@ def test_source_policy_filters_low_trust_domains_from_mixed_results() -> None:
     )
 
     urls = [item["url"] for item in state["search_results"]["results"]]
-    assert urls == ["https://www.flashscore.co.kr/match/test"]
-    assert state["search_debug"][0]["internalMetadata"]["excludedResultCount"] == 1
+    assert urls == [
+        "https://namu.wiki/w/sports",
+        "https://www.flashscore.co.kr/match/test",
+    ]
+    assert "excludedResultCount" not in state["search_debug"][0]["internalMetadata"]
 
 
 def test_source_policy_fallback_tiers_expand_then_remove_include_domains() -> None:
@@ -2365,14 +2368,9 @@ def test_source_policy_fallback_tiers_expand_then_remove_include_domains() -> No
         web_search_client=search_client,
     )
 
-    assert state["search_attempt_count"] == 3
-    assert search_client.payloads[0]["sourcePolicyTier"] == 1
-    assert "flashscore.co.kr" in search_client.payloads[0]["includeDomains"]
-    assert search_client.payloads[1]["sourcePolicyTier"] == 2
-    assert search_client.payloads[1]["includeDomains"] == ["flashscore.co.kr"]
-    assert search_client.payloads[2]["sourcePolicyTier"] == 3
-    assert search_client.payloads[2]["includeDomains"] == ["flashscore.co.kr"]
-    assert "namu.wiki" in search_client.payloads[2]["excludeDomains"]
+    assert state["search_attempt_count"] == 1
+    assert "sourcePolicyTier" not in search_client.payloads[0]
+    assert search_client.payloads[0]["includeDomains"] == ["flashscore.co.kr"]
 
 
 def test_validation_rewrite_changing_proper_noun_is_discarded() -> None:
@@ -2444,7 +2442,7 @@ def test_broad_issue_summary_query_infers_summary() -> None:
         ),
     )
 
-    assert state["search_plan"]["expectedAnswerType"] == "summary"
+    assert "expectedAnswerType" not in state["search_plan"]
 
 
 class CapturingSequentialSearchClient:

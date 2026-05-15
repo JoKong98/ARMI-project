@@ -52,8 +52,7 @@ Rules:
 - If you can improve the next retrieval, set `shouldRetry` to true and populate
   `recoverySearchPlan` with as much of the original search plan as possible.
 - `recoverySearchPlan` should preserve these fields from the current plan when present:
-  `country`, `language`, `domainCategory`, `expectedAnswerType`,
-  `mustIncludeConcepts`, `avoidConcepts`.
+  `topic`, `timeRange`, `country`, `maxResults`, and `searchDepth`.
 - Keep `rewriteQuery` for backward compatibility, but when a structured recovery
   plan is available, that plan should be treated as the first-class retry signal.
 - `finalFallbackReason` should be one of:
@@ -68,15 +67,6 @@ Rules:
 - `missingConcepts` should list required concepts missing from results that are needed
   for the requested answer.
 - `badMatches` should list concepts in results that indicate wrong domain or mismatch.
-- `expectedAnswerType` must use a broad common type when clear:
-  `current_status`, `schedule`, `result`, `numeric_value`, `summary`, `reason`,
-  `forecast`, `list`, `definition`, or `how_to`.
-- Keep `domainCategory` separate from answer type. Valid broad domains are:
-  `sports`, `esports`, `finance`, `politics`, `weather`, `datetime`,
-  `social_issue`, `international_affairs`, `entertainment`, or `general`.
-- Use `sports` for ordinary sports such as football, baseball, and basketball.
-- Use `esports` for esports match, team, league, or game questions such as
-  LoL, LCK, T1, DK, Gen.G, or Hanwha Life.
 - If the user asks a schedule/opponent/time/place question, use `schedule` and do
   not validate old scores or results as the answer. If the user asks a result/score
   question, use `result` and do not validate future schedule snippets as the answer.

@@ -1806,6 +1806,9 @@ class GraphNodes:
                 "preferred_domains",
                 "absolute_date_hint",
                 "timezone",
+                "max_results",
+                "search_depth",
+                "include_images",
             }
             compacted: dict[str, Any] = {}
             for key, value in entities.items():
@@ -3182,20 +3185,12 @@ class GraphNodes:
                             "previousMissingConcepts": previous_missing_concepts,
                             "executedQuery": current_query,
                             "country": payload.get("country"),
-                            "language": payload.get("language"),
-                            "domainCategory": payload.get("domainCategory"),
-                            "expectedAnswerType": payload.get("expectedAnswerType"),
-                            "selectedSourcePolicy": payload.get("selectedSourcePolicy"),
                             "includeDomainsApplied": payload.get("includeDomainsApplied")
                             or payload.get("includeDomains")
                             or [],
                             "excludeDomainsApplied": payload.get("excludeDomainsApplied")
                             or payload.get("excludeDomains")
                             or [],
-                            "sourcePolicyTier": payload.get("sourcePolicyTier"),
-                            "deterministicExtractionPreferred": payload.get(
-                                "deterministicExtractionPreferred"
-                            ),
                         },
                     }
                 )
@@ -4198,36 +4193,29 @@ class GraphNodes:
         if base_plan is not None:
             if not recovery_plan.country:
                 recovery_plan.country = base_plan.country
-            if not recovery_plan.language:
-                recovery_plan.language = base_plan.language
-            if not recovery_plan.domain_category:
-                recovery_plan.domain_category = base_plan.domain_category
-            if not recovery_plan.expected_answer_type:
-                recovery_plan.expected_answer_type = base_plan.expected_answer_type
-            if not recovery_plan.must_include_concepts:
-                recovery_plan.must_include_concepts = base_plan.must_include_concepts
-            if not recovery_plan.avoid_concepts:
-                recovery_plan.avoid_concepts = base_plan.avoid_concepts
+            if not recovery_plan.topic:
+                recovery_plan.topic = base_plan.topic
+            if not recovery_plan.time_range:
+                recovery_plan.time_range = base_plan.time_range
+            if not recovery_plan.search_depth:
+                recovery_plan.search_depth = base_plan.search_depth
+            if not recovery_plan.max_results:
+                recovery_plan.max_results = base_plan.max_results
+            if not recovery_plan.include_domains:
+                recovery_plan.include_domains = base_plan.include_domains
+            if not recovery_plan.exclude_domains:
+                recovery_plan.exclude_domains = base_plan.exclude_domains
 
         effective_rewrite_query = rewrite_query or query
         if effective_rewrite_query and effective_rewrite_query not in recovery_plan.queries:
             recovery_plan.queries = self._dedupe_strings([effective_rewrite_query] + recovery_plan.queries)
         if rewrite_query and rewrite_query not in recovery_plan.backup_queries:
             recovery_plan.backup_queries = self._dedupe_strings([rewrite_query] + recovery_plan.backup_queries)
-
-        if missing_concepts:
-            recovery_plan.must_include_concepts = self._extend_concept_groups(
-                recovery_plan.must_include_concepts,
-                missing_concepts,
-            )
-        if bad_matches:
-            recovery_plan.avoid_concepts = self._extend_concept_groups(
-                recovery_plan.avoid_concepts,
-                bad_matches,
-            )
+        del missing_concepts, bad_matches
 
         if rewrite_query:
             recovery_plan.primary_query = rewrite_query
+            recovery_plan.query = rewrite_query
 
         return recovery_plan.model_dump()
 
@@ -4303,76 +4291,54 @@ class GraphNodes:
 
         metadata = recovery_metadata or primary_plan
         if not metadata:
-            self._apply_source_policy_to_payload(
-                payload,
-                retry_source=retry_source,
-                base_tier=None,
-            )
             if retry_source == "rawContentRetry":
                 payload["searchDepth"] = "advanced"
                 payload["includeRawContent"] = True
                 payload["chunksPerSource"] = 3
             if retry_source == "financeTopicRetry":
                 payload["topic"] = "finance"
-                self._apply_source_policy_to_payload(
-                    payload,
-                    retry_source=retry_source,
-                    base_tier=None,
-                )
             return payload
 
         if metadata.get("country"):
             payload["country"] = metadata.get("country")
-        if metadata.get("language"):
-            payload["language"] = metadata.get("language")
-        if metadata.get("domainCategory"):
-            payload["domainCategory"] = metadata.get("domainCategory")
-        elif metadata.get("domain_category"):
-            payload["domainCategory"] = metadata.get("domain_category")
-
-        expected_answer_type = metadata.get("expectedAnswerType")
-        if not expected_answer_type:
-            expected_answer_type = metadata.get("expected_answer_type")
-        if expected_answer_type:
-            payload["expectedAnswerType"] = expected_answer_type
-        must_include_concepts = metadata.get("mustIncludeConcepts")
-        if not must_include_concepts:
-            must_include_concepts = metadata.get("must_include_concepts")
-        if must_include_concepts:
-            payload["mustIncludeConcepts"] = must_include_concepts
-        avoid_concepts = metadata.get("avoidConcepts")
-        if not avoid_concepts:
-            avoid_concepts = metadata.get("avoid_concepts")
-        if avoid_concepts:
-            payload["avoidConcepts"] = avoid_concepts
+        if metadata.get("topic"):
+            payload["topic"] = metadata.get("topic")
+        if metadata.get("timeRange"):
+            payload["timeRange"] = metadata.get("timeRange")
+        elif metadata.get("time_range"):
+            payload["timeRange"] = metadata.get("time_range")
+        if metadata.get("searchDepth"):
+            payload["searchDepth"] = metadata.get("searchDepth")
+        elif metadata.get("search_depth"):
+            payload["searchDepth"] = metadata.get("search_depth")
+        if metadata.get("maxResults"):
+            payload["maxResults"] = metadata.get("maxResults")
+        elif metadata.get("max_results"):
+            payload["maxResults"] = metadata.get("max_results")
+        if metadata.get("includeImages") is not None:
+            payload["includeImages"] = metadata.get("includeImages")
+        elif metadata.get("include_images") is not None:
+            payload["includeImages"] = metadata.get("include_images")
+        if metadata.get("includeImageDescriptions") is not None:
+            payload["includeImageDescriptions"] = metadata.get("includeImageDescriptions")
+        elif metadata.get("include_image_descriptions") is not None:
+            payload["includeImageDescriptions"] = metadata.get("include_image_descriptions")
+        if metadata.get("chunksPerSource"):
+            payload["chunksPerSource"] = metadata.get("chunksPerSource")
+        elif metadata.get("chunks_per_source"):
+            payload["chunksPerSource"] = metadata.get("chunks_per_source")
         include_domains = metadata.get("includeDomains") or metadata.get("include_domains")
         if include_domains:
             payload["includeDomains"] = include_domains
-        search_domain = metadata.get("searchDomain") or metadata.get("search_domain")
-        if search_domain:
-            payload["searchDomain"] = search_domain
-        query_prefix = metadata.get("queryPrefix") or metadata.get("query_prefix")
-        if query_prefix:
-            payload["queryPrefix"] = query_prefix
         exclude_domains = metadata.get("excludeDomains") or metadata.get("exclude_domains")
         if exclude_domains:
             payload["excludeDomains"] = exclude_domains
-        self._apply_source_policy_to_payload(
-            payload,
-            retry_source=retry_source,
-            base_tier=metadata.get("sourcePolicyTier") or metadata.get("source_policy_tier"),
-        )
         if retry_source == "rawContentRetry":
             payload["searchDepth"] = "advanced"
             payload["includeRawContent"] = True
             payload["chunksPerSource"] = 3
         if retry_source == "financeTopicRetry":
             payload["topic"] = "finance"
-            self._apply_source_policy_to_payload(
-                payload,
-                retry_source=retry_source,
-                base_tier=metadata.get("sourcePolicyTier") or metadata.get("source_policy_tier"),
-            )
         return payload
 
     def _apply_source_policy_to_payload(
@@ -4470,50 +4436,41 @@ class GraphNodes:
         country = source_plan.get("country")
         if country:
             metadata["country"] = country
-        language = source_plan.get("language")
-        if language:
-            metadata["language"] = language
-        expected_answer_type = source_plan.get("expectedAnswerType") or source_plan.get("expected_answer_type")
-        if expected_answer_type:
-            metadata["expectedAnswerType"] = expected_answer_type
-        domain_category = source_plan.get("domainCategory") or source_plan.get("domain_category")
-        if domain_category:
-            metadata["domainCategory"] = domain_category
-        must_include_concepts = source_plan.get("mustIncludeConcepts")
-        if not must_include_concepts:
-            must_include_concepts = source_plan.get("must_include_concepts")
-        if must_include_concepts:
-            metadata["mustIncludeConcepts"] = must_include_concepts
-        avoid_concepts = source_plan.get("avoidConcepts")
-        if not avoid_concepts:
-            avoid_concepts = source_plan.get("avoid_concepts")
-        if avoid_concepts:
-            metadata["avoidConcepts"] = avoid_concepts
+        topic = source_plan.get("topic")
+        if topic:
+            metadata["topic"] = topic
+        time_range = source_plan.get("timeRange") or source_plan.get("time_range")
+        if time_range:
+            metadata["timeRange"] = time_range
+        search_depth = source_plan.get("searchDepth") or source_plan.get("search_depth")
+        if search_depth:
+            metadata["searchDepth"] = search_depth
+        max_results = source_plan.get("maxResults") or source_plan.get("max_results")
+        if max_results:
+            metadata["maxResults"] = max_results
+        include_images = (
+            source_plan.get("includeImages")
+            if "includeImages" in source_plan
+            else source_plan.get("include_images")
+        )
+        if include_images is not None:
+            metadata["includeImages"] = include_images
+        include_image_descriptions = (
+            source_plan.get("includeImageDescriptions")
+            if "includeImageDescriptions" in source_plan
+            else source_plan.get("include_image_descriptions")
+        )
+        if include_image_descriptions is not None:
+            metadata["includeImageDescriptions"] = include_image_descriptions
+        chunks_per_source = source_plan.get("chunksPerSource") or source_plan.get("chunks_per_source")
+        if chunks_per_source:
+            metadata["chunksPerSource"] = chunks_per_source
         include_domains = source_plan.get("includeDomains") or source_plan.get("include_domains")
         if include_domains:
             metadata["includeDomains"] = include_domains
-        search_domain = source_plan.get("searchDomain") or source_plan.get("search_domain")
-        if search_domain:
-            metadata["searchDomain"] = search_domain
-        query_prefix = source_plan.get("queryPrefix") or source_plan.get("query_prefix")
-        if query_prefix:
-            metadata["queryPrefix"] = query_prefix
         exclude_domains = source_plan.get("excludeDomains") or source_plan.get("exclude_domains")
         if exclude_domains:
             metadata["excludeDomains"] = exclude_domains
-        source_policy = source_plan.get("sourcePolicy") or source_plan.get("source_policy")
-        if source_policy:
-            metadata["sourcePolicy"] = source_policy
-        source_policy_tier = source_plan.get("sourcePolicyTier") or source_plan.get("source_policy_tier")
-        if source_policy_tier:
-            metadata["sourcePolicyTier"] = source_policy_tier
-        deterministic_extraction = (
-            source_plan.get("deterministicExtractionPreferred")
-            if "deterministicExtractionPreferred" in source_plan
-            else source_plan.get("deterministic_extraction_preferred")
-        )
-        if deterministic_extraction is not None:
-            metadata["deterministicExtractionPreferred"] = deterministic_extraction
         return metadata
 
     def _should_try_planned_backup_before_fallback(
@@ -4976,6 +4933,16 @@ class GraphNodes:
         normalized["preferred_domains"] = self._normalize_string_list(
             normalized.get("preferred_domains") or normalized.get("preferredDomains")
         )
+        normalized["max_results"] = self._coerce_int(
+            normalized.get("max_results") or normalized.get("maxResults")
+        )
+        normalized["search_depth"] = self._coerce_optional_string(
+            normalized.get("search_depth") or normalized.get("searchDepth")
+        )
+        normalized["include_images"] = self._coerce_bool(
+            normalized.get("include_images") or normalized.get("includeImages"),
+            False,
+        )
         normalized["absolute_date_hint"] = self._coerce_optional_string(
             normalized.get("absolute_date_hint")
             or normalized.get("absoluteDateHint")
@@ -5202,13 +5169,6 @@ class GraphNodes:
             str(base_payload.get("query") or state.get("utterance") or ""),
             info_kind=info_kind,
         )
-        date_query_hint = self._relative_date_query_hint(
-            state,
-            text=" ".join(
-                str(value or "")
-                for value in (raw_primary_query, state.get("utterance"))
-            ),
-        )
         primary_query = self._query_with_absolute_date_context(
             state,
             raw_primary_query,
@@ -5232,18 +5192,29 @@ class GraphNodes:
             and inferred_expected_answer_type == "numeric_value"
         ):
             inferred_country = "south korea"
-        inferred_language = self._coerce_optional_string(entities.get("language"))
+        tavily_topic = self._tavily_topic_for_search_plan(
+            base_topic=self._coerce_optional_string(base_payload.get("topic")),
+            domain_category=inferred_domain_category,
+            query=raw_primary_query,
+        )
         source_policy = select_source_policy(
             domain_category=inferred_domain_category,
             expected_answer_type=inferred_expected_answer_type,
-            language=inferred_language,
+            language=self._coerce_optional_string(entities.get("language")),
             country=inferred_country,
-            topic=self._coerce_optional_string(base_payload.get("topic")),
+            topic=tavily_topic,
         )
         source_policy_request = source_policy_payload(
             source_policy,
             tier=1,
             expected_answer_type=inferred_expected_answer_type,
+        )
+        include_domains = self._dedupe_strings(
+            self._normalize_string_list(
+                entities.get("preferred_domains")
+                or entities.get("preferredDomains")
+            )
+            + self._normalize_string_list(source_policy_request.get("includeDomains"))
         )
         llm_backup_queries = self._normalize_query_candidates(
             entities.get("backup_queries") or entities.get("backupQueries"),
@@ -5295,58 +5266,59 @@ class GraphNodes:
             alias_terms=alias_terms,
         )
         search_plan = SearchPlan(
+            query=primary_query,
             primary_query=primary_query,
             backup_queries=backup_queries,
-            exact_terms=exact_terms,
-            alias_terms=alias_terms,
             queries=queries,
-            topic=base_payload.get("topic"),
+            topic=tavily_topic,
             time_range=base_payload.get("timeRange"),
-            search_intent=self._coerce_optional_string(
-                entities.get("search_intent") or entities.get("searchIntent")
-            ),
-            domain_category=inferred_domain_category,
             country=inferred_country,
-            language=inferred_language,
-            expected_answer_type=inferred_expected_answer_type,
-            must_include_concepts=(
-                self._normalize_concept_groups(
-                    entities.get("must_include_concepts")
-                    or entities.get("mustIncludeConcepts")
+            search_depth=(
+                self._coerce_optional_string(
+                    entities.get("search_depth")
+                    or entities.get("searchDepth")
+                    or base_payload.get("searchDepth")
+                    or base_payload.get("search_depth")
                 )
             ),
-            avoid_concepts=(
-                self._normalize_concept_groups(
-                    entities.get("avoid_concepts") or entities.get("avoidConcepts")
+            max_results=(
+                self._coerce_int(
+                    entities.get("max_results")
+                    or entities.get("maxResults")
+                    or base_payload.get("maxResults")
+                    or base_payload.get("max_results")
                 )
             ),
-            preferred_domains=self._normalize_string_list(
-                entities.get("preferred_domains")
-                or entities.get("preferredDomains")
+            include_images=self._coerce_bool(
+                entities.get("include_images")
+                or entities.get("includeImages")
+                or base_payload.get("includeImages")
+                or base_payload.get("include_images"),
+                False,
             ),
-            absolute_date_hint=self._coerce_optional_string(
-                entities.get("absolute_date_hint")
-                or entities.get("absoluteDateHint")
-            )
-            or date_query_hint,
-            timezone=self._coerce_optional_string(
-                entities.get("timezone")
-                or entities.get("timeZone")
-                or entities.get("time_zone")
-            ),
-            search_domain=source_policy_request["searchDomain"],
-            query_prefix=source_policy_request["queryPrefix"],
-            source_policy=source_policy.to_metadata(),
-            source_policy_tier=1,
-            include_domains=source_policy_request["includeDomains"],
-            exclude_domains=source_policy_request["excludeDomains"],
-            deterministic_extraction_preferred=bool(
-                source_policy_request["deterministicExtractionPreferred"]
-            ),
+            include_domains=include_domains,
         )
         return search_plan.model_dump(
             by_alias=True,
         )
+
+    def _tavily_topic_for_search_plan(
+        self,
+        *,
+        base_topic: str | None,
+        domain_category: str | None,
+        query: str,
+    ) -> str:
+        normalized_topic = str(base_topic or "").strip().lower()
+        if domain_category == "finance":
+            return "finance"
+        if normalized_topic in {"general", "news", "finance"}:
+            return normalized_topic
+        if domain_category in {"politics", "social_issue", "international_affairs"}:
+            return "news"
+        if self._looks_like_news_info_request({}, query):
+            return "news"
+        return "general"
 
     def _infer_expected_answer_type(
         self,
@@ -7319,6 +7291,15 @@ class GraphNodes:
             return float(value)
         except (TypeError, ValueError):
             return default
+
+    @staticmethod
+    def _coerce_int(value: Any) -> int | None:
+        if value in (None, ""):
+            return None
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return None
 
     @staticmethod
     def _coerce_optional_string(value: Any) -> str | None:

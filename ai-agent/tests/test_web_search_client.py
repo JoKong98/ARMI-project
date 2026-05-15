@@ -98,7 +98,7 @@ def test_tavily_web_search_client_ignores_domain_category_in_request_body() -> N
 
     assert "domain_category" not in seen_bodies[0]
     assert "domainCategory" not in seen_bodies[0]
-    assert result["metadata"]["internalMetadata"]["domainCategory"] == "korean_baseball"
+    assert "domainCategory" not in result["metadata"]["internalMetadata"]
 
 
 def test_tavily_web_search_client_ignores_language_in_request_body() -> None:
@@ -192,11 +192,11 @@ def test_tavily_web_search_client_sends_only_allowed_request_body_fields() -> No
     assert "expectedAnswerType" not in seen_bodies[0]
     assert "mustIncludeConcepts" not in seen_bodies[0]
     internal_metadata = result["metadata"]["internalMetadata"]
-    assert internal_metadata["language"] == "ko"
-    assert internal_metadata["timezone"] == "Asia/Seoul"
-    assert internal_metadata["domainCategory"] == "sports"
-    assert internal_metadata["expectedAnswerType"] == "match_result"
-    assert internal_metadata["mustIncludeConcepts"] == [["KBO"], ["Lotte Giants"]]
+    assert "language" not in internal_metadata
+    assert "timezone" not in internal_metadata
+    assert "domainCategory" not in internal_metadata
+    assert "expectedAnswerType" not in internal_metadata
+    assert "mustIncludeConcepts" not in internal_metadata
 
 
 def test_tavily_web_search_client_applies_source_policy_domains_and_disables_answer() -> None:
@@ -254,13 +254,13 @@ def test_tavily_web_search_client_applies_source_policy_domains_and_disables_ans
     assert result["answer"] == "Official schedule snippet"
     assert result["metadata"]["providerEndpoint"] == "search"
     internal_metadata = result["metadata"]["internalMetadata"]
-    assert internal_metadata["selectedSourcePolicy"] == "sports_flashscore"
-    assert internal_metadata["searchDomain"] == "SPORTS"
-    assert internal_metadata["queryPrefix"] == "site:flashscore.co.kr"
+    assert "selectedSourcePolicy" not in internal_metadata
+    assert "searchDomain" not in internal_metadata
+    assert "queryPrefix" not in internal_metadata
     assert internal_metadata["includeDomainsApplied"] == ["flashscore.co.kr"]
     assert internal_metadata["excludeDomainsApplied"] == ["namu.wiki", "blog.naver.com"]
-    assert internal_metadata["sourcePolicyTier"] == 1
-    assert internal_metadata["deterministicExtractionPreferred"] is True
+    assert "sourcePolicyTier" not in internal_metadata
+    assert "deterministicExtractionPreferred" not in internal_metadata
 
 
 def test_tavily_web_search_client_applies_query_prefix_with_search_only() -> None:
@@ -304,8 +304,8 @@ def test_tavily_web_search_client_applies_query_prefix_with_search_only() -> Non
 
     assert seen_bodies[0]["query"] == "site:weather.go.kr today seoul weather"
     assert seen_bodies[0]["include_domains"] == ["weather.go.kr"]
-    assert result["metadata"]["internalMetadata"]["searchDomain"] == "WEATHER"
-    assert result["metadata"]["internalMetadata"]["queryPrefix"] == "site:weather.go.kr"
+    assert "searchDomain" not in result["metadata"]["internalMetadata"]
+    assert "queryPrefix" not in result["metadata"]["internalMetadata"]
 
 
 def test_build_tavily_request_normalizes_include_answer_values() -> None:

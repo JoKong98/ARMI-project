@@ -199,17 +199,6 @@ class TavilyWebSearchClient:
             return _empty_query_result("tavily")
 
         search_plan_topic = _clean_text(payload.get("topic")) or self._topic
-        language = _clean_text(payload.get("language"))
-        expected_answer_type = _clean_text(
-            payload.get("expectedAnswerType") or payload.get("expected_answer_type")
-        )
-        timezone = _clean_text(payload.get("timezone"))
-        domain_category = _clean_text(
-            payload.get("domainCategory") or payload.get("domain_category")
-        )
-        must_include_concepts = payload.get("mustIncludeConcepts") or payload.get(
-            "must_include_concepts"
-        )
         looks_like_news = _looks_like_news_query(query)
         if looks_like_news and search_plan_topic == "general":
             search_plan_topic = "news"
@@ -223,11 +212,6 @@ class TavilyWebSearchClient:
         exclude_domains = merge_domains(
             payload.get("excludeDomains") or payload.get("exclude_domains") or [],
             self._exclude_domains,
-        )
-        deterministic_extraction_preferred = _coerce_bool(
-            payload.get("deterministicExtractionPreferred")
-            or payload.get("deterministic_extraction_preferred"),
-            False,
         )
         search_plan = {
             **payload,
@@ -360,27 +344,14 @@ class TavilyWebSearchClient:
                 "internalMetadata": {
                     "country": request_debug.get("normalizedCountry") or None,
                     "searchPlanTopic": request_debug.get("searchPlanTopic"),
-                    "searchPlanDomainCategory": request_debug.get("searchPlanDomainCategory"),
                     "originalTopic": search_plan_topic,
                     "executedTopic": request_debug["providerTopic"],
-                    "language": language or None,
-                    "timezone": timezone or None,
-                    "domainCategory": domain_category or None,
-                    "expectedAnswerType": expected_answer_type or None,
-                    "mustIncludeConcepts": must_include_concepts or None,
-                    "selectedSourcePolicy": payload.get("selectedSourcePolicy") or None,
-                    "searchDomain": payload.get("searchDomain")
-                    or payload.get("search_domain")
-                    or None,
-                    "queryPrefix": payload.get("queryPrefix") or payload.get("query_prefix") or None,
                     "includeDomainsApplied": payload.get("includeDomainsApplied")
                     or payload.get("includeDomains")
                     or [],
                     "excludeDomainsApplied": payload.get("excludeDomainsApplied")
                     or payload.get("excludeDomains")
                     or [],
-                    "sourcePolicyTier": payload.get("sourcePolicyTier") or None,
-                    "deterministicExtractionPreferred": deterministic_extraction_preferred,
                     "topicOverrideReason": request_debug.get("topicOverrideReason"),
                     "countrySkippedReason": request_debug.get("countrySkippedReason"),
                     "timeRangeSkippedReason": request_debug.get("timeRangeSkippedReason"),
