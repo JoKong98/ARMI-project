@@ -81,6 +81,7 @@ class _ArmiConversationSheetState extends State<ArmiConversationSheet> {
   late final ScrollController _messageScrollController;
   bool _isExpanded = false;
   bool _isAnimatingSheet = false;
+  bool _isClosePressed = false;
 
   static const double _collapsedHeightRatio = 0.16;
   static const double _expandedHeightRatio = 0.88;
@@ -331,21 +332,39 @@ class _ArmiConversationSheetState extends State<ArmiConversationSheet> {
                                     ),
                                     Transform.translate(
                                       offset: const Offset(0, -10),
-                                      child: IconButton(
-                                        padding: EdgeInsets.zero,
-                                        constraints: const BoxConstraints(
-                                          minWidth: 44,
-                                          minHeight: 44,
-                                        ),
-                                        iconSize: 48,
-                                        splashRadius: 30,
-                                        onPressed: () {
+                                      child: GestureDetector(
+                                        onTap: () {
                                           HapticFeedback.lightImpact();
                                           widget.onClose();
                                         },
-                                        icon: const Icon(Icons.close_rounded),
-                                        color: ArmiColors.textSecondary,
-                                        tooltip: '대화 모드 닫기',
+                                        onTapDown: (_) => setState(() => _isClosePressed = true),
+                                        onTapUp: (_) => setState(() => _isClosePressed = false),
+                                        onTapCancel: () => setState(() => _isClosePressed = false),
+                                        child: AnimatedScale(
+                                          scale: _isClosePressed ? 0.88 : 1.0,
+                                          duration: const Duration(milliseconds: 80),
+                                          curve: Curves.easeOutCubic,
+                                          child: AnimatedContainer(
+                                            duration: const Duration(milliseconds: 80),
+                                            width: 56,
+                                            height: 56,
+                                            decoration: BoxDecoration(
+                                              color: _isClosePressed
+                                                  ? const Color(0x30607D8B)
+                                                  : const Color(0x18607D8B),
+                                              shape: BoxShape.circle,
+                                              border: Border.all(
+                                                color: const Color(0x40607D8B),
+                                                width: 1.2,
+                                              ),
+                                            ),
+                                            child: const Icon(
+                                              Icons.close_rounded,
+                                              size: 28,
+                                              color: ArmiColors.textSecondary,
+                                            ),
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   ],

@@ -245,7 +245,7 @@ class ArmiRealtimeService {
     final headers = <String, String>{
       'Authorization': 'Bearer $token',
       'accept-version': '1.2',
-      'heart-beat': '10000,0', // 클라이언트→서버 10s, 서버→클라이언트 기대 안 함
+      'heart-beat': '10000,10000', // 클라이언트→서버 10s, 서버→클라이언트 10s 요청
     };
 
     _client = StompClient(
@@ -277,7 +277,7 @@ class ArmiRealtimeService {
         // 자체 reconnect 루프를 사용하므로 stomp_dart_client 내장 reconnect 비활성화.
         reconnectDelay: Duration.zero,
         heartbeatOutgoing: const Duration(milliseconds: 10000),
-        heartbeatIncoming: Duration.zero, // 서버 heartbeat 미지원 시 끊김 방지
+        heartbeatIncoming: const Duration(milliseconds: 15000), // 15s 내 PONG 없으면 reconnect
         connectionTimeout: const Duration(milliseconds: 10000),
       ),
     );

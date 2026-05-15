@@ -230,6 +230,7 @@ class _PatientTesseractHomeScreenState
   /// 직접입력 모드 활성 여부. _panelMode와 독립적으로 composer 표시를 제어한다.
   bool _isDirectInputModeActive = false;
   Timer? _conversationVoiceRestartTimer;
+  Timer? _executingMoveTimer;
   bool _isConversationVoiceLoopActive = false;
   bool _shouldKeepListeningInConversation = false;
   /// 연속 STT 실패 횟수. 2회 이상이면 대화 루프를 자동 종료한다.
@@ -270,6 +271,7 @@ class _PatientTesseractHomeScreenState
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _conversationVoiceRestartTimer?.cancel();
+    _executingMoveTimer?.cancel();
     _realtimeSubscription?.cancel();
     unawaited(_realtimeService.dispose());
     _hudController.dispose();
@@ -554,7 +556,6 @@ class _PatientTesseractHomeScreenState
         missionId: missionId,
         missionStatus: mission.missionStatus,
         taskStatus: mission.taskStatus,
-        message: mission.message.isNotEmpty ? mission.message : null,
       );
     } catch (error) {
       debugPrint('[WS FALLBACK] fetchMissionState failed (non-fatal): $error');
@@ -705,7 +706,6 @@ class _PatientTesseractHomeScreenState
       missionId: missionId,
       missionStatus: missionStatus,
       taskStatus: taskStatus,
-      message: event.message,
     );
   }
 
@@ -738,7 +738,6 @@ class _PatientTesseractHomeScreenState
     required int missionId,
     required String missionStatus,
     required String taskStatus,
-    String? message,
   }) {
     if (mounted) {
       setState(() {
@@ -767,9 +766,43 @@ class _PatientTesseractHomeScreenState
       _ => ArmiAvatarState.thinking,
     };
 
-    final subtitle = (message != null && message.trim().isNotEmpty)
-        ? message.trim()
-        : '요청을 처리하고 있어요.';
+    final subtitle = switch (taskStatus.toUpperCase()) {
+      'DETECTING'            => '물체를 탐색하고 있어요.',
+      'PICKING'              => '물건을 집고 있어요.',
+      'EXECUTING'            => '동작을 실행하고 있어요.',
+      'DELIVERING'           => '물건을 전달하고 있어요.',
+      'PICKED'               => '물건을 집었어요.',
+      'MOVING_TO_VIEW'       => '이동 중이에요.',
+      'SPEAKING'             => '안내 중이에요.',
+      'PLANNING'             => '경로를 계획하고 있어요.',
+      'TARGET_SELECTED'      => '목표를 선택했어요.',
+      'WAITING_CONFIRMATION' => '확인을 기다리고 있어요.',
+      'PENDING' || 'READY' || 'RECEIVED' || 'VALIDATED' => '요청을 준비하고 있어요.',
+      _                      => '요청을 처리하고 있어요.',
+    };
+
+    // EXECUTING 진입 시 7초간 moving 애니메이션 → 이후 grabbing 전환
+    if (taskStatus.toUpperCase() == 'EXECUTING') {
+      _executingMoveTimer?.cancel();
+      unawaited(_switchState(
+        avatarState: ArmiAvatarState.moving,
+        title: '요청을 처리하고 있어요.',
+        subtitle: subtitle,
+      ));
+      _executingMoveTimer = Timer(const Duration(seconds: 7), () {
+        if (!mounted) return;
+        unawaited(_switchState(
+          avatarState: ArmiAvatarState.grabbing,
+          title: '요청을 처리하고 있어요.',
+          subtitle: subtitle,
+        ));
+      });
+      return;
+    }
+
+    // EXECUTING 이 아닌 다른 taskStatus가 오면 진행 중인 타이머 취소
+    _executingMoveTimer?.cancel();
+    _executingMoveTimer = null;
 
     unawaited(_switchState(
       avatarState: missionAvatarState,
@@ -945,25 +978,6 @@ class _PatientTesseractHomeScreenState
     });
   }
 
-  String _missionDisplayMessage(
-    MissionStateResDto missionState, {
-    _QuickAction? action,
-  }) {
-    final message = missionState.message.trim();
-    if (message.isNotEmpty) {
-      return message;
-    }
-    if (action?.apiCode == 'TOILET') {
-      return '도움을 요청하고 있어요.';
-    }
-    if (action?.apiCode == 'WATER' ||
-        action?.apiCode == 'PHONE' ||
-        action?.apiCode == 'TISSUE') {
-      return '필요한 물건을 찾고 있어요.';
-    }
-    return '잠시만 기다려 주세요.';
-  }
-
   _RequestUxFlowType _resolveUxFlowType({
     String? intent,
     String? taskType,
@@ -1027,6 +1041,8 @@ class _PatientTesseractHomeScreenState
     _activeNurseCallId = null;
     _isRobotStopped = false;
     _isSendingRobotReturnHome = false;
+    _executingMoveTimer?.cancel();
+    _executingMoveTimer = null;
     _clearActiveMission();
     _textController.clear();
     _textFocusNode.unfocus();
@@ -2337,7 +2353,6 @@ class _PatientTesseractHomeScreenState
           missionId: missionId,
           missionStatus: mission.missionStatus,
           taskStatus: mission.taskStatus,
-          message: _missionDisplayMessage(mission, action: action),
         );
         _scheduleConversationVoiceRestart();
         return;
