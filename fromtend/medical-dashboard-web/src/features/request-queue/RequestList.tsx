@@ -69,8 +69,8 @@ export default function RequestList({
           </div>
           <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-500">
             {isPatientsLoading
-              ? '환자 목록을 불러오는 중입니다.'
-              : `${patients.length}명의 입원 환자`}
+              ? '현재 환자 수 : -명'
+              : `현재 환자 수 : ${patients.length}명`}
           </div>
         </div>
 
@@ -114,10 +114,10 @@ export default function RequestList({
       <div className="flex-1 overflow-y-auto scrollbar-thin px-1 pt-2">
         {filtered.length === 0 ? (
           <div className="mx-4 mt-3 flex h-44 flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-white text-slate-400">
-            <span className="mb-2 text-4xl">📭</span>
+            <span className="mb-2 text-4xl">🔎</span>
             <p className="text-lg font-medium">해당하는 요청이 없습니다</p>
             <p className="mt-1 text-sm text-slate-400">
-              필터 조건을 변경하거나 새로운 요청 수신을 기다려 주세요.
+              필터 조건을 변경하거나 새로운 요청 수신을 기다려 주세요
             </p>
           </div>
         ) : (
