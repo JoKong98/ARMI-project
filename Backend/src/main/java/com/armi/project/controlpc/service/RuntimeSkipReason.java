@@ -1,0 +1,10 @@
+package com.armi.project.controlpc.service;
+
+enum RuntimeSkipReason {
+	WRITE_REQUIRED,
+	DUPLICATE_RUNTIME_STATE,
+	THROTTLED,
+	MISSING_CONTEXT,
+	STORE_UNAVAILABLE,
+	ROBOT_DISCONNECTED_OFFLINE_PRESERVED
+}

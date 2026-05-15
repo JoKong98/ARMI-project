@@ -928,7 +928,6 @@ class ControlPcTaskEventProcessorTest {
 
 	private ControlPcTaskEventProcessor createProcessor(ControlPcMetricsRecorder metricsRecorder) {
 		return new ControlPcTaskEventProcessor(
-			controlRequestMapStoreProvider,
 			missionRuntimeStateStoreProvider,
 			robotRuntimeStateStoreProvider,
 			tabletRuntimeStateStoreProvider,
@@ -940,7 +939,9 @@ class ControlPcTaskEventProcessorTest {
 			missionService,
 			metricsRecorder,
 			new ControlPcEventLogGate(),
-			new MissionWebSocketPublishGate()
+			new MissionWebSocketPublishGate(),
+			new ControlPcMissionContextResolver(controlRequestMapStoreProvider, missionRuntimeStateStoreProvider),
+			new ControlPcRuntimeUpdater(robotRuntimeStateStoreProvider, tabletRuntimeStateStoreProvider)
 		);
 	}
 
