@@ -235,9 +235,6 @@ public class GrpcControlBridgeService extends ControlBridgeServiceGrpc.ControlBr
 	}
 
 	private boolean shouldLogTaskEventInfo(ControlPcTaskEvent event, long receivedAtMs) {
-		if (isImportantTaskStatus(event.taskStatus())) {
-			return true;
-		}
 		TaskEventLogSnapshot last = lastTaskEventLogSnapshots.get(logThrottleKey(event));
 		if (last == null) {
 			return true;

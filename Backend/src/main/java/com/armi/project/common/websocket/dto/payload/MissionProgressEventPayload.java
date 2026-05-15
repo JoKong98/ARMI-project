@@ -4,6 +4,7 @@ import com.armi.project.controlpc.dto.PointCommand;
 import com.armi.project.domain.mission.entity.MissionStatus;
 
 public record MissionProgressEventPayload(
+	String type,
 	Long timestampUnixMs,
 	String controlRequestId,
 	Long missionId,
@@ -35,7 +36,7 @@ public record MissionProgressEventPayload(
 		String message,
 		Integer retryCount
 	) {
-		this(null, null, missionId, null, MissionStatus.IN_PROGRESS, null, taskStatus, currentStep, progressPercent,
+		this("MISSION_PROGRESS", null, null, missionId, null, MissionStatus.IN_PROGRESS, null, taskStatus, currentStep, progressPercent,
 			message, null, null, null, null, null, null, null, null, null, null, retryCount, null);
 	}
 }

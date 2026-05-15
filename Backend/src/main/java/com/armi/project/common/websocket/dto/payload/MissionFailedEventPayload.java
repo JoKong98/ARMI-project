@@ -4,6 +4,7 @@ import com.armi.project.controlpc.dto.PointCommand;
 import com.armi.project.domain.mission.entity.MissionStatus;
 
 public record MissionFailedEventPayload(
+	String type,
 	Long timestampUnixMs,
 	String controlRequestId,
 	Long missionId,
@@ -36,7 +37,7 @@ public record MissionFailedEventPayload(
 		String message,
 		Integer retryCount
 	) {
-		this(null, null, missionId, null, MissionStatus.FAILED, null, taskStatus, null, null, message,
+		this("MISSION_FAILED", null, null, missionId, null, MissionStatus.FAILED, null, taskStatus, null, null, message,
 			errorCode, failReason, null, null, null, null, null, null, null, null, null, retryCount, null);
 	}
 }

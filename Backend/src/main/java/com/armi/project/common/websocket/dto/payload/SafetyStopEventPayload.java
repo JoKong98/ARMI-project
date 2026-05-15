@@ -4,6 +4,7 @@ import com.armi.project.controlpc.dto.PointCommand;
 import com.armi.project.domain.mission.entity.MissionStatus;
 
 public record SafetyStopEventPayload(
+	String type,
 	Long timestampUnixMs,
 	String controlRequestId,
 	Long missionId,
@@ -34,7 +35,7 @@ public record SafetyStopEventPayload(
 		String message,
 		String errorCode
 	) {
-		this(null, null, missionId, robotId, MissionStatus.CANCELED, null, taskStatus, null, null, message,
+		this("SAFETY_STOP", null, null, missionId, robotId, MissionStatus.CANCELED, null, taskStatus, null, null, message,
 			errorCode, null, null, null, null, null, null, null, null, null, null, null);
 	}
 }

@@ -6,6 +6,7 @@ import com.armi.project.controlpc.dto.PointCommand;
 import com.armi.project.domain.mission.entity.MissionStatus;
 
 public record MissionCanceledEventPayload(
+	String type,
 	Long timestampUnixMs,
 	String controlRequestId,
 	Long missionId,
@@ -44,7 +45,7 @@ public record MissionCanceledEventPayload(
 		String message,
 		OffsetDateTime occurredAt
 	) {
-		this(null, null, missionId, requestId, sessionId, tabletId, null, missionStatus, null, cancelReason, message,
+		this("MISSION_CANCELED", null, null, missionId, requestId, sessionId, tabletId, null, missionStatus, null, cancelReason, message,
 			occurredAt, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
 	}
 
@@ -62,7 +63,7 @@ public record MissionCanceledEventPayload(
 		String errorCode,
 		Integer retryCount
 	) {
-		this(null, null, missionId, requestId, sessionId, tabletId, null, missionStatus, null, cancelReason, message,
+		this("MISSION_CANCELED", null, null, missionId, requestId, sessionId, tabletId, null, missionStatus, null, cancelReason, message,
 			occurredAt, taskStatus, currentStep, null, errorCode, null, null, null, null, null, null, null, null,
 			null, retryCount, null);
 	}
