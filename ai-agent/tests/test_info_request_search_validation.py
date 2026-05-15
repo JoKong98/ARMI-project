@@ -1765,6 +1765,102 @@ def test_samsung_current_stock_query_infers_numeric_value() -> None:
     assert "expectedAnswerType" not in state["search_plan"]
 
 
+def test_domestic_stock_current_query_uses_code_without_absolute_date() -> None:
+    search_client = CapturingSearchClient(
+        {
+            "success": True,
+            "provider": "test",
+            "answer": None,
+            "results": [
+                {
+                    "title": "삼성전자 주가",
+                    "snippet": "삼성전자 현재가 85,000원. 관련 공시는 2026.05.14에 게시되었습니다.",
+                }
+            ],
+            "error": None,
+        }
+    )
+    state = _invoke_state(
+        "오늘 삼성전자 주가 어때?",
+        reasoning_client=MockLLMClient(),
+        web_search_client=search_client,
+    )
+
+    assert search_client.payloads[0]["query"] == "삼성전자 주가 현재가"
+    assert "2026-05-15" not in search_client.payloads[0]["query"]
+    assert state["search_validation"]["is_answerable"] is True
+    assert state["search_validation"]["failure_type"] is None
+
+
+def test_kospi_current_index_query_uses_index_query_without_stock_noise() -> None:
+    search_client = CapturingSearchClient(
+        {
+            "success": True,
+            "provider": "test",
+            "answer": None,
+            "results": [
+                {
+                    "title": "코스피 KOSPI 지수",
+                    "snippet": "코스피 지수 현재가 2,750.12.",
+                }
+            ],
+            "error": None,
+        }
+    )
+    state = _invoke_state(
+        "오늘 코스피 지수는 어때?",
+        reasoning_client=MockLLMClient(),
+        web_search_client=search_client,
+    )
+
+    assert "코스피" in search_client.payloads[0]["query"]
+    assert "지수" in search_client.payloads[0]["query"]
+    assert "주가" not in search_client.payloads[0]["query"]
+    assert "2026-05-15" not in search_client.payloads[0]["query"]
+    assert state["search_validation"]["is_answerable"] is True
+
+
+def test_finance_code_search_result_retries_with_extracted_market_code() -> None:
+    search_client = CapturingSequentialSearchClient(
+        [
+            {
+                "success": True,
+                "provider": "test",
+                "answer": None,
+                "results": [
+                    {
+                        "title": "테스트전자 종목코드",
+                        "snippet": "테스트전자 종목코드는 123456입니다.",
+                        "url": "https://finance.example.com/item?code=123456",
+                    }
+                ],
+                "error": None,
+            },
+            {
+                "success": True,
+                "provider": "test",
+                "answer": None,
+                "results": [
+                    {
+                        "title": "테스트전자 123456 주가",
+                        "snippet": "테스트전자 현재가 12,300원.",
+                    }
+                ],
+                "error": None,
+            },
+        ]
+    )
+    state = _invoke_state(
+        "오늘 테스트전자 주가 어때?",
+        reasoning_client=MockLLMClient(),
+        web_search_client=search_client,
+    )
+
+    assert search_client.payloads[0]["query"] == "테스트전자 주가 현재가"
+    assert any("123456" in query for query in state["search_queries_tried"][1:])
+    assert state["search_validation"]["is_answerable"] is True
+
+
 def test_nvidia_stock_price_query_uses_finance_domain_numeric_type_and_answerable_price() -> None:
     query = "엔비디아 주가 알려줘"
     search_client = CapturingSearchClient(
@@ -1774,8 +1870,8 @@ def test_nvidia_stock_price_query_uses_finance_domain_numeric_type_and_answerabl
             "answer": None,
             "results": [
                 {
-                    "title": "NVIDIA Corp NVDA Stock Price",
-                    "snippet": "NVDA current price is 913.45 USD.",
+                    "title": "엔비디아 NVIDIA Corp NVDA Stock Price",
+                    "snippet": "엔비디아 NVDA current price is 913.45 USD.",
                     "url": "https://finance.example.com/quote/NVDA",
                 }
             ],
@@ -1803,7 +1899,7 @@ def test_nvidia_stock_price_query_uses_finance_domain_numeric_type_and_answerabl
                     "shouldRetry": False,
                     "expectedAnswerType": "numeric_value",
                     "directAnswer": "913.45 USD",
-                    "groundedSummary": "NVDA current price is 913.45 USD.",
+                    "groundedSummary": "엔비디아 NVDA current price is 913.45 USD.",
                 }
             ],
         ),

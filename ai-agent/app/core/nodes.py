@@ -3579,6 +3579,36 @@ class GraphNodes:
                 "finance_quote_query": finance_quote_query,
             }
 
+        if (
+            requested_dates
+            and result_dates
+            and not date_matched
+            and finance_quote_query
+            and self._finance_quote_target_matches(
+                query,
+                content,
+                anchor_terms=anchor_terms,
+            )
+            and self._looks_like_finance_quote_answerable_text(content, anchor_terms=[])
+        ):
+            return {
+                "is_relevant": True,
+                "is_answerable": True,
+                "needs_clarification": False,
+                "needs_context": False,
+                "clarification_question": None,
+                "rewrite_query": None,
+                "reason": "finance quote result contains the requested entity and a numeric price candidate; page dates can be unrelated",
+                "decisive": False,
+                "anchor_terms": anchor_terms,
+                "matched_anchor_terms": matched_anchor_terms,
+                "requested_dates": sorted(requested_dates),
+                "result_dates": sorted(result_dates),
+                "date_matched": False,
+                "weather_like_query": weather_like_query,
+                "finance_quote_query": finance_quote_query,
+            }
+
         if requested_dates and result_dates and not date_matched:
             return {
                 "is_relevant": False,
@@ -3615,6 +3645,24 @@ class GraphNodes:
                         "clarification_question": None,
                         "rewrite_query": None,
                         "reason": "finance quote result contains the requested entity and a numeric price candidate",
+                        "decisive": False,
+                        "anchor_terms": anchor_terms,
+                        "matched_anchor_terms": matched_anchor_terms,
+                        "weather_like_query": weather_like_query,
+                        "finance_quote_query": finance_quote_query,
+                    }
+                code_retry_query = self._finance_code_retry_query(query, content)
+                if code_retry_query:
+                    return {
+                        "is_relevant": True,
+                        "is_answerable": False,
+                        "needs_clarification": False,
+                        "needs_context": False,
+                        "clarification_question": None,
+                        "rewrite_query": code_retry_query,
+                        "reason": "finance quote result identifies a market code but lacks a reliable current price",
+                        "failure_type": "ANSWER_EXTRACTION_FAILED",
+                        "should_retry": True,
                         "decisive": False,
                         "anchor_terms": anchor_terms,
                         "matched_anchor_terms": matched_anchor_terms,
@@ -3693,14 +3741,19 @@ class GraphNodes:
             content,
             anchor_terms=anchor_terms,
         ):
+            code_retry_query = self._finance_code_retry_query(query, content)
             return {
                 "is_relevant": True,
                 "is_answerable": False,
                 "needs_clarification": False,
                 "needs_context": False,
                 "clarification_question": None,
-                "rewrite_query": None,
-                "reason": "finance quote results do not contain a reliable current price",
+                "rewrite_query": code_retry_query,
+                "reason": (
+                    "finance quote result identifies a market code but lacks a reliable current price"
+                    if code_retry_query
+                    else "finance quote results do not contain a reliable current price"
+                ),
                 "failure_type": "ANSWER_EXTRACTION_FAILED",
                 "should_retry": True,
                 "raw_content_retry": "needed",
@@ -3856,7 +3909,10 @@ class GraphNodes:
             or deterministic.get("clarification_question")
         )
         rewrite_query = self._coerce_optional_string(
-            raw_result.get("rewriteQuery") or raw_result.get("rewrite_query")
+            raw_result.get("rewriteQuery")
+            or raw_result.get("rewrite_query")
+            or deterministic.get("rewrite_query")
+            or deterministic.get("rewriteQuery")
         )
         rewrite_invalid = False
         if rewrite_query:
@@ -4674,13 +4730,6 @@ class GraphNodes:
         ):
             candidates.append((current_query, "financeTopicRetry"))
 
-        if self._should_retry_with_raw_content(
-            current_query=current_query,
-            search_plan=search_plan,
-            validation=validation,
-        ):
-            candidates.append((current_query, "rawContentRetry"))
-
         recovery_plan = validation.get("recovery_search_plan")
         if isinstance(recovery_plan, dict):
             primary_query = self._coerce_optional_string(recovery_plan.get("primary_query"))
@@ -4694,6 +4743,13 @@ class GraphNodes:
         rewrite_query = self._coerce_optional_string(validation.get("rewrite_query"))
         if rewrite_query:
             candidates.append((rewrite_query, "rewriteQuery"))
+
+        if self._should_retry_with_raw_content(
+            current_query=current_query,
+            search_plan=search_plan,
+            validation=validation,
+        ):
+            candidates.append((current_query, "rawContentRetry"))
 
         for query in search_plan.get("backupQueries") or search_plan.get("backup_queries") or []:
             backup = self._coerce_optional_string(query)
@@ -4732,13 +4788,6 @@ class GraphNodes:
         if domain_category != "finance" or expected_answer_type != "numeric_value":
             return query
         normalized = " ".join(str(query or "").split())
-        lowered = normalized.lower()
-        if "nvda" in lowered and "엔비디아" in normalized and "주가" in normalized:
-            return "엔비디아 NVDA 주가"
-        if "nvda" in lowered and "주가" in normalized:
-            return "NVDA 주가"
-        if "엔비디아" in normalized and "주가" in normalized:
-            return "엔비디아 주가 현재가"
         for noisy_term in ("실시간", "가격"):
             normalized = re.sub(re.escape(noisy_term), " ", normalized, flags=re.IGNORECASE)
         return re.sub(r"\s+", " ", normalized).strip()
@@ -4826,16 +4875,23 @@ class GraphNodes:
         ) or self._infer_source_policy_category_from_domains(
             payload.get("includeDomains") or payload.get("includeDomainsApplied")
         )
-        if source_category not in {"sports", "esports"}:
+        if source_category not in {"sports", "esports", "finance"}:
             return []
         failure_type = self._coerce_optional_string(
             validation.get("failure_type") or validation.get("failureType")
         )
+        if source_category == "finance" and failure_type not in {
+            "DATE_MISMATCH",
+            "ANSWER_EXTRACTION_FAILED",
+            "SEARCH_RESULT_UNTRUSTED",
+        }:
+            return []
         if failure_type not in {
             "SEARCH_NO_RESULTS",
             "NO_RESULTS",
             "SEARCH_RESULT_UNTRUSTED",
             "DATE_MISMATCH",
+            "ANSWER_EXTRACTION_FAILED",
         }:
             return []
         next_tier = current_tier + 1
@@ -5321,11 +5377,6 @@ class GraphNodes:
             str(base_payload.get("query") or state.get("utterance") or ""),
             info_kind=info_kind,
         )
-        primary_query = self._query_with_absolute_date_context(
-            state,
-            raw_primary_query,
-            reference_text=str(state.get("utterance") or raw_primary_query),
-        )
         inferred_expected_answer_type = self._infer_expected_answer_type(
             raw_primary_query,
             entities=entities,
@@ -5337,6 +5388,22 @@ class GraphNodes:
             base_payload=base_payload,
             info_kind=info_kind,
         )
+        finance_numeric_search = (
+            inferred_domain_category == "finance"
+            and inferred_expected_answer_type == "numeric_value"
+        )
+        if finance_numeric_search:
+            raw_primary_query = (
+                self._finance_numeric_search_query(raw_primary_query, entities=entities)
+                or raw_primary_query
+            )
+            primary_query = raw_primary_query
+        else:
+            primary_query = self._query_with_absolute_date_context(
+                state,
+                raw_primary_query,
+                reference_text=str(state.get("utterance") or raw_primary_query),
+            )
         inferred_country = self._coerce_optional_string(entities.get("country"))
         if (
             not inferred_country
@@ -5372,33 +5439,35 @@ class GraphNodes:
             entities.get("backup_queries") or entities.get("backupQueries"),
             info_kind=info_kind,
         )
-        llm_backup_queries = [
-            self._query_with_absolute_date_context(
-                state,
-                query,
-                reference_text=" ".join(
-                    str(value or "")
-                    for value in (query, raw_primary_query, state.get("utterance"))
-                ),
-            )
-            for query in llm_backup_queries
-        ]
+        if not finance_numeric_search:
+            llm_backup_queries = [
+                self._query_with_absolute_date_context(
+                    state,
+                    query,
+                    reference_text=" ".join(
+                        str(value or "")
+                        for value in (query, raw_primary_query, state.get("utterance"))
+                    ),
+                )
+                for query in llm_backup_queries
+            ]
         heuristic_backup_queries = self._heuristic_backup_queries(
             state,
             primary_query=raw_primary_query,
             info_kind=info_kind,
         )
-        heuristic_backup_queries = [
-            self._query_with_absolute_date_context(
-                state,
-                query,
-                reference_text=" ".join(
-                    str(value or "")
-                    for value in (query, raw_primary_query, state.get("utterance"))
-                ),
-            )
-            for query in heuristic_backup_queries
-        ]
+        if not finance_numeric_search:
+            heuristic_backup_queries = [
+                self._query_with_absolute_date_context(
+                    state,
+                    query,
+                    reference_text=" ".join(
+                        str(value or "")
+                        for value in (query, raw_primary_query, state.get("utterance"))
+                    ),
+                )
+                for query in heuristic_backup_queries
+            ]
         backup_queries = self._dedupe_strings(
             heuristic_backup_queries + llm_backup_queries
         )
@@ -5485,6 +5554,102 @@ class GraphNodes:
         if self._looks_like_news_info_request({}, query):
             return "news"
         return "general"
+
+    @classmethod
+    def _finance_numeric_search_query(
+        cls,
+        query: str,
+        *,
+        entities: dict[str, Any],
+    ) -> str:
+        text = re.sub(r"\s+", " ", str(query or "")).strip()
+        symbol = str(
+            entities.get("finance_symbol")
+            or entities.get("financeSymbol")
+            or extract_finance_symbol(text)
+            or text
+        ).strip()
+        subject = cls._finance_numeric_subject(symbol or text)
+        if not subject:
+            return text
+        lowered_subject = subject.lower()
+        if re.fullmatch(r"[A-Z]{1,6}(?:\.[A-Z]{1,4})?", subject):
+            return f"{subject} stock price"
+        if cls._looks_like_finance_index_subject(subject):
+            return f"{subject} index current price"
+        if "지수" in subject and not any(token in text for token in ("주가", "현재가", "시세", "오늘", "지금", "현재")):
+            return subject
+        return f"{subject} 주가 현재가"
+
+    @classmethod
+    def _should_add_finance_numeric_backup_queries(cls, query: str) -> bool:
+        normalized = str(query or "").lower()
+        if not cls._looks_like_finance_numeric_query_text(normalized):
+            return False
+        return any(
+            token in normalized
+            for token in (
+                "오늘",
+                "지금",
+                "현재",
+                "주가",
+                "현재가",
+                "시세",
+                "kospi",
+                "kosdaq",
+                "코스피",
+                "코스닥",
+            )
+        )
+
+    @staticmethod
+    def _looks_like_finance_index_subject(text: str) -> bool:
+        lowered = str(text or "").lower()
+        return any(
+            token in lowered
+            for token in (
+                "index",
+                "kospi",
+                "kosdaq",
+                "nasdaq",
+                "s&p",
+                "dow",
+                "지수",
+                "코스피",
+                "코스닥",
+                "나스닥",
+            )
+        )
+
+    @staticmethod
+    def _finance_numeric_subject(text: str) -> str:
+        subject = re.sub(r"\s+", " ", str(text or "")).strip()
+        if not subject:
+            return ""
+        for token in (
+            "오늘",
+            "지금",
+            "요즘",
+            "최근",
+            "현재",
+            "주식",
+            "주가",
+            "현재가",
+            "시세",
+            "가격",
+            "얼마야",
+            "얼마",
+            "몇",
+            "알려줘",
+            "알아",
+            "어때",
+            "?",
+        ):
+            subject = re.sub(re.escape(token), " ", subject, flags=re.IGNORECASE)
+        subject = re.sub(r"\b(?:stock|share|price|quote|current|index)\b", " ", subject, flags=re.IGNORECASE)
+        subject = re.sub(r"\s+", " ", subject).strip()
+        subject = re.sub(r"(?:은|는|이|가|을|를|의)$", "", subject).strip()
+        return subject
 
     def _infer_expected_answer_type(
         self,
@@ -5668,6 +5833,8 @@ class GraphNodes:
             return []
 
         backups: list[str] = []
+        if self._should_add_finance_numeric_backup_queries(normalized):
+            return self._dedupe_strings(self._finance_numeric_backup_queries(normalized))
         if self._is_current_web_search_request({**state, "entities": {"query": normalized}}):
             anchor_terms = self._info_request_anchor_terms(normalized)
             simplified = " ".join(anchor_terms).strip()
@@ -5705,6 +5872,30 @@ class GraphNodes:
                 ):
                     backups.append("2026 월드컵 한국 조편성")
         return self._dedupe_strings(backups)
+
+    @classmethod
+    def _finance_numeric_backup_queries(cls, query: str) -> list[str]:
+        text = re.sub(r"\s+", " ", str(query or "")).strip()
+        subject = cls._finance_numeric_subject(text)
+        if not subject:
+            return []
+        if cls._looks_like_finance_index_subject(subject):
+            return [
+                f"{subject} 지수 현재가",
+                f"{subject} index current price",
+                f"{subject} 네이버 증권",
+            ]
+        if re.fullmatch(r"[A-Z]{1,6}(?:\.[A-Z]{1,4})?", subject):
+            return [
+                f"{subject} stock quote",
+                f"{subject} stock price",
+                f"{subject} finance quote",
+            ]
+        return [
+            f"{subject} 종목코드 현재가",
+            f"{subject} 네이버 증권 현재가",
+            f"{subject} 주가 현재가",
+        ]
 
     def _esports_schedule_backup_queries(
         self,
@@ -5893,7 +6084,7 @@ class GraphNodes:
             for item in results[:3]:
                 if not isinstance(item, dict):
                     continue
-                for key in ("title", "snippet", "content", "rawContent"):
+                for key in ("title", "snippet", "content", "rawContent", "url"):
                     value = item.get(key)
                     if isinstance(value, str) and value.strip():
                         pieces.append(value.strip().lower())
@@ -6041,8 +6232,6 @@ class GraphNodes:
         if anchor_terms and any(term in lowered_text for term in anchor_terms):
             return True
         alias_groups = (
-            (("엔비디아", "nvidia", "nvda"), ("nvidia", "nvda")),
-            (("삼성전자", "samsung", "005930"), ("samsung", "005930")),
             (("코스피", "kospi"), ("kospi",)),
             (("코스닥", "kosdaq"), ("kosdaq",)),
             (("환율", "exchange rate", "usd", "krw"), ("exchange rate", "usd", "krw")),
@@ -6052,6 +6241,57 @@ class GraphNodes:
                 return any(alias in lowered_text for alias in text_aliases)
         ticker_match = re.search(r"\b[A-Z]{1,6}\b", query)
         return bool(ticker_match and ticker_match.group(0).lower() in lowered_text)
+
+    @staticmethod
+    def _finance_code_retry_query(query: str, text: str) -> str | None:
+        lowered = str(text or "").lower()
+        if not any(
+            hint in lowered
+            for hint in (
+                "code",
+                "ticker",
+                "quote",
+                "stock",
+                "price",
+                "finance",
+                "증권",
+                "종목",
+                "종목코드",
+                "단축코드",
+                "주가",
+                "현재가",
+                "시세",
+                "code=",
+            )
+        ):
+            return None
+        for match in re.finditer(r"(?<!\d)(\d{6})(?:\.(ks|kq))?(?!\d)", str(text or ""), re.IGNORECASE):
+            window = lowered[max(0, match.start() - 80) : match.end() + 80]
+            if not any(
+                hint in window
+                for hint in (
+                    "code",
+                    "ticker",
+                    "quote",
+                    "stock",
+                    "price",
+                    "finance",
+                    "증권",
+                    "종목",
+                    "단축코드",
+                    "주가",
+                    "현재가",
+                    "시세",
+                    "code=",
+                )
+            ):
+                continue
+            suffix = f".{match.group(2).upper()}" if match.group(2) else ""
+            subject = GraphNodes._finance_numeric_subject(query)
+            if subject and not re.search(rf"(?<!\d){re.escape(match.group(1))}(?!\d)", subject):
+                return f"{subject} {match.group(1)}{suffix} 주가 현재가"
+            return f"{match.group(1)}{suffix} 주가 현재가"
+        return None
 
     @staticmethod
     def _looks_like_finance_quote_answerable_text(
