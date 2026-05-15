@@ -116,6 +116,9 @@ class StateSnapshot:
     positions_deg: List[float]
     velocities_deg_s: List[float]
     errors: List[int]
+    mode: str = "UNKNOWN"
+    estop_latched: bool = False
+    estop_pin_pressed: bool = False
 
 
 class ArduinoTrajectoryBridge(Node):
@@ -127,6 +130,8 @@ class ArduinoTrajectoryBridge(Node):
         self.declare_parameter("serial_baudrate", 115200)
         self.declare_parameter("serial_timeout_sec", 0.10)
         self.declare_parameter("serial_write_timeout_sec", 1.0)
+        self.declare_parameter("serial_rx_buffer_limit", 8192)
+        self.declare_parameter("serial_exclusive", True)
         self.declare_parameter("serial_connect_attempts", 5)
         self.declare_parameter("serial_connect_retry_delay_sec", 1.0)
         self.declare_parameter("serial_open_settle_sec", 0.25)
@@ -137,6 +142,7 @@ class ArduinoTrajectoryBridge(Node):
         self.declare_parameter("auto_reconnect", True)
         self.declare_parameter("dry_run", False)
         self.declare_parameter("auto_stream_on", True)
+        self.declare_parameter("state_stream_interval_ms", 200)
         self.declare_parameter("stream_on_retry_sec", 1.0)
         self.declare_parameter("state_stream_watchdog_sec", 3.0)
         self.declare_parameter("state_stream_reconnect_sec", 8.0)
@@ -152,8 +158,11 @@ class ArduinoTrajectoryBridge(Node):
         self.declare_parameter("topic_latest_only", True)
         self.declare_parameter("topic_trajectory_mode", "final_point")
         self.declare_parameter("topic_respect_trajectory_timing", False)
-        self.declare_parameter("action_profile_move_time_ms", 5000)
-        self.declare_parameter("action_profile_acc_time_ms", 3000)
+        self.declare_parameter("action_profile_move_time_ms", 1200)
+        self.declare_parameter("action_profile_acc_time_ms", 400)
+        self.declare_parameter("action_start_blend_sec", 0.25)
+        self.declare_parameter("action_start_blend_min_delta_rad", 0.03)
+        self.declare_parameter("action_completion_settle_sec", 0.8)
         self.declare_parameter("topic_profile_move_time_ms", 250)
         self.declare_parameter("topic_profile_acc_time_ms", 80)
         self.declare_parameter("gripper_open_current_raw", 60)
@@ -225,6 +234,10 @@ class ArduinoTrajectoryBridge(Node):
         self.serial_write_timeout_sec = float(
             self.get_parameter("serial_write_timeout_sec").value
         )
+        self.serial_rx_buffer_limit = max(
+            1024, int(self.get_parameter("serial_rx_buffer_limit").value)
+        )
+        self.serial_exclusive = bool(self.get_parameter("serial_exclusive").value)
         self.serial_connect_attempts = max(
             1, int(self.get_parameter("serial_connect_attempts").value)
         )
@@ -247,6 +260,9 @@ class ArduinoTrajectoryBridge(Node):
         self.auto_reconnect = bool(self.get_parameter("auto_reconnect").value)
         self.dry_run = bool(self.get_parameter("dry_run").value)
         self.auto_stream_on = bool(self.get_parameter("auto_stream_on").value)
+        self.state_stream_interval_ms = max(
+            50, int(self.get_parameter("state_stream_interval_ms").value)
+        )
         self.stream_on_retry_sec = float(
             self.get_parameter("stream_on_retry_sec").value
         )
@@ -297,6 +313,16 @@ class ArduinoTrajectoryBridge(Node):
         )
         self.action_profile_acc_time_ms = int(
             self.get_parameter("action_profile_acc_time_ms").value
+        )
+        self.action_start_blend_sec = max(
+            0.0, float(self.get_parameter("action_start_blend_sec").value)
+        )
+        self.action_start_blend_min_delta_rad = max(
+            0.0,
+            float(self.get_parameter("action_start_blend_min_delta_rad").value),
+        )
+        self.action_completion_settle_sec = max(
+            0.0, float(self.get_parameter("action_completion_settle_sec").value)
         )
         self.topic_profile_move_time_ms = int(
             self.get_parameter("topic_profile_move_time_ms").value
@@ -480,6 +506,8 @@ class ArduinoTrajectoryBridge(Node):
 
         self._serial = None
         self._serial_lock = threading.Lock()
+        self._serial_rx_buffer_lock = threading.Lock()
+        self._serial_rx_buffer = bytearray()
         self._state_lock = threading.Lock()
         self._nonstate_condition = threading.Condition()
         self._recent_nonstate_lines: Deque[Tuple[float, str]] = deque(maxlen=200)
@@ -496,10 +524,15 @@ class ArduinoTrajectoryBridge(Node):
         self._last_state_t_ms = 0
         self._last_state_ros_time = self.get_clock().now()
         self._last_state_monotonic = 0.0
+        self._arduino_mode = "UNKNOWN"
+        self._arduino_estop_latched = False
+        self._arduino_estop_pin_pressed = False
         self._last_serial_line_monotonic = 0.0
         self._serial_connected_monotonic = 0.0
         self._last_stream_on_attempt_monotonic = 0.0
         self._last_reconnect_attempt_monotonic = 0.0
+        self._state_parse_failure_count = 0
+        self._last_state_parse_failure_log_monotonic = 0.0
 
         self.action_server = ActionServer(
             self,
@@ -571,6 +604,12 @@ class ArduinoTrajectoryBridge(Node):
         )
         self.create_service(
             Trigger,
+            "arduino_release_estop",
+            self._handle_clear_estop,
+            callback_group=self.callback_group,
+        )
+        self.create_service(
+            Trigger,
             "arduino_status",
             self._handle_status,
             callback_group=self.callback_group,
@@ -637,12 +676,19 @@ class ArduinoTrajectoryBridge(Node):
 
             serial_handle = None
             try:
-                serial_handle = serial.Serial(
-                    self.serial_port,
-                    self.serial_baudrate,
-                    timeout=self.serial_timeout_sec,
-                    write_timeout=self.serial_write_timeout_sec,
-                )
+                serial_kwargs = {
+                    "port": self.serial_port,
+                    "baudrate": self.serial_baudrate,
+                    "timeout": self.serial_timeout_sec,
+                    "write_timeout": self.serial_write_timeout_sec,
+                }
+                if self.serial_exclusive:
+                    serial_kwargs["exclusive"] = True
+                try:
+                    serial_handle = serial.Serial(**serial_kwargs)
+                except TypeError:
+                    serial_kwargs.pop("exclusive", None)
+                    serial_handle = serial.Serial(**serial_kwargs)
                 if self.serial_open_settle_sec > 0.0:
                     time.sleep(self.serial_open_settle_sec)
                 if self.serial_reset_output_on_connect:
@@ -663,6 +709,7 @@ class ArduinoTrajectoryBridge(Node):
                     self._last_state_monotonic = 0.0
                     self._state_packets_received = 0
                     self._ready = False
+                self._reset_serial_rx_buffer()
 
                 self._start_reader_thread()
                 self.get_logger().info(
@@ -678,12 +725,15 @@ class ArduinoTrajectoryBridge(Node):
                         pass
                 self.get_logger().warn(
                     "Failed to open Arduino serial port %s "
-                    "(attempt %d/%d): %s"
+                    "(attempt %d/%d): %s. If this repeats, check for another "
+                    "process holding the port with `lsof %s` or `fuser %s`."
                     % (
                         self.serial_port,
                         attempt,
                         self.serial_connect_attempts,
                         exc,
+                        self.serial_port,
+                        self.serial_port,
                     )
                 )
                 if attempt < self.serial_connect_attempts:
@@ -697,18 +747,53 @@ class ArduinoTrajectoryBridge(Node):
 
         if self.auto_stream_on:
             try:
-                self._send_stream_on()
+                self._collect_nonstate_response(
+                    "stream_off", timeout_sec=min(0.30, self.response_collect_timeout_sec)
+                )
             except SerialException as exc:
-                self._disconnect_serial()
-                self.get_logger().error(f"Failed to enable Arduino state stream: {exc}")
-                return False
+                self.get_logger().warn(
+                    f"Failed to quiet Arduino state stream before setup: {exc}"
+                )
+        self._send_state_stream_rate_config()
         self._send_gripper_current_config()
         self._send_gripper_pwm_limit_config()
         self._send_gripper_pwm_config()
         self._send_gripper_pwm_ramp_config()
         if self.startup_home_on_connect:
             self._run_startup_home_sequence()
+        elif self.auto_stream_on:
+            try:
+                self._send_stream_on()
+            except SerialException as exc:
+                self._disconnect_serial()
+                self.get_logger().error(f"Failed to enable Arduino state stream: {exc}")
+                return False
         return True
+
+    def _send_state_stream_rate_config(self):
+        if self.state_stream_interval_ms <= 0:
+            return
+
+        command = "stream_rate,%d" % self.state_stream_interval_ms
+        try:
+            response = self._collect_nonstate_response(
+                command, timeout_sec=min(0.50, self.response_collect_timeout_sec)
+            )
+            if response and "stream_rate" not in response:
+                self.get_logger().warn(
+                    "Arduino did not acknowledge stream_rate command. "
+                    "Upload the latest Arduino sketch to enable this setting. "
+                    f"Response: {response}"
+                )
+                return
+            self.get_logger().info(
+                "Configured Arduino state stream interval: %d ms"
+                % self.state_stream_interval_ms
+            )
+        except SerialException as exc:
+            self.get_logger().warn(
+                f"Failed to configure Arduino state stream interval: {exc}"
+            )
 
     def _send_gripper_current_config(self):
         if (
@@ -899,21 +984,62 @@ class ArduinoTrajectoryBridge(Node):
                 continue
 
             try:
-                line = serial_handle.readline()
+                bytes_to_read = 1
+                try:
+                    waiting = int(getattr(serial_handle, "in_waiting", 0) or 0)
+                    if waiting > 0:
+                        bytes_to_read = min(waiting, 512)
+                except (OSError, TypeError, ValueError):
+                    bytes_to_read = 1
+                chunk = serial_handle.read(bytes_to_read)
             except (SerialException, OSError, TypeError, ValueError, AttributeError) as exc:
                 self.get_logger().error(f"Serial read error: {exc}")
                 self._disconnect_serial(close_handle=serial_handle)
                 time.sleep(0.5)
                 continue
 
-            if not line:
+            if not chunk:
                 continue
 
-            decoded = line.decode("utf-8", "replace").strip()
-            if not decoded:
-                continue
-            self._last_serial_line_monotonic = time.monotonic()
-            self._handle_serial_line(decoded)
+            for decoded in self._drain_serial_lines(chunk):
+                if not decoded:
+                    continue
+                self._last_serial_line_monotonic = time.monotonic()
+                self._handle_serial_line(decoded)
+
+    def _reset_serial_rx_buffer(self):
+        with self._serial_rx_buffer_lock:
+            self._serial_rx_buffer.clear()
+
+    def _drain_serial_lines(self, chunk: bytes) -> List[str]:
+        lines: List[str] = []
+        with self._serial_rx_buffer_lock:
+            self._serial_rx_buffer.extend(chunk)
+            while True:
+                newline_index = self._serial_rx_buffer.find(b"\n")
+                if newline_index < 0:
+                    break
+
+                raw_line = bytes(self._serial_rx_buffer[:newline_index])
+                del self._serial_rx_buffer[: newline_index + 1]
+
+                decoded = raw_line.decode("utf-8", "replace").strip()
+                if decoded:
+                    lines.append(decoded)
+
+            if len(self._serial_rx_buffer) > self.serial_rx_buffer_limit:
+                tail = bytes(self._serial_rx_buffer[-self.serial_rx_buffer_limit :])
+                state_index = tail.rfind(b"state,")
+                if state_index > 0:
+                    tail = tail[state_index:]
+                self._serial_rx_buffer = bytearray(tail)
+                self.get_logger().warn(
+                    "Arduino serial RX buffer exceeded %d bytes; discarded stale "
+                    "partial data and resynchronized."
+                    % self.serial_rx_buffer_limit
+                )
+
+        return lines
 
     def _handle_serial_line(self, line: str):
         self.raw_state_pub.publish(String(data=line))
@@ -921,7 +1047,7 @@ class ArduinoTrajectoryBridge(Node):
         if line.startswith("state,"):
             snapshot = self._parse_state_line(line)
             if snapshot is None:
-                self.get_logger().warn(f"Failed to parse Arduino state line: {line}")
+                self._log_state_parse_failure(line)
                 return
             self._apply_state_snapshot(snapshot)
             return
@@ -933,7 +1059,7 @@ class ArduinoTrajectoryBridge(Node):
     def _parse_state_line(self, line: str) -> Optional[StateSnapshot]:
         parts = [item.strip() for item in line.split(",")]
         expected_len = 2 + self.output_count * 3
-        if len(parts) != expected_len or parts[0] != "state":
+        if len(parts) < expected_len or parts[0] != "state":
             return None
 
         try:
@@ -947,22 +1073,62 @@ class ArduinoTrajectoryBridge(Node):
                 velocities_deg_s.append(float(parts[index + 1]))
                 errors.append(int(parts[index + 2]))
                 index += 3
+            metadata = self._parse_state_metadata(parts[index:])
             return StateSnapshot(
                 t_ms=t_ms,
                 positions_deg=positions_deg,
                 velocities_deg_s=velocities_deg_s,
                 errors=errors,
+                mode=metadata.get("mode", "UNKNOWN"),
+                estop_latched=self._truthy_metadata(metadata.get("estop", "0")),
+                estop_pin_pressed=self._truthy_metadata(
+                    metadata.get("estop_pin", "0")
+                ),
             )
         except ValueError:
             return None
 
+    @staticmethod
+    def _parse_state_metadata(parts: Sequence[str]) -> Dict[str, str]:
+        metadata: Dict[str, str] = {}
+        for index in range(0, len(parts) - 1, 2):
+            key = parts[index].strip().casefold()
+            if key:
+                metadata[key] = parts[index + 1].strip()
+        return metadata
+
+    @staticmethod
+    def _truthy_metadata(value: str) -> bool:
+        return str(value).strip().casefold() in {"1", "true", "yes", "pressed", "on"}
+
+    def _log_state_parse_failure(self, line: str):
+        self._state_parse_failure_count += 1
+        now = time.monotonic()
+        if now - self._last_state_parse_failure_log_monotonic < 2.0:
+            return
+
+        suppressed = max(0, self._state_parse_failure_count - 1)
+        suffix = f" (suppressed {suppressed} similar line(s))" if suppressed else ""
+        preview = line if len(line) <= 240 else line[:237] + "..."
+        self.get_logger().warn(
+            f"Failed to parse Arduino state line{suffix}: {preview}"
+        )
+        self._state_parse_failure_count = 0
+        self._last_state_parse_failure_log_monotonic = now
+
     def _apply_state_snapshot(self, snapshot: StateSnapshot):
+        self._state_parse_failure_count = 0
         with self._state_lock:
             self._last_state_t_ms = snapshot.t_ms
             self._last_state_ros_time = self.get_clock().now()
             self._last_state_monotonic = time.monotonic()
+            self._arduino_mode = snapshot.mode
+            self._arduino_estop_latched = snapshot.estop_latched
+            self._arduino_estop_pin_pressed = snapshot.estop_pin_pressed
             self._state_packets_received += 1
-            if self._state_packets_received >= self.ready_state_packets_required:
+            if snapshot.estop_latched or snapshot.mode == "ESTOP":
+                self._ready = False
+            elif self._state_packets_received >= self.ready_state_packets_required:
                 self._ready = True
 
             for index, joint_name in enumerate(self.joint_names_by_id):
@@ -985,7 +1151,7 @@ class ArduinoTrajectoryBridge(Node):
 
         self._publish_current_joint_state()
         self.diagnostic_pub.publish(
-            self._make_diagnostic_array(snapshot.positions_deg, snapshot.velocities_deg_s)
+            self._make_diagnostic_array(snapshot)
         )
 
     def _publish_current_joint_state(self):
@@ -1001,9 +1167,7 @@ class ArduinoTrajectoryBridge(Node):
             msg.effort = []
         self.joint_state_pub.publish(msg)
 
-    def _make_diagnostic_array(
-        self, positions_deg: Sequence[float], velocities_deg_s: Sequence[float]
-    ) -> DiagnosticArray:
+    def _make_diagnostic_array(self, snapshot: StateSnapshot) -> DiagnosticArray:
         array = DiagnosticArray()
         array.header.stamp = self.get_clock().now().to_msg()
         statuses: List[DiagnosticStatus] = []
@@ -1013,6 +1177,21 @@ class ArduinoTrajectoryBridge(Node):
         overall.hardware_id = "arduino_dynamixel_bridge"
         overall.level = DiagnosticStatus.OK
         overall.message = "All motor error flags are clear."
+        overall.values = [
+            KeyValue(key="arduino_mode", value=snapshot.mode),
+            KeyValue(key="estop_latched", value=str(int(snapshot.estop_latched))),
+            KeyValue(
+                key="estop_pin_pressed",
+                value=str(int(snapshot.estop_pin_pressed)),
+            ),
+        ]
+
+        if snapshot.estop_latched or snapshot.mode == "ESTOP":
+            overall.level = DiagnosticStatus.ERROR
+            if snapshot.estop_pin_pressed:
+                overall.message = "Arduino ESTOP latched; physical button is still pressed."
+            else:
+                overall.message = "Arduino ESTOP latched; call /arduino_clear_estop after releasing the button."
 
         for index, joint_name in enumerate(self.joint_names_by_id):
             status = DiagnosticStatus()
@@ -1034,14 +1213,15 @@ class ArduinoTrajectoryBridge(Node):
                 status.level = DiagnosticStatus.ERROR
                 status.message = f"Hardware error status={error_code}"
                 overall.level = DiagnosticStatus.ERROR
-                overall.message = "One or more motor error flags are set."
+                if not (snapshot.estop_latched or snapshot.mode == "ESTOP"):
+                    overall.message = "One or more motor error flags are set."
 
             status.values = [
                 KeyValue(key="motor_id", value=str(index + 1)),
                 KeyValue(key="joint_name", value=joint_name),
-                KeyValue(key="position_deg", value=f"{positions_deg[index]:.3f}"),
+                KeyValue(key="position_deg", value=f"{snapshot.positions_deg[index]:.3f}"),
                 KeyValue(
-                    key="velocity_deg_s", value=f"{velocities_deg_s[index]:.3f}"
+                    key="velocity_deg_s", value=f"{snapshot.velocities_deg_s[index]:.3f}"
                 ),
                 KeyValue(key="hardware_error_status", value=str(error_code)),
             ]
@@ -1153,7 +1333,13 @@ class ArduinoTrajectoryBridge(Node):
 
         self._ready = False
         self._state_packets_received = 0
+        self._arduino_mode = "UNKNOWN"
+        self._arduino_estop_latched = False
+        self._arduino_estop_pin_pressed = False
         self._serial_connected_monotonic = 0.0
+        self._last_state_monotonic = 0.0
+        self._last_serial_line_monotonic = 0.0
+        self._reset_serial_rx_buffer()
 
     def _watch_state_stream(self):
         if self.dry_run or not self.auto_reconnect:
@@ -1224,6 +1410,10 @@ class ArduinoTrajectoryBridge(Node):
         self._connect()
 
     def _collect_nonstate_response(self, command: str, timeout_sec: float) -> str:
+        if threading.current_thread() is self._reader_thread:
+            self._send_serial_command(command)
+            return ""
+
         marker_time = time.monotonic()
         with self._nonstate_condition:
             self._recent_nonstate_lines.clear()
@@ -1364,7 +1554,14 @@ class ArduinoTrajectoryBridge(Node):
                 goal_handle=goal_handle,
             )
 
-        samples = self._build_samples(trajectory, trajectory_mode=trajectory_mode)
+        samples = self._build_samples(
+            trajectory,
+            trajectory_mode=trajectory_mode,
+            start_blend_sec=self.action_start_blend_sec if source == "action" else 0.0,
+            start_blend_min_delta_rad=(
+                self.action_start_blend_min_delta_rad if source == "action" else 0.0
+            ),
+        )
         if not samples:
             return False, "No trajectory samples selected for execution."
 
@@ -1449,6 +1646,13 @@ class ArduinoTrajectoryBridge(Node):
                 final_positions = samples[-1][1].positions
                 if not self._wait_for_goal_positions(joint_names, final_positions):
                     return False, "Timed out waiting for Arduino state feedback to reach the final sample."
+            elif source == "action" and self.action_completion_settle_sec > 0.0:
+                self._sleep_until(
+                    time.monotonic() + self.action_completion_settle_sec,
+                    goal_handle,
+                )
+                if goal_handle and goal_handle.is_cancel_requested:
+                    return False, "Trajectory canceled during final settle."
 
             return True, f"Sent {len(samples)} sampled point(s) to Arduino from {source}."
         except SerialException as exc:
@@ -1576,10 +1780,17 @@ class ArduinoTrajectoryBridge(Node):
         )
 
     def _build_samples(
-        self, trajectory: JointTrajectory, trajectory_mode: Optional[str] = None
+        self,
+        trajectory: JointTrajectory,
+        trajectory_mode: Optional[str] = None,
+        start_blend_sec: float = 0.0,
+        start_blend_min_delta_rad: float = 0.0,
     ) -> List[Tuple[float, JointTrajectoryPoint]]:
         points = self._build_interpolation_points(
-            trajectory.joint_names, trajectory.points
+            trajectory.joint_names,
+            trajectory.points,
+            start_blend_sec=start_blend_sec,
+            start_blend_min_delta_rad=start_blend_min_delta_rad,
         )
         mode = trajectory_mode or self.trajectory_mode
 
@@ -1626,16 +1837,43 @@ class ArduinoTrajectoryBridge(Node):
         self,
         joint_names: Sequence[str],
         points: Sequence[JointTrajectoryPoint],
+        start_blend_sec: float = 0.0,
+        start_blend_min_delta_rad: float = 0.0,
     ) -> List[JointTrajectoryPoint]:
         if not points:
             return []
 
         first_time = duration_to_seconds(points[0].time_from_start)
-        if first_time <= 0.0:
-            return list(points)
-
         with self._state_lock:
             start_positions = [self.current_positions.get(name, 0.0) for name in joint_names]
+
+        if first_time <= 0.0 and start_blend_sec > 0.0:
+            first_positions = list(points[0].positions)
+            if len(first_positions) == len(start_positions):
+                max_delta = max(
+                    abs(float(desired) - float(actual))
+                    for desired, actual in zip(first_positions, start_positions)
+                )
+                if max_delta >= start_blend_min_delta_rad:
+                    start_point = JointTrajectoryPoint()
+                    start_point.positions = start_positions
+                    start_point.time_from_start = self._seconds_to_duration(0.0)
+                    shifted = [
+                        self._copy_point(
+                            point,
+                            duration_to_seconds(point.time_from_start) + start_blend_sec,
+                        )
+                        for point in points
+                    ]
+                    self.get_logger().info(
+                        "Blending action trajectory start over %.2fs "
+                        "(current/plan max_delta=%.3f rad)."
+                        % (start_blend_sec, max_delta)
+                    )
+                    return [start_point] + shifted
+
+        if first_time <= 0.0:
+            return list(points)
 
         start_point = JointTrajectoryPoint()
         start_point.positions = start_positions
@@ -1860,6 +2098,13 @@ class ArduinoTrajectoryBridge(Node):
             text = self._collect_nonstate_response(
                 "recover", timeout_sec=self.response_collect_timeout_sec
             )
+            if "error,estop_pin_pressed" in text:
+                response.success = False
+                response.message = (
+                    "Physical ESTOP button is still pressed. Release it, then call "
+                    "/arduino_clear_estop or /arduino_recover again."
+                )
+                return response
             response.success = True
             response.message = text or "Sent recover command."
         except SerialException as exc:
@@ -1886,6 +2131,13 @@ class ArduinoTrajectoryBridge(Node):
             text = self._collect_nonstate_response(
                 "clear_estop", timeout_sec=self.response_collect_timeout_sec
             )
+            if "error,estop_pin_pressed" in text:
+                response.success = False
+                response.message = (
+                    "Physical ESTOP button is still pressed. Release it, then call "
+                    "/arduino_clear_estop again."
+                )
+                return response
             response.success = True
             response.message = text or "Sent clear_estop command."
         except SerialException as exc:

@@ -81,6 +81,9 @@ class TaskManager(Node):
         self.pick_place_service = self.declare_parameter(
             "pick_place_service", "/pick_place_to_pose"
         ).value
+        self.pick_place_timeout_sec = float(
+            self.declare_parameter("pick_place_timeout_sec", 120.0).value
+        )
         self.named_pose_service = self.declare_parameter(
             "named_pose_service", "/go_to_named_pose"
         ).value
@@ -90,6 +93,9 @@ class TaskManager(Node):
         ).value
         self.recover_service = self.declare_parameter(
             "recover_service", "/arduino_recover"
+        ).value
+        self.clear_estop_service = self.declare_parameter(
+            "clear_estop_service", "/arduino_clear_estop"
         ).value
         self.diagnostics_topic = self.declare_parameter(
             "diagnostics_topic", "/dynamixel_diagnostics"
@@ -135,9 +141,12 @@ class TaskManager(Node):
         self.active_view_rotate_on_retry = bool(
             self.declare_parameter("active_view_rotate_on_retry", True).value
         )
-        self.home_pose_name = self.declare_parameter("home_pose_name", "ready").value
+        self.home_pose_name = self.declare_parameter("home_pose_name", "home").value
         self.home_pose_duration = float(
             self.declare_parameter("home_pose_duration", 8.0).value
+        )
+        self.return_home_after_failure = bool(
+            self.declare_parameter("return_home_after_failure", True).value
         )
         self.detection_timeout = float(
             self.declare_parameter("detection_timeout", 3.0).value
@@ -271,6 +280,9 @@ class TaskManager(Node):
         )
         self.recover_client = self.create_client(
             Trigger, self.recover_service, callback_group=self.callback_group
+        )
+        self.clear_estop_client = self.create_client(
+            Trigger, self.clear_estop_service, callback_group=self.callback_group
         )
         self.yolo_detection_enable_client = self.create_client(
             SetBool,
@@ -415,7 +427,8 @@ class TaskManager(Node):
             return self._run_recover_from_estop(context)
         if context.task_type == TaskType.RETURN_HOME:
             return self._run_return_home(context)
-        return self._run_pick_and_deliver(context)
+        result = self._run_pick_and_deliver(context)
+        return self._return_home_after_pick_failure(context, result)
 
     def _run_pick_and_deliver(self, context: TaskContext):
         if context.target_item == "":
@@ -544,9 +557,17 @@ class TaskManager(Node):
                     context,
                     delivery_position,
                     attempt,
-                    timeout_sec=max(5.0, context.deadline() - time.monotonic()),
+                    timeout_sec=self.pick_place_timeout_sec,
                 )
-                failure = self._blocking_failure(context, TaskStep.EXECUTE_PICK_PLACE)
+                # The external request timeout is a command lifecycle hint, while
+                # pick/place may legitimately run longer. Do not turn a successful
+                # hardware execution into a timeout just because the response arrived
+                # after context.deadline(); still honor safety and hardware faults.
+                failure = self._blocking_failure(
+                    context,
+                    TaskStep.EXECUTE_PICK_PLACE,
+                    check_timeout=False,
+                )
                 if failure is not None:
                     return failure
                 if pick_response is not None and pick_response.success:
@@ -571,6 +592,10 @@ class TaskManager(Node):
                     return context.make_result(
                         True, f"{message} (grasp attempt: {attempt.description})"
                     )
+
+                failure = self._blocking_failure(context, TaskStep.EXECUTE_PICK_PLACE)
+                if failure is not None:
+                    return failure
 
                 if pick_response is not None:
                     error_message = pick_response.message or "Pick/place planner failed."
@@ -609,18 +634,121 @@ class TaskManager(Node):
                 break
 
         message = last_message or "No target could be selected for pick/deliver."
-        self._publish_event(
-            context, TaskState.FAILED, TaskStep.FAILED, 100.0, message, last_error_code
-        )
         return context.make_result(False, message, last_error_code)
+
+    def _return_home_after_pick_failure(self, context: TaskContext, result):
+        if not self._should_return_home_after_failure(result):
+            return result
+
+        original_message = result.message or "Task failed."
+        self._publish_event(
+            context,
+            TaskState.EXECUTING,
+            TaskStep.RETURN_HOME,
+            98.0,
+            f"{original_message} Moving to home pose '{self.home_pose_name}' before IDLE.",
+            result.error_code,
+        )
+
+        failure = self._blocking_failure(
+            context,
+            TaskStep.RETURN_HOME,
+            check_timeout=False,
+        )
+        if failure is not None:
+            return failure
+
+        home_response = self._move_named_pose(self.home_pose_name, self.home_pose_duration)
+
+        failure = self._blocking_failure(
+            context,
+            TaskStep.RETURN_HOME,
+            check_timeout=False,
+        )
+        if failure is not None:
+            return failure
+
+        if home_response is None:
+            final_message = (
+                f"{original_message} Return-home skipped: service is not available "
+                f"({self.named_pose_service})."
+            )
+        elif not home_response.success:
+            final_message = (
+                f"{original_message} Return-home failed: "
+                f"{home_response.message or 'motion failed'}"
+            )
+        else:
+            final_message = (
+                f"{original_message} Returned home: "
+                f"{home_response.message or self.home_pose_name}"
+            )
+
+        self._publish_event(
+            context,
+            TaskState.FAILED,
+            TaskStep.FAILED,
+            100.0,
+            final_message,
+            result.error_code,
+        )
+        result.message = final_message
+        result.execution_time_ms = context.elapsed_ms()
+        return result
+
+    def _should_return_home_after_failure(self, result) -> bool:
+        if not self.return_home_after_failure:
+            return False
+        if not self.home_pose_name:
+            return False
+        if result is None or result.success:
+            return False
+        if result.status != TaskState.FAILED:
+            return False
+        return result.error_code not in {
+            ErrorCode.INVALID_REQUEST,
+            ErrorCode.SAFETY_ABORT,
+            ErrorCode.HARDWARE_ERROR,
+            ErrorCode.ESTOP_TRIGGERED,
+            ErrorCode.USER_CONFIRMATION_REQUIRED,
+        }
 
     def _run_return_home(self, context: TaskContext):
         self._publish_event(
             context,
             TaskState.EXECUTING,
+            TaskStep.RECOVER_FROM_ESTOP,
+            15.0,
+            "Clearing Arduino ESTOP before returning home.",
+        )
+        clear_response = self._clear_estop_for_return_home()
+        if clear_response is not None and not clear_response.success:
+            message = clear_response.message or "Failed to clear Arduino ESTOP."
+            self._publish_event(
+                context,
+                TaskState.FAILED,
+                TaskStep.RETURN_HOME_FAILED,
+                100.0,
+                message,
+                ErrorCode.SAFETY_ABORT,
+            )
+            return context.make_result(
+                False,
+                message,
+                ErrorCode.SAFETY_ABORT,
+                TaskState.FAILED,
+            )
+
+        clear_message = ""
+        if clear_response is not None and clear_response.message:
+            clear_message = f" ESTOP clear: {clear_response.message}"
+
+        self._publish_event(
+            context,
+            TaskState.EXECUTING,
             TaskStep.RETURN_HOME,
             50.0,
-            f"Moving to home pose '{self.home_pose_name}'.",
+            f"Moving to home pose '{self.home_pose_name}'.{clear_message}",
         )
         failure = self._blocking_failure(context, TaskStep.RETURN_HOME)
         if failure is not None:
@@ -649,6 +777,22 @@ class TaskManager(Node):
             context, TaskState.COMPLETED, TaskStep.COMPLETED, 100.0, home_response.message
         )
         return context.make_result(True, home_response.message or "Returned home.")
+
+    def _clear_estop_for_return_home(self):
+        if not self.clear_estop_client.wait_for_service(timeout_sec=1.0):
+            self.get_logger().warn(
+                f"Arduino clear ESTOP service is not available: {self.clear_estop_service}. "
+                "Continuing RETURN_HOME without explicit ESTOP clear.",
+                throttle_duration_sec=5.0,
+            )
+            return None
+
+        return self._call_service(
+            self.clear_estop_client,
+            Trigger.Request(),
+            2.0,
+            None,
+        )
 
     def _run_emergency_stop(self, context: TaskContext):
         self._publish_event(
@@ -1058,7 +1202,13 @@ class TaskManager(Node):
             request.pre_grasp_pose = attempt.grasp_candidate.pre_grasp_pose
         request.angle_delta = self.angle_delta
         request.max_solutions = self.max_solutions
-        response = self._call_service(self.pick_place_client, request, timeout_sec, context)
+        response = self._call_service(
+            self.pick_place_client,
+            request,
+            timeout_sec,
+            context,
+            check_task_timeout=False,
+        )
         if response is None:
             return (
                 None,
@@ -1547,7 +1697,12 @@ class TaskManager(Node):
             self.latest_grasp_candidate_time = self.get_clock().now()
             self.grasp_candidates_condition.notify_all()
 
-    def _blocking_failure(self, context: TaskContext, step: TaskStep | str):
+    def _blocking_failure(
+        self,
+        context: TaskContext,
+        step: TaskStep | str,
+        check_timeout: bool = True,
+    ):
         step_name = self._step_name(step)
         safety_message = self.safety_monitor.abort_message()
         if safety_message:
@@ -1576,7 +1731,7 @@ class TaskManager(Node):
             )
             return context.make_result(False, message, ErrorCode.HARDWARE_ERROR, TaskState.HW_ERROR)
 
-        if context.timed_out():
+        if check_timeout and context.timed_out():
             message = "Task timed out before completion."
             self._publish_event(
                 context,
@@ -1596,6 +1751,7 @@ class TaskManager(Node):
         request,
         timeout_sec: float,
         context: Optional[TaskContext] = None,
+        check_task_timeout: bool = True,
     ):
         done = threading.Event()
         future = client.call_async(request)
@@ -1605,7 +1761,15 @@ class TaskManager(Node):
         while time.monotonic() < deadline:
             if done.wait(timeout=0.05):
                 break
-            if context is not None and self._blocking_failure(context, TaskStep.SERVICE_CALL) is not None:
+            if (
+                context is not None
+                and self._blocking_failure(
+                    context,
+                    TaskStep.SERVICE_CALL,
+                    check_timeout=check_task_timeout,
+                )
+                is not None
+            ):
                 return None
         if not done.is_set():
             return None

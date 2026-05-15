@@ -7,4 +7,5 @@ grpc_control_task_server:
     event_topic: /control_task_events
     wait_for_service_timeout_sec: 2.0
     response_timeout_margin_sec: 15.0
+    min_response_timeout_sec: 180.0
     event_queue_size: 100

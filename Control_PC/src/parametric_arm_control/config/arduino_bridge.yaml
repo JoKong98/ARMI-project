@@ -4,11 +4,16 @@ arduino_trajectory_bridge:
     serial_baudrate: 115200
     serial_timeout_sec: 0.10
     serial_write_timeout_sec: 1.0
+    # Serial reads are accumulated until a newline arrives, so slow/partial
+    # Arduino state lines are not parsed as complete packets.
+    serial_rx_buffer_limit: 8192
+    # Fail fast if another process still owns /dev/ttyACM0 instead of racing it.
+    serial_exclusive: true
     # Initial USB CDC connection is the flaky part on some Arduino boards. Retry
     # opening the port and let the device settle before sending stream_on.
-    serial_connect_attempts: 5
-    serial_connect_retry_delay_sec: 1.0
-    serial_open_settle_sec: 0.25
+    serial_connect_attempts: 8
+    serial_connect_retry_delay_sec: 1.5
+    serial_open_settle_sec: 0.5
     serial_reset_input_on_connect: true
     serial_reset_output_on_connect: true
     post_connect_delay_sec: 10.0
@@ -16,14 +21,16 @@ arduino_trajectory_bridge:
     auto_reconnect: true
     dry_run: false
     auto_stream_on: true
+    # Each state packet reads several Dynamixel registers. 5 Hz is enough for
+    # health/joint-state feedback and avoids saturating the Dynamixel bus.
+    state_stream_interval_ms: 200
     # USB/Arduino reset timing can occasionally leave the bridge connected but
-    # without state packets. Retry stream_on, but do not close/reopen the serial
-    # port from the watchdog by default: closing a handle while the reader thread
-    # is blocked in readline() can produce Bad file descriptor errors.
+    # without state packets. Retry stream_on first; if the stream still does not
+    # recover while no trajectory is executing, reopen the serial port.
     stream_on_retry_sec: 1.0
     state_stream_watchdog_sec: 3.0
     state_stream_reconnect_sec: 8.0
-    state_stream_auto_reopen: false
+    state_stream_auto_reopen: true
     # Optional hardware bring-up warmup. Keep this disabled by default because
     # it moves the real arm as soon as the bridge connects. Enable from launch
     # only when the arm is clear and you want Arduino to home before MoveIt use.
@@ -46,8 +53,16 @@ arduino_trajectory_bridge:
     # MoveIt Servo publishes many tiny topic trajectories. Use a short
     # time-based Dynamixel profile for topic commands so keyboard jogs react
     # immediately, while keeping action trajectories smooth and slower.
-    action_profile_move_time_ms: 5000
-    action_profile_acc_time_ms: 3000
+    action_profile_move_time_ms: 3000
+    action_profile_acc_time_ms: 1500
+    # MTC often sends a fresh FollowJointTrajectory for each stage. If the real
+    # arm is still settling when the next stage begins, the first waypoint can
+    # look like a sharp correction. Blend from the latest measured state into
+    # each action trajectory and wait briefly after the final command before
+    # reporting success to MoveIt.
+    action_start_blend_sec: 0.25
+    action_start_blend_min_delta_rad: 0.03
+    action_completion_settle_sec: 0.8
     topic_profile_move_time_ms: 250
     topic_profile_acc_time_ms: 80
     # 2XC/XXC430-class gripper motors do not support current-based position

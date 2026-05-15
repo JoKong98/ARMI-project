@@ -104,18 +104,38 @@ def generate_launch_description():
     )
     arduino_serial_connect_attempts_arg = DeclareLaunchArgument(
         "arduino_serial_connect_attempts",
-        default_value="5",
+        default_value="8",
         description="How many times to retry opening the Arduino serial port.",
     )
     arduino_serial_connect_retry_delay_sec_arg = DeclareLaunchArgument(
         "arduino_serial_connect_retry_delay_sec",
-        default_value="1.0",
+        default_value="1.5",
         description="Seconds to wait between Arduino serial open attempts.",
     )
     arduino_serial_open_settle_sec_arg = DeclareLaunchArgument(
         "arduino_serial_open_settle_sec",
-        default_value="0.25",
+        default_value="0.5",
         description="Seconds to wait after serial open before sending commands.",
+    )
+    arduino_state_stream_interval_ms_arg = DeclareLaunchArgument(
+        "arduino_state_stream_interval_ms",
+        default_value="200",
+        description="Arduino state stream interval in milliseconds.",
+    )
+    arduino_gripper_close_pwm_raw_arg = DeclareLaunchArgument(
+        "arduino_gripper_close_pwm_raw",
+        default_value="400",
+        description="Raw PWM used while closing the Arduino-controlled gripper.",
+    )
+    arduino_action_profile_move_time_ms_arg = DeclareLaunchArgument(
+        "arduino_action_profile_move_time_ms",
+        default_value="3000",
+        description="Higher values make MoveIt action trajectories slower.",
+    )
+    arduino_action_profile_acc_time_ms_arg = DeclareLaunchArgument(
+        "arduino_action_profile_acc_time_ms",
+        default_value="1500",
+        description="Higher values make MoveIt action acceleration gentler.",
     )
     arduino_dry_run_arg = DeclareLaunchArgument(
         "arduino_dry_run",
@@ -218,7 +238,7 @@ def generate_launch_description():
     )
     robot_id_arg = DeclareLaunchArgument(
         "robot_id",
-        default_value="ROBOT-01",
+        default_value="ROB-001",
         description="Control PC robot id registered to Spring.",
     )
     idle_heartbeat_interval_sec_arg = DeclareLaunchArgument(
@@ -230,6 +250,11 @@ def generate_launch_description():
         "idle_after_terminal_delay_sec",
         default_value="5.0",
         description="Delay before IDLE can be sent after a terminal task event.",
+    )
+    spring_event_log_path_arg = DeclareLaunchArgument(
+        "spring_event_log_path",
+        default_value="/home/ascroid/robot_ws/task_logs/spring_bridge_events.jsonl",
+        description="JSONL log path for Spring bridge queued/dequeued task events.",
     )
     link_z_guard_min_z_arg = DeclareLaunchArgument(
         "link_z_guard_min_z",
@@ -661,6 +686,18 @@ def generate_launch_description():
             "arduino_serial_open_settle_sec": LaunchConfiguration(
                 "arduino_serial_open_settle_sec"
             ),
+            "arduino_state_stream_interval_ms": LaunchConfiguration(
+                "arduino_state_stream_interval_ms"
+            ),
+            "arduino_gripper_close_pwm_raw": LaunchConfiguration(
+                "arduino_gripper_close_pwm_raw"
+            ),
+            "arduino_action_profile_move_time_ms": LaunchConfiguration(
+                "arduino_action_profile_move_time_ms"
+            ),
+            "arduino_action_profile_acc_time_ms": LaunchConfiguration(
+                "arduino_action_profile_acc_time_ms"
+            ),
             "arduino_dry_run": LaunchConfiguration("arduino_dry_run"),
             "arduino_trajectory_mode": LaunchConfiguration("arduino_trajectory_mode"),
             "arduino_command_interval_sec": LaunchConfiguration("arduino_command_interval_sec"),
@@ -780,6 +817,7 @@ def generate_launch_description():
             "robot_id": LaunchConfiguration("robot_id"),
             "idle_heartbeat_interval_sec": LaunchConfiguration("idle_heartbeat_interval_sec"),
             "idle_after_terminal_delay_sec": LaunchConfiguration("idle_after_terminal_delay_sec"),
+            "spring_event_log_path": LaunchConfiguration("spring_event_log_path"),
         }.items(),
         condition=IfCondition(LaunchConfiguration("use_perception")),
     )
@@ -939,6 +977,10 @@ def generate_launch_description():
             arduino_serial_connect_attempts_arg,
             arduino_serial_connect_retry_delay_sec_arg,
             arduino_serial_open_settle_sec_arg,
+            arduino_state_stream_interval_ms_arg,
+            arduino_gripper_close_pwm_raw_arg,
+            arduino_action_profile_move_time_ms_arg,
+            arduino_action_profile_acc_time_ms_arg,
             arduino_dry_run_arg,
             arduino_trajectory_mode_arg,
             arduino_command_interval_sec_arg,
@@ -958,6 +1000,7 @@ def generate_launch_description():
             robot_id_arg,
             idle_heartbeat_interval_sec_arg,
             idle_after_terminal_delay_sec_arg,
+            spring_event_log_path_arg,
             link_z_guard_min_z_arg,
             model_path_arg,
             target_labels_arg,

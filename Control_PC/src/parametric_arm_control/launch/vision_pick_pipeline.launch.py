@@ -301,7 +301,7 @@ def generate_launch_description():
     )
     robot_id_arg = DeclareLaunchArgument(
         "robot_id",
-        default_value="ROBOT-01",
+        default_value="ROB-001",
         description="Control PC robot id registered to Spring.",
     )
     idle_heartbeat_interval_sec_arg = DeclareLaunchArgument(
@@ -313,6 +313,11 @@ def generate_launch_description():
         "idle_after_terminal_delay_sec",
         default_value="5.0",
         description="Delay before IDLE can be sent after a terminal task event.",
+    )
+    spring_event_log_path_arg = DeclareLaunchArgument(
+        "spring_event_log_path",
+        default_value="/home/ascroid/robot_ws/task_logs/spring_bridge_events.jsonl",
+        description="JSONL log path for Spring bridge queued/dequeued task events.",
     )
     obstacle_point_cloud_topic_arg = DeclareLaunchArgument(
         "obstacle_point_cloud_topic",
@@ -424,6 +429,7 @@ def generate_launch_description():
             "robot_id": LaunchConfiguration("robot_id"),
             "idle_heartbeat_interval_sec": LaunchConfiguration("idle_heartbeat_interval_sec"),
             "idle_after_terminal_delay_sec": LaunchConfiguration("idle_after_terminal_delay_sec"),
+            "spring_event_log_path": LaunchConfiguration("spring_event_log_path"),
         }.items(),
         condition=IfCondition(LaunchConfiguration("use_grpc_spring_bridge")),
     )
@@ -540,6 +546,7 @@ def generate_launch_description():
             robot_id_arg,
             idle_heartbeat_interval_sec_arg,
             idle_after_terminal_delay_sec_arg,
+            spring_event_log_path_arg,
             obstacle_point_cloud_topic_arg,
             obstacle_target_frame_arg,
             obstacle_roi_x_min_arg,

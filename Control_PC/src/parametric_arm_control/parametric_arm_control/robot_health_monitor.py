@@ -414,6 +414,12 @@ class RobotHealthMonitor(Node):
                 )
 
             if self.last_diagnostics_error:
+                if "estop" in self.last_diagnostics_message.casefold():
+                    return self._not_ready(
+                        "HW_ERROR",
+                        "ESTOP_LATCHED",
+                        self.last_diagnostics_message or "Emergency stop is latched.",
+                    )
                 return self._not_ready(
                     "HW_ERROR",
                     "DYNAMIXEL_HW_ERROR",

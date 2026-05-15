@@ -89,9 +89,12 @@ const uint8_t ESTOP_HOLD_REWRITE_COUNT = 3;
 const bool AUTO_HOME_ON_BOOT = false;
 
 // -------------------- State streaming --------------------
-const uint32_t STREAM_INTERVAL_MS = 100;  // 10 Hz
+const uint32_t DEFAULT_STREAM_INTERVAL_MS = 200;  // 5 Hz, keeps Dynamixel bus load modest.
+const uint32_t MIN_STREAM_INTERVAL_MS = 50;
+const uint32_t MAX_STREAM_INTERVAL_MS = 2000;
 bool streamEnabled = true;
 uint32_t lastStreamMs = 0;
+uint32_t streamIntervalMs = DEFAULT_STREAM_INTERVAL_MS;
 
 // -------------------- State machine --------------------
 enum ControllerMode {
@@ -149,7 +152,10 @@ uint32_t lastLocalEstopMs = 0;
 const uint32_t ESTOP_DEBOUNCE_MS = 150;
 
 // -------------------- Serial command buffer --------------------
-String lineBuf;
+const size_t SERIAL_LINE_BUFFER_SIZE = 256;
+char lineBuf[SERIAL_LINE_BUFFER_SIZE];
+size_t lineBufLen = 0;
+bool lineBufOverflow = false;
 
 // ============================================================
 // Utility
@@ -662,6 +668,12 @@ void streamState() {
     DEBUG_SERIAL.print(err);
   }
 
+  DEBUG_SERIAL.print(",mode,");
+  DEBUG_SERIAL.print(modeName());
+  DEBUG_SERIAL.print(",estop,");
+  DEBUG_SERIAL.print(estopLatched ? 1 : 0);
+  DEBUG_SERIAL.print(",estop_pin,");
+  DEBUG_SERIAL.print(digitalRead(ESTOP_BUTTON_PIN) == LOW ? 1 : 0);
   DEBUG_SERIAL.println();
 }
 
@@ -699,6 +711,11 @@ void enterEstop() {
 }
 
 void clearEstopAndRecover() {
+  if (digitalRead(ESTOP_BUTTON_PIN) == LOW) {
+    DEBUG_SERIAL.println("error,estop_pin_pressed");
+    return;
+  }
+
   DEBUG_SERIAL.println("Clearing ESTOP -> READY");
   estopLatched = false;
   holdCurrentPosture("recover", false);
@@ -789,6 +806,7 @@ void printUsage() {
   DEBUG_SERIAL.println("  status");
   DEBUG_SERIAL.println("  stream_on");
   DEBUG_SERIAL.println("  stream_off");
+  DEBUG_SERIAL.println("  stream_rate,interval_ms");
   DEBUG_SERIAL.println("  estop");
   DEBUG_SERIAL.println("  clear_estop");
   DEBUG_SERIAL.println("  profile,move_ms,acc_ms");
@@ -803,7 +821,7 @@ void printUsage() {
   DEBUG_SERIAL.println("  angles,a1,a2,a3,a4,a5,a6,a7,a8,a9");
   DEBUG_SERIAL.println();
   DEBUG_SERIAL.println("State stream format:");
-  DEBUG_SERIAL.println("  state,t_ms,pos1_deg,vel1_deg_s,err1,...,pos9_deg,vel9_deg_s,err9");
+  DEBUG_SERIAL.println("  state,t_ms,pos1_deg,vel1_deg_s,err1,...,pos9_deg,vel9_deg_s,err9,mode,MODE,estop,0|1,estop_pin,0|1");
   DEBUG_SERIAL.println();
 }
 
@@ -840,6 +858,20 @@ void handleCommand(const String& cmdLine) {
   if (cmdLine.equalsIgnoreCase("stream_off")) {
     streamEnabled = false;
     DEBUG_SERIAL.println("State streaming OFF");
+    return;
+  }
+
+  if (cmdLine.startsWith("stream_rate,")) {
+    uint32_t intervalMs = (uint32_t)cmdLine.substring(12).toInt();
+    if (intervalMs < MIN_STREAM_INTERVAL_MS || intervalMs > MAX_STREAM_INTERVAL_MS) {
+      DEBUG_SERIAL.println("error,stream_rate_range");
+      return;
+    }
+
+    streamIntervalMs = intervalMs;
+    lastStreamMs = millis();
+    DEBUG_SERIAL.print("stream_rate,ms=");
+    DEBUG_SERIAL.println(streamIntervalMs);
     return;
   }
 
@@ -1029,13 +1061,26 @@ void handleSerialInput() {
     if (c == '\r') continue;
 
     if (c == '\n') {
-      lineBuf.trim();
-      if (lineBuf.length() > 0) {
-        handleCommand(lineBuf);
+      if (lineBufOverflow) {
+        DEBUG_SERIAL.println("error,serial_line_overflow");
+      } else if (lineBufLen > 0) {
+        lineBuf[lineBufLen] = '\0';
+        String cmdLine(lineBuf);
+        cmdLine.trim();
+        if (cmdLine.length() > 0) {
+          handleCommand(cmdLine);
+        }
       }
-      lineBuf = "";
+      lineBufLen = 0;
+      lineBufOverflow = false;
     } else {
-      lineBuf += c;
+      if (lineBufOverflow) continue;
+      if (lineBufLen + 1 >= SERIAL_LINE_BUFFER_SIZE) {
+        lineBufOverflow = true;
+        lineBufLen = 0;
+        continue;
+      }
+      lineBuf[lineBufLen++] = c;
     }
   }
 }
@@ -1045,17 +1090,20 @@ void handleSerialInput() {
 // ============================================================
 
 void serviceLocalEstopButton() {
-  if (!localEstopRequested) return;
+  bool pinPressed = digitalRead(ESTOP_BUTTON_PIN) == LOW;
+  if (!localEstopRequested && !pinPressed) return;
 
   noInterrupts();
   localEstopRequested = false;
   interrupts();
 
+  if (estopLatched) return;
+
   uint32_t now = millis();
   if (now - lastLocalEstopMs < ESTOP_DEBOUNCE_MS) return;
   lastLocalEstopMs = now;
 
-  if (digitalRead(ESTOP_BUTTON_PIN) == LOW) {
+  if (pinPressed) {
     enterEstop();
   }
 }
@@ -1127,7 +1175,7 @@ void serviceStateStreaming() {
   if (!streamEnabled) return;
 
   uint32_t now = millis();
-  if (now - lastStreamMs >= STREAM_INTERVAL_MS) {
+  if (now - lastStreamMs >= streamIntervalMs) {
     lastStreamMs = now;
     streamState();
   }

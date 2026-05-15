@@ -9,6 +9,7 @@ control_task_manager:
     manage_yolo_target_labels: true
     yolo_target_parameter_service: /yolo_depth_detector/set_parameters
     pick_place_service: /pick_place_to_pose
+    pick_place_timeout_sec: 120.0
     named_pose_service: /go_to_named_pose
     stop_service: /stop_motion
     estop_service: /arduino_estop
@@ -35,8 +36,9 @@ control_task_manager:
     active_view_detection_timeout: 1.5
     active_view_fail_on_motion_error: false
     active_view_rotate_on_retry: true
-    home_pose_name: ready
+    home_pose_name: home
     home_pose_duration: 8.0
+    return_home_after_failure: true
     detection_timeout: 3.0
     min_score: 0.40
     fail_on_ambiguous_target: false
@@ -79,5 +81,5 @@ control_task_manager:
     default_delivery_z: 0.035
 
     pick_object_offset_x: 0.0
-    pick_object_offset_y: -0.08
+    pick_object_offset_y: -0.065
     pick_object_offset_z: 0.0

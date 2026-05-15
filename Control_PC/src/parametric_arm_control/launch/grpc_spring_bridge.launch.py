@@ -10,6 +10,12 @@ def generate_launch_description():
         DeclareLaunchArgument("use_secure_channel", default_value="true"),
         DeclareLaunchArgument("idle_heartbeat_interval_sec", default_value="0.1"),
         DeclareLaunchArgument("idle_after_terminal_delay_sec", default_value="5.0"),
+        DeclareLaunchArgument("drop_heartbeat_when_backlogged", default_value="true"),
+        DeclareLaunchArgument("outbound_backlog_warn_size", default_value="20"),
+        DeclareLaunchArgument(
+            "spring_event_log_path",
+            default_value="/home/ascroid/robot_ws/task_logs/spring_bridge_events.jsonl",
+        ),
 
         Node(
             package="parametric_arm_control",
@@ -25,6 +31,11 @@ def generate_launch_description():
                 "dedupe_cache_size": 200,
                 "idle_heartbeat_interval_sec": LaunchConfiguration("idle_heartbeat_interval_sec"),
                 "idle_after_terminal_delay_sec": LaunchConfiguration("idle_after_terminal_delay_sec"),
+                "drop_heartbeat_when_backlogged": LaunchConfiguration(
+                    "drop_heartbeat_when_backlogged"
+                ),
+                "outbound_backlog_warn_size": LaunchConfiguration("outbound_backlog_warn_size"),
+                "spring_event_log_path": LaunchConfiguration("spring_event_log_path"),
             }]
         )
     ])

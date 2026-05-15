@@ -68,7 +68,7 @@ class GrpcSpringBridgeClient:
         ).value
         self.robot_id = self.ros_node.declare_parameter(
             "robot_id",
-            "ROBOT-01",
+            "ROB-001",
         ).value
         self.reconnect_max_delay_sec = float(
             self.ros_node.declare_parameter("reconnect_max_delay_sec", 30.0).value
@@ -78,6 +78,20 @@ class GrpcSpringBridgeClient:
         )
         self.status_heartbeat_interval_sec = float(
             self.ros_node.declare_parameter("idle_heartbeat_interval_sec", 0.1).value
+        )
+        self.drop_heartbeat_when_backlogged = _as_bool(
+            self.ros_node.declare_parameter(
+                "drop_heartbeat_when_backlogged", True
+            ).value
+        )
+        self.outbound_backlog_warn_size = int(
+            self.ros_node.declare_parameter("outbound_backlog_warn_size", 20).value
+        )
+        self.spring_event_log_path = str(
+            self.ros_node.declare_parameter(
+                "spring_event_log_path",
+                "/home/ascroid/robot_ws/task_logs/spring_bridge_events.jsonl",
+            ).value
         )
         self.idle_after_terminal_delay_sec = float(
             self.ros_node.declare_parameter("idle_after_terminal_delay_sec", 5.0).value
@@ -126,6 +140,9 @@ class GrpcSpringBridgeClient:
         self._last_task_event: Optional[bridge_pb2.ControlTaskEvent] = None
         self._last_task_event_source = ""
         self._last_heartbeat_log_monotonic = 0.0
+        self._last_backlog_warn_monotonic = 0.0
+        self._spring_event_log_lock = threading.Lock()
+        self._spring_event_log_ready = False
 
         self.ros_node.create_subscription(
             String,
@@ -143,7 +160,9 @@ class GrpcSpringBridgeClient:
             f"grpc_spring_bridge_client initialized: host={self.spring_host}, "
             f"robot_id={self.robot_id}, health_topic={self.health_topic}, "
             f"status_heartbeat_interval_sec={self.status_heartbeat_interval_sec}, "
-            f"idle_after_terminal_delay_sec={self.idle_after_terminal_delay_sec}"
+            f"drop_heartbeat_when_backlogged={self.drop_heartbeat_when_backlogged}, "
+            f"idle_after_terminal_delay_sec={self.idle_after_terminal_delay_sec}, "
+            f"spring_event_log_path={self.spring_event_log_path or '<disabled>'}"
         )
 
     # -------------------------------------------------------------------------
@@ -179,6 +198,13 @@ class GrpcSpringBridgeClient:
         while not self._stop_event.is_set():
             try:
                 msg = self.outbound_queue.get(timeout=1.0)
+                if msg.HasField("task_event"):
+                    self._append_spring_task_event_log(
+                        msg.task_event,
+                        source="outbound_iterator",
+                        phase="dequeued",
+                        queue_size=self.outbound_queue.qsize(),
+                    )
                 yield msg
             except queue.Empty:
                 continue
@@ -441,15 +467,19 @@ class GrpcSpringBridgeClient:
                 last_event,
                 source=f"heartbeat:{last_source or 'task'}",
                 remember=False,
+                drop_if_backlogged=True,
             )
             return
         if active_task_id:
             return
 
+        robot_status_event = self._build_current_robot_status_event()
+
         if (
             not active_task_id
             and has_last_event
             and self._is_terminal_status(last_event.task_status)
+            and robot_status_event.task_status == "IDLE"
             and self._idle_suppression_remaining_sec() > 0.0
         ):
             last_event.timestamp_unix_ms = _now_ms()
@@ -457,10 +487,66 @@ class GrpcSpringBridgeClient:
                 last_event,
                 source=f"terminal_heartbeat:{last_source or 'task'}",
                 remember=False,
+                drop_if_backlogged=True,
             )
             return
 
-        self._send_idle(reason="heartbeat")
+        self._queue_task_event(
+            robot_status_event,
+            source="robot_status_heartbeat",
+            remember=False,
+            drop_if_backlogged=True,
+        )
+
+    def _build_current_robot_status_event(self):
+        with self._health_lock:
+            status = self._last_health_status
+            code = self._last_health_code
+            message = self._last_health_message
+            ready = self._last_health_ready
+
+        if not status:
+            elapsed = time.monotonic() - self._started_at
+            task_status = "STARTING"
+            error_code = "ROBOT_HEALTH_UNAVAILABLE"
+            message = (
+                "Robot health is not available yet "
+                f"({elapsed:.1f}s since bridge start)."
+            )
+        elif status == "OK" and ready:
+            task_status = "IDLE"
+            error_code = ""
+            message = "Robot is ready for a new task."
+        elif status == "OK":
+            task_status = "STARTING"
+            error_code = code or "READY_WAIT"
+            message = message or "Robot is not ready yet."
+        elif status == "HW_ERROR":
+            task_status = "ESTOP_LATCHED" if code == "ESTOP_LATCHED" else "HW_ERROR"
+            error_code = code or "HW_ERROR"
+            message = message or "Robot hardware error."
+        elif status == "SERVICE_UNAVAILABLE":
+            task_status = "SERVICE_UNAVAILABLE"
+            error_code = code or "SERVICE_UNAVAILABLE"
+            message = message or "Required ROS service is unavailable."
+        else:
+            task_status = status
+            error_code = code
+            message = message or f"Robot health status={status}."
+
+        return bridge_pb2.ControlTaskEvent(
+            timestamp_unix_ms=_now_ms(),
+            control_request_id="",
+            mission_id=0,
+            robot_id=self.robot_id,
+            task_type="",
+            task_status=task_status,
+            current_step="ready" if task_status == "IDLE" else "health_monitor",
+            progress_percent=0.0,
+            message=message,
+            error_code=error_code,
+            result=task_status,
+        )
 
     def _send_robot_status_once(
         self,
@@ -554,7 +640,7 @@ class GrpcSpringBridgeClient:
             self._cleanup_task(cid, mark_completed=True)
             return
 
-        if tt != "EMERGENCY_STOP":
+        if tt not in {"EMERGENCY_STOP", "RETURN_HOME"}:
             ready, reason = self._robot_ready_for_new_task()
             if not ready:
                 self.ros_node.get_logger().warn(
@@ -799,8 +885,50 @@ class GrpcSpringBridgeClient:
     # Event helpers
     # -------------------------------------------------------------------------
 
-    def _queue_task_event(self, event, source: str, remember: bool = True):
+    def _queue_task_event(
+        self,
+        event,
+        source: str,
+        remember: bool = True,
+        drop_if_backlogged: bool = False,
+    ):
+        queue_size = self.outbound_queue.qsize()
+        if (
+            drop_if_backlogged
+            and self.drop_heartbeat_when_backlogged
+            and queue_size > 0
+        ):
+            now = time.monotonic()
+            if now - self._last_backlog_warn_monotonic >= 2.0:
+                self._last_backlog_warn_monotonic = now
+                self.ros_node.get_logger().warn(
+                    "Dropping heartbeat because Spring outbound queue is backlogged "
+                    f"(size={queue_size}, source={source})."
+                )
+            self._append_spring_task_event_log(
+                event,
+                source=source,
+                phase="dropped",
+                queue_size=queue_size,
+            )
+            return
+
         self.outbound_queue.put(bridge_pb2.ControlPcMessage(task_event=event))
+        queue_size_after = self.outbound_queue.qsize()
+        self._append_spring_task_event_log(
+            event,
+            source=source,
+            phase="queued",
+            queue_size=queue_size_after,
+        )
+        if queue_size_after >= self.outbound_backlog_warn_size:
+            now = time.monotonic()
+            if now - self._last_backlog_warn_monotonic >= 2.0:
+                self._last_backlog_warn_monotonic = now
+                self.ros_node.get_logger().warn(
+                    "Spring outbound queue is growing; status delivery may be delayed "
+                    f"(size={queue_size_after}, latest_source={source})."
+                )
         if remember:
             with self._last_task_event_lock:
                 self._last_task_event = bridge_pb2.ControlTaskEvent()
@@ -825,6 +953,70 @@ class GrpcSpringBridgeClient:
                 f"progress={event.progress_percent:.1f}, "
                 f"result={event.result or '<none>'}, "
                 f"error_code={event.error_code or '<none>'}"
+            )
+
+    def _append_spring_task_event_log(
+        self,
+        event,
+        source: str,
+        phase: str,
+        queue_size: int,
+    ):
+        if not self.spring_event_log_path:
+            return
+
+        record = {
+            "timeUnix": time.time(),
+            "phase": phase,
+            "source": source,
+            "queueSize": int(queue_size),
+            "timestampUnixMs": int(event.timestamp_unix_ms or 0),
+            "controlRequestId": event.control_request_id,
+            "missionId": int(event.mission_id),
+            "robotId": event.robot_id,
+            "taskType": event.task_type,
+            "taskStatus": event.task_status,
+            "currentStep": event.current_step,
+            "progressPercent": float(event.progress_percent),
+            "message": event.message,
+            "errorCode": event.error_code,
+            "selectedLabel": event.selected_label,
+            "selectedScore": float(event.selected_score),
+            "selectedPosition": {
+                "x": float(event.selected_position.x),
+                "y": float(event.selected_position.y),
+                "z": float(event.selected_position.z),
+            },
+            "selectedGraspType": event.selected_grasp_type,
+            "selectedGraspQuality": float(event.selected_grasp_quality),
+            "selectedGraspSource": event.selected_grasp_source,
+            "planMode": event.plan_mode,
+            "snapshotPath": event.snapshot_path,
+            "retryCount": int(event.retry_count),
+            "result": event.result,
+            "executionTimeMs": int(event.execution_time_ms),
+        }
+
+        try:
+            with self._spring_event_log_lock:
+                if not self._spring_event_log_ready:
+                    log_dir = os.path.dirname(os.path.expanduser(self.spring_event_log_path))
+                    if log_dir:
+                        os.makedirs(log_dir, exist_ok=True)
+                    self._spring_event_log_ready = True
+
+                with open(
+                    os.path.expanduser(self.spring_event_log_path),
+                    "a",
+                    encoding="utf-8",
+                ) as handle:
+                    handle.write(
+                        json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n"
+                    )
+        except OSError as error:
+            self.ros_node.get_logger().warn(
+                f"Failed to append Spring bridge event log: {error}",
+                throttle_duration_sec=5.0,
             )
 
     def _send_error(self, cid, mid, tt, code, msg, task_status="FAILED"):

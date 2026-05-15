@@ -36,6 +36,9 @@ class GrpcControlTaskServer(Node):
         self.response_timeout_margin_sec = float(
             self.declare_parameter("response_timeout_margin_sec", 15.0).value
         )
+        self.min_response_timeout_sec = float(
+            self.declare_parameter("min_response_timeout_sec", 180.0).value
+        )
         self.event_queue_size = int(self.declare_parameter("event_queue_size", 100).value)
 
         self.control_task_client = self.create_client(
@@ -125,12 +128,12 @@ class GrpcControlTaskServer(Node):
         done = threading.Event()
         future = self.control_task_client.call_async(ros_request)
         future.add_done_callback(lambda _future: done.set())
-        timeout_sec = max(
-            0.1,
+        request_timeout_sec = (
             float(request.timeout_sec) + self.response_timeout_margin_sec
             if request.timeout_sec > 0.0
-            else self.response_timeout_margin_sec,
+            else self.response_timeout_margin_sec
         )
+        timeout_sec = max(0.1, self.min_response_timeout_sec, request_timeout_sec)
         if not done.wait(timeout=timeout_sec):
             return self._failure_response(
                 ErrorCode.CONTROL_TIMEOUT.value,

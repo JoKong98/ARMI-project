@@ -52,6 +52,16 @@ def generate_launch_description():
         default_value="/control_task_events",
         description="Task status event topic.",
     )
+    pick_place_timeout_sec_arg = DeclareLaunchArgument(
+        "pick_place_timeout_sec",
+        default_value="120.0",
+        description="Seconds to wait for the internal MTC pick/place service response.",
+    )
+    return_home_after_failure_arg = DeclareLaunchArgument(
+        "return_home_after_failure",
+        default_value="true",
+        description="Move to the configured home pose before reporting final PICK_AND_DELIVER failure.",
+    )
     execute_delay_arg = DeclareLaunchArgument(
         "execute_delay",
         default_value="0.0",
@@ -178,6 +188,12 @@ def generate_launch_description():
             {
                 "service_name": LaunchConfiguration("service_name"),
                 "event_topic": LaunchConfiguration("event_topic"),
+                "pick_place_timeout_sec": ParameterValue(
+                    LaunchConfiguration("pick_place_timeout_sec"), value_type=float
+                ),
+                "return_home_after_failure": ParameterValue(
+                    LaunchConfiguration("return_home_after_failure"), value_type=bool
+                ),
                 "detection_topic": LaunchConfiguration("detection_topic"),
                 "grasp_candidate_topic": LaunchConfiguration("grasp_candidate_topic"),
                 "manage_yolo_detection": ParameterValue(
@@ -263,6 +279,8 @@ def generate_launch_description():
             yolo_target_parameter_service_arg,
             service_name_arg,
             event_topic_arg,
+            pick_place_timeout_sec_arg,
+            return_home_after_failure_arg,
             execute_delay_arg,
             min_score_arg,
             grasp_mode_arg,

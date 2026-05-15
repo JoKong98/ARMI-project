@@ -191,6 +191,27 @@ ros2 service call /arduino_recover std_srvs/srv/Trigger {}
 
 ## 8. 실제 하드웨어 전체 실행
 
+평소에는 preset launch를 사용합니다. 아래 명령 하나가 현재 실기 데모용 긴 옵션 묶음을 포함합니다.
+
+```bash
+cd ~/robot_ws/Control_PC
+source /opt/ros/jazzy/setup.bash
+source install/setup.bash
+source .env.controlpc
+
+ros2 launch parametric_arm_control real_vision_arm_demo.launch.py
+```
+
+자주 바꾸는 값만 덮어쓸 수 있습니다.
+
+```bash
+ros2 launch parametric_arm_control real_vision_arm_demo.launch.py \
+  execute:=false \
+  arduino_serial_port:=/dev/ttyACM0
+```
+
+이 preset은 기본적으로 계획을 실행합니다. 잡을 물건 이름은 Spring/gRPC 요청의 `target_item`에서 받아 YOLO label로 반영합니다.
+
 현재 전체 데모에서 쓰는 실행 방식입니다. PC마다 시리얼 포트, target label, 카메라 보정값, 모델 경로는 조정하세요.
 
 ```bash

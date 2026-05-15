@@ -246,7 +246,7 @@ def _build_parser() -> argparse.ArgumentParser:
     submit.add_argument("--max-retries", type=int, default=0)
     submit.add_argument("--execute", action="store_true", default=False)
     submit.add_argument("--plan-only", dest="execute", action="store_false")
-    submit.add_argument("--rpc-timeout", type=float, default=70.0)
+    submit.add_argument("--rpc-timeout", type=float, default=180.0)
     submit.set_defaults(func=_submit)
 
     submit_watch = subparsers.add_parser(
@@ -273,7 +273,7 @@ def _build_parser() -> argparse.ArgumentParser:
     submit_watch.add_argument("--max-retries", type=int, default=0)
     submit_watch.add_argument("--execute", action="store_true", default=False)
     submit_watch.add_argument("--plan-only", dest="execute", action="store_false")
-    submit_watch.add_argument("--rpc-timeout", type=float, default=70.0)
+    submit_watch.add_argument("--rpc-timeout", type=float, default=180.0)
     submit_watch.add_argument(
         "--stream-timeout",
         type=float,

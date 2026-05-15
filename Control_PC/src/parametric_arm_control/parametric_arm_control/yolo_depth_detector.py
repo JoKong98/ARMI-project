@@ -22,6 +22,17 @@ from tf2_ros import Buffer, TransformException, TransformListener
 from visualization_msgs.msg import Marker, MarkerArray
 
 
+CANONICAL_LABELS = {
+    "bottle": "bottles",
+    "orange": "oranges",
+}
+
+
+def canonical_label(label: str) -> str:
+    normalized = str(label).strip()
+    return CANONICAL_LABELS.get(normalized.casefold(), normalized)
+
+
 def quaternion_to_matrix(x: float, y: float, z: float, w: float) -> np.ndarray:
     norm = x * x + y * y + z * z + w * w
     if norm == 0.0:
@@ -465,7 +476,8 @@ class YoloDepthDetector(Node):
         detections = []
 
         for index, (xyxy, score, class_id) in enumerate(zip(boxes, scores, classes)):
-            label = str(names.get(int(class_id), int(class_id))) if isinstance(names, dict) else str(class_id)
+            raw_label = str(names.get(int(class_id), int(class_id))) if isinstance(names, dict) else str(class_id)
+            label = canonical_label(raw_label)
             if self.target_labels and label.casefold() not in self.target_labels:
                 continue
             mask = masks[index] if masks is not None and index < len(masks) else None
@@ -500,7 +512,8 @@ class YoloDepthDetector(Node):
             classes = result.boxes.cls.cpu().numpy().astype(int)
             masks = self._masks_from_result(result, annotated.shape[:2])
             for index, (xyxy, score, class_id) in enumerate(zip(boxes, scores, classes)):
-                label = str(names.get(int(class_id), int(class_id))) if isinstance(names, dict) else str(class_id)
+                raw_label = str(names.get(int(class_id), int(class_id))) if isinstance(names, dict) else str(class_id)
+                label = canonical_label(raw_label)
                 if self.target_labels and label.casefold() not in self.target_labels:
                     continue
                 mask = masks[index] if masks is not None and index < len(masks) else None
@@ -830,8 +843,8 @@ class YoloDepthDetector(Node):
 
     @staticmethod
     def _label_grasp_weight(label: str, grasp_type: str) -> float:
-        normalized = label.casefold()
-        if normalized in {"cup", "bottle", "mug", "can"}:
+        normalized = canonical_label(label).casefold().replace("_", " ")
+        if normalized in {"cup", "bottles", "water bottle", "drinks", "mug", "can"}:
             return 1.0 if grasp_type in {"front", "side"} else 0.88
         if normalized in {"remote", "cell phone", "phone", "book"}:
             return 1.0 if grasp_type == "top_down" else 0.80

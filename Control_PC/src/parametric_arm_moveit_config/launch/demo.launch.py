@@ -175,18 +175,44 @@ def generate_launch_description():
     )
     arduino_serial_connect_attempts_arg = DeclareLaunchArgument(
         "arduino_serial_connect_attempts",
-        default_value="5",
+        default_value="8",
         description="How many times to retry opening the Arduino serial port.",
     )
     arduino_serial_connect_retry_delay_sec_arg = DeclareLaunchArgument(
         "arduino_serial_connect_retry_delay_sec",
-        default_value="1.0",
+        default_value="1.5",
         description="Seconds to wait between Arduino serial open attempts.",
     )
     arduino_serial_open_settle_sec_arg = DeclareLaunchArgument(
         "arduino_serial_open_settle_sec",
-        default_value="0.25",
+        default_value="0.5",
         description="Seconds to wait after serial open before sending commands.",
+    )
+    arduino_state_stream_interval_ms_arg = DeclareLaunchArgument(
+        "arduino_state_stream_interval_ms",
+        default_value="200",
+        description="Arduino state stream interval in milliseconds.",
+    )
+    arduino_gripper_close_pwm_raw_arg = DeclareLaunchArgument(
+        "arduino_gripper_close_pwm_raw",
+        default_value="400",
+        description="Raw PWM used while closing the Arduino-controlled gripper.",
+    )
+    arduino_action_profile_move_time_ms_arg = DeclareLaunchArgument(
+        "arduino_action_profile_move_time_ms",
+        default_value="3000",
+        description=(
+            "Dynamixel time-based profile velocity for MoveIt action trajectories. "
+            "Higher values make arm motion slower."
+        ),
+    )
+    arduino_action_profile_acc_time_ms_arg = DeclareLaunchArgument(
+        "arduino_action_profile_acc_time_ms",
+        default_value="1500",
+        description=(
+            "Dynamixel time-based profile acceleration for MoveIt action trajectories. "
+            "Higher values make acceleration gentler."
+        ),
     )
     arduino_dry_run_arg = DeclareLaunchArgument(
         "arduino_dry_run",
@@ -589,6 +615,22 @@ def generate_launch_description():
                     LaunchConfiguration("arduino_serial_open_settle_sec"),
                     value_type=float,
                 ),
+                "state_stream_interval_ms": ParameterValue(
+                    LaunchConfiguration("arduino_state_stream_interval_ms"),
+                    value_type=int,
+                ),
+                "gripper_close_pwm_raw": ParameterValue(
+                    LaunchConfiguration("arduino_gripper_close_pwm_raw"),
+                    value_type=int,
+                ),
+                "action_profile_move_time_ms": ParameterValue(
+                    LaunchConfiguration("arduino_action_profile_move_time_ms"),
+                    value_type=int,
+                ),
+                "action_profile_acc_time_ms": ParameterValue(
+                    LaunchConfiguration("arduino_action_profile_acc_time_ms"),
+                    value_type=int,
+                ),
                 "dry_run": ParameterValue(
                     LaunchConfiguration("arduino_dry_run"), value_type=bool
                 ),
@@ -701,6 +743,10 @@ def generate_launch_description():
             arduino_serial_connect_attempts_arg,
             arduino_serial_connect_retry_delay_sec_arg,
             arduino_serial_open_settle_sec_arg,
+            arduino_state_stream_interval_ms_arg,
+            arduino_gripper_close_pwm_raw_arg,
+            arduino_action_profile_move_time_ms_arg,
+            arduino_action_profile_acc_time_ms_arg,
             arduino_dry_run_arg,
             arduino_trajectory_mode_arg,
             arduino_command_interval_sec_arg,

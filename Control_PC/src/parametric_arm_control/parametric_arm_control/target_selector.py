@@ -7,13 +7,18 @@ from parametric_arm_interfaces.msg import DetectedObject, DetectedObjectArray
 
 
 DEFAULT_TARGET_ALIASES: Dict[str, Sequence[str]] = {
-    "물컵": ("cup", "bottle", "mug", "glass"),
-    "컵": ("cup", "bottle", "mug", "glass"),
-    "휴대폰": ("cell phone", "phone", "mobile phone"),
-    "핸드폰": ("cell phone", "phone", "mobile phone"),
-    "리모컨": ("remote", "remote control"),
+    "물컵": ("cup", "bottles", "mug", "glass"),
+    "컵": ("cup", "bottles", "mug", "glass"),
+    "휴대폰": ("cell_phone", "cell phone", "phone", "mobile phone"),
+    "핸드폰": ("cell_phone", "cell phone", "phone", "mobile phone"),
+    "리모컨": ("remote_control", "remote", "remote control"),
     "휴지": ("tissue", "toilet paper", "paper towel"),
-    "물병": ("bottle", "cup"),
+    "물병": ("bottles", "drinks", "cup"),
+    "bottle": ("bottles", "water bottle", "drinks"),
+    "bottles": ("bottle", "water bottle", "drinks"),
+    "water bottle": ("bottles", "drinks"),
+    "orange": ("oranges",),
+    "oranges": ("orange",),
 }
 
 
@@ -104,5 +109,4 @@ class TargetSelector:
 
     @staticmethod
     def _normalize(label: str) -> str:
-        return " ".join(label.strip().casefold().replace("_", " ").split())
-
+        return " ".join(label.strip().casefold().split())
