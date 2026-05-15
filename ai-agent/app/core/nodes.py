@@ -2002,26 +2002,11 @@ class GraphNodes:
 
     @staticmethod
     def _rule_based_exact_alias_terms(query: str) -> tuple[list[str], list[str]]:
-        lowered = str(query or "").lower()
-        pairs = (
-            ("\ud2f0\uc6d0", "T1"),
-            ("t1", "T1"),
-            ("\ub514\ucf00\uc774", "DK"),
-            ("dk", "DK"),
-            ("gen.g", "Gen.G"),
-            ("\uc820\uc9c0", "Gen.G"),
-        )
-        exact_terms: list[str] = []
-        alias_terms: list[str] = []
-        for needle, alias in pairs:
-            if needle not in lowered:
-                continue
-            exact = needle if not needle.isascii() else alias
-            if exact not in exact_terms:
-                exact_terms.append(exact)
-            if alias not in alias_terms:
-                alias_terms.append(alias)
-        return exact_terms, alias_terms
+        exact_terms = [
+            match.group(0)
+            for match in re.finditer(r"\b[A-Z][A-Z0-9]*(?:\.[A-Z0-9]+)*\b", str(query or ""))
+        ]
+        return GraphNodes._dedupe_strings(exact_terms), []
 
     def _slot_state_update(
         self,
@@ -4493,14 +4478,18 @@ class GraphNodes:
         }
         if not normalized_domains:
             return None
+        best_category: str | None = None
+        best_score = 0
         for category, policy in SOURCE_POLICIES.items():
             policy_domains = {
                 str(domain or "").strip().lower().lstrip("www.")
                 for domain in (*policy.official_domains, *policy.trusted_domains)
             }
-            if normalized_domains & policy_domains:
-                return category
-        return None
+            score = len(normalized_domains & policy_domains)
+            if score > best_score:
+                best_category = category
+                best_score = score
+        return best_category
 
     def _apply_source_policy_to_payload(
         self,

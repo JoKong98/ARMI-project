@@ -128,6 +128,10 @@ Return only one JSON object:
   "searchTopic": "general | news | null",
   "searchTimeRange": "day | week | month | year | null",
   "backupQueries": [],
+  "exactTerms": [],
+  "aliasTerms": [],
+  "domainCategory": "sports | esports | finance | weather | social_issue | entertainment | general | null",
+  "expectedAnswerType": "schedule | result | numeric_value | current_status | forecast | summary | list | definition | how_to | null",
   "country": "south korea | null",
   "maxResults": null,
   "searchDepth": "basic | advanced | null",
@@ -143,6 +147,14 @@ recommendations as the requested answer.
 Preserve the user's key noun phrase, compound noun, or unfamiliar term exactly
 in query.
 Do not split, paraphrase, or simplify coined terms when building query.
+Put important original proper nouns, team names, league names, stock names, and
+unfamiliar compound terms in exactTerms.
+Put common official aliases, ticker symbols, acronyms, or romanized names in
+aliasTerms only when you are confident. Do not invent aliases.
+For esports questions, set domainCategory="esports"; for non-esports sports
+questions, set domainCategory="sports".
+For opponent/time/schedule questions, set expectedAnswerType="schedule"; for
+score/result questions, set expectedAnswerType="result".
 If the user asks for a stock's current price, keep the stock name or ticker
 exactly and include the current price intent in query.
 Build query like a search engine query, not like a chat reply.

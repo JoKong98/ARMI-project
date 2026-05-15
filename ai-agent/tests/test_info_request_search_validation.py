@@ -2226,9 +2226,57 @@ def test_esports_schedule_plan_prioritizes_english_schedule_and_relaxes_policy()
         retry_source="sourcePolicyTier3",
     )
 
+    assert "lolesports.com" in tier_two_payload["includeDomains"]
     assert "sports.news.naver.com" in tier_two_payload["includeDomains"]
+    assert "koreabaseball.com" not in tier_two_payload["includeDomains"]
     assert "includeDomains" not in tier_three_payload
     assert tier_three_payload["sourcePolicyTier"] == 3
+
+
+def test_esports_schedule_plan_uses_slot_alias_and_keeps_esports_policy() -> None:
+    nodes = GraphNodes(
+        AgentDependencies(
+            settings=Settings(llm_provider="mock"),
+            llm_client=MockLLMClient(),
+            reasoning_client=MockLLMClient(),
+            context_client=MockContextClient(),
+            object_policy_client=MockObjectPolicyClient(),
+            web_search_client=StaticSearchClient({"success": False, "results": []}),
+        )
+    )
+    state = {
+        "utterance": "\uc624\ub298 \ub514\ud50c\ub7ec\uc2a4\uae30\uc544 \ub864 \uacbd\uae30 \ub204\uad6c\ub791 \ud574?",
+        "metadata": {"timestamp": "2026-05-15T10:00:00+09:00"},
+    }
+    base_payload = {
+        "requestId": "REQ-001",
+        "sessionId": "SESSION-001",
+        "patientId": "PATIENT-001",
+        "query": state["utterance"],
+        "metadata": state["metadata"],
+    }
+    search_plan = nodes._build_search_plan(
+        state,
+        entities={
+            "query": state["utterance"],
+            "infoKind": "GENERAL",
+            "aliasTerms": ["Dplus KIA"],
+        },
+        base_payload=base_payload,
+    )
+
+    assert any("Dplus KIA" in query for query in search_plan["queries"])
+
+    tier_two_payload = nodes._rebuild_search_payload(
+        base_payload=base_payload,
+        query=search_plan["primaryQuery"],
+        search_plan=search_plan,
+        recovery_plan=None,
+        retry_source="sourcePolicyTier2",
+    )
+
+    assert "lolesports.com" in tier_two_payload["includeDomains"]
+    assert "koreabaseball.com" not in tier_two_payload["includeDomains"]
 
 
 def test_general_sports_query_keeps_sports_domain_category() -> None:
