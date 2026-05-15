@@ -54,13 +54,13 @@ public class GrpcControlBridgeService extends ControlBridgeServiceGrpc.ControlBr
 			@Override
 			public void onNext(ControlPcMessage message) {
 				if (message.hasConnect()) {
-					handleConnect(message.getConnect(), responseObserver);
-					connectedRobotId = message.getConnect().getRobotId();
+					connectedRobotId = handleConnect(message.getConnect(), responseObserver, connectedRobotId);
 					return;
 				}
 				if (message.hasTaskEvent()) {
 					try {
 						ControlPcTaskEvent event = fromProto(message.getTaskEvent());
+						connectedRobotId = registerFromTaskEventIfNeeded(event, responseObserver, connectedRobotId);
 						logTaskEventReceivedThrottled(event);
 						processor.process(event);
 					} catch (RuntimeException e) {
@@ -107,16 +107,78 @@ public class GrpcControlBridgeService extends ControlBridgeServiceGrpc.ControlBr
 		return channels.containsKey(robotId);
 	}
 
-	private void handleConnect(ConnectMessage connect, StreamObserver<SpringMessage> responseObserver) {
+	private String handleConnect(
+		ConnectMessage connect,
+		StreamObserver<SpringMessage> responseObserver,
+		String connectedRobotId
+	) {
 		String robotId = connect.getRobotId();
 		if (!StringUtils.hasText(robotId)) {
 			log.warn("ConnectMessage에 robotId가 없습니다.");
-			return;
+			return connectedRobotId;
 		}
+		if (StringUtils.hasText(connectedRobotId)) {
+			if (connectedRobotId.equals(robotId)) {
+				log.debug("Control PC connection already registered: robotId={}", robotId);
+				return connectedRobotId;
+			}
+			log.warn(
+				"Control PC connection identity mismatch. currentRobotId={}, connectRobotId={}",
+				connectedRobotId,
+				robotId
+			);
+			return connectedRobotId;
+		}
+		registerChannel(robotId, responseObserver, RegistrationSource.CONNECT, true);
+		return robotId;
+	}
+
+	private String registerFromTaskEventIfNeeded(
+		ControlPcTaskEvent event,
+		StreamObserver<SpringMessage> responseObserver,
+		String connectedRobotId
+	) {
+		String robotId = event.robotId();
+		if (!StringUtils.hasText(robotId)) {
+			return connectedRobotId;
+		}
+		if (!StringUtils.hasText(connectedRobotId)) {
+			registerChannel(robotId, responseObserver, RegistrationSource.TASK_EVENT, false);
+			return robotId;
+		}
+		if (!connectedRobotId.equals(robotId)) {
+			log.warn(
+				"Control PC TaskEvent identity mismatch. currentRobotId={}, eventRobotId={}, taskStatus={}, controlRequestId={}",
+				connectedRobotId,
+				robotId,
+				event.taskStatus(),
+				event.controlRequestId()
+			);
+		}
+		return connectedRobotId;
+	}
+
+	private void registerChannel(
+		String robotId,
+		StreamObserver<SpringMessage> responseObserver,
+		RegistrationSource source,
+		boolean initializeRuntimeToIdle
+	) {
 		channels.put(robotId, responseObserver);
-		log.info("Control PC 연결됨: robotId={}", robotId);
+		if (source == RegistrationSource.TASK_EVENT) {
+			log.info("Control PC lazy registration completed: robotId={}, source=task_event", robotId);
+		} else {
+			log.info("Control PC connected: robotId={}", robotId);
+		}
 		metricsRecorder.recordStreamConnected(robotId);
-		initRobotRuntimeToIdle(robotId);
+		if (initializeRuntimeToIdle) {
+			initRobotRuntimeToIdle(robotId);
+		}
+	}
+
+	private enum RegistrationSource {
+		CONNECT,
+		TASK_EVENT
 	}
 
 	private void removeChannel(String robotId, StreamObserver<SpringMessage> responseObserver) {
