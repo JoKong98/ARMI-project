@@ -12,10 +12,14 @@ import org.springframework.util.StringUtils;
 import com.armi.project.controlpc.dto.ControlPcTaskEvent;
 import com.armi.project.domain.robotactionlog.entity.RobotTaskStatus;
 
+import lombok.extern.slf4j.Slf4j;
+
 @Component
+@Slf4j
 public class MissionWebSocketPublishGate {
 
 	private static final long MISSION_WEBSOCKET_PROGRESS_INTERVAL_SECONDS = 1L;
+	private static final long TERMINAL_DUPLICATE_LOG_THROTTLE_SECONDS = 3L;
 	private static final Set<String> COMPLETED_STATUSES = Set.of("COMPLETED");
 	private static final Set<String> FAILED_STATUSES = Set.of("FAILED", "HW_ERROR");
 	private static final Set<String> CANCELED_STATUSES = Set.of("CANCELED");
@@ -24,12 +28,26 @@ public class MissionWebSocketPublishGate {
 	private final ConcurrentMap<Long, OffsetDateTime> lastPublishedAtByMissionId = new ConcurrentHashMap<>();
 	private final ConcurrentMap<Long, MissionWebSocketPublishSnapshot> lastPublishedSnapshotByMissionId =
 		new ConcurrentHashMap<>();
+	private final ConcurrentMap<Long, TerminalPublishSnapshot> terminalPublishedSnapshotByMissionId =
+		new ConcurrentHashMap<>();
+	private final ConcurrentMap<TerminalDuplicateLogKey, OffsetDateTime> lastTerminalDuplicateLoggedAtByKey =
+		new ConcurrentHashMap<>();
 
 	public MissionPublishDecision decide(ControlPcTaskEvent event, Long missionId, OffsetDateTime now) {
 		if (isSafetyStopEvent(event)) {
+			TerminalPublishSnapshot terminalSnapshot = terminalPublishedSnapshotByMissionId.get(missionId);
+			if (terminalSnapshot != null) {
+				logTerminalDuplicate(event, missionId, now, terminalSnapshot);
+				return new MissionPublishDecision(false, PublishDecisionReason.TERMINAL_DUPLICATE_SKIPPED, true, true);
+			}
 			return new MissionPublishDecision(true, PublishDecisionReason.SAFETY_BYPASS, true, true);
 		}
 		if (isFinalEvent(event)) {
+			TerminalPublishSnapshot terminalSnapshot = terminalPublishedSnapshotByMissionId.get(missionId);
+			if (terminalSnapshot != null) {
+				logTerminalDuplicate(event, missionId, now, terminalSnapshot);
+				return new MissionPublishDecision(false, PublishDecisionReason.TERMINAL_DUPLICATE_SKIPPED, true, true);
+			}
 			return new MissionPublishDecision(true, PublishDecisionReason.TERMINAL_BYPASS, true, true);
 		}
 		MissionWebSocketPublishSnapshot lastPublishedSnapshot = lastPublishedSnapshotByMissionId.get(missionId);
@@ -56,6 +74,9 @@ public class MissionWebSocketPublishGate {
 	public void markPublished(Long missionId, ControlPcTaskEvent event, OffsetDateTime now) {
 		lastPublishedAtByMissionId.put(missionId, now);
 		lastPublishedSnapshotByMissionId.put(missionId, toSnapshot(missionId, event));
+		if (isFinalEvent(event)) {
+			terminalPublishedSnapshotByMissionId.putIfAbsent(missionId, toTerminalSnapshot(missionId, event));
+		}
 	}
 
 	public void clear(Long missionId) {
@@ -65,7 +86,12 @@ public class MissionWebSocketPublishGate {
 
 	boolean hasPublishedState(Long missionId) {
 		return lastPublishedAtByMissionId.containsKey(missionId)
-			|| lastPublishedSnapshotByMissionId.containsKey(missionId);
+			|| lastPublishedSnapshotByMissionId.containsKey(missionId)
+			|| terminalPublishedSnapshotByMissionId.containsKey(missionId);
+	}
+
+	boolean hasTerminalPublished(Long missionId) {
+		return terminalPublishedSnapshotByMissionId.containsKey(missionId);
 	}
 
 	void putLastPublishedAt(Long missionId, OffsetDateTime publishedAt) {
@@ -102,6 +128,64 @@ public class MissionWebSocketPublishGate {
 		);
 	}
 
+	private TerminalPublishSnapshot toTerminalSnapshot(Long missionId, ControlPcTaskEvent event) {
+		return new TerminalPublishSnapshot(
+			missionId,
+			normalizeTaskStatus(event),
+			normalizeNullable(event.errorCode()),
+			normalizeNullable(event.controlRequestId())
+		);
+	}
+
+	private void logTerminalDuplicate(
+		ControlPcTaskEvent event,
+		Long missionId,
+		OffsetDateTime now,
+		TerminalPublishSnapshot publishedSnapshot
+	) {
+		TerminalPublishSnapshot incomingSnapshot = toTerminalSnapshot(missionId, event);
+		boolean sameSignature = publishedSnapshot.hasSameSignature(incomingSnapshot);
+		TerminalDuplicateLogKey key = new TerminalDuplicateLogKey(
+			missionId,
+			incomingSnapshot.taskStatus(),
+			incomingSnapshot.errorCode(),
+			incomingSnapshot.controlRequestId()
+		);
+		OffsetDateTime previous = lastTerminalDuplicateLoggedAtByKey.putIfAbsent(key, now);
+		if (previous == null) {
+			if (sameSignature) {
+				log.info(
+					"TERMINAL_DUPLICATE_SKIPPED. missionId={}, taskStatus={}, errorCode={}, controlRequestId={}",
+					missionId,
+					event.taskStatus(),
+					event.errorCode(),
+					event.controlRequestId()
+				);
+				return;
+			}
+			log.warn(
+				"TERMINAL_DUPLICATE_SIGNATURE_CHANGED. missionId={}, publishedTaskStatus={}, incomingTaskStatus={}, publishedErrorCode={}, incomingErrorCode={}, controlRequestId={}",
+				missionId,
+				publishedSnapshot.taskStatus(),
+				event.taskStatus(),
+				publishedSnapshot.errorCode(),
+				event.errorCode(),
+				event.controlRequestId()
+			);
+			return;
+		}
+		if (isDue(previous, now, TERMINAL_DUPLICATE_LOG_THROTTLE_SECONDS)) {
+			lastTerminalDuplicateLoggedAtByKey.put(key, now);
+			log.debug(
+				"TERMINAL_DUPLICATE_THROTTLED. missionId={}, taskStatus={}, errorCode={}, controlRequestId={}",
+				missionId,
+				event.taskStatus(),
+				event.errorCode(),
+				event.controlRequestId()
+			);
+		}
+	}
+
 	private boolean isFinalEvent(ControlPcTaskEvent event) {
 		String status = normalizeTaskStatus(event);
 		return COMPLETED_STATUSES.contains(status)
@@ -125,5 +209,32 @@ public class MissionWebSocketPublishGate {
 
 	private String normalizeTaskStatus(ControlPcTaskEvent event) {
 		return StringUtils.hasText(event.taskStatus()) ? event.taskStatus().trim().toUpperCase() : "";
+	}
+
+	private String normalizeNullable(String value) {
+		return StringUtils.hasText(value) ? value.trim() : null;
+	}
+
+	private record TerminalPublishSnapshot(
+		Long missionId,
+		String taskStatus,
+		String errorCode,
+		String controlRequestId
+	) {
+
+		private boolean hasSameSignature(TerminalPublishSnapshot other) {
+			return Objects.equals(missionId, other.missionId)
+				&& Objects.equals(taskStatus, other.taskStatus)
+				&& Objects.equals(errorCode, other.errorCode)
+				&& Objects.equals(controlRequestId, other.controlRequestId);
+		}
+	}
+
+	private record TerminalDuplicateLogKey(
+		Long missionId,
+		String taskStatus,
+		String errorCode,
+		String controlRequestId
+	) {
 	}
 }

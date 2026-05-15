@@ -6,9 +6,13 @@ import java.time.OffsetDateTime;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 import com.armi.project.controlpc.dto.ControlPcTaskEvent;
 
+@ExtendWith(OutputCaptureExtension.class)
 class MissionWebSocketPublishGateTest {
 
 	private static final Long MISSION_ID = 5001L;
@@ -83,37 +87,63 @@ class MissionWebSocketPublishGateTest {
 	}
 
 	@Test
-	@DisplayName("terminal event bypasses dedup and throttle")
-	void decide_terminalBypassesDedup() {
-		gate.markPublished(MISSION_ID, progressEvent("COMPLETED", "completed", 100, null, 0), NOW);
+	@DisplayName("terminal event publishes once per missionId")
+	void decide_terminalPublishesOncePerMissionId() {
+		ControlPcTaskEvent event = progressEvent("COMPLETED", "completed", 100, null, 0);
+		MissionPublishDecision firstDecision = gate.decide(event, MISSION_ID, NOW);
 
-		MissionPublishDecision decision = gate.decide(
-			progressEvent("COMPLETED", "completed", 100, null, 0),
-			MISSION_ID,
-			NOW.plusNanos(100_000_000)
-		);
+		assertThat(firstDecision.publish()).isTrue();
+		assertThat(firstDecision.reason()).isEqualTo(PublishDecisionReason.TERMINAL_BYPASS);
+		gate.markPublished(MISSION_ID, event, NOW);
 
-		assertThat(decision.publish()).isTrue();
-		assertThat(decision.reason()).isEqualTo(PublishDecisionReason.TERMINAL_BYPASS);
-		assertThat(decision.terminal()).isTrue();
-		assertThat(decision.bypassThrottle()).isTrue();
+		MissionPublishDecision duplicateDecision = gate.decide(event, MISSION_ID, NOW.plusNanos(100_000_000));
+
+		assertThat(duplicateDecision.publish()).isFalse();
+		assertThat(duplicateDecision.reason()).isEqualTo(PublishDecisionReason.TERMINAL_DUPLICATE_SKIPPED);
+		assertThat(duplicateDecision.terminal()).isTrue();
 	}
 
 	@Test
-	@DisplayName("safety stop bypasses dedup and throttle")
-	void decide_safetyBypassesDedup() {
-		gate.markPublished(MISSION_ID, progressEvent("SAFETY_STOP", "safety", 100, "ESTOP", 0), NOW);
+	@DisplayName("terminal duplicate logs first duplicate once and throttles same signature")
+	void decide_terminalDuplicateLogsFirstSameSignatureOnlyOnce(CapturedOutput output) {
+		gate.markPublished(MISSION_ID, progressEvent("COMPLETED", "completed", 100, null, 0), NOW);
+
+		gate.decide(progressEvent("COMPLETED", "completed", 100, null, 0), MISSION_ID, NOW.plusNanos(100_000_000));
+		gate.decide(progressEvent("COMPLETED", "completed", 100, null, 0), MISSION_ID, NOW.plusNanos(200_000_000));
+
+		assertThat(output.getOut()).containsOnlyOnce("TERMINAL_DUPLICATE_SKIPPED");
+	}
+
+	@Test
+	@DisplayName("terminal duplicate with different signature logs warning and skips publish")
+	void decide_terminalDuplicateDifferentSignatureLogsWarning(CapturedOutput output) {
+		gate.markPublished(MISSION_ID, progressEvent("COMPLETED", "completed", 100, null, 0), NOW);
 
 		MissionPublishDecision decision = gate.decide(
-			progressEvent("SAFETY_STOP", "safety", 100, "ESTOP", 0),
+			progressEvent("FAILED", "failed", 100, "HW_ERROR", 0),
 			MISSION_ID,
 			NOW.plusNanos(100_000_000)
 		);
 
-		assertThat(decision.publish()).isTrue();
-		assertThat(decision.reason()).isEqualTo(PublishDecisionReason.SAFETY_BYPASS);
-		assertThat(decision.terminal()).isTrue();
-		assertThat(decision.bypassThrottle()).isTrue();
+		assertThat(decision.publish()).isFalse();
+		assertThat(decision.reason()).isEqualTo(PublishDecisionReason.TERMINAL_DUPLICATE_SKIPPED);
+		assertThat(output.getOut()).contains("TERMINAL_DUPLICATE_SIGNATURE_CHANGED");
+	}
+
+	@Test
+	@DisplayName("safety stop publishes once per missionId")
+	void decide_safetyPublishesOncePerMissionId() {
+		ControlPcTaskEvent event = progressEvent("SAFETY_STOP", "safety", 100, "ESTOP", 0);
+		MissionPublishDecision firstDecision = gate.decide(event, MISSION_ID, NOW);
+
+		assertThat(firstDecision.publish()).isTrue();
+		assertThat(firstDecision.reason()).isEqualTo(PublishDecisionReason.SAFETY_BYPASS);
+		gate.markPublished(MISSION_ID, event, NOW);
+
+		MissionPublishDecision duplicateDecision = gate.decide(event, MISSION_ID, NOW.plusNanos(100_000_000));
+
+		assertThat(duplicateDecision.publish()).isFalse();
+		assertThat(duplicateDecision.reason()).isEqualTo(PublishDecisionReason.TERMINAL_DUPLICATE_SKIPPED);
 	}
 
 	@Test
