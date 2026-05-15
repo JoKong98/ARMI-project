@@ -82,6 +82,7 @@ public class ControlPcTaskEventProcessor {
 		new ConcurrentHashMap<>();
 	private final ConcurrentMap<String, GlobalRobotStatusPublishSnapshot> lastGlobalRobotStatusPublishedSnapshotByRobotId =
 		new ConcurrentHashMap<>();
+	private final ConcurrentMap<String, Long> lastMissingMissionWarnLoggedAtByRobotId = new ConcurrentHashMap<>();
 
 	@Transactional
 	public void process(ControlPcTaskEvent event) {
@@ -189,23 +190,35 @@ public class ControlPcTaskEventProcessor {
 
 	private void logMissionResolution(ControlPcTaskEvent event, ResolvedMissionContext resolved) {
 		if (resolved.missionId() != null && isImportantTaskEvent(event)) {
-			log.info(
-				"Control PC missionId 해석 완료. source={}, missionId={}, controlRequestId={}, taskStatus={}",
-				resolved.source(),
-				resolved.missionId(),
-				event.controlRequestId(),
-				event.taskStatus()
-			);
+			String robotId = event.robotId() != null ? event.robotId() : "unknown";
+			long now = System.currentTimeMillis();
+			Long lastLoggedAt = lastMissingMissionWarnLoggedAtByRobotId.get(robotId + ":resolution_info");
+			if (lastLoggedAt == null || now - lastLoggedAt > 3000) {
+				log.info(
+					"Control PC missionId 해석 완료. source={}, missionId={}, controlRequestId={}, taskStatus={}",
+					resolved.source(),
+					resolved.missionId(),
+					event.controlRequestId(),
+					event.taskStatus()
+				);
+				lastMissingMissionWarnLoggedAtByRobotId.put(robotId + ":resolution_info", now);
+			}
 			return;
 		}
 		if (resolved.missionId() == null && shouldWarnMissingMissionContext(event)) {
-			log.warn(
-				"Control PC missionId 해석 실패. source={}, controlRequestId={}, robotId={}, taskStatus={}",
-				resolved.source(),
-				event.controlRequestId(),
-				event.robotId(),
-				event.taskStatus()
-			);
+			String robotId = event.robotId() != null ? event.robotId() : "unknown";
+			long now = System.currentTimeMillis();
+			Long lastLoggedAt = lastMissingMissionWarnLoggedAtByRobotId.get(robotId + ":resolution");
+			if (lastLoggedAt == null || now - lastLoggedAt > 3000) {
+				log.warn(
+					"Control PC missionId 해석 실패. source={}, controlRequestId={}, robotId={}, taskStatus={}",
+					resolved.source(),
+					event.controlRequestId(),
+					event.robotId(),
+					event.taskStatus()
+				);
+				lastMissingMissionWarnLoggedAtByRobotId.put(robotId + ":resolution", now);
+			}
 			return;
 		}
 		log.debug(
@@ -292,6 +305,7 @@ public class ControlPcTaskEventProcessor {
 			String tabletId = resolveTabletId(missionId, mapEntry);
 			if (CANCELED_STATUSES.contains(normalizedStatus)) {
 				MissionCanceledEventPayload payload = new MissionCanceledEventPayload(
+					"MISSION_CANCELED",
 					timestampUnixMs(event),
 					event.controlRequestId(),
 					missionId,
@@ -790,9 +804,6 @@ public class ControlPcTaskEventProcessor {
 		Long missionId,
 		OffsetDateTime now
 	) {
-		if (isFinalEvent(event) || isSafetyStopEvent(event)) {
-			return new WebSocketPublishDecision(true, "final_event");
-		}
 		MissionWebSocketPublishSnapshot lastPublishedSnapshot =
 			lastWebSocketPublishedSnapshotByMissionId.get(missionId);
 		if (lastPublishedSnapshot == null) {
