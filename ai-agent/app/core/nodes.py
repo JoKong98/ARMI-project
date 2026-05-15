@@ -71,6 +71,7 @@ from app.prompts.router import (
 )
 from app.robot_objects import robot_object_alias_map, robot_object_policy_candidate
 from app.search_source_policy import (
+    SOURCE_POLICIES,
     filter_excluded_results,
     normalize_policy_tier,
     select_source_policy,
@@ -324,11 +325,21 @@ RULE_BASED_INFO_DOMAIN_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
             "lol",
             "league of legends",
             "t1",
+            "valorant",
+            "vct",
+            "overwatch",
+            "owcs",
+            "pubg",
+            "battlegrounds",
             "\ud2f0\uc6d0",
             "gen.g",
             "dk",
             "\ub514\ucf00\uc774",
             "\ub864",
+            "\ubc1c\ub85c\ub780\ud2b8",
+            "\uc624\ubc84\uc6cc\uce58",
+            "\ubc30\ud2c0\uadf8\ub77c\uc6b4\ub4dc",
+            "\ubc30\uadf8",
             "\uc774\uc2a4\ud3ec\uce20",
         ),
     ),
@@ -3246,11 +3257,25 @@ class GraphNodes:
                             continue
                     break
 
+                if self._should_continue_with_planned_search_candidate(
+                    validation=validation,
+                    candidate_queries=candidate_queries,
+                ):
+                    previous_validation = validation
+                    continue
+
                 retry_queries = self._build_retry_queries(
                     current_query=current_query,
                     search_plan=search_plan,
                     validation=validation,
                 )
+                source_policy_retry = self._build_source_policy_retry_queries(
+                    current_query=current_query,
+                    payload=payload,
+                    validation=validation,
+                )
+                if source_policy_retry:
+                    retry_queries = source_policy_retry + retry_queries
                 existing_query_keys = {
                     self._search_attempt_key(item[0], item[1]) for item in candidate_queries
                 } | attempted_query_keys
@@ -4333,6 +4358,12 @@ class GraphNodes:
         exclude_domains = metadata.get("excludeDomains") or metadata.get("exclude_domains")
         if exclude_domains:
             payload["excludeDomains"] = exclude_domains
+        if retry_source in {"sourcePolicyTier2", "sourcePolicyTier3"}:
+            self._apply_source_policy_retry_to_payload(
+                payload,
+                metadata=metadata,
+                retry_source=retry_source,
+            )
         if retry_source == "rawContentRetry":
             payload["searchDepth"] = "advanced"
             payload["includeRawContent"] = True
@@ -4340,6 +4371,80 @@ class GraphNodes:
         if retry_source == "financeTopicRetry":
             payload["topic"] = "finance"
         return payload
+
+    def _apply_source_policy_retry_to_payload(
+        self,
+        payload: dict[str, Any],
+        *,
+        metadata: dict[str, Any],
+        retry_source: str,
+    ) -> None:
+        source_category = self._coerce_optional_string(
+            metadata.get("sourcePolicyCategory")
+            or metadata.get("source_policy_category")
+            or payload.get("sourcePolicyCategory")
+            or payload.get("source_policy_category")
+            or payload.get("domainCategory")
+            or payload.get("domain_category")
+        )
+        if not source_category:
+            source_category = self._infer_source_policy_category_from_domains(
+                metadata.get("includeDomains")
+                or metadata.get("include_domains")
+                or payload.get("includeDomains")
+                or payload.get("include_domains")
+            )
+        if not source_category:
+            return
+
+        expected_answer_type = self._coerce_optional_string(
+            payload.get("expectedAnswerType") or payload.get("expected_answer_type")
+        )
+        policy = select_source_policy(
+            domain_category=source_category,
+            expected_answer_type=expected_answer_type,
+            language=self._coerce_optional_string(payload.get("language")),
+            country=self._coerce_optional_string(payload.get("country")),
+            topic=self._coerce_optional_string(payload.get("topic")),
+        )
+        policy_request = source_policy_payload(
+            policy,
+            tier=self._source_policy_tier_for_retry(
+                retry_source=retry_source,
+                base_tier=metadata.get("sourcePolicyTier") or payload.get("sourcePolicyTier"),
+            ),
+            expected_answer_type=expected_answer_type,
+        )
+        include_domains = policy_request["includeDomains"]
+        if include_domains:
+            payload["includeDomains"] = include_domains
+        else:
+            payload.pop("includeDomains", None)
+        payload["excludeDomains"] = policy_request["excludeDomains"]
+        payload["selectedSourcePolicy"] = policy_request["selectedSourcePolicy"]
+        payload["sourcePolicyCategory"] = policy_request["sourcePolicyCategory"]
+        payload["sourcePolicyTier"] = policy_request["sourcePolicyTier"]
+        payload["searchDomain"] = policy_request["searchDomain"]
+        payload["includeDomainsApplied"] = policy_request["includeDomainsApplied"]
+        payload["excludeDomainsApplied"] = policy_request["excludeDomainsApplied"]
+
+    @staticmethod
+    def _infer_source_policy_category_from_domains(domains: Any) -> str | None:
+        normalized_domains = {
+            str(domain or "").strip().lower().lstrip("www.")
+            for domain in domains or []
+            if str(domain or "").strip()
+        }
+        if not normalized_domains:
+            return None
+        for category, policy in SOURCE_POLICIES.items():
+            policy_domains = {
+                str(domain or "").strip().lower().lstrip("www.")
+                for domain in (*policy.official_domains, *policy.trusted_domains)
+            }
+            if normalized_domains & policy_domains:
+                return category
+        return None
 
     def _apply_source_policy_to_payload(
         self,
@@ -4524,6 +4629,33 @@ class GraphNodes:
             return False
         return any(source in {"backupQuery", "originalSearchPlan"} for _, source in candidate_queries)
 
+    def _should_continue_with_planned_search_candidate(
+        self,
+        *,
+        validation: dict[str, Any],
+        candidate_queries: list[tuple[str, str]],
+    ) -> bool:
+        if not candidate_queries:
+            return False
+        if validation.get("needs_context") or validation.get("needs_clarification"):
+            return False
+        if validation.get("rewrite_query") or validation.get("recovery_search_plan"):
+            return False
+        if self._coerce_optional_string(validation.get("raw_content_retry")) == "needed":
+            return False
+        failure_type = self._coerce_optional_string(
+            validation.get("failure_type") or validation.get("failureType")
+        )
+        if failure_type not in {
+            "NO_RESULTS",
+            "SEARCH_NO_RESULTS",
+            "DATE_MISMATCH",
+            "SEARCH_RESULT_UNTRUSTED",
+            "INSUFFICIENT_RESULTS",
+        }:
+            return False
+        return any(source in {"backupQuery", "originalSearchPlan"} for _, source in candidate_queries)
+
     def _build_retry_queries(
         self,
         *,
@@ -4675,15 +4807,36 @@ class GraphNodes:
             return []
         if validation.get("needs_context") or validation.get("needs_clarification"):
             return []
+        if not bool(validation.get("should_retry")):
+            return []
         current_tier = normalize_policy_tier(payload.get("sourcePolicyTier"))
         if current_tier >= 3:
             return []
-        if not payload.get("selectedSourcePolicy"):
+        has_source_policy = bool(
+            payload.get("selectedSourcePolicy")
+            or payload.get("sourcePolicyCategory")
+            or payload.get("source_policy_category")
+            or payload.get("includeDomains")
+            or payload.get("includeDomainsApplied")
+        )
+        if not has_source_policy:
+            return []
+        source_category = self._coerce_optional_string(
+            payload.get("sourcePolicyCategory") or payload.get("source_policy_category")
+        ) or self._infer_source_policy_category_from_domains(
+            payload.get("includeDomains") or payload.get("includeDomainsApplied")
+        )
+        if source_category not in {"sports", "esports"}:
             return []
         failure_type = self._coerce_optional_string(
             validation.get("failure_type") or validation.get("failureType")
         )
-        if failure_type not in {"SEARCH_NO_RESULTS", "SEARCH_RESULT_UNTRUSTED"}:
+        if failure_type not in {
+            "SEARCH_NO_RESULTS",
+            "NO_RESULTS",
+            "SEARCH_RESULT_UNTRUSTED",
+            "DATE_MISMATCH",
+        }:
             return []
         next_tier = current_tier + 1
         return [(current_query, f"sourcePolicyTier{next_tier}")]
@@ -5255,6 +5408,20 @@ class GraphNodes:
         alias_terms = self._normalize_string_list(
             entities.get("alias_terms") or entities.get("aliasTerms")
         )
+        if inferred_domain_category == "esports" and inferred_expected_answer_type in {
+            "schedule",
+            "current_status",
+            "summary",
+        }:
+            backup_queries = self._dedupe_strings(
+                self._esports_schedule_backup_queries(
+                    state,
+                    primary_query=raw_primary_query,
+                    exact_terms=exact_terms,
+                    alias_terms=alias_terms,
+                )
+                + backup_queries
+            )
         for alias_term in alias_terms:
             if alias_term:
                 backup_queries.append(alias_term)
@@ -5538,6 +5705,110 @@ class GraphNodes:
                 ):
                     backups.append("2026 월드컵 한국 조편성")
         return self._dedupe_strings(backups)
+
+    def _esports_schedule_backup_queries(
+        self,
+        state: dict[str, Any],
+        *,
+        primary_query: str,
+        exact_terms: list[str],
+        alias_terms: list[str],
+    ) -> list[str]:
+        lowered = str(primary_query or "").lower()
+        game_label = self._esports_game_label(primary_query)
+        if not game_label and "esports" not in lowered and "\uc774\uc2a4\ud3ec\uce20" not in lowered:
+            return []
+        if not any(
+            term in lowered
+            for term in ("schedule", "match", "fixture", "game", "\uacbd\uae30", "\uc77c\uc815", "\uc624\ub298")
+        ):
+            return []
+
+        subjects = self._esports_subject_terms(
+            primary_query,
+            exact_terms=exact_terms,
+            alias_terms=alias_terms,
+        )
+        requested = self._requested_datetime(state)
+        date_iso = f"{requested:%Y-%m-%d}"
+        year = f"{requested:%Y}"
+        game_text = game_label or "esports"
+        queries: list[str] = []
+        if subjects:
+            for subject in subjects[:3]:
+                queries.extend(
+                    [
+                        f"{date_iso} {subject} {game_text} schedule",
+                        f"{subject} esports match schedule {date_iso}",
+                        f"{year} {game_text} fixtures {subject} {date_iso}",
+                    ]
+                )
+        else:
+            queries.extend(
+                [
+                    f"{date_iso} {game_text} esports schedule",
+                    f"{year} {game_text} fixtures {date_iso}",
+                ]
+            )
+        return self._dedupe_strings(queries)
+
+    @staticmethod
+    def _esports_game_label(query: str) -> str:
+        lowered = str(query or "").lower()
+        game_rules = (
+            ("LCK League of Legends", ("lck", "league of legends", "lol", "\ub864")),
+            ("VCT Valorant", ("vct", "valorant", "\ubc1c\ub85c\ub780\ud2b8")),
+            ("OWCS Overwatch", ("owcs", "overwatch", "\uc624\ubc84\uc6cc\uce58")),
+            (
+                "PUBG",
+                ("pubg", "battlegrounds", "\ubc30\ud2c0\uadf8\ub77c\uc6b4\ub4dc", "\ubc30\uadf8"),
+            ),
+        )
+        for label, terms in game_rules:
+            if any(term in lowered for term in terms):
+                return label
+        return ""
+
+    @classmethod
+    def _esports_subject_terms(
+        cls,
+        query: str,
+        *,
+        exact_terms: list[str],
+        alias_terms: list[str],
+    ) -> list[str]:
+        candidates = [*alias_terms, *exact_terms]
+        candidates.extend(
+            match.group(0)
+            for match in re.finditer(r"\b[A-Z][A-Z0-9]*(?:\.[A-Z0-9]+)*\b", str(query or ""))
+        )
+        ignored = {
+            "LCK",
+            "LOL",
+            "VCT",
+            "OWCS",
+            "PUBG",
+            "ESPORTS",
+            "FIFA",
+            "KBO",
+            "MLB",
+            "NBA",
+            "NFL",
+            "NHL",
+            "UFC",
+        }
+        subjects: list[str] = []
+        seen: set[str] = set()
+        for candidate in candidates:
+            subject = re.sub(r"\s+", " ", str(candidate or "")).strip(" \"'")
+            if not subject:
+                continue
+            key = subject.lower()
+            if subject.upper() in ignored or key in seen:
+                continue
+            seen.add(key)
+            subjects.append(subject)
+        return subjects
 
     @staticmethod
     def _looks_like_kbo_team_query(query: str) -> bool:

@@ -92,3 +92,17 @@ def test_news_topic_overrides_entertainment_to_news_naver() -> None:
         "sbs.co.kr",
         "ytn.co.kr",
     ]
+
+
+def test_source_policy_tier_three_relaxes_include_domains() -> None:
+    policy = select_source_policy(
+        domain_category="esports",
+        expected_answer_type="schedule",
+    )
+
+    tier_two = source_policy_payload(policy, tier=2, expected_answer_type="schedule")
+    tier_three = source_policy_payload(policy, tier=3, expected_answer_type="schedule")
+
+    assert "sports.news.naver.com" in tier_two["includeDomains"]
+    assert tier_three["includeDomains"] == []
+    assert tier_three["excludeDomains"]

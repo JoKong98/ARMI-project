@@ -58,7 +58,7 @@ class SourcePolicy:
             return dedupe_domains(self.official_domains)
         if tier == 2:
             return dedupe_domains((*self.official_domains, *self.trusted_domains))
-        return dedupe_domains((*self.official_domains, *self.trusted_domains))
+        return []
 
     def to_metadata(self) -> dict[str, Any]:
         return {
@@ -94,6 +94,12 @@ SOURCE_POLICIES: dict[str, SourcePolicy] = {
             "lolesports.com",
             "lck.co.kr",
             "game.naver.com",
+        ),
+        trusted_domains=(
+            "sports.news.naver.com",
+            "m.sports.naver.com",
+            "inven.co.kr",
+            "gol.gg",
         ),
     ),
     "finance": SourcePolicy(

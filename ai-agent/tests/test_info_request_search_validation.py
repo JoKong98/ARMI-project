@@ -2080,6 +2080,61 @@ def test_esports_recent_match_result_uses_esports_domain_and_preserves_query_ter
     assert "domainCategory" not in state["search_debug"][0]["internalMetadata"]
 
 
+def test_esports_schedule_plan_prioritizes_english_schedule_and_relaxes_policy() -> None:
+    nodes = GraphNodes(
+        AgentDependencies(
+            settings=Settings(llm_provider="mock"),
+            llm_client=MockLLMClient(),
+            reasoning_client=MockLLMClient(),
+            context_client=MockContextClient(),
+            object_policy_client=MockObjectPolicyClient(),
+            web_search_client=StaticSearchClient({"success": False, "results": []}),
+        )
+    )
+    state = {
+        "utterance": "today Valorant DRX match schedule",
+        "metadata": {"timestamp": "2026-05-15T10:00:00+09:00"},
+    }
+    base_payload = {
+        "requestId": "REQ-001",
+        "sessionId": "SESSION-001",
+        "patientId": "PATIENT-001",
+        "query": "today Valorant DRX match schedule",
+        "metadata": state["metadata"],
+    }
+    search_plan = nodes._build_search_plan(
+        state,
+        entities={
+            "query": "today Valorant DRX match schedule",
+            "infoKind": "GENERAL",
+            "aliasTerms": ["DRX"],
+            "exactTerms": ["DRX"],
+        },
+        base_payload=base_payload,
+    )
+
+    assert search_plan["queries"][1] == "2026-05-15 DRX VCT Valorant schedule"
+
+    tier_two_payload = nodes._rebuild_search_payload(
+        base_payload=base_payload,
+        query=search_plan["primaryQuery"],
+        search_plan=search_plan,
+        recovery_plan=None,
+        retry_source="sourcePolicyTier2",
+    )
+    tier_three_payload = nodes._rebuild_search_payload(
+        base_payload=base_payload,
+        query=search_plan["primaryQuery"],
+        search_plan=search_plan,
+        recovery_plan=None,
+        retry_source="sourcePolicyTier3",
+    )
+
+    assert "sports.news.naver.com" in tier_two_payload["includeDomains"]
+    assert "includeDomains" not in tier_three_payload
+    assert tier_three_payload["sourcePolicyTier"] == 3
+
+
 def test_general_sports_query_keeps_sports_domain_category() -> None:
     utterance = "오늘 야구 경기 결과 알려줘"
     state = _invoke_state(
