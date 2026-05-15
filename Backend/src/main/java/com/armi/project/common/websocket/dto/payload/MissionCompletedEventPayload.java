@@ -4,6 +4,7 @@ import com.armi.project.controlpc.dto.PointCommand;
 import com.armi.project.domain.mission.entity.MissionStatus;
 
 public record MissionCompletedEventPayload(
+	String type,
 	Long timestampUnixMs,
 	String controlRequestId,
 	Long missionId,
@@ -33,7 +34,7 @@ public record MissionCompletedEventPayload(
 		String result,
 		String message
 	) {
-		this(null, null, missionId, null, MissionStatus.COMPLETED, null, taskStatus, null, null, message,
+		this("MISSION_COMPLETED", null, null, missionId, null, MissionStatus.COMPLETED, null, taskStatus, null, null, message,
 			null, result, null, null, null, null, null, null, null, null, null, null);
 	}
 }

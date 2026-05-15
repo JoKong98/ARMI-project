@@ -35,6 +35,7 @@ public class ControlPcMissionWebSocketMapper {
 
 	public MissionProgressEventPayload toProgressPayload(ControlPcTaskEvent event) {
 		return new MissionProgressEventPayload(
+			"MISSION_PROGRESS",
 			timestampUnixMs(event),
 			event.controlRequestId(),
 			event.missionId(),
@@ -62,6 +63,7 @@ public class ControlPcMissionWebSocketMapper {
 
 	public MissionCompletedEventPayload toCompletedPayload(ControlPcTaskEvent event) {
 		return new MissionCompletedEventPayload(
+			"MISSION_COMPLETED",
 			timestampUnixMs(event),
 			event.controlRequestId(),
 			event.missionId(),
@@ -89,6 +91,7 @@ public class ControlPcMissionWebSocketMapper {
 
 	public MissionFailedEventPayload toFailedPayload(ControlPcTaskEvent event) {
 		return new MissionFailedEventPayload(
+			"MISSION_FAILED",
 			timestampUnixMs(event),
 			event.controlRequestId(),
 			event.missionId(),
@@ -117,6 +120,7 @@ public class ControlPcMissionWebSocketMapper {
 
 	public SafetyStopEventPayload toSafetyStopPayload(ControlPcTaskEvent event) {
 		return new SafetyStopEventPayload(
+			"SAFETY_STOP",
 			timestampUnixMs(event),
 			event.controlRequestId(),
 			event.missionId(),
@@ -165,3 +169,4 @@ public class ControlPcMissionWebSocketMapper {
 		return event.timestampUnixMs() != null ? event.timestampUnixMs() : System.currentTimeMillis();
 	}
 }
+
