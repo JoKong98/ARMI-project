@@ -315,10 +315,9 @@ def validate_info_answer_matches_expected_type(
     expected_answer_type: str | None = None,
     direct_answer: str | None = None,
 ) -> tuple[bool, str | None]:
+    del direct_answer
     answer_type = normalize_expected_answer_type(expected_answer_type)
     text = _normalize_fact_guard_text(response_text)
-    if direct_answer and direct_answer.strip() and direct_answer.strip() not in text:
-        return False, "missing_direct_answer"
     if answer_type == "schedule":
         if _looks_like_result_text(text):
             return False, "schedule_answer_contains_result_signal"
@@ -335,19 +334,17 @@ def safe_info_answer_fallback(
     draft_text: str | None = None,
     expected_answer_type: str | None = None,
 ) -> str:
-    for candidate in (grounded_summary, direct_answer, draft_text):
+    del direct_answer
+    for candidate in (grounded_summary, draft_text):
         if not isinstance(candidate, str) or not candidate.strip():
             continue
         text = _ensure_info_sentence_ending(_limit_info_answer(candidate.strip()))
         valid, _ = validate_info_answer_matches_expected_type(
             text,
             expected_answer_type=expected_answer_type,
-            direct_answer=direct_answer,
         )
         if valid:
             return text
-    if direct_answer:
-        return _ensure_info_sentence_ending(direct_answer.strip())
     return _info_response_unavailable_text()
 
 
@@ -404,10 +401,6 @@ def _search_answer(
         return None
     query = _search_query(search_results)
     candidates: list[tuple[str, str]] = []
-
-    direct_answer = _normalize_search_text(search_results.get("directAnswer"), query=query)
-    if direct_answer:
-        candidates.append(("direct", direct_answer))
 
     grounded_summary = _normalize_search_text(search_results.get("groundedSummary"), query=query)
     if grounded_summary:
@@ -755,10 +748,9 @@ def _search_answer_score(
     expected_answer_type: str | None = None,
 ) -> int:
     score = min(len(text), 240)
-    if source == "direct":
-        score += 1000
+    answer_type = normalize_expected_answer_type(expected_answer_type)
     if source == "grounded":
-        score += 900
+        score += 500
     if source == "answer":
         score += 5
     if re.search(r"\d", text):
@@ -770,7 +762,6 @@ def _search_answer_score(
             score += 20
         if re.search(r"\d+\s*(?:도|°|%)", text):
             score += 10
-    answer_type = normalize_expected_answer_type(expected_answer_type)
     if answer_type:
         terms = ANSWER_TYPE_TERMS.get(answer_type, {})
         for term in terms.get("prefer", ()):

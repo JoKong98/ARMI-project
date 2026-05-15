@@ -3493,9 +3493,9 @@ class GraphNodes:
         payload: dict[str, Any],
     ) -> dict[str, Any]:
         enriched = dict(search_results)
+        enriched.pop("directAnswer", None)
+        enriched.pop("direct_answer", None)
         for source_key, target_key in (
-            ("direct_answer", "directAnswer"),
-            ("directAnswer", "directAnswer"),
             ("grounded_summary", "groundedSummary"),
             ("groundedSummary", "groundedSummary"),
             ("expected_answer_type", "expectedAnswerType"),
@@ -7155,9 +7155,8 @@ class GraphNodes:
                     "deterministicAnswerDraft": response_text,
                     "fallbackResponseText": response_text,
                     "expectedAnswerType": expected_answer_type,
-                    "directAnswer": direct_answer,
                     "groundedSummary": grounded_summary,
-                    "bestEvidenceText": grounded_summary or direct_answer or deterministic_draft,
+                    "bestEvidenceText": grounded_summary or deterministic_draft,
                 }
             )
             return self._with_latency(
@@ -7197,9 +7196,8 @@ class GraphNodes:
             "deterministicAnswerDraft": response_text,
             "fallbackResponseText": response_text,
             "expectedAnswerType": expected_answer_type,
-            "directAnswer": direct_answer,
             "groundedSummary": grounded_summary,
-            "bestEvidenceText": grounded_summary or direct_answer or deterministic_draft,
+            "bestEvidenceText": grounded_summary or deterministic_draft,
         }
         prompt_messages = build_json_messages(
             INFO_ANSWER_POLISH_PROMPT,

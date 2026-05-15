@@ -7,6 +7,7 @@ from app.builders.response_builder import (
     build_info_answer_draft,
     build_response_text,
     sanitize_info_response_text,
+    validate_info_answer_matches_expected_type,
     validate_polish_preserves_draft_facts,
 )
 from app.clients.context_client import MockContextClient
@@ -68,6 +69,39 @@ def test_build_info_answer_draft_formats_weather_snippet_as_conversation() -> No
     )
 
     assert draft == "오늘은 흐리고 중부에는 약한 비가 와요."
+
+
+def test_build_info_answer_draft_ignores_direct_answer_candidate() -> None:
+    draft = build_info_answer_draft(
+        {
+            "success": True,
+            "query": "recent social issues",
+            "directAnswer": "Election campaigns, strikes, and diplomatic debates.",
+            "groundedSummary": (
+                "Recent social issues include active local election campaigning and labor disputes. "
+                "Diplomatic and security debates are also drawing attention."
+            ),
+            "answer": "Election campaigns, strikes, and diplomatic debates.",
+            "results": [],
+        },
+        expected_answer_type="summary",
+    )
+
+    assert draft == (
+        "Recent social issues include active local election campaigning and labor disputes. "
+        "Diplomatic and security debates are also drawing attention라고 해요."
+    )
+
+
+def test_info_answer_validation_does_not_require_direct_answer_literal() -> None:
+    valid, reason = validate_info_answer_matches_expected_type(
+        "Recent social issues include active local election campaigning and labor disputes.",
+        expected_answer_type="summary",
+        direct_answer="Election campaigns, strikes, and diplomatic debates.",
+    )
+
+    assert valid is True
+    assert reason is None
 
 
 def test_build_response_text_uses_query_aware_info_fallback() -> None:
