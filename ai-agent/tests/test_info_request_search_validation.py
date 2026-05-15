@@ -846,7 +846,7 @@ def test_info_request_preserves_validation_final_fallback_reason_in_state_and_lo
     )
     assert (
         data["responseText"]
-        == "검색 결과에서 해당 정보를 확인하지 못했어요. 팀명이나 날짜가 맞는지 확인해주시면 다시 찾아볼게요."
+        == "검색 결과에서 요청하신 정보를 충분히 확인하지 못했어요. 키워드를 조금 더 구체적으로 말해주시면 다시 찾아볼게요."
     )
 
 
@@ -905,7 +905,7 @@ def test_info_request_uses_answer_unsupported_fallback_text_when_reason_is_expli
     )
     assert (
         data["responseText"]
-        == "관련 자료는 찾았지만, 정확히 답할 만큼 충분한 근거를 확인하지 못했어요."
+        == "검색 결과에 일부 단서는 있었지만 답으로 확정할 만큼 근거가 충분하지 않았어요."
     )
 
 
@@ -952,7 +952,7 @@ def test_info_request_keeps_clarification_text_when_reason_is_user_query_unclear
     assert data["loopMeta"]["infoFallbackReason"] == SearchFallbackReason.USER_QUERY_UNCLEAR.value
     assert (
         data["responseText"]
-        == "원하시는 정보를 바로 답하기엔 내용이 조금 부족해요. 무엇을 알고 싶은지 조금만 더 구체적으로 말씀해주시겠어요?"
+        == "질문이 조금 넓어서 바로 답하기 어려워요. 알고 싶은 주제나 범위를 조금만 더 구체적으로 말해주시면 찾아볼게요."
     )
 
 
@@ -1010,7 +1010,7 @@ def test_info_request_records_no_relevant_results_when_answerable_false_without_
     )
     assert (
         data["responseText"]
-        == "검색 결과에서 해당 정보를 확인하지 못했어요. 팀명이나 날짜가 맞는지 확인해주시면 다시 찾아볼게요."
+        == "검색 결과에서 요청하신 정보를 충분히 확인하지 못했어요. 키워드를 조금 더 구체적으로 말해주시면 다시 찾아볼게요."
     )
 
 
@@ -2704,6 +2704,55 @@ def test_validation_rewrite_changing_proper_noun_is_discarded() -> None:
 
     assert normalized["rewrite_query"] is None
     assert normalized["failure_type"] == "VALIDATION_REWRITE_INVALID"
+
+
+def test_validation_accepts_grounded_answer_even_if_model_marks_unusable() -> None:
+    nodes = GraphNodes(
+        AgentDependencies(
+            settings=Settings(llm_provider="mock"),
+            llm_client=MockLLMClient(),
+            reasoning_client=MockLLMClient(),
+            response_client=MockLLMClient(),
+            info_answer_client=MockLLMClient(),
+            reference_resolution_client=MockLLMClient(),
+            context_client=MockContextClient(),
+            object_policy_client=MockObjectPolicyClient(),
+            web_search_client=StaticSearchClient(
+                {"success": True, "provider": "test", "results": [], "error": None}
+            ),
+        )
+    )
+
+    normalized = nodes._normalize_info_search_validation(
+        {
+            "isRelevant": False,
+            "isAnswerable": False,
+            "needsClarification": False,
+            "needsContext": False,
+            "shouldRetry": False,
+            "finalFallbackReason": SearchFallbackReason.SEARCH_NO_RELEVANT_RESULTS.value,
+            "reason": "search results do not match the main target in the query",
+            "directAnswer": "Recent social issues include election and housing debates.",
+            "groundedSummary": "Recent social issues include election and housing debates.",
+        },
+        deterministic={
+            "is_relevant": False,
+            "is_answerable": False,
+            "needs_context": False,
+            "needs_clarification": False,
+        },
+        query="recent social issues",
+        state={
+            "utterance": "What social issues are trending?",
+            "entities": {"query": "recent social issues"},
+            "search_plan": {"topic": "general"},
+        },
+    )
+
+    assert normalized["is_relevant"] is True
+    assert normalized["is_answerable"] is True
+    assert normalized["should_retry"] is False
+    assert normalized["final_fallback_reason"] is None
 
 
 def test_broad_issue_summary_query_infers_summary() -> None:

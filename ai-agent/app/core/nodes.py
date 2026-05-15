@@ -3977,9 +3977,29 @@ class GraphNodes:
             if "groundedSummary" in raw_result
             else raw_result.get("grounded_summary")
         )
+        model_marked_unusable = not is_relevant or not is_answerable
+        has_explicit_failure_detail = bool(
+            failure_type
+            or missing_concepts
+            or bad_matches
+            or rewrite_invalid
+        )
+        has_supported_answer = bool(
+            (direct_answer or grounded_summary)
+            and not needs_context
+            and not needs_clarification
+            and not should_retry
+            and not has_explicit_failure_detail
+        )
 
         is_relevant = bool(deterministic.get("is_relevant", True) and is_relevant)
         is_answerable = bool(deterministic.get("is_answerable", True) and is_answerable)
+        if has_supported_answer:
+            is_relevant = True
+            is_answerable = True
+            should_retry = False
+            failure_type = None
+            final_fallback_reason = None
 
         if needs_context:
             is_relevant = False
@@ -3998,6 +4018,8 @@ class GraphNodes:
             bad_matches=bad_matches,
         )
         reason = self._coerce_optional_string(raw_result.get("reason")) or deterministic.get("reason")
+        if has_supported_answer and model_marked_unusable:
+            reason = "validation returned a supported answer but marked the result unusable"
         normalized = SearchValidation.model_validate(
             {
                 "decisive": bool(deterministic.get("decisive", False)),

@@ -597,15 +597,15 @@ def _default_info_request_error_text() -> str:
 
 def build_info_request_fallback_text(reason: str | None) -> str:
     if reason == SearchFallbackReason.USER_QUERY_UNCLEAR.value:
-        return "원하시는 정보를 바로 답하기엔 내용이 조금 부족해요. 무엇을 알고 싶은지 조금만 더 구체적으로 말씀해주시겠어요?"
+        return "질문이 조금 넓어서 바로 답하기 어려워요. 알고 싶은 주제나 범위를 조금만 더 구체적으로 말해주시면 찾아볼게요."
     if reason == SearchFallbackReason.SEARCH_NO_RELEVANT_RESULTS.value:
-        return "검색 결과에서 해당 정보를 확인하지 못했어요. 팀명이나 날짜가 맞는지 확인해주시면 다시 찾아볼게요."
+        return "검색 결과에서 요청하신 정보를 충분히 확인하지 못했어요. 키워드를 조금 더 구체적으로 말해주시면 다시 찾아볼게요."
     if reason == SearchFallbackReason.ANSWER_UNSUPPORTED_BY_RESULTS.value:
-        return "관련 자료는 찾았지만, 정확히 답할 만큼 충분한 근거를 확인하지 못했어요."
+        return "검색 결과에 일부 단서는 있었지만 답으로 확정할 만큼 근거가 충분하지 않았어요."
     if reason == SearchFallbackReason.SEARCH_PROVIDER_ERROR.value:
-        return "지금은 검색 서비스 연결이 원활하지 않아 정보를 확인하지 못했어요."
+        return "검색 서비스 연결에 문제가 있어서 지금은 정보를 확인하지 못했어요."
     if reason == SearchFallbackReason.SEARCH_TIMEOUT.value:
-        return "검색 응답이 지연되어 지금은 정보를 확인하지 못했어요."
+        return "검색 응답이 늦어져서 지금은 정보를 확인하지 못했어요. 잠시 뒤 다시 시도해주세요."
     return _default_info_request_error_text()
 
 
