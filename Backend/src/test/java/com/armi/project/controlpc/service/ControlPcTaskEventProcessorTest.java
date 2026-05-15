@@ -11,7 +11,6 @@ import static org.springframework.test.util.ReflectionTestUtils.setField;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentMap;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -21,6 +20,8 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import com.armi.project.common.runtime.model.MissionRuntimeState;
 import com.armi.project.common.runtime.model.RobotRuntimeState;
@@ -94,6 +95,9 @@ class ControlPcTaskEventProcessorTest {
 	@Mock
 	private MissionRuntimeStateStore missionRuntimeStateStore;
 
+	@Mock
+	private TabletRuntimeStateStore tabletRuntimeStateStore;
+
 	@BeforeEach
 	void setUp() {
 		org.mockito.Mockito.lenient().when(tabletWebSocketPublisher.missionProgress(
@@ -125,10 +129,14 @@ class ControlPcTaskEventProcessorTest {
 	@DisplayName("COMPLETED 이벤트는 RobotRuntime을 IDLE로 해제한다")
 	void process_completedEvent_releasesRobotRuntime() {
 		ControlPcTaskEventProcessor processor = createProcessor();
-		when(robotRuntimeStateStoreProvider.getIfAvailable()).thenReturn(robotRuntimeStateStore);
+		stubTerminalRuntimeStores();
 		when(missionService.getMission(5001L)).thenReturn(createMission(5001L, MissionStatus.IN_PROGRESS));
 
-		processor.process(taskEvent(5001L, "ROBOT-01", "COMPLETED", null));
+		List<TransactionSynchronization> synchronizations = processWithSynchronization(
+			processor,
+			taskEvent(5001L, "ROBOT-01", "COMPLETED", null)
+		);
+		synchronizations.forEach(TransactionSynchronization::afterCommit);
 
 		UpdateRobotRuntimeStateCommand command = captureRobotRuntimeCommand();
 		assertThat(command.robotId()).isEqualTo("ROBOT-01");
@@ -142,10 +150,14 @@ class ControlPcTaskEventProcessorTest {
 	@DisplayName("FAILED 이벤트는 RobotRuntime을 ERROR로 갱신한다")
 	void process_failedEvent_marksRobotRuntimeError() {
 		ControlPcTaskEventProcessor processor = createProcessor();
-		when(robotRuntimeStateStoreProvider.getIfAvailable()).thenReturn(robotRuntimeStateStore);
+		stubTerminalRuntimeStores();
 		when(missionService.getMission(5001L)).thenReturn(createMission(5001L, MissionStatus.IN_PROGRESS));
 
-		processor.process(taskEvent(5001L, "ROBOT-01", "FAILED", "CONTROL_TIMEOUT"));
+		List<TransactionSynchronization> synchronizations = processWithSynchronization(
+			processor,
+			taskEvent(5001L, "ROBOT-01", "FAILED", "CONTROL_TIMEOUT")
+		);
+		synchronizations.forEach(TransactionSynchronization::afterCommit);
 
 		UpdateRobotRuntimeStateCommand command = captureRobotRuntimeCommand();
 		assertThat(command.robotStatus()).isEqualTo(RobotRuntimeStatus.ERROR);
@@ -161,10 +173,14 @@ class ControlPcTaskEventProcessorTest {
 		when(controlRequestMapStoreProvider.getIfAvailable()).thenReturn(controlRequestMapStore);
 		when(controlRequestMapStore.findByControlRequestId("ctrl-1"))
 			.thenReturn(Optional.of(controlRequestMapEntry()));
-		when(robotRuntimeStateStoreProvider.getIfAvailable()).thenReturn(robotRuntimeStateStore);
+		stubTerminalRuntimeStores();
 		when(missionService.getMission(5001L)).thenReturn(createMission(5001L, MissionStatus.IN_PROGRESS));
 
-		processor.process(taskEvent(5001L, null, "SAFETY_STOP", "ESTOP_TRIGGERED"));
+		List<TransactionSynchronization> synchronizations = processWithSynchronization(
+			processor,
+			taskEvent(5001L, null, "SAFETY_STOP", "ESTOP_TRIGGERED")
+		);
+		synchronizations.forEach(TransactionSynchronization::afterCommit);
 
 		UpdateRobotRuntimeStateCommand command = captureRobotRuntimeCommand();
 		assertThat(command.robotId()).isEqualTo("ROBOT-01");
@@ -213,9 +229,18 @@ class ControlPcTaskEventProcessorTest {
 		when(controlRequestMapStoreProvider.getIfAvailable()).thenReturn(controlRequestMapStore);
 		when(controlRequestMapStore.findByControlRequestId("ctrl-1"))
 			.thenReturn(Optional.of(controlRequestMapEntry()));
+		stubTerminalRuntimeStores();
 		when(missionService.getMission(5001L)).thenReturn(createMission(5001L, MissionStatus.IN_PROGRESS));
+		when(missionWebSocketPublisher.publishSafetyStop(
+			org.mockito.ArgumentMatchers.eq(5001L),
+			org.mockito.ArgumentMatchers.any()
+		)).thenReturn(true);
 
-		processor.process(taskEvent(null, null, "SAFETY_STOP", "ESTOP_TRIGGERED"));
+		List<TransactionSynchronization> synchronizations = processWithSynchronization(
+			processor,
+			taskEvent(null, null, "SAFETY_STOP", "ESTOP_TRIGGERED")
+		);
+		synchronizations.forEach(TransactionSynchronization::afterCommit);
 
 		ArgumentCaptor<SafetyStopEventPayload> captor =
 			ArgumentCaptor.forClass(SafetyStopEventPayload.class);
@@ -593,18 +618,199 @@ class ControlPcTaskEventProcessorTest {
 			OffsetDateTime.now()
 		)));
 		when(robotRuntimeStateStoreProvider.getIfAvailable()).thenReturn(robotRuntimeStateStore);
+		when(robotRuntimeStateStore.findByRobotId("ROBOT-01")).thenReturn(Optional.empty());
+		when(tabletRuntimeStateStoreProvider.getIfAvailable()).thenReturn(tabletRuntimeStateStore);
+		when(tabletRuntimeStateStore.findByTabletId("TAB-05")).thenReturn(Optional.empty());
 		when(missionService.getMission(5001L)).thenReturn(createMission(5001L, MissionStatus.IN_PROGRESS));
+		when(missionWebSocketPublisher.publishMissionCompleted(
+			org.mockito.ArgumentMatchers.eq(5001L),
+			org.mockito.ArgumentMatchers.any()
+		)).thenReturn(true);
 		putLastWebSocketPublishedAt(processor, 5001L, OffsetDateTime.now());
 
-		processor.process(progressEvent(5001L, "ROBOT-01", "COMPLETED", "completed", 100, "done", null, 0));
+		List<TransactionSynchronization> synchronizations = processWithSynchronization(
+			processor,
+			progressEvent(5001L, "ROBOT-01", "COMPLETED", "completed", 100, "done", null, 0)
+		);
 
-		verify(missionRuntimeStateStore).update(org.mockito.ArgumentMatchers.any());
+		verify(missionWebSocketPublisher, never()).publishMissionCompleted(
+			org.mockito.ArgumentMatchers.eq(5001L),
+			org.mockito.ArgumentMatchers.any()
+		);
+		assertThat(synchronizations).hasSize(1);
+		synchronizations.forEach(TransactionSynchronization::afterCommit);
+
+		org.mockito.InOrder inOrder = org.mockito.Mockito.inOrder(
+			missionRuntimeStateStore,
+			robotRuntimeStateStore,
+			tabletRuntimeStateStore,
+			missionWebSocketPublisher
+		);
+		inOrder.verify(missionRuntimeStateStore).update(org.mockito.ArgumentMatchers.any());
+		inOrder.verify(robotRuntimeStateStore).update(org.mockito.ArgumentMatchers.any());
+		inOrder.verify(tabletRuntimeStateStore).update(org.mockito.ArgumentMatchers.any());
+		inOrder.verify(missionWebSocketPublisher).publishMissionCompleted(
+			org.mockito.ArgumentMatchers.eq(5001L),
+			org.mockito.ArgumentMatchers.any()
+		);
 		verify(missionWebSocketPublisher).publishMissionCompleted(
 			org.mockito.ArgumentMatchers.eq(5001L),
 			org.mockito.ArgumentMatchers.any()
 		);
-		assertThat(lastWebSocketPublishedAt(processor).containsKey(5001L)).isFalse();
-		assertThat(lastWebSocketPublishedSnapshot(processor).containsKey(5001L)).isFalse();
+		assertThat(hasWebSocketPublishedState(processor, 5001L)).isFalse();
+	}
+
+	@Test
+	@DisplayName("terminal publish failure keeps publish gate state for retry")
+	void process_completedEvent_publishFailureDoesNotCleanupGateState() {
+		ControlPcTaskEventProcessor processor = createProcessor();
+		when(missionRuntimeStateStoreProvider.getIfAvailable()).thenReturn(missionRuntimeStateStore);
+		when(missionRuntimeStateStore.findByMissionId(5001L)).thenReturn(Optional.of(missionRuntimeState(
+			100,
+			"message",
+			RobotTaskStatus.COMPLETED,
+			"completed",
+			null,
+			0,
+			OffsetDateTime.now()
+		)));
+		when(robotRuntimeStateStoreProvider.getIfAvailable()).thenReturn(robotRuntimeStateStore);
+		when(robotRuntimeStateStore.findByRobotId("ROBOT-01")).thenReturn(Optional.empty());
+		when(tabletRuntimeStateStoreProvider.getIfAvailable()).thenReturn(tabletRuntimeStateStore);
+		when(tabletRuntimeStateStore.findByTabletId("TAB-05")).thenReturn(Optional.empty());
+		when(missionService.getMission(5001L)).thenReturn(createMission(5001L, MissionStatus.IN_PROGRESS));
+		when(missionWebSocketPublisher.publishMissionCompleted(
+			org.mockito.ArgumentMatchers.eq(5001L),
+			org.mockito.ArgumentMatchers.any()
+		)).thenReturn(false);
+		putLastWebSocketPublishedAt(processor, 5001L, OffsetDateTime.now());
+
+		List<TransactionSynchronization> synchronizations = processWithSynchronization(
+			processor,
+			progressEvent(5001L, "ROBOT-01", "COMPLETED", "completed", 100, "done", null, 0)
+		);
+		synchronizations.forEach(TransactionSynchronization::afterCommit);
+
+		verify(missionWebSocketPublisher).publishMissionCompleted(
+			org.mockito.ArgumentMatchers.eq(5001L),
+			org.mockito.ArgumentMatchers.any()
+		);
+		assertThat(hasWebSocketPublishedState(processor, 5001L)).isTrue();
+	}
+
+	@Test
+	@DisplayName("terminal DB finalization failure does not register afterCommit publish")
+	void process_completedEvent_dbFinalizationFailureDoesNotRegisterAfterCommit() {
+		ControlPcTaskEventProcessor processor = createProcessor();
+		when(missionRuntimeStateStoreProvider.getIfAvailable()).thenReturn(missionRuntimeStateStore);
+		when(missionRuntimeStateStore.findByMissionId(5001L)).thenReturn(Optional.of(missionRuntimeState(
+			100,
+			"message",
+			RobotTaskStatus.COMPLETED,
+			"completed",
+			null,
+			0,
+			OffsetDateTime.now()
+		)));
+		when(missionService.getMission(5001L)).thenThrow(new IllegalStateException("db down"));
+
+		List<TransactionSynchronization> synchronizations = processWithSynchronization(
+			processor,
+			progressEvent(5001L, "ROBOT-01", "COMPLETED", "completed", 100, "done", null, 0)
+		);
+
+		assertThat(synchronizations).isEmpty();
+		verify(missionWebSocketPublisher, never()).publishMissionCompleted(
+			org.mockito.ArgumentMatchers.eq(5001L),
+			org.mockito.ArgumentMatchers.any()
+		);
+	}
+
+	@Test
+	@DisplayName("terminal Redis final update failure holds WebSocket publish and cleanup")
+	void process_completedEvent_redisFailureHoldsPublishAndCleanup() {
+		ControlPcTaskEventProcessor processor = createProcessor();
+		when(missionRuntimeStateStoreProvider.getIfAvailable()).thenReturn(null);
+		when(missionService.getMission(5001L)).thenReturn(createMission(5001L, MissionStatus.IN_PROGRESS));
+		putLastWebSocketPublishedAt(processor, 5001L, OffsetDateTime.now());
+
+		List<TransactionSynchronization> synchronizations = processWithSynchronization(
+			processor,
+			progressEvent(5001L, "ROBOT-01", "COMPLETED", "completed", 100, "done", null, 0)
+		);
+		synchronizations.forEach(TransactionSynchronization::afterCommit);
+
+		verify(missionWebSocketPublisher, never()).publishMissionCompleted(
+			org.mockito.ArgumentMatchers.eq(5001L),
+			org.mockito.ArgumentMatchers.any()
+		);
+		assertThat(hasWebSocketPublishedState(processor, 5001L)).isTrue();
+	}
+
+	@Test
+	@DisplayName("safety stop uses the same afterCommit terminal publish policy")
+	void process_safetyStopEvent_publishesAfterCommit() {
+		ControlPcTaskEventProcessor processor = createProcessor();
+		when(missionRuntimeStateStoreProvider.getIfAvailable()).thenReturn(missionRuntimeStateStore);
+		when(missionRuntimeStateStore.findByMissionId(5001L)).thenReturn(Optional.of(missionRuntimeState(
+			100,
+			"message",
+			RobotTaskStatus.SAFETY_STOP,
+			"safety",
+			"ESTOP",
+			0,
+			OffsetDateTime.now()
+		)));
+		when(robotRuntimeStateStoreProvider.getIfAvailable()).thenReturn(robotRuntimeStateStore);
+		when(robotRuntimeStateStore.findByRobotId("ROBOT-01")).thenReturn(Optional.empty());
+		when(tabletRuntimeStateStoreProvider.getIfAvailable()).thenReturn(tabletRuntimeStateStore);
+		when(tabletRuntimeStateStore.findByTabletId("TAB-05")).thenReturn(Optional.empty());
+		when(missionService.getMission(5001L)).thenReturn(createMission(5001L, MissionStatus.IN_PROGRESS));
+		when(missionWebSocketPublisher.publishSafetyStop(
+			org.mockito.ArgumentMatchers.eq(5001L),
+			org.mockito.ArgumentMatchers.any()
+		)).thenReturn(true);
+
+		List<TransactionSynchronization> synchronizations = processWithSynchronization(
+			processor,
+			progressEvent(5001L, "ROBOT-01", "SAFETY_STOP", "safety", 100, "stopped", "ESTOP", 0)
+		);
+
+		verify(missionWebSocketPublisher, never()).publishSafetyStop(
+			org.mockito.ArgumentMatchers.eq(5001L),
+			org.mockito.ArgumentMatchers.any()
+		);
+		synchronizations.forEach(TransactionSynchronization::afterCommit);
+
+		verify(missionWebSocketPublisher).publishSafetyStop(
+			org.mockito.ArgumentMatchers.eq(5001L),
+			org.mockito.ArgumentMatchers.any()
+		);
+	}
+
+	@Test
+	@DisplayName("terminal publish is held when transaction synchronization is unavailable")
+	void process_completedEvent_withoutSynchronizationDoesNotPublish() {
+		ControlPcTaskEventProcessor processor = createProcessor();
+		when(missionRuntimeStateStoreProvider.getIfAvailable()).thenReturn(missionRuntimeStateStore);
+		when(missionRuntimeStateStore.findByMissionId(5001L)).thenReturn(Optional.of(missionRuntimeState(
+			100,
+			"message",
+			RobotTaskStatus.COMPLETED,
+			"completed",
+			null,
+			0,
+			OffsetDateTime.now()
+		)));
+		when(missionService.getMission(5001L)).thenReturn(createMission(5001L, MissionStatus.IN_PROGRESS));
+
+		processor.process(progressEvent(5001L, "ROBOT-01", "COMPLETED", "completed", 100, "done", null, 0));
+
+		verify(missionWebSocketPublisher, never()).publishMissionCompleted(
+			org.mockito.ArgumentMatchers.eq(5001L),
+			org.mockito.ArgumentMatchers.any()
+		);
+		verify(missionRuntimeStateStore, never()).update(org.mockito.ArgumentMatchers.any());
 	}
 
 	@Test
@@ -635,9 +841,18 @@ class ControlPcTaskEventProcessorTest {
 	@DisplayName("CANCELED event payload includes task status details")
 	void process_canceledEvent_includesTaskStatusDetailsInPayload() {
 		ControlPcTaskEventProcessor processor = createProcessor();
+		stubTerminalRuntimeStores();
 		when(missionService.getMission(5001L)).thenReturn(createMission(5001L, MissionStatus.IN_PROGRESS));
+		when(missionWebSocketPublisher.publishCanceled(
+			org.mockito.ArgumentMatchers.eq(5001L),
+			org.mockito.ArgumentMatchers.any()
+		)).thenReturn(true);
 
-		processor.process(taskEventWithMessage(5001L, "ROBOT-01", "CANCELED", "USER_CANCELED", "cancelled"));
+		List<TransactionSynchronization> synchronizations = processWithSynchronization(
+			processor,
+			taskEventWithMessage(5001L, "ROBOT-01", "CANCELED", "USER_CANCELED", "cancelled")
+		);
+		synchronizations.forEach(TransactionSynchronization::afterCommit);
 
 		ArgumentCaptor<MissionCanceledEventPayload> captor =
 			ArgumentCaptor.forClass(MissionCanceledEventPayload.class);
@@ -663,9 +878,28 @@ class ControlPcTaskEventProcessorTest {
 			null,
 			OffsetDateTime.now()
 		)));
+		when(missionRuntimeStateStoreProvider.getIfAvailable()).thenReturn(missionRuntimeStateStore);
+		when(missionRuntimeStateStore.findByMissionId(5001L)).thenReturn(Optional.of(missionRuntimeState(
+			10,
+			"message",
+			RobotTaskStatus.EXECUTING,
+			"grpc_disconnected",
+			ControlPcTaskEventProcessor.ROBOT_DISCONNECTED_ERROR_CODE,
+			0,
+			OffsetDateTime.now()
+		)));
 		when(missionService.getMission(5001L)).thenReturn(mission);
+		when(tabletRuntimeStateStoreProvider.getIfAvailable()).thenReturn(tabletRuntimeStateStore);
+		when(tabletRuntimeStateStore.findByTabletId("TAB-05")).thenReturn(Optional.empty());
+		when(missionWebSocketPublisher.publishMissionFailed(
+			org.mockito.ArgumentMatchers.eq(5001L),
+			org.mockito.ArgumentMatchers.any()
+		)).thenReturn(true);
 
-		processor.handleRobotDisconnected("ROBOT-01");
+		List<TransactionSynchronization> synchronizations = runWithSynchronization(
+			() -> processor.handleRobotDisconnected("ROBOT-01")
+		);
+		synchronizations.forEach(TransactionSynchronization::afterCommit);
 
 		verify(missionService).failMission(mission, "로봇 제어 PC 연결이 끊겼습니다.");
 		ArgumentCaptor<MissionFailedEventPayload> payloadCaptor =
@@ -694,7 +928,6 @@ class ControlPcTaskEventProcessorTest {
 
 	private ControlPcTaskEventProcessor createProcessor(ControlPcMetricsRecorder metricsRecorder) {
 		return new ControlPcTaskEventProcessor(
-			controlRequestMapStoreProvider,
 			missionRuntimeStateStoreProvider,
 			robotRuntimeStateStoreProvider,
 			tabletRuntimeStateStoreProvider,
@@ -704,7 +937,11 @@ class ControlPcTaskEventProcessorTest {
 			tabletWebSocketPublisher,
 			staffRobotWebSocketPublisher,
 			missionService,
-			metricsRecorder
+			metricsRecorder,
+			new ControlPcEventLogGate(),
+			new MissionWebSocketPublishGate(),
+			new ControlPcMissionContextResolver(controlRequestMapStoreProvider, missionRuntimeStateStoreProvider),
+			new ControlPcRuntimeUpdater(robotRuntimeStateStoreProvider, tabletRuntimeStateStoreProvider)
 		);
 	}
 
@@ -720,6 +957,27 @@ class ControlPcTaskEventProcessorTest {
 			ArgumentCaptor.forClass(UpdateMissionRuntimeStateCommand.class);
 		verify(missionRuntimeStateStore).update(captor.capture());
 		return captor.getValue();
+	}
+
+	private void stubTerminalRuntimeStores() {
+		org.mockito.Mockito.lenient().when(missionRuntimeStateStoreProvider.getIfAvailable())
+			.thenReturn(missionRuntimeStateStore);
+		org.mockito.Mockito.lenient().when(missionRuntimeStateStore.findByMissionId(5001L))
+			.thenReturn(Optional.of(missionRuntimeState(
+				100,
+				"message",
+				RobotTaskStatus.COMPLETED,
+				"completed",
+				null,
+				0,
+				OffsetDateTime.now()
+			)));
+		org.mockito.Mockito.lenient().when(robotRuntimeStateStoreProvider.getIfAvailable())
+			.thenReturn(robotRuntimeStateStore);
+		org.mockito.Mockito.lenient().when(robotRuntimeStateStore.findByRobotId("ROBOT-01")).thenReturn(Optional.empty());
+		org.mockito.Mockito.lenient().when(tabletRuntimeStateStoreProvider.getIfAvailable())
+			.thenReturn(tabletRuntimeStateStore);
+		org.mockito.Mockito.lenient().when(tabletRuntimeStateStore.findByTabletId("TAB-05")).thenReturn(Optional.empty());
 	}
 
 	private Mission createMission(Long missionId, MissionStatus missionStatus) {
@@ -870,14 +1128,29 @@ class ControlPcTaskEventProcessorTest {
 		);
 	}
 
-	@SuppressWarnings("unchecked")
-	private ConcurrentMap<Long, OffsetDateTime> lastWebSocketPublishedAt(ControlPcTaskEventProcessor processor) {
-		return (ConcurrentMap<Long, OffsetDateTime>)getField(processor, "lastWebSocketPublishedAtByMissionId");
+	private boolean hasWebSocketPublishedState(ControlPcTaskEventProcessor processor, Long missionId) {
+		return missionWebSocketPublishGate(processor).hasPublishedState(missionId);
 	}
 
-	@SuppressWarnings("unchecked")
-	private ConcurrentMap<Long, ?> lastWebSocketPublishedSnapshot(ControlPcTaskEventProcessor processor) {
-		return (ConcurrentMap<Long, ?>)getField(processor, "lastWebSocketPublishedSnapshotByMissionId");
+	private List<TransactionSynchronization> processWithSynchronization(
+		ControlPcTaskEventProcessor processor,
+		ControlPcTaskEvent event
+	) {
+		return runWithSynchronization(() -> processor.process(event));
+	}
+
+	private List<TransactionSynchronization> runWithSynchronization(Runnable action) {
+		TransactionSynchronizationManager.initSynchronization();
+		try {
+			action.run();
+			return List.copyOf(TransactionSynchronizationManager.getSynchronizations());
+		} finally {
+			TransactionSynchronizationManager.clearSynchronization();
+		}
+	}
+
+	private MissionWebSocketPublishGate missionWebSocketPublishGate(ControlPcTaskEventProcessor processor) {
+		return (MissionWebSocketPublishGate)getField(processor, "missionWebSocketPublishGate");
 	}
 
 	private void putLastWebSocketPublishedAt(
@@ -885,6 +1158,6 @@ class ControlPcTaskEventProcessorTest {
 		Long missionId,
 		OffsetDateTime publishedAt
 	) {
-		lastWebSocketPublishedAt(processor).put(missionId, publishedAt);
+		missionWebSocketPublishGate(processor).putLastPublishedAt(missionId, publishedAt);
 	}
 }
