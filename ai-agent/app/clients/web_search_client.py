@@ -111,6 +111,8 @@ TAVILY_COUNTRY_ALIASES = {
     "korea": "south korea",
     "republic of korea": "south korea",
     "south korea": "south korea",
+    "한국": "south korea",
+    "대한민국": "south korea",
     "대한민국": "south korea",
     "한국": "south korea",
     "us": "united states",
@@ -232,7 +234,6 @@ class TavilyWebSearchClient:
             "includeDomains": include_domains,
             "excludeDomains": exclude_domains,
             "searchDomain": payload.get("searchDomain") or payload.get("search_domain"),
-            "queryPrefix": payload.get("queryPrefix") or payload.get("query_prefix"),
             "includeAnswer": False,
             "includeRawContent": False,
         }
@@ -410,7 +411,6 @@ class CachingWebSearchClient:
         search_domain = _clean_text(
             payload.get("searchDomain") or payload.get("search_domain")
         ).upper()
-        query_prefix = _clean_text(payload.get("queryPrefix") or payload.get("query_prefix"))
         request_body_country = country if topic == "general" else ""
         domain_category = _clean_text(
             payload.get("domainCategory") or payload.get("domain_category")
@@ -423,7 +423,6 @@ class CachingWebSearchClient:
             f"requestIncludeDomains={include_domains}",
             f"requestExcludeDomains={exclude_domains}",
             f"requestSearchDomain={search_domain}",
-            f"requestQueryPrefix={query_prefix}",
             f"sourcePolicyTier={_clean_text(payload.get('sourcePolicyTier'))}",
             f"metaCountry={country}",
             f"metaLanguage={_clean_text(payload.get('language')).lower()}",
@@ -440,18 +439,6 @@ def _query_from_payload(payload: dict[str, Any]) -> str:
     return _clean_text(payload.get("query"))
 
 
-def _query_with_site_prefix(query: str, query_prefix: str) -> str:
-    query = _clean_text(query)
-    query_prefix = _clean_text(query_prefix)
-    if not query_prefix:
-        return query
-    lowered_query = query.lower()
-    lowered_prefix = query_prefix.lower()
-    if lowered_query.startswith(lowered_prefix):
-        return query
-    return f"{query_prefix} {query}".strip()
-
-
 def _allowed_tavily_request_body(body: dict[str, Any]) -> dict[str, Any]:
     return {
         key: value
@@ -462,8 +449,6 @@ def _allowed_tavily_request_body(body: dict[str, Any]) -> dict[str, Any]:
 
 def build_tavily_request(search_plan: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     query = _query_from_payload(search_plan)
-    query_prefix = _clean_text(search_plan.get("queryPrefix") or search_plan.get("query_prefix"))
-    query = _query_with_site_prefix(query, query_prefix)
     search_domain = _clean_text(
         search_plan.get("searchDomain") or search_plan.get("search_domain")
     ).upper()
@@ -552,7 +537,6 @@ def build_tavily_request(search_plan: dict[str, Any]) -> tuple[dict[str, Any], d
         "searchPlanTopic": search_plan_topic or None,
         "searchPlanDomainCategory": domain_category or None,
         "searchDomain": search_domain or None,
-        "queryPrefix": query_prefix or None,
         "providerTopic": provider_topic,
         "tavilyRequestTopic": provider_topic,
         "topicOverrideReason": topic_override_reason,

@@ -4,6 +4,10 @@ from pydantic import ConfigDict, Field, field_validator
 
 from app.schemas.base import CamelModel, to_camel
 
+TAVILY_SEARCH_PLAN_TOPICS = {"general", "news", "finance"}
+TAVILY_SEARCH_PLAN_TIME_RANGES = {"day", "week", "month", "year", "d", "w", "m", "y"}
+TAVILY_SEARCH_PLAN_SEARCH_DEPTHS = {"basic", "advanced", "fast", "ultra-fast"}
+
 
 class SearchPlan(CamelModel):
     model_config = ConfigDict(
@@ -29,6 +33,34 @@ class SearchPlan(CamelModel):
     chunks_per_source: int | None = None
     include_domains: list[str] = Field(default_factory=list)
     exclude_domains: list[str] = Field(default_factory=list)
+
+    @field_validator("topic", mode="before")
+    @classmethod
+    def _normalize_topic(cls, value: object) -> str | None:
+        text = str(value or "").strip().lower()
+        if not text:
+            return None
+        return text if text in TAVILY_SEARCH_PLAN_TOPICS else "general"
+
+    @field_validator("time_range", mode="before")
+    @classmethod
+    def _normalize_time_range(cls, value: object) -> str | None:
+        text = str(value or "").strip().lower()
+        if not text:
+            return None
+        if text == "today":
+            return "day"
+        if text in {"latest", "recent"}:
+            return "week"
+        return text if text in TAVILY_SEARCH_PLAN_TIME_RANGES else None
+
+    @field_validator("search_depth", mode="before")
+    @classmethod
+    def _normalize_search_depth(cls, value: object) -> str | None:
+        text = str(value or "").strip().lower()
+        if not text:
+            return None
+        return text if text in TAVILY_SEARCH_PLAN_SEARCH_DEPTHS else "basic"
 
     @field_validator("include_domains", "exclude_domains", mode="before")
     @classmethod

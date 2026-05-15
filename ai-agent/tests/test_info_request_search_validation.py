@@ -2167,7 +2167,13 @@ def test_source_policy_applies_official_domains_and_debug_metadata() -> None:
     )
 
     payload = search_client.payloads[0]
-    assert payload["includeDomains"] == ["flashscore.co.kr"]
+    assert payload["includeDomains"] == [
+        "flashscore.co.kr",
+        "koreabaseball.com",
+        "m.koreabaseball.com",
+        "sports.news.naver.com",
+        "m.sports.naver.com",
+    ]
     assert "sourcePolicyTier" not in payload
     assert "selectedSourcePolicy" not in payload
     assert "searchDomain" not in payload
@@ -2175,10 +2181,84 @@ def test_source_policy_applies_official_domains_and_debug_metadata() -> None:
     assert "deterministicExtractionPreferred" not in payload
     assert "searchDomain" not in state["search_plan"]
     assert "queryPrefix" not in state["search_plan"]
-    assert state["search_plan"]["includeDomains"] == ["flashscore.co.kr"]
+    assert state["search_plan"]["includeDomains"] == [
+        "flashscore.co.kr",
+        "koreabaseball.com",
+        "m.koreabaseball.com",
+        "sports.news.naver.com",
+        "m.sports.naver.com",
+    ]
     debug_metadata = state["search_debug"][0]["internalMetadata"]
     assert "selectedSourcePolicy" not in debug_metadata
-    assert debug_metadata["includeDomainsApplied"] == ["flashscore.co.kr"]
+    assert debug_metadata["includeDomainsApplied"] == [
+        "flashscore.co.kr",
+        "koreabaseball.com",
+        "m.koreabaseball.com",
+        "sports.news.naver.com",
+        "m.sports.naver.com",
+    ]
+
+
+def test_search_plan_passes_tavily_controls_from_info_slots() -> None:
+    query = "서울 주말 행사 알려줘"
+    search_client = CapturingSearchClient(
+        {
+            "success": True,
+            "provider": "test",
+            "answer": "서울 주말 행사 목록입니다.",
+            "results": [{"title": "서울 행사", "snippet": "주말 행사 목록"}],
+            "error": None,
+        }
+    )
+
+    state = _invoke_state(
+        query,
+        reasoning_client=ValidationSequenceReasoningClient(
+            router_response={
+                **INFO_REQUEST_ROUTER_RESPONSE,
+                "problemDefinition": "user asks for local event information",
+            },
+            info_slots={
+                "query": query,
+                "infoKind": "GENERAL",
+                "searchTopic": "general",
+                "country": "south korea",
+                "maxResults": 12,
+                "searchDepth": "advanced",
+                "includeImages": True,
+                "preferredDomains": ["visitseoul.net"],
+                "requiresWebSearch": True,
+                "missingFields": [],
+            },
+            validation_results=[
+                {
+                    "isRelevant": True,
+                    "isAnswerable": True,
+                    "needsClarification": False,
+                    "needsContext": False,
+                    "shouldRetry": False,
+                    "reason": "local event result is answerable",
+                }
+            ],
+        ),
+        web_search_client=search_client,
+    )
+
+    payload = search_client.payloads[0]
+    assert state["search_plan"]["query"] == "서울 주말 행사"
+    assert state["search_plan"]["primaryQuery"] == "서울 주말 행사"
+    assert payload["query"] == "서울 주말 행사"
+    assert "알려줘" not in payload["query"]
+    assert state["search_plan"]["country"] == "south korea"
+    assert state["search_plan"]["maxResults"] == 12
+    assert state["search_plan"]["searchDepth"] == "advanced"
+    assert state["search_plan"]["includeImages"] is True
+    assert state["search_plan"]["includeDomains"] == ["visitseoul.net"]
+    assert payload["country"] == "south korea"
+    assert payload["maxResults"] == 12
+    assert payload["searchDepth"] == "advanced"
+    assert payload["includeImages"] is True
+    assert payload["includeDomains"] == ["visitseoul.net"]
 
 
 def test_relative_today_query_adds_requested_date_to_search_payload() -> None:
@@ -2370,7 +2450,13 @@ def test_source_policy_fallback_tiers_expand_then_remove_include_domains() -> No
 
     assert state["search_attempt_count"] == 1
     assert "sourcePolicyTier" not in search_client.payloads[0]
-    assert search_client.payloads[0]["includeDomains"] == ["flashscore.co.kr"]
+    assert search_client.payloads[0]["includeDomains"] == [
+        "flashscore.co.kr",
+        "koreabaseball.com",
+        "m.koreabaseball.com",
+        "sports.news.naver.com",
+        "m.sports.naver.com",
+    ]
 
 
 def test_validation_rewrite_changing_proper_noun_is_discarded() -> None:

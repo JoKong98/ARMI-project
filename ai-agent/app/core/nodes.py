@@ -4379,7 +4379,6 @@ class GraphNodes:
         payload["sourcePolicyCategory"] = policy_request["sourcePolicyCategory"]
         payload["sourcePolicyTier"] = policy_request["sourcePolicyTier"]
         payload["searchDomain"] = policy_request["searchDomain"]
-        payload["queryPrefix"] = policy_request["queryPrefix"]
         payload["includeDomainsApplied"] = policy_request["includeDomainsApplied"]
         payload["excludeDomainsApplied"] = policy_request["excludeDomainsApplied"]
         payload["includeAnswer"] = False

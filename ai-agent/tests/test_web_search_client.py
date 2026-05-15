@@ -235,7 +235,6 @@ def test_tavily_web_search_client_applies_source_policy_domains_and_disables_ans
                 "domainCategory": "sports",
                 "expectedAnswerType": "schedule",
                 "searchDomain": "SPORTS",
-                "queryPrefix": "site:flashscore.co.kr",
                 "includeDomains": ["flashscore.co.kr"],
                 "excludeDomains": ["namu.wiki", "blog.naver.com"],
                 "selectedSourcePolicy": "sports_flashscore",
@@ -246,7 +245,7 @@ def test_tavily_web_search_client_applies_source_policy_domains_and_disables_ans
         )
     )
 
-    assert seen_bodies[0]["query"] == "site:flashscore.co.kr today sports schedule"
+    assert seen_bodies[0]["query"] == "today sports schedule"
     assert seen_bodies[0]["include_domains"] == ["flashscore.co.kr"]
     assert seen_bodies[0]["exclude_domains"] == ["namu.wiki", "blog.naver.com"]
     assert seen_bodies[0]["include_answer"] is False
@@ -263,7 +262,7 @@ def test_tavily_web_search_client_applies_source_policy_domains_and_disables_ans
     assert "deterministicExtractionPreferred" not in internal_metadata
 
 
-def test_tavily_web_search_client_applies_query_prefix_with_search_only() -> None:
+def test_tavily_web_search_client_ignores_legacy_query_prefix() -> None:
     seen_bodies: list[dict[str, Any]] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -302,7 +301,7 @@ def test_tavily_web_search_client_applies_query_prefix_with_search_only() -> Non
         )
     )
 
-    assert seen_bodies[0]["query"] == "site:weather.go.kr today seoul weather"
+    assert seen_bodies[0]["query"] == "today seoul weather"
     assert seen_bodies[0]["include_domains"] == ["weather.go.kr"]
     assert "searchDomain" not in result["metadata"]["internalMetadata"]
     assert "queryPrefix" not in result["metadata"]["internalMetadata"]
@@ -766,6 +765,34 @@ def test_build_tavily_request_sanitizes_invalid_controls() -> None:
     assert "exclude_domains" not in body
     assert "include_image_descriptions" not in body
     assert "safe_search" not in body
+
+
+def test_build_tavily_request_passes_quality_controls_for_general_search() -> None:
+    body, debug = build_tavily_request(
+        {
+            "query": "서울 주말 행사",
+            "topic": "general",
+            "country": "KR",
+            "maxResults": 12,
+            "searchDepth": "advanced",
+            "includeImages": True,
+            "includeImageDescriptions": True,
+            "chunksPerSource": 3,
+            "includeDomains": ["visitseoul.net"],
+        }
+    )
+
+    assert body["query"] == "서울 주말 행사"
+    assert body["topic"] == "general"
+    assert body["country"] == "south korea"
+    assert body["max_results"] == 12
+    assert body["search_depth"] == "advanced"
+    assert body["include_images"] is True
+    assert body["include_image_descriptions"] is True
+    assert body["chunks_per_source"] == 3
+    assert body["include_domains"] == ["visitseoul.net"]
+    assert debug["countryIncludedInRequest"] is True
+    assert debug["countrySkippedReason"] is None
 
 
 def test_caching_web_search_client_reuses_successful_result() -> None:

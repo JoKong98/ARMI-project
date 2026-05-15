@@ -4,24 +4,63 @@ from app.search_source_policy import select_source_policy, source_policy_payload
 
 
 def test_source_policies_are_limited_to_configured_search_domains() -> None:
+    sports_domains = [
+        "flashscore.co.kr",
+        "koreabaseball.com",
+        "m.koreabaseball.com",
+        "sports.news.naver.com",
+        "m.sports.naver.com",
+    ]
+    esports_domains = [
+        "flashscore.co.kr",
+        "lolesports.com",
+        "lck.co.kr",
+        "game.naver.com",
+    ]
+    finance_domains = [
+        "finance.naver.com",
+        "m.stock.naver.com",
+        "data.krx.co.kr",
+        "kind.krx.co.kr",
+        "dart.fss.or.kr",
+        "ecos.bok.or.kr",
+    ]
+    weather_domains = ["weather.go.kr", "data.kma.go.kr", "airkorea.or.kr"]
+    news_domains = [
+        "news.naver.com",
+        "n.news.naver.com",
+        "yna.co.kr",
+        "news.kbs.co.kr",
+        "imnews.imbc.com",
+        "sbs.co.kr",
+        "ytn.co.kr",
+    ]
+    policy_domains = ["law.go.kr", "moleg.go.kr", "gov.kr", "korea.kr", "policy.go.kr"]
+    entertainment_domains = [
+        "entertain.naver.com",
+        "m.entertain.naver.com",
+        "kobis.or.kr",
+        "kmdb.or.kr",
+    ]
     cases = [
-        ("sports", "SPORTS", "site:flashscore.co.kr", ["flashscore.co.kr"]),
-        ("esports", "SPORTS", "site:flashscore.co.kr", ["flashscore.co.kr"]),
-        ("finance", "FINANCE", "site:finance.naver.com", ["finance.naver.com"]),
-        ("weather", "WEATHER", "site:weather.go.kr", ["weather.go.kr"]),
-        ("politics", "NEWS", "site:news.naver.com", ["news.naver.com"]),
-        ("social_issue", "NEWS", "site:news.naver.com", ["news.naver.com"]),
-        ("international_affairs", "NEWS", "site:news.naver.com", ["news.naver.com"]),
+        ("sports", "SPORTS", sports_domains),
+        ("esports", "SPORTS", esports_domains),
+        ("finance", "FINANCE", finance_domains),
+        ("weather", "WEATHER", weather_domains),
+        ("politics", "NEWS", news_domains),
+        ("social_issue", "NEWS", news_domains),
+        ("international_affairs", "NEWS", news_domains),
+        ("public_policy", "GENERAL_KNOWLEDGE", policy_domains),
+        ("law", "GENERAL_KNOWLEDGE", policy_domains),
         (
             "entertainment",
             "ENTERTAINMENT",
-            "site:entertain.naver.com OR site:m.entertain.naver.com",
-            ["entertain.naver.com", "m.entertain.naver.com"],
+            entertainment_domains,
         ),
-        ("general", "GENERAL_KNOWLEDGE", "", []),
+        ("general", "GENERAL_KNOWLEDGE", []),
     ]
 
-    for category, search_domain, query_prefix, include_domains in cases:
+    for category, search_domain, include_domains in cases:
         policy = select_source_policy(
             domain_category=category,
             expected_answer_type=None,
@@ -29,7 +68,7 @@ def test_source_policies_are_limited_to_configured_search_domains() -> None:
         payload = source_policy_payload(policy, tier=1, expected_answer_type=None)
 
         assert payload["searchDomain"] == search_domain
-        assert payload["queryPrefix"] == query_prefix
+        assert "queryPrefix" not in payload
         assert payload["includeDomains"] == include_domains
 
 
@@ -43,5 +82,13 @@ def test_news_topic_overrides_entertainment_to_news_naver() -> None:
     payload = source_policy_payload(policy, tier=1, expected_answer_type="summary")
 
     assert payload["searchDomain"] == "NEWS"
-    assert payload["queryPrefix"] == "site:news.naver.com"
-    assert payload["includeDomains"] == ["news.naver.com"]
+    assert "queryPrefix" not in payload
+    assert payload["includeDomains"] == [
+        "news.naver.com",
+        "n.news.naver.com",
+        "yna.co.kr",
+        "news.kbs.co.kr",
+        "imnews.imbc.com",
+        "sbs.co.kr",
+        "ytn.co.kr",
+    ]
