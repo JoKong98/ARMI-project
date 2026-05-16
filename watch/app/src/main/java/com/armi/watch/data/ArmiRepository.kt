@@ -1,0 +1,155 @@
+package com.armi.watch.data
+
+import android.content.Context
+import android.util.Log
+import com.armi.watch.data.model.LoginRequest
+import com.armi.watch.data.model.LoginResponse
+import com.armi.watch.data.model.NurseCallListResponse
+import com.armi.watch.data.model.NurseCallStatusUpdateRequest
+import com.armi.watch.data.model.NurseCallStatusUpdateResponse
+import com.armi.watch.data.network.ApiException
+import com.armi.watch.data.network.ArmiApiConfig
+import com.armi.watch.data.network.ArmiApiService
+import com.armi.watch.data.network.toApiException
+import com.google.gson.Gson
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.logging.HttpLoggingInterceptor
+import retrofit2.HttpException
+import retrofit2.Retrofit
+import retrofit2.converter.gson.GsonConverterFactory
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+class ArmiRepository private constructor(
+    context: Context,
+    private val apiService: ArmiApiService,
+    private val gson: Gson,
+) {
+    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    suspend fun login(loginId: String, password: String): LoginResponse = withContext(Dispatchers.IO) {
+        Log.d(TAG_AUTH, "login requested for $loginId")
+        val response = executeApiCall {
+            apiService.login(LoginRequest(loginId = loginId, password = password))
+        }
+
+        saveToken(response.tokenType, response.accessToken)
+        Log.d(TAG_AUTH, "login succeeded for ${response.staff.loginId}")
+        response
+    }
+
+    suspend fun getPendingCalls(): NurseCallListResponse = getNurseCalls(status = "PENDING")
+
+    suspend fun getInProgressCalls(): NurseCallListResponse = getNurseCalls(status = "IN_PROGRESS")
+
+    suspend fun updateCallStatus(
+        nurseCallId: Long,
+        status: String,
+    ): NurseCallStatusUpdateResponse = withContext(Dispatchers.IO) {
+        Log.d(TAG_CALL, "updating nurseCallId=$nurseCallId to $status")
+        executeApiCall {
+            apiService.updateNurseCallStatus(
+                authorization = authorizationHeader(),
+                nurseCallId = nurseCallId,
+                request = NurseCallStatusUpdateRequest(nurseCallStatus = status),
+            )
+        }
+    }
+
+    fun hasSavedToken(): Boolean = accessToken().isNotBlank()
+
+    fun clearSession() {
+        prefs.edit()
+            .remove(KEY_TOKEN_TYPE)
+            .remove(KEY_ACCESS_TOKEN)
+            .apply()
+        Log.d(TAG_AUTH, "saved session cleared")
+    }
+
+    private suspend fun getNurseCalls(status: String): NurseCallListResponse = withContext(Dispatchers.IO) {
+        Log.d(TAG_CALL, "loading nurse calls for status=$status")
+        executeApiCall {
+            apiService.getNurseCalls(
+                authorization = authorizationHeader(),
+                status = status,
+            )
+        }
+    }
+
+    private fun authorizationHeader(): String {
+        val token = accessToken()
+        if (token.isBlank()) {
+            throw ApiException(statusCode = 401, message = "로그인 정보가 만료되었습니다.")
+        }
+        val tokenType = prefs.getString(KEY_TOKEN_TYPE, "Bearer").orEmpty().ifBlank { "Bearer" }
+        return "$tokenType $token"
+    }
+
+    private fun accessToken(): String {
+        return prefs.getString(KEY_ACCESS_TOKEN, "").orEmpty()
+    }
+
+    private fun saveToken(tokenType: String, accessToken: String) {
+        prefs.edit()
+            .putString(KEY_TOKEN_TYPE, tokenType)
+            .putString(KEY_ACCESS_TOKEN, accessToken)
+            .apply()
+    }
+
+    private suspend fun <T> executeApiCall(block: suspend () -> com.armi.watch.data.model.ApiResponse<T>): T {
+        return try {
+            val response = block()
+            if (!response.success) {
+                throw ApiException(message = "서버 요청이 실패했습니다.")
+            }
+
+            response.data ?: throw ApiException(message = "서버 응답이 비어 있습니다.")
+        } catch (exception: HttpException) {
+            throw exception.toApiException(gson)
+        } catch (exception: IOException) {
+            if (exception is ApiException) {
+                throw exception
+            }
+            throw ApiException(message = "서버에 연결할 수 없습니다.")
+        }
+    }
+
+    companion object {
+        private const val PREFS_NAME = "armi_watch_prefs"
+        private const val KEY_TOKEN_TYPE = "token_type"
+        private const val KEY_ACCESS_TOKEN = "access_token"
+        private const val TAG_API = "ARMI_WATCH_API"
+        private const val TAG_AUTH = "ARMI_WATCH_AUTH"
+        private const val TAG_CALL = "ARMI_WATCH_CALL"
+
+        fun create(context: Context): ArmiRepository {
+            val gson = Gson()
+            val loggingInterceptor = HttpLoggingInterceptor { message ->
+                Log.d(TAG_API, message)
+            }.apply {
+                level = HttpLoggingInterceptor.Level.BODY
+            }
+
+            val client = OkHttpClient.Builder()
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(15, TimeUnit.SECONDS)
+                .writeTimeout(15, TimeUnit.SECONDS)
+                .addInterceptor(loggingInterceptor)
+                .build()
+
+            val retrofit = Retrofit.Builder()
+                .baseUrl(ArmiApiConfig.BASE_URL)
+                .client(client)
+                .addConverterFactory(GsonConverterFactory.create(gson))
+                .build()
+
+            return ArmiRepository(
+                context = context.applicationContext,
+                apiService = retrofit.create(ArmiApiService::class.java),
+                gson = gson,
+            )
+        }
+    }
+}
