@@ -2,6 +2,7 @@ package com.armi.watch.data
 
 import android.content.Context
 import android.util.Log
+import com.armi.watch.data.model.ApiResponse
 import com.armi.watch.data.model.LoginRequest
 import com.armi.watch.data.model.LoginResponse
 import com.armi.watch.data.model.NurseCallListResponse
@@ -98,7 +99,7 @@ class ArmiRepository private constructor(
             .apply()
     }
 
-    private suspend fun <T> executeApiCall(block: suspend () -> com.armi.watch.data.model.ApiResponse<T>): T {
+    private suspend fun <T> executeApiCall(block: suspend () -> ApiResponse<T>): T {
         return try {
             val response = block()
             if (!response.success) {

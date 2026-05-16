@@ -28,20 +28,28 @@ fun NurseCallItem.priorityLabel(): String {
     }
 }
 
+fun NurseCallItem.priorityShortLabel(): String {
+    return when (priority) {
+        PRIORITY_EMERGENCY -> "\uD83D\uDEA8 긴급"
+        PRIORITY_HIGH -> "\u26A0\uFE0F 중요"
+        else -> "\uD83D\uDD14 일반"
+    }
+}
+
 fun NurseCallItem.locationLabel(): String {
     val room = roomCode?.takeIf { it.isNotBlank() }
     val bed = bedNumber?.takeIf { it.isNotBlank() }
     return if (room == null || bed == null) {
         "위치 미배정"
     } else {
-        "${room}호 / ${bed}침상"
+        "${room}호 ${bed}침상"
     }
 }
 
 fun String.statusLabel(): String {
     return when (this) {
-        STATUS_PENDING -> "대기 중"
-        STATUS_IN_PROGRESS -> "가는 중"
+        STATUS_PENDING -> "대기중"
+        STATUS_IN_PROGRESS -> "가는중"
         STATUS_RESOLVED -> "완료됨"
         STATUS_CANCELED -> "취소됨"
         else -> this
@@ -61,6 +69,14 @@ fun formatCreatedAtForList(createdAt: String): String {
 
 fun formatCreatedAtForDetail(createdAt: String): String {
     return parseCreatedAt(createdAt)?.format(TIME_FORMATTER) ?: "--:--"
+}
+
+fun refreshIntervalLabel(status: String): String {
+    return if (status == STATUS_IN_PROGRESS) {
+        "10초마다 자동 갱신"
+    } else {
+        "5초마다 자동 갱신"
+    }
 }
 
 private fun NurseCallItem.priorityRank(): Int {

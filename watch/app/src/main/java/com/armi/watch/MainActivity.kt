@@ -1,17 +1,25 @@
 package com.armi.watch
 
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.os.Bundle
+import android.speech.RecognizerIntent
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.armi.watch.data.model.NurseCallItem
 import com.armi.watch.data.model.STATUS_IN_PROGRESS
@@ -19,10 +27,15 @@ import com.armi.watch.ui.screen.LoginScreen
 import com.armi.watch.ui.screen.NurseCallDetailScreen
 import com.armi.watch.ui.screen.NurseCallListScreen
 import com.armi.watch.ui.theme.ArmiWatchTheme
+import com.armi.watch.util.WatchHaptics
 
 class MainActivity : ComponentActivity() {
     private val repository by lazy {
         (application as ArmiWatchApplication).repository
+    }
+
+    private val localMemoStore by lazy {
+        (application as ArmiWatchApplication).localMemoStore
     }
 
     private val authViewModel: AuthViewModel by viewModels {
@@ -30,8 +43,40 @@ class MainActivity : ComponentActivity() {
     }
 
     private val nurseCallViewModel: NurseCallViewModel by viewModels {
-        NurseCallViewModelFactory(repository)
+        NurseCallViewModelFactory(repository, localMemoStore)
     }
+
+    private var voiceMemoTargetId: Long? = null
+
+    private val voiceMemoLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val nurseCallId = voiceMemoTargetId
+            voiceMemoTargetId = null
+
+            if (nurseCallId == null) {
+                return@registerForActivityResult
+            }
+
+            if (result.resultCode != Activity.RESULT_OK) {
+                nurseCallViewModel.setMemoError("음성 인식에 실패했습니다. 다시 시도해 주세요.")
+                return@registerForActivityResult
+            }
+
+            val matches = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.map { it.trim() }
+                ?.filter { it.isNotBlank() }
+                .orEmpty()
+
+            val memo = matches.firstOrNull()
+            if (memo.isNullOrBlank()) {
+                nurseCallViewModel.setMemoError("음성 인식에 실패했습니다. 다시 시도해 주세요.")
+                return@registerForActivityResult
+            }
+
+            nurseCallViewModel.saveMemo(nurseCallId, memo)
+            WatchHaptics.vibrateActionSuccess(this)
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -39,7 +84,7 @@ class MainActivity : ComponentActivity() {
             ArmiWatchTheme {
                 val authUiState by authViewModel.uiState.collectAsStateWithLifecycle()
                 val nurseCallUiState by nurseCallViewModel.uiState.collectAsStateWithLifecycle()
-                val hapticFeedback = LocalHapticFeedback.current
+                val lifecycleOwner = LocalLifecycleOwner.current
 
                 var selectedCallId by remember { mutableStateOf<Long?>(null) }
                 var selectedCallSnapshot by remember { mutableStateOf<NurseCallItem?>(null) }
@@ -47,10 +92,12 @@ class MainActivity : ComponentActivity() {
                 val selectedCall = nurseCallUiState.calls.firstOrNull {
                     it.nurseCallId == selectedCallId
                 } ?: selectedCallSnapshot
+                val isListVisible = authUiState.isLoggedIn && selectedCall == null
 
                 BackHandler(enabled = authUiState.isLoggedIn && selectedCallId != null) {
                     selectedCallId = null
                     selectedCallSnapshot = null
+                    nurseCallViewModel.clearMemoState()
                 }
 
                 LaunchedEffect(authUiState.isLoggedIn) {
@@ -58,6 +105,18 @@ class MainActivity : ComponentActivity() {
                         selectedCallId = null
                         selectedCallSnapshot = null
                         nurseCallViewModel.loadPendingCalls()
+                    } else {
+                        nurseCallViewModel.stopAutoRefresh()
+                        nurseCallViewModel.clearMemoState()
+                    }
+                }
+
+                LaunchedEffect(selectedCallId) {
+                    val currentSelectedCallId = selectedCallId
+                    if (currentSelectedCallId == null) {
+                        nurseCallViewModel.clearMemoState()
+                    } else {
+                        nurseCallViewModel.loadMemo(currentSelectedCallId)
                     }
                 }
 
@@ -67,6 +126,46 @@ class MainActivity : ComponentActivity() {
                         selectedCallSnapshot = null
                         nurseCallViewModel.clearSessionExpired()
                         authViewModel.logout("로그인 정보가 만료되었습니다.")
+                    }
+                }
+
+                LaunchedEffect(Unit) {
+                    nurseCallViewModel.events.collect { event ->
+                        when (event) {
+                            NurseCallEvent.NewPendingCall -> WatchHaptics.vibrateNormalCall(this@MainActivity)
+                            NurseCallEvent.NewEmergencyCall -> WatchHaptics.vibrateEmergencyCall(this@MainActivity)
+                            NurseCallEvent.ActionSuccess -> WatchHaptics.vibrateActionSuccess(this@MainActivity)
+                        }
+                    }
+                }
+
+                LaunchedEffect(isListVisible, nurseCallUiState.selectedStatus) {
+                    if (
+                        isListVisible &&
+                        lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+                    ) {
+                        nurseCallViewModel.startAutoRefresh(forceRestart = true)
+                    } else {
+                        nurseCallViewModel.stopAutoRefresh()
+                    }
+                }
+
+                DisposableEffect(lifecycleOwner, isListVisible) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        if (!isListVisible) {
+                            return@LifecycleEventObserver
+                        }
+                        when (event) {
+                            Lifecycle.Event.ON_START -> nurseCallViewModel.startAutoRefresh(forceRestart = true)
+                            Lifecycle.Event.ON_STOP -> nurseCallViewModel.stopAutoRefresh()
+                            else -> Unit
+                        }
+                    }
+
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose {
+                        lifecycleOwner.lifecycle.removeObserver(observer)
+                        nurseCallViewModel.stopAutoRefresh()
                     }
                 }
 
@@ -83,6 +182,8 @@ class MainActivity : ComponentActivity() {
                     selectedCall != null -> {
                         NurseCallDetailScreen(
                             call = selectedCall,
+                            memoText = nurseCallUiState.memoText,
+                            memoErrorMessage = nurseCallUiState.memoErrorMessage,
                             isUpdating = nurseCallUiState.isUpdating &&
                                 nurseCallUiState.updatingCallId == selectedCall.nurseCallId,
                             errorMessage = nurseCallUiState.errorMessage,
@@ -90,13 +191,21 @@ class MainActivity : ComponentActivity() {
                                 selectedCallId = null
                                 selectedCallSnapshot = null
                                 nurseCallViewModel.clearError()
+                                nurseCallViewModel.clearMemoState()
                             },
                             onUpdateStatus = { nurseCallId, status ->
-                                nurseCallViewModel.updateStatus(nurseCallId, status) {
-                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    selectedCallId = null
-                                    selectedCallSnapshot = null
-                                }
+                                nurseCallViewModel.updateStatus(
+                                    nurseCallId = nurseCallId,
+                                    status = status,
+                                    onSuccess = {
+                                        selectedCallId = null
+                                        selectedCallSnapshot = null
+                                        nurseCallViewModel.clearMemoState()
+                                    },
+                                )
+                            },
+                            onVoiceMemo = { nurseCallId ->
+                                launchVoiceRecognizer(nurseCallId)
                             },
                         )
                     }
@@ -110,16 +219,35 @@ class MainActivity : ComponentActivity() {
                                     else -> nurseCallViewModel.loadPendingCalls()
                                 }
                             },
-                            onRefresh = { nurseCallViewModel.refresh() },
                             onCallClick = { call ->
                                 selectedCallId = call.nurseCallId
-                                selectedCallSnapshot = call
+                                selectedCallSnapshot = call.copy()
                                 nurseCallViewModel.clearError()
                             },
                         )
                     }
                 }
             }
+        }
+    }
+
+    private fun launchVoiceRecognizer(nurseCallId: Long) {
+        voiceMemoTargetId = nurseCallId
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ko-KR")
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+            )
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "환자 메모를 말씀해 주세요")
+        }
+
+        try {
+            voiceMemoLauncher.launch(intent)
+        } catch (exception: ActivityNotFoundException) {
+            Log.w("ARMI_WATCH_STATUS", "Voice memo launcher unavailable", exception)
+            voiceMemoTargetId = null
+            nurseCallViewModel.setMemoError("음성 인식 앱을 사용할 수 없습니다.")
         }
     }
 }
