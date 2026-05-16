@@ -252,6 +252,13 @@ private fun NurseCallCard(
                 fontWeight = FontWeight.SemiBold,
                 color = palette.primaryText,
             )
+            item.requestText?.takeIf { it.isNotBlank() }?.let { requestText ->
+                Text(
+                    text = "요청: $requestText",
+                    fontSize = 12.sp,
+                    color = palette.secondaryText,
+                )
+            }
             Text(
                 text = "${formatCreatedAtForList(item.createdAt)} · ${item.nurseCallStatus.statusLabel()}",
                 fontSize = 12.sp,

@@ -12,6 +12,7 @@ import com.armi.watch.data.model.NurseCallSummary
 import com.armi.watch.data.model.PRIORITY_EMERGENCY
 import com.armi.watch.data.model.STATUS_IN_PROGRESS
 import com.armi.watch.data.model.STATUS_PENDING
+import com.armi.watch.data.model.STATUS_RESOLVED
 import com.armi.watch.data.model.sortNurseCalls
 import com.armi.watch.data.network.isConflict
 import com.armi.watch.data.network.isUnauthorized
@@ -98,10 +99,12 @@ class NurseCallViewModel(
         autoRefreshJob = null
     }
 
-    fun updateStatus(
+    fun updateStatusFromDetail(
         nurseCallId: Long,
-        status: String,
-        onSuccess: () -> Unit = {},
+        targetStatus: String,
+        currentCall: NurseCallItem,
+        onStayDetail: (NurseCallItem) -> Unit,
+        onBackToList: () -> Unit,
     ) {
         if (_uiState.value.isUpdating || requestMutex.isLocked) {
             return
@@ -109,7 +112,7 @@ class NurseCallViewModel(
 
         viewModelScope.launch {
             requestMutex.withLock {
-                Log.d(TAG_STATUS, "Update clicked: id=$nurseCallId target=$status")
+                Log.d(TAG_STATUS, "Update clicked: id=$nurseCallId target=$targetStatus")
                 _uiState.update {
                     it.copy(
                         isUpdating = true,
@@ -119,12 +122,27 @@ class NurseCallViewModel(
                 }
 
                 try {
-                    repository.updateCallStatus(nurseCallId = nurseCallId, status = status)
+                    repository.updateCallStatus(
+                        nurseCallId = nurseCallId,
+                        status = targetStatus,
+                    )
+
+                    val updatedCall = _uiState.value.calls.firstOrNull {
+                        it.nurseCallId == nurseCallId
+                    }?.copy(nurseCallStatus = targetStatus)
+                        ?: currentCall.copy(nurseCallStatus = targetStatus)
+
                     val refreshed = reloadCurrentStatusCalls()
                     applyResponse(status = _uiState.value.selectedStatus, response = refreshed)
-                    Log.d(TAG_STATUS, "Update success: id=$nurseCallId status=$status")
+
+                    Log.d(TAG_STATUS, "Update success: id=$nurseCallId status=$targetStatus")
                     _events.emit(NurseCallEvent.ActionSuccess)
-                    onSuccess()
+
+                    if (targetStatus == STATUS_RESOLVED) {
+                        onBackToList()
+                    } else {
+                        onStayDetail(updatedCall)
+                    }
                 } catch (throwable: Throwable) {
                     Log.e(TAG_STATUS, "Update failed", throwable)
                     if (throwable.isConflict()) {
@@ -135,8 +153,9 @@ class NurseCallViewModel(
                             .onSuccess { refreshed ->
                                 applyResponse(status = _uiState.value.selectedStatus, response = refreshed)
                             }
+                    } else {
+                        handleFailure(throwable, resetUpdating = true)
                     }
-                    handleFailure(throwable, resetUpdating = true)
                 } finally {
                     _uiState.update {
                         it.copy(
@@ -209,7 +228,7 @@ class NurseCallViewModel(
     }
 
     private suspend fun runAutoRefreshLoop() {
-        // TODO: 1차/3차 구현은 polling 기반이다. 진짜 실시간이 필요하면 FCM 또는 WebSocket/STOMP로 교체한다.
+        // TODO: 화면이 꺼진 상태까지 즉시 알림하려면 polling 대신 FCM 중심 구조로 전환해야 한다.
         while (currentCoroutineContext().isActive) {
             delay(currentRefreshIntervalMillis())
             if (requestMutex.isLocked || _uiState.value.isUpdating) {
@@ -262,6 +281,13 @@ class NurseCallViewModel(
         response: NurseCallListResponse,
     ) {
         val sortedCalls = sortNurseCalls(response.items)
+        sortedCalls.forEach { call ->
+            Log.d(
+                TAG_CALL,
+                "Loaded call id=${call.nurseCallId}, priority=${call.priority}, " +
+                    "status=${call.nurseCallStatus}, requestText=${call.requestText}",
+            )
+        }
 
         if (status == STATUS_PENDING) {
             val currentPendingIds = response.items.mapTo(linkedSetOf()) { it.nurseCallId }
@@ -320,6 +346,7 @@ class NurseCallViewModel(
     }
 
     companion object {
+        private const val TAG_CALL = "ARMI_WATCH_CALL"
         private const val TAG_STATUS = "ARMI_WATCH_STATUS"
         private const val TAG_REFRESH = "ARMI_WATCH_REFRESH"
     }

@@ -15,7 +15,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -47,6 +46,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private var voiceMemoTargetId: Long? = null
+    private var selectedCallId by mutableStateOf<Long?>(null)
+    private var selectedCallSnapshot by mutableStateOf<NurseCallItem?>(null)
 
     private val voiceMemoLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -80,14 +81,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
         setContent {
             ArmiWatchTheme {
                 val authUiState by authViewModel.uiState.collectAsStateWithLifecycle()
                 val nurseCallUiState by nurseCallViewModel.uiState.collectAsStateWithLifecycle()
                 val lifecycleOwner = LocalLifecycleOwner.current
-
-                var selectedCallId by remember { mutableStateOf<Long?>(null) }
-                var selectedCallSnapshot by remember { mutableStateOf<NurseCallItem?>(null) }
 
                 val selectedCall = nurseCallUiState.calls.firstOrNull {
                     it.nurseCallId == selectedCallId
@@ -95,17 +94,15 @@ class MainActivity : ComponentActivity() {
                 val isListVisible = authUiState.isLoggedIn && selectedCall == null
 
                 BackHandler(enabled = authUiState.isLoggedIn && selectedCallId != null) {
-                    selectedCallId = null
-                    selectedCallSnapshot = null
+                    clearSelectedCall()
                     nurseCallViewModel.clearMemoState()
                 }
 
                 LaunchedEffect(authUiState.isLoggedIn) {
                     if (authUiState.isLoggedIn) {
-                        selectedCallId = null
-                        selectedCallSnapshot = null
                         nurseCallViewModel.loadPendingCalls()
                     } else {
+                        clearSelectedCall()
                         nurseCallViewModel.stopAutoRefresh()
                         nurseCallViewModel.clearMemoState()
                     }
@@ -122,8 +119,7 @@ class MainActivity : ComponentActivity() {
 
                 LaunchedEffect(nurseCallUiState.sessionExpired) {
                     if (nurseCallUiState.sessionExpired) {
-                        selectedCallId = null
-                        selectedCallSnapshot = null
+                        clearSelectedCall()
                         nurseCallViewModel.clearSessionExpired()
                         authViewModel.logout("로그인 정보가 만료되었습니다.")
                     }
@@ -188,18 +184,22 @@ class MainActivity : ComponentActivity() {
                                 nurseCallUiState.updatingCallId == selectedCall.nurseCallId,
                             errorMessage = nurseCallUiState.errorMessage,
                             onBack = {
-                                selectedCallId = null
-                                selectedCallSnapshot = null
+                                clearSelectedCall()
                                 nurseCallViewModel.clearError()
                                 nurseCallViewModel.clearMemoState()
                             },
                             onUpdateStatus = { nurseCallId, status ->
-                                nurseCallViewModel.updateStatus(
+                                nurseCallViewModel.updateStatusFromDetail(
                                     nurseCallId = nurseCallId,
-                                    status = status,
-                                    onSuccess = {
-                                        selectedCallId = null
-                                        selectedCallSnapshot = null
+                                    targetStatus = status,
+                                    currentCall = selectedCall,
+                                    onStayDetail = { updatedCall ->
+                                        selectedCallId = updatedCall.nurseCallId
+                                        selectedCallSnapshot = updatedCall
+                                        nurseCallViewModel.loadMemo(updatedCall.nurseCallId)
+                                    },
+                                    onBackToList = {
+                                        clearSelectedCall()
                                         nurseCallViewModel.clearMemoState()
                                     },
                                 )
@@ -231,6 +231,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun clearSelectedCall() {
+        selectedCallId = null
+        selectedCallSnapshot = null
+    }
+
     private fun launchVoiceRecognizer(nurseCallId: Long) {
         voiceMemoTargetId = nurseCallId
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -245,9 +250,13 @@ class MainActivity : ComponentActivity() {
         try {
             voiceMemoLauncher.launch(intent)
         } catch (exception: ActivityNotFoundException) {
-            Log.w("ARMI_WATCH_STATUS", "Voice memo launcher unavailable", exception)
+            Log.w(TAG_STATUS, "Voice memo launcher unavailable", exception)
             voiceMemoTargetId = null
             nurseCallViewModel.setMemoError("음성 인식 앱을 사용할 수 없습니다.")
         }
+    }
+
+    companion object {
+        private const val TAG_STATUS = "ARMI_WATCH_STATUS"
     }
 }

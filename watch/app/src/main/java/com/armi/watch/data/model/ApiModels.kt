@@ -47,6 +47,8 @@ data class NurseCallItem(
     val bedStationId: Long?,
     val roomCode: String?,
     val bedNumber: String?,
+    // TODO: Backend NurseCallListResponse currently doesn't expose requestText in the local DTO.
+    val requestText: String?,
     val priority: String,
     val nurseCallStatus: String,
     val createdAt: String,

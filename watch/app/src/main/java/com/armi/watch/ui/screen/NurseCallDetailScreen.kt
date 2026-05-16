@@ -107,6 +107,32 @@ fun NurseCallDetailScreen(
                 )
             }
 
+            call.requestText?.takeIf { it.isNotBlank() }?.let { requestText ->
+                item {
+                    Card(
+                        onClick = {},
+                        backgroundPainter = CardDefaults.cardBackgroundPainter(
+                            startBackgroundColor = palette.surface,
+                            endBackgroundColor = palette.surface,
+                        ),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text(
+                                text = "요청",
+                                fontSize = 12.sp,
+                                color = palette.secondaryText,
+                            )
+                            Text(
+                                text = requestText,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = palette.primaryText,
+                            )
+                        }
+                    }
+                }
+            }
+
             item {
                 Card(
                     onClick = {},

@@ -22,17 +22,17 @@ fun sortNurseCalls(items: List<NurseCallItem>): List<NurseCallItem> {
 
 fun NurseCallItem.priorityLabel(): String {
     return when (priority) {
-        PRIORITY_EMERGENCY -> "\uD83D\uDEA8 긴급 호출"
-        PRIORITY_HIGH -> "\u26A0\uFE0F 중요 호출"
-        else -> "\uD83D\uDD14 일반 호출"
+        PRIORITY_EMERGENCY -> "🚨 긴급 호출"
+        PRIORITY_HIGH -> "⚠️ 중요 호출"
+        else -> "🔔 일반 호출"
     }
 }
 
 fun NurseCallItem.priorityShortLabel(): String {
     return when (priority) {
-        PRIORITY_EMERGENCY -> "\uD83D\uDEA8 긴급"
-        PRIORITY_HIGH -> "\u26A0\uFE0F 중요"
-        else -> "\uD83D\uDD14 일반"
+        PRIORITY_EMERGENCY -> "🚨 긴급"
+        PRIORITY_HIGH -> "⚠️ 중요"
+        else -> "🔔 일반"
     }
 }
 
@@ -48,8 +48,8 @@ fun NurseCallItem.locationLabel(): String {
 
 fun String.statusLabel(): String {
     return when (this) {
-        STATUS_PENDING -> "대기중"
-        STATUS_IN_PROGRESS -> "가는중"
+        STATUS_PENDING -> "대기 중"
+        STATUS_IN_PROGRESS -> "가는 중"
         STATUS_RESOLVED -> "완료됨"
         STATUS_CANCELED -> "취소됨"
         else -> this
@@ -63,20 +63,12 @@ fun formatCreatedAtForList(createdAt: String): String {
     return when {
         minutes < 1 -> "방금 전"
         minutes in 1..59 -> "${minutes}분 전"
-        else -> value.format(TIME_FORMATTER)
+        else -> value.format(timeFormatter)
     }
 }
 
 fun formatCreatedAtForDetail(createdAt: String): String {
-    return parseCreatedAt(createdAt)?.format(TIME_FORMATTER) ?: "--:--"
-}
-
-fun refreshIntervalLabel(status: String): String {
-    return if (status == STATUS_IN_PROGRESS) {
-        "10초마다 자동 갱신"
-    } else {
-        "5초마다 자동 갱신"
-    }
+    return parseCreatedAt(createdAt)?.format(timeFormatter) ?: "--:--"
 }
 
 private fun NurseCallItem.priorityRank(): Int {
@@ -88,7 +80,10 @@ private fun NurseCallItem.priorityRank(): Int {
 }
 
 private fun parseCreatedAt(value: String): OffsetDateTime? {
+    if (value.isBlank()) {
+        return null
+    }
     return runCatching { OffsetDateTime.parse(value) }.getOrNull()
 }
 
-private val TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+private val timeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
