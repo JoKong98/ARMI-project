@@ -29,6 +29,8 @@ fun Throwable.toUserMessage(): String {
 
 fun Throwable.isUnauthorized(): Boolean = (this as? ApiException)?.statusCode == 401
 
+fun Throwable.isConflict(): Boolean = (this as? ApiException)?.statusCode == 409
+
 fun HttpException.toApiException(gson: Gson): ApiException {
     val parsed = runCatching {
         response()?.errorBody()?.charStream()?.use { reader ->
