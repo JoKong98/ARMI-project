@@ -15,8 +15,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -41,6 +41,7 @@ import androidx.wear.compose.material.TimeText
 import androidx.wear.compose.material.Vignette
 import androidx.wear.compose.material.VignettePosition
 import com.armi.watch.AuthUiState
+import com.armi.watch.ui.theme.LocalArmiWatchPalette
 
 private const val DEFAULT_LOGIN_ID = "nurse01"
 private const val DEFAULT_PASSWORD = "password"
@@ -53,20 +54,30 @@ fun LoginScreen(
     var loginId by rememberSaveable { mutableStateOf(DEFAULT_LOGIN_ID) }
     var password by rememberSaveable { mutableStateOf(DEFAULT_PASSWORD) }
     val listState = rememberScalingLazyListState()
+    val palette = LocalArmiWatchPalette.current
 
     Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        timeText = { TimeText() },
+        modifier = Modifier
+            .fillMaxSize()
+            .background(palette.background),
+        timeText = {
+            TimeText(
+                timeTextStyle = MaterialTheme.typography.caption1.copy(
+                    color = palette.secondaryText,
+                ),
+            )
+        },
         vignette = { Vignette(vignettePosition = VignettePosition.TopAndBottom) },
         positionIndicator = { PositionIndicator(scalingLazyListState = listState) },
     ) {
         ScalingLazyColumn(
             modifier = Modifier
                 .fillMaxSize()
+                .background(palette.background)
                 .padding(horizontal = 14.dp),
             state = listState,
             contentPadding = PaddingValues(top = 24.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -74,11 +85,12 @@ fun LoginScreen(
                         text = "ARMI Watch",
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
+                        color = palette.primaryText,
                     )
                     Text(
                         text = "의료진 로그인",
                         fontSize = 14.sp,
-                        color = Color(0xFFD0D5DD),
+                        color = palette.secondaryText,
                     )
                 }
             }
@@ -113,7 +125,10 @@ fun LoginScreen(
                     modifier = Modifier.fillMaxWidth(),
                     enabled = !uiState.isLoading,
                     onClick = { onLogin(loginId, password) },
-                    colors = ChipDefaults.primaryChipColors(),
+                    colors = ChipDefaults.primaryChipColors(
+                        backgroundColor = palette.primaryAction,
+                        contentColor = palette.primaryActionText,
+                    ),
                     label = {
                         Text(
                             text = if (uiState.isLoading) "로그인 중..." else "로그인",
@@ -131,7 +146,10 @@ fun LoginScreen(
                             .fillMaxWidth()
                             .padding(vertical = 8.dp),
                     ) {
-                        CircularProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        CircularProgressIndicator(
+                            modifier = Modifier.fillMaxWidth(),
+                            indicatorColor = palette.primaryAction,
+                        )
                     }
                 }
             }
@@ -141,13 +159,13 @@ fun LoginScreen(
                     Card(
                         onClick = {},
                         backgroundPainter = CardDefaults.cardBackgroundPainter(
-                            startBackgroundColor = Color(0xFF2A1A1A),
-                            endBackgroundColor = Color(0xFF2A1A1A),
+                            startBackgroundColor = palette.emergencySurface,
+                            endBackgroundColor = palette.emergencySurface,
                         ),
                     ) {
                         Text(
                             text = message,
-                            color = Color(0xFFFFB4AB),
+                            color = palette.emergencyText,
                             fontSize = 13.sp,
                             modifier = Modifier.padding(2.dp),
                         )
@@ -166,13 +184,15 @@ private fun WatchInputField(
     keyboardOptions: KeyboardOptions,
     visualTransformation: VisualTransformation = VisualTransformation.None,
 ) {
+    val palette = LocalArmiWatchPalette.current
+
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
         modifier = Modifier.fillMaxWidth(),
         singleLine = true,
         textStyle = MaterialTheme.typography.body1.copy(
-            color = Color.White,
+            color = palette.primaryText,
             fontSize = 15.sp,
         ),
         keyboardOptions = keyboardOptions,
@@ -182,7 +202,7 @@ private fun WatchInputField(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(
-                        color = Color(0xFF1D2939),
+                        color = palette.surface,
                         shape = RoundedCornerShape(18.dp),
                     )
                     .padding(horizontal = 14.dp, vertical = 12.dp)
@@ -191,7 +211,7 @@ private fun WatchInputField(
                 if (value.isBlank()) {
                     Text(
                         text = placeholder,
-                        color = Color(0xFF98A2B3),
+                        color = palette.secondaryText,
                         fontSize = 14.sp,
                     )
                 }
