@@ -59,6 +59,16 @@ class ArmiRepository private constructor(
         }
     }
 
+    suspend fun registerWatchFcmToken(token: String) = withContext(Dispatchers.IO) {
+        Log.d(TAG_PUSH, "FCM token ready for registration: length=${token.length}")
+        if (!hasSavedToken()) {
+            Log.d(TAG_PUSH, "Skipping token registration because staff access token is missing")
+            return@withContext
+        }
+
+        // TODO: Call POST /api/v1/staff/devices/watch-token when backend API is available.
+    }
+
     fun hasSavedToken(): Boolean = accessToken().isNotBlank()
 
     fun clearSession() {
@@ -124,6 +134,7 @@ class ArmiRepository private constructor(
         private const val TAG_API = "ARMI_WATCH_API"
         private const val TAG_AUTH = "ARMI_WATCH_AUTH"
         private const val TAG_CALL = "ARMI_WATCH_CALL"
+        private const val TAG_PUSH = "ARMI_WATCH_PUSH"
 
         fun create(context: Context): ArmiRepository {
             val gson = Gson()

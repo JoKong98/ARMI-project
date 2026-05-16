@@ -1,8 +1,10 @@
 package com.armi.watch
 
+import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.speech.RecognizerIntent
 import android.util.Log
@@ -16,12 +18,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.armi.watch.data.model.NurseCallItem
 import com.armi.watch.data.model.STATUS_IN_PROGRESS
+import com.armi.watch.push.PushNurseCall
+import com.armi.watch.push.registerWatchPushToken
 import com.armi.watch.ui.screen.LoginScreen
 import com.armi.watch.ui.screen.NurseCallDetailScreen
 import com.armi.watch.ui.screen.NurseCallListScreen
@@ -48,6 +53,7 @@ class MainActivity : ComponentActivity() {
     private var voiceMemoTargetId: Long? = null
     private var selectedCallId by mutableStateOf<Long?>(null)
     private var selectedCallSnapshot by mutableStateOf<NurseCallItem?>(null)
+    private var pendingPushNavigation by mutableStateOf<PushNurseCall?>(null)
 
     private val voiceMemoLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -79,8 +85,14 @@ class MainActivity : ComponentActivity() {
             WatchHaptics.vibrateActionSuccess(this)
         }
 
+    private val notificationPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            Log.d(TAG_PUSH, "Notification permission granted=$granted")
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleLaunchIntent(intent)
 
         setContent {
             ArmiWatchTheme {
@@ -101,11 +113,26 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(authUiState.isLoggedIn) {
                     if (authUiState.isLoggedIn) {
                         nurseCallViewModel.loadPendingCalls()
+                        requestNotificationPermissionIfNeeded()
+                        registerWatchPushToken(repository)
                     } else {
                         clearSelectedCall()
+                        pendingPushNavigation = null
                         nurseCallViewModel.stopAutoRefresh()
                         nurseCallViewModel.clearMemoState()
                     }
+                }
+
+                LaunchedEffect(authUiState.isLoggedIn, pendingPushNavigation) {
+                    val pushCall = pendingPushNavigation ?: return@LaunchedEffect
+                    if (!authUiState.isLoggedIn) {
+                        return@LaunchedEffect
+                    }
+
+                    selectedCallId = pushCall.nurseCallId
+                    selectedCallSnapshot = pushCall.toNurseCallItem()
+                    nurseCallViewModel.clearError()
+                    pendingPushNavigation = null
                 }
 
                 LaunchedEffect(selectedCallId) {
@@ -231,6 +258,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleLaunchIntent(intent)
+    }
+
+    private fun handleLaunchIntent(intent: Intent?) {
+        pendingPushNavigation = PushNurseCall.fromIntent(intent)
+    }
+
     private fun clearSelectedCall() {
         selectedCallId = null
         selectedCallSnapshot = null
@@ -256,7 +292,20 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
     companion object {
+        private const val TAG_PUSH = "ARMI_WATCH_PUSH"
         private const val TAG_STATUS = "ARMI_WATCH_STATUS"
     }
 }
