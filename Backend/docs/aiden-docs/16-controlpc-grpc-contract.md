@@ -212,6 +212,8 @@ Control PC -> Spring
 
 현재 코드상 `task_status`는 string 자유값이므로, Spring/제어 PC 양쪽에서 **공통 enum 또는 상수 목록**으로 맞추는 것을 권장한다.
 
+`mission_id`와 `control_request_id`가 모두 비어 있는 `HW_ERROR` event는 예외적으로 `robot_id` 기준 활성 로봇 작동 미션을 찾는다. 대상은 `ROBOT_ACTION` + `DELIVER_OBJECT`/`RETURN_HOME` + `READY`/`IN_PROGRESS` 미션으로 제한하며, 찾은 미션은 `FAILED` 처리 후 `MISSION_FAILED`와 `ROBOT_STATUS_CHANGED`를 발행한다. Redis robot runtime은 `robotStatus=ERROR`, `lastTaskStatus=HW_ERROR`로 저장한다.
+
 ## 9. 권장 오류 코드 체계
 
 현재 구현 코드에서 확인되는 값:

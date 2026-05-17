@@ -338,6 +338,15 @@ TTL: access token 잔여 만료 시간
 6. submit 결과를 `robot_action_logs`에 기록하고 Redis `robot_status`를 갱신한다.
 7. 이후 Control PC `ControlPcMessage.task_event`는 `ControlPcTaskEventProcessor`가 받아 `mission_state`, DB `missions`, `robot_action_logs`, `tablet_runtime`, `robot_status`, WebSocket event를 갱신한다.
 
+### Robot Mission Failure Safety Net
+
+- `RobotMissionTimeoutScheduler`는 `robot_action_logs.created_at` 기준으로 제한 시간을 넘긴 활성 로봇 작동 미션만 조회한다.
+- 대상은 `task_type=ROBOT_ACTION`, `intent IN (DELIVER_OBJECT, RETURN_HOME)`, `mission_status IN (READY, IN_PROGRESS)`인 미션이다.
+- `SMALL_TALK`, `INFO_REQUEST`, `STAFF_MESSAGE`, `NURSE_CALL`, terminal mission은 timeout/HW_ERROR 실패 대상이 아니다.
+- `RobotMissionFailureCoordinator`는 DB 조건부 `FAILED` 전이, `mission_state`, `tablet_runtime`, `robot_status`, WebSocket 발행을 각각 독립 try-catch로 시도한다.
+- mission 없는 `HW_ERROR` task event는 `robotId` 기준 현재 활성 로봇 작동 미션을 찾아 `FAILED` 처리한다.
+- `robot_status:{robotId}`는 `robotStatus=ERROR`, `lastTaskStatus=HW_ERROR`, `lastErrorCode=<event.errorCode>`로 표현한다. `robotStatus=HW_ERROR` 값은 사용하지 않는다.
+
 ### Control PC gRPC Disconnect
 
 1. `GrpcControlBridgeService.openControlChannel()`의 `onError` 또는 `onCompleted`가 호출된다.
