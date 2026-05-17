@@ -604,6 +604,20 @@ class _PatientTesseractHomeScreenState
     if (!mounted) return;
     debugPrint('[Realtime] handleEvent: $event');
 
+    // INQUIRY_SAVED — 문의 저장 완료 이벤트 (hasMissionSignal/hasNurseCallSignal 없음)
+    if (event.eventType == 'INQUIRY_SAVED') {
+      final title = (event.message?.trim().isNotEmpty ?? false)
+          ? event.message!.trim()
+          : '의료진에게 문의가 전달되었습니다.';
+      debugPrint('[ConfirmState] source=INQUIRY_SAVED title=$title');
+      unawaited(_switchState(
+        avatarState: ArmiAvatarState.confirm,
+        title: title,
+        subtitle: '확인 후 필요한 조치가 진행됩니다.',
+      ));
+      return;
+    }
+
     // nurse call 흐름 중에는 nurse call 신호 우선.
     // 서버가 같은 이벤트에 missionId를 함께 실어도 잘못 라우팅되지 않도록 한다.
     if (_isNurseCallFlowActive && event.hasNurseCallSignal) {
@@ -663,6 +677,7 @@ class _PatientTesseractHomeScreenState
       // registry에서 mission 구독 제거 — 재연결 시 불필요한 재구독 방지.
       _realtimeService.unsubscribeMission();
       _subscribedMissionId = null;
+      debugPrint('[ConfirmState] source=MISSION_COMPLETED title=요청이 완료됐어요.');
       unawaited(() async {
         await _switchState(
           avatarState: ArmiAvatarState.confirm,
@@ -725,9 +740,14 @@ class _PatientTesseractHomeScreenState
         _activeNurseCallId = null;
       }
     }
+    final ncAvatarState = _nurseCallAvatarState(status);
+    final ncTitle = _nurseCallTitleForStatus(status);
+    if (ncAvatarState == ArmiAvatarState.confirm) {
+      debugPrint('[ConfirmState] source=NURSE_CALL_${event.eventType} nurseCallStatus=$status title=$ncTitle');
+    }
     unawaited(_switchState(
-      avatarState: _nurseCallAvatarState(status),
-      title: _nurseCallTitleForStatus(status),
+      avatarState: ncAvatarState,
+      title: ncTitle,
       subtitle: _nurseCallSubtitleForStatus(status),
       panelMode: _PanelMode.emergency,
     ));
@@ -1008,9 +1028,9 @@ class _PatientTesseractHomeScreenState
     if (upper.contains('DISPATCHED') || upper.contains('IN_PROGRESS')) {
       return '간호사가 이동 중이에요.';
     }
-    if (_isCompletedStatus(upper)) return '간호사가 도착했어요.';
+    if (_isCompletedStatus(upper)) return '간호사 호출이 처리 완료되었습니다.';
     if (_isFailedStatus(upper)) return '호출을 처리하지 못했어요.';
-    return '간호사 호출을 보냈어요.';
+    return '간호사 호출이 접수되었습니다.';
   }
 
   String _nurseCallSubtitleForStatus(String? status) {
@@ -1018,9 +1038,9 @@ class _PatientTesseractHomeScreenState
     if (upper.contains('DISPATCHED') || upper.contains('IN_PROGRESS')) {
       return '잠시만 기다려 주세요.';
     }
-    if (_isCompletedStatus(upper)) return '곧 도움을 받을 수 있어요.';
+    if (_isCompletedStatus(upper)) return '필요하면 다시 호출할 수 있어요.';
     if (_isFailedStatus(upper)) return '호출을 처리하지 못했어요. 가까운 의료진에게 직접 알려 주세요.';
-    return '곧 도움을 받을 수 있도록 전달했어요.';
+    return '의료진이 확인할 때까지 잠시만 기다려 주세요.';
   }
 
   String _nurseCallAvatarState(String? status) {
@@ -1030,7 +1050,7 @@ class _PatientTesseractHomeScreenState
     }
     if (_isCompletedStatus(upper)) return ArmiAvatarState.confirm;
     if (_isFailedStatus(upper)) return ArmiAvatarState.confused;
-    return ArmiAvatarState.alert;
+    return ArmiAvatarState.confirm; // CREATED/PENDING/초기 접수 → confirm
   }
 
   Future<void> _forceResetHome() async {
@@ -2036,14 +2056,14 @@ class _PatientTesseractHomeScreenState
 
     // 이미 진행 중인 호출이 있으면 중복 전송 방지
     if (_isNurseCallFlowActive || _activeNurseCallId != null) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('이미 간호사 호출이 진행 중입니다.'),
-            duration: Duration(seconds: 2),
-          ),
-        );
-      }
+      const dupTitle = '이미 간호사 호출이 진행 중입니다.';
+      debugPrint('[ConfirmState] source=nurse_call_duplicate title=$dupTitle');
+      unawaited(_switchState(
+        avatarState: ArmiAvatarState.confirm,
+        title: dupTitle,
+        subtitle: '의료진이 확인할 때까지 잠시만 기다려 주세요.',
+        panelMode: _PanelMode.emergency,
+      ));
       return;
     }
 
@@ -2085,10 +2105,11 @@ class _PatientTesseractHomeScreenState
         _activeNurseCallId = nurseCallRes.nurseCallId;
         _isNurseCallFlowActive = true;
       }
+      debugPrint('[ConfirmState] source=nurse_call_api_success title=간호사 호출이 접수되었습니다.');
       await _switchState(
-        avatarState: ArmiAvatarState.alert,
-        title: '긴급 호출이 전달됐어요.',
-        subtitle: '의료진에게 긴급 알림을 보냈어요. 잠시만 기다려 주세요.',
+        avatarState: ArmiAvatarState.confirm,
+        title: '간호사 호출이 접수되었습니다.',
+        subtitle: '의료진이 확인할 때까지 잠시만 기다려 주세요.',
       );
     } catch (error, stackTrace) {
       debugPrint('[UI FLOW] nurse call failed: $error');
