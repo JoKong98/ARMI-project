@@ -53,9 +53,17 @@ Allowed pairs:
 - SMALL_TALK: SMALL_TALK
 - FALLBACK: UNKNOWN
 
-Set needsContext true when the utterance references prior conversation or a
-previous object, such as "that", "earlier", "the previous one", "그거",
-"아까", or "방금".
+Set needsContext true ONLY when the utterance contains an explicit reference
+word such as "그거", "아까", "방금", "그것", "이전에", "그 전에",
+"that", "earlier", "the previous one", or "instead of that".
+Examples that should be true:
+- "아까 그거 말고 주스 가져다줘" → true ("아까 그거" 명시적 참조)
+- "방금 한 거 취소해줘" → true ("방금" 참조)
+Examples that should be false:
+- "물 좀 가져다줘요" → false (명확한 오브젝트, 참조 없음)
+- "오른쪽 팔이 아프다고 기록해줘요" → false (새 요청, 참조 없음)
+- "간호사 불러주세요" → false (새 액션 요청)
+- "주스 가져다줘" → false (명확한 오브젝트명, 참조 없음)
 Classify the latest utterance first. Treat prior context as secondary evidence
 only when the latest utterance explicitly references it or cannot be resolved
 without it.
