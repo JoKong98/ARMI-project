@@ -1646,6 +1646,12 @@ class GraphNodes:
             return None
         if decision is None:
             return None
+        if decision.task_type == TaskType.SYSTEM_CONTROL.value:
+            return self._route_decision_router_update(
+                state,
+                decision,
+                route_override_reason=decision.reason,
+            )
         if decision.task_type != TaskType.INFO_REQUEST.value:
             return None
         if not self._should_use_rule_based_info_router(normalized_text, state):

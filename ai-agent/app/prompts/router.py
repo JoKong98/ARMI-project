@@ -110,6 +110,9 @@ Distinguish dialogue act before task routing:
     Input: "오늘 기아타이거즈 경기 누구랑 해?"
     Output: {"problemDefinition": "오늘 야구 경기 정보 요청", "taskType": "INFO_REQUEST", "intent": "INFO_REQUEST", "dialogueAct": "EXPLICIT_INFO_QUESTION", "searchDecision": {"shouldSearch": true}}
 
+    Input: "예전에 부산 이야기 했던 거 기억해요?"
+    Output: {"problemDefinition": "환자가 과거 대화에서 언급한 내용을 기억하려 한다.", "taskType": "SMALL_TALK", "intent": "SMALL_TALK", "needsLongTermMemory": true, "needsContext": false, "dialogueAct": "GENERAL_SMALL_TALK", "searchDecision": {"shouldSearch": false}}
+
 """
 
 DELIVERY_SLOT_PROMPT = """
