@@ -1149,8 +1149,17 @@ class GraphNodes:
         }:
             return self._with_latency(state, update, "resolveReferenceLlmMs", node_start)
 
-        if state.get("intent") != Intent.DELIVER_OBJECT.value:
+        utterance_text = str(state.get("normalized_text") or state.get("utterance") or "")
+        is_delivery_recovery = (
+            state.get("intent") == Intent.UNKNOWN.value
+            and is_context_reference_delivery_text(utterance_text)
+        )
+        if state.get("intent") != Intent.DELIVER_OBJECT.value and not is_delivery_recovery:
             return self._with_latency(state, update, "resolveReferenceLlmMs", node_start)
+        if is_delivery_recovery:
+            update["intent"] = Intent.DELIVER_OBJECT.value
+            update["task_type"] = TaskType.ROBOT_ACTION.value
+            update["intent_confidence"] = 0.8
 
         entities = state.get("entities", {})
         if isinstance(entities, dict) and entities.get("target_object"):
@@ -1646,7 +1655,7 @@ class GraphNodes:
             return None
         if decision is None:
             return None
-        if decision.task_type == TaskType.SYSTEM_CONTROL.value:
+        if decision.task_type in {TaskType.SYSTEM_CONTROL.value, TaskType.ROBOT_ACTION.value}:
             return self._route_decision_router_update(
                 state,
                 decision,
