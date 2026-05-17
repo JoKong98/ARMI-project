@@ -64,6 +64,12 @@ Examples that should be false:
 - "오른쪽 팔이 아프다고 기록해줘요" → false (새 요청, 참조 없음)
 - "간호사 불러주세요" → false (새 액션 요청)
 - "주스 가져다줘" → false (명확한 오브젝트명, 참조 없음)
+- "제가 뭘 좋아한다고 했었나요?" → false (단기 참조 없음, needsLongTermMemory=true로 처리)
+- "제 고향이 어디라고 했었나요?" → false (장기기억 조회, needsLongTermMemory=true로 처리)
+Queries asking about the patient's own past preferences, personal history, or
+past conversation topics are long-term memory queries — set needsContext=false
+and needsLongTermMemory=true. They do NOT reference the immediately preceding
+assistant reply.
 Classify the latest utterance first. Treat prior context as secondary evidence
 only when the latest utterance explicitly references it or cannot be resolved
 without it.
