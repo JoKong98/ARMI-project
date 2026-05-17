@@ -14,6 +14,7 @@ Return only one JSON object:
   ),
   "intentConfidence": 0.0,
   "needsContext": false,
+  "needsLongTermMemory": false,
   "dialogueAct": (
     "EMOTION_EXPRESSION | LIGHT_COMPLAINT | TOPIC_SUGGESTION_REQUEST | "
     "CONVERSATION_REPAIR | EXPLICIT_INFO_QUESTION | MEDICAL_JUDGMENT_QUESTION | "
@@ -28,6 +29,20 @@ Return only one JSON object:
   },
   "reason": "short reason"
 }
+
+Set needsLongTermMemory true only when recalling patient preferences, personal
+history, or past conversation topics would meaningfully improve the response.
+Examples that should be true:
+- "예전에 제가 뭘 좋아한다고 했었죠?" → true (선호 기억 조회)
+- "제 고향이 어디라고 했었나요?" → true (프로필 기억 조회)
+- "부산 이야기 했던 거 기억해요?" → true (에피소드 기억 조회)
+- "제 약속이 언제였죠?" → true (과거 언급 일정 조회)
+Examples that should be false:
+- "뭔가 마시고 싶어요" → false (배달 요청)
+- "간호사 불러줘" → false (액션 요청)
+- "오늘 날씨 어때요?" → false (외부 정보 검색)
+Do not set needsLongTermMemory true for action requests, nurse calls, or
+emergency stops.
 
 Allowed pairs:
 - ROBOT_ACTION: DELIVER_OBJECT, RETURN_HOME

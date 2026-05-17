@@ -1405,7 +1405,11 @@ class GraphNodes:
         if "intentConfidence" not in data and "intent_confidence" not in data:
             data["intentConfidence"] = 0.0 if intent == Intent.UNKNOWN.value else 0.5
         data.setdefault("entities", {})
-        data.setdefault("requiredTools", [])
+        inferred_tools = self._required_tools_for_router_result(state, data)
+        existing_tools = list(data.get("requiredTools") or data.get("required_tools") or [])
+        if self._coerce_bool(data.pop("needsLongTermMemory", None), False):
+            existing_tools.append(RuntimeTool.GET_LONG_TERM_MEMORY.value)
+        data["requiredTools"] = list(set(existing_tools) | set(inferred_tools))
         data.setdefault("requiredActions", [])
         data.setdefault("requiresSpringAction", False)
         data.setdefault("urgency", self._urgency_for_router_result(data))
@@ -2295,9 +2299,6 @@ class GraphNodes:
         if task_type == TaskType.INFO_REQUEST.value or intent == Intent.INFO_REQUEST.value:
             if GraphNodes._is_deterministic_current_info_request(state):
                 tools.append(RuntimeTool.SYSTEM_TIME.value)
-        if task_type in {TaskType.SMALL_TALK.value, TaskType.INFO_REQUEST.value} or \
-                intent in {Intent.SMALL_TALK.value, Intent.INFO_REQUEST.value}:
-            tools.append(RuntimeTool.GET_LONG_TERM_MEMORY.value)
         return tools
 
     def _dialogue_act_for_router_result(
