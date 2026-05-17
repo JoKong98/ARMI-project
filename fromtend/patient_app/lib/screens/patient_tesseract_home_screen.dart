@@ -3577,7 +3577,7 @@ class _PatientTesseractHomeScreenState
 
             // ── Return Home button ────────────────────────────────────────────
             // 긴급 호출 버튼 아래 파란 Return Home 버튼 크기 (살짝 작게)
-            final returnHomeBtnWidth = emergencyBtnWidth;
+            final returnHomeBtnWidth = emergencyActionWidth;
             final returnHomeBtnHeight =
                 (contentHeight * 0.072).clamp(58.0, 74.0);
 
@@ -3812,7 +3812,7 @@ class _PatientTesseractHomeScreenState
 
                       // ── 8. Return Home button — below emergency button ───
                       Positioned(
-                        top: 28 + emergencyBtnHeight + 10,
+                        top: 28 + emergencyActionHeight + 10,
                         right: 34,
                         child: _buildReturnHomeButton(
                           width: returnHomeBtnWidth,
