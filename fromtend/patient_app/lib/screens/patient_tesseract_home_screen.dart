@@ -670,10 +670,12 @@ class _PatientTesseractHomeScreenState
           setState(() {
             _isReturnHomeFlowActive = false;
             _isSendingReturnHome = false;
+            _isRobotStopped = false;
           });
         } else {
           _isReturnHomeFlowActive = false;
           _isSendingReturnHome = false;
+          _isRobotStopped = false;
         }
         unawaited(_switchState(
           avatarState: ArmiAvatarState.confirm,
@@ -3372,15 +3374,16 @@ class _PatientTesseractHomeScreenState
     required double textSize,
   }) {
     final bool isReturnMode = _isRobotStopped;
-    final bool isLoading =
-        isReturnMode ? _isSendingRobotReturnHome : _isSendingEmergencyStop;
+    final bool isLoading = isReturnMode
+        ? (_isSendingReturnHome || _isReturnHomeFlowActive)
+        : _isSendingEmergencyStop;
 
     return _ArmiPressButton(
       onTap: isLoading
           ? null
           : () => unawaited(
                 isReturnMode
-                    ? _handleRobotReturnHome()
+                    ? _triggerReturnHome()
                     : _sendRobotEmergencyStop(),
               ),
       disabled: isLoading,
@@ -3435,59 +3438,6 @@ class _PatientTesseractHomeScreenState
               ),
             ),
           ],
-        ),
-      ),
-    );
-  }
-
-  // ── Return Home button ─────────────────────────────────────────────────────
-  /// 우상단 파란 Return Home 버튼 (긴급 호출 버튼 아래)
-  Widget _buildReturnHomeButton({
-    required double width,
-    required double height,
-    required double textSize,
-  }) {
-    final busy = _isSendingReturnHome || _isReturnHomeFlowActive;
-    return GestureDetector(
-      onTap: busy ? null : _triggerReturnHome,
-      child: AnimatedOpacity(
-        duration: const Duration(milliseconds: 220),
-        opacity: busy ? 0.55 : 1.0,
-        child: Container(
-          width: width,
-          height: height,
-          decoration: BoxDecoration(
-            color: const Color(0xFF1565C0),
-            borderRadius: BorderRadius.circular(30),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x441565C0),
-                blurRadius: 16,
-                spreadRadius: -4,
-                offset: Offset(0, 6),
-              ),
-            ],
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                Icons.home_rounded,
-                color: Colors.white,
-                size: textSize + 4,
-              ),
-              const SizedBox(width: 10),
-              Text(
-                busy ? '복귀 중...' : '복귀',
-                style: TextStyle(
-                  fontSize: textSize,
-                  fontWeight: FontWeight.w800,
-                  color: Colors.white,
-                  letterSpacing: -0.2,
-                ),
-              ),
-            ],
-          ),
         ),
       ),
     );
@@ -3574,12 +3524,6 @@ class _PatientTesseractHomeScreenState
                 (emergencyActionWidth + 35.688283) * 0.8;
             final emergencyActionHeight =
                 (contentHeight * 0.064).clamp(54.0, 68.0) * 0.8;
-
-            // ── Return Home button ────────────────────────────────────────────
-            // 긴급 호출 버튼 아래 파란 Return Home 버튼 크기 (살짝 작게)
-            final returnHomeBtnWidth = emergencyActionWidth;
-            final returnHomeBtnHeight =
-                (contentHeight * 0.072).clamp(58.0, 74.0);
 
             // ── Text sizes ──────────────────────────────────────────────────
             final titleSize = (width * 0.028).clamp(34.0, 44.0);
@@ -3810,16 +3754,6 @@ class _PatientTesseractHomeScreenState
                         ),
                       ),
 
-                      // ── 8. Return Home button — below emergency button ───
-                      Positioned(
-                        top: 28 + emergencyActionHeight + 10,
-                        right: 34,
-                        child: _buildReturnHomeButton(
-                          width: returnHomeBtnWidth,
-                          height: returnHomeBtnHeight,
-                          textSize: buttonTextSize - 2,
-                        ),
-                      ),
                       if (_isConversationMode)
                         Positioned.fill(
                           child: GestureDetector(
