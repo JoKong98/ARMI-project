@@ -27,15 +27,15 @@ control_task_manager:
       - limit
     auto_stop_on_safety_abort: true
 
-    view_pose_name: ready
+    view_pose_name: front
     view_pose_duration: 8.0
     retry_stop_settle_sec: 1.0
-    enable_active_perception: false
-    active_view_pose_names: ""
+    enable_active_perception: true
+    active_view_pose_names: "front,top,left-to-right,right-to-left"
     active_view_pose_duration: 8.0
-    active_view_detection_timeout: 1.5
+    active_view_detection_timeout: 3.0
     active_view_fail_on_motion_error: false
-    active_view_rotate_on_retry: true
+    active_view_rotate_on_retry: false
     home_pose_name: home
     home_pose_duration: 8.0
     return_home_after_failure: true
@@ -47,7 +47,7 @@ control_task_manager:
     # - grasp: unreachable target / grasp-specific failures
     # - planning: collision risk / generic motion planning failures
     # - infrastructure: robot not ready / timeout / service unavailable / ROS errors
-    retry_on_perception_errors: true
+    retry_on_perception_errors: false
     retry_on_grasp_errors: true
     retry_on_planning_errors: true
     retry_on_infrastructure_errors: true

@@ -62,6 +62,11 @@ def generate_launch_description():
         default_value="true",
         description="Move to the configured home pose before reporting final PICK_AND_DELIVER failure.",
     )
+    retry_on_perception_errors_arg = DeclareLaunchArgument(
+        "retry_on_perception_errors",
+        default_value="false",
+        description="Retry the whole task loop after perception failures when the request allows retries.",
+    )
     execute_delay_arg = DeclareLaunchArgument(
         "execute_delay",
         default_value="0.0",
@@ -89,12 +94,12 @@ def generate_launch_description():
     )
     enable_active_perception_arg = DeclareLaunchArgument(
         "enable_active_perception",
-        default_value="false",
+        default_value="true",
         description="Move through named view poses and select the best detection before picking.",
     )
     active_view_pose_names_arg = DeclareLaunchArgument(
         "active_view_pose_names",
-        default_value="",
+        default_value="front,top,left-to-right,right-to-left",
         description="Comma-separated named poses to use for active perception.",
     )
     active_view_pose_duration_arg = DeclareLaunchArgument(
@@ -104,8 +109,13 @@ def generate_launch_description():
     )
     active_view_detection_timeout_arg = DeclareLaunchArgument(
         "active_view_detection_timeout",
-        default_value="1.5",
+        default_value="3.0",
         description="Seconds to observe detections from each active perception view.",
+    )
+    detection_timeout_arg = DeclareLaunchArgument(
+        "detection_timeout",
+        default_value="3.0",
+        description="Seconds to wait for fresh detections during the task.",
     )
     active_view_fail_on_motion_error_arg = DeclareLaunchArgument(
         "active_view_fail_on_motion_error",
@@ -114,7 +124,7 @@ def generate_launch_description():
     )
     active_view_rotate_on_retry_arg = DeclareLaunchArgument(
         "active_view_rotate_on_retry",
-        default_value="true",
+        default_value="false",
         description="Start active perception from the next named view pose on each task retry.",
     )
     enable_grasp_fallback_arg = DeclareLaunchArgument(
@@ -194,6 +204,9 @@ def generate_launch_description():
                 "return_home_after_failure": ParameterValue(
                     LaunchConfiguration("return_home_after_failure"), value_type=bool
                 ),
+                "retry_on_perception_errors": ParameterValue(
+                    LaunchConfiguration("retry_on_perception_errors"), value_type=bool
+                ),
                 "detection_topic": LaunchConfiguration("detection_topic"),
                 "grasp_candidate_topic": LaunchConfiguration("grasp_candidate_topic"),
                 "manage_yolo_detection": ParameterValue(
@@ -230,6 +243,9 @@ def generate_launch_description():
                 ),
                 "active_view_detection_timeout": ParameterValue(
                     LaunchConfiguration("active_view_detection_timeout"), value_type=float
+                ),
+                "detection_timeout": ParameterValue(
+                    LaunchConfiguration("detection_timeout"), value_type=float
                 ),
                 "active_view_fail_on_motion_error": ParameterValue(
                     LaunchConfiguration("active_view_fail_on_motion_error"), value_type=bool
@@ -281,6 +297,7 @@ def generate_launch_description():
             event_topic_arg,
             pick_place_timeout_sec_arg,
             return_home_after_failure_arg,
+            retry_on_perception_errors_arg,
             execute_delay_arg,
             min_score_arg,
             grasp_mode_arg,
@@ -290,6 +307,7 @@ def generate_launch_description():
             active_view_pose_names_arg,
             active_view_pose_duration_arg,
             active_view_detection_timeout_arg,
+            detection_timeout_arg,
             active_view_fail_on_motion_error_arg,
             active_view_rotate_on_retry_arg,
             enable_grasp_fallback_arg,

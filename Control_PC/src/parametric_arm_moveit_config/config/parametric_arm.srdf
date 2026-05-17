@@ -24,6 +24,50 @@
     <joint name="tool_roll_joint" value="0.0" />
   </group_state>
 
+  <group_state name="front" group="arm">
+    <joint name="base_yaw_joint" value="0.0" />
+    <joint name="shoulder_pitch_joint" value="0.0" />
+    <joint name="upper_arm_roll_joint" value="0.0" />
+    <joint name="elbow_pitch_joint" value="0.8727" />
+    <joint name="forearm_roll_joint" value="0.0" />
+    <joint name="wrist_pitch_joint" value="0.0" />
+    <joint name="wrist_yaw_joint" value="-0.9599" />
+    <joint name="tool_roll_joint" value="0.0" />
+  </group_state>
+
+  <group_state name="top" group="arm">
+    <joint name="base_yaw_joint" value="0.0" />
+    <joint name="shoulder_pitch_joint" value="0.872665" />
+    <joint name="upper_arm_roll_joint" value="0.0" />
+    <joint name="elbow_pitch_joint" value="1.570796" />
+    <joint name="forearm_roll_joint" value="0.0" />
+    <joint name="wrist_pitch_joint" value="0.0" />
+    <joint name="wrist_yaw_joint" value="-1.308997" />
+    <joint name="tool_roll_joint" value="0.0" />
+  </group_state>
+
+  <group_state name="right-to-left" group="arm">
+    <joint name="base_yaw_joint" value="0.523599" />
+    <joint name="shoulder_pitch_joint" value="0.872665" />
+    <joint name="upper_arm_roll_joint" value="1.047198" />
+    <joint name="elbow_pitch_joint" value="1.570796" />
+    <joint name="forearm_roll_joint" value="-0.174533" />
+    <joint name="wrist_pitch_joint" value="0.349066" />
+    <joint name="wrist_yaw_joint" value="-1.221730" />
+    <joint name="tool_roll_joint" value="0.349066" />
+  </group_state>
+
+  <group_state name="left-to-right" group="arm">
+    <joint name="base_yaw_joint" value="-0.523599" />
+    <joint name="shoulder_pitch_joint" value="0.872665" />
+    <joint name="upper_arm_roll_joint" value="-1.047198" />
+    <joint name="elbow_pitch_joint" value="1.570796" />
+    <joint name="forearm_roll_joint" value="0.174533" />
+    <joint name="wrist_pitch_joint" value="-0.349066" />
+    <joint name="wrist_yaw_joint" value="-1.221730" />
+    <joint name="tool_roll_joint" value="-0.349066" />
+  </group_state>
+
   <group_state name="home" group="arm">
     <joint name="base_yaw_joint" value="0.0" />
     <joint name="shoulder_pitch_joint" value="0.0" />
@@ -119,6 +163,10 @@
 
   <end_effector name="gripper" parent_link="gripper_mount_link" group="gripper" parent_group="arm" />
 
+  <disable_collisions link1="base_link" link2="base_link_cover_link" reason="Adjacent base assembly" />
+  <disable_collisions link1="base_link" link2="base_yaw_link" reason="Adjacent base assembly" />
+  <disable_collisions link1="base_link_cover_link" link2="base_yaw_link" reason="Adjacent base assembly" />
+  <disable_collisions link1="base_yaw_link" link2="base_motor_link" reason="Adjacent base assembly" />
   <disable_collisions link1="base_link" link2="base_motor_link" reason="Adjacent" />
   <disable_collisions link1="base_motor_link" link2="shoulder_link" reason="Adjacent" />
   <disable_collisions link1="shoulder_link" link2="shoulder_motor_link" reason="Adjacent" />
@@ -147,6 +195,7 @@
        can overlap at nominal joint origins. Disable same-assembly and near-adjacent
        self-collisions; non-neighboring arm links remain checked. -->
   <disable_collisions link1="base_link" link2="shoulder_link" reason="Same base yaw assembly" />
+  <disable_collisions link1="base_yaw_link" link2="shoulder_link" reason="Same base yaw assembly" />
   <disable_collisions link1="base_motor_link" link2="shoulder_motor_link" reason="Same base yaw assembly" />
   <disable_collisions link1="shoulder_link" link2="upper_arm_link" reason="Near adjacent CAD assembly" />
   <disable_collisions link1="shoulder_motor_link" link2="upper_arm_motor_link" reason="Near adjacent CAD assembly" />
@@ -179,6 +228,7 @@
   <disable_collisions link1="base_motor_link" link2="elbow_link" reason="Fusion zero-pose CAD overlap" />
   <disable_collisions link1="upper_arm_link" link2="distal_forearm_link" reason="Fusion zero-pose CAD overlap" />
   <disable_collisions link1="base_link" link2="upper_arm_link" reason="Fusion zero-pose CAD overlap" />
+  <disable_collisions link1="base_yaw_link" link2="upper_arm_link" reason="Fusion zero-pose CAD overlap" />
   <disable_collisions link1="forearm_link" link2="upper_arm_motor_link" reason="Fusion zero-pose CAD overlap" />
   <!-- Disable internal self-collisions for the wrist/tool/gripper/camera assembly after joint 7.
        This keeps external collision checks active, but ignores collisions among parts mounted

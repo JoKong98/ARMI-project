@@ -261,7 +261,7 @@ def build_parser() -> argparse.ArgumentParser:
     pick_detected.add_argument("--plan-only", action="store_true")
     pick_detected.add_argument("--execute-delay", type=float, default=0.0)
     pick_detected.add_argument("--publish-solution", action="store_true")
-    pick_detected.add_argument("--view-pose-name", default="ready")
+    pick_detected.add_argument("--view-pose-name", default="front")
     pick_detected.add_argument("--view-pose-duration", type=float, default=5.0)
     pick_detected.add_argument("--detection-timeout", type=float, default=3.0)
     pick_detected.add_argument("--min-score", type=float, default=0.40)

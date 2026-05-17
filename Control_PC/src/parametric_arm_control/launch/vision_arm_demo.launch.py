@@ -288,12 +288,12 @@ def generate_launch_description():
     )
     enable_active_perception_arg = DeclareLaunchArgument(
         "enable_active_perception",
-        default_value="false",
+        default_value="true",
         description="Move through named view poses and select the best detection before picking.",
     )
     active_view_pose_names_arg = DeclareLaunchArgument(
         "active_view_pose_names",
-        default_value="",
+        default_value="front,top,left-to-right,right-to-left",
         description="Comma-separated named poses to use for active perception.",
     )
     active_view_pose_duration_arg = DeclareLaunchArgument(
@@ -303,7 +303,7 @@ def generate_launch_description():
     )
     active_view_detection_timeout_arg = DeclareLaunchArgument(
         "active_view_detection_timeout",
-        default_value="1.5",
+        default_value="3.0",
         description="Seconds to observe detections from each active perception view.",
     )
     active_view_fail_on_motion_error_arg = DeclareLaunchArgument(
@@ -313,8 +313,13 @@ def generate_launch_description():
     )
     active_view_rotate_on_retry_arg = DeclareLaunchArgument(
         "active_view_rotate_on_retry",
-        default_value="true",
+        default_value="false",
         description="Start active perception from the next named view pose on each task retry.",
+    )
+    retry_on_perception_errors_arg = DeclareLaunchArgument(
+        "retry_on_perception_errors",
+        default_value="false",
+        description="Retry the whole task loop after perception failures when the request allows retries.",
     )
     enable_grasp_fallback_arg = DeclareLaunchArgument(
         "enable_grasp_fallback",
@@ -789,6 +794,7 @@ def generate_launch_description():
             "active_view_detection_timeout": LaunchConfiguration("active_view_detection_timeout"),
             "active_view_fail_on_motion_error": LaunchConfiguration("active_view_fail_on_motion_error"),
             "active_view_rotate_on_retry": LaunchConfiguration("active_view_rotate_on_retry"),
+            "retry_on_perception_errors": LaunchConfiguration("retry_on_perception_errors"),
             "enable_grasp_fallback": LaunchConfiguration("enable_grasp_fallback"),
             "fallback_grasp_modes": LaunchConfiguration("fallback_grasp_modes"),
             "fallback_to_sampled_grasps": LaunchConfiguration("fallback_to_sampled_grasps"),
@@ -1013,6 +1019,7 @@ def generate_launch_description():
             active_view_detection_timeout_arg,
             active_view_fail_on_motion_error_arg,
             active_view_rotate_on_retry_arg,
+            retry_on_perception_errors_arg,
             enable_grasp_fallback_arg,
             fallback_grasp_modes_arg,
             fallback_to_sampled_grasps_arg,

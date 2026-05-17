@@ -116,7 +116,7 @@ class TaskManager(Node):
             self.declare_parameter("auto_stop_on_safety_abort", True).value
         )
 
-        self.view_pose_name = self.declare_parameter("view_pose_name", "ready").value
+        self.view_pose_name = self.declare_parameter("view_pose_name", "front").value
         self.view_pose_duration = float(
             self.declare_parameter("view_pose_duration", 8.0).value
         )
@@ -124,22 +124,25 @@ class TaskManager(Node):
             0.0, float(self.declare_parameter("retry_stop_settle_sec", 1.0).value)
         )
         self.enable_active_perception = bool(
-            self.declare_parameter("enable_active_perception", False).value
+            self.declare_parameter("enable_active_perception", True).value
         )
         self.active_view_pose_names = str(
-            self.declare_parameter("active_view_pose_names", "").value
+            self.declare_parameter(
+                "active_view_pose_names",
+                "front,top,left-to-right,right-to-left",
+            ).value
         )
         self.active_view_pose_duration = float(
             self.declare_parameter("active_view_pose_duration", 8.0).value
         )
         self.active_view_detection_timeout = float(
-            self.declare_parameter("active_view_detection_timeout", 1.5).value
+            self.declare_parameter("active_view_detection_timeout", 3.0).value
         )
         self.active_view_fail_on_motion_error = bool(
             self.declare_parameter("active_view_fail_on_motion_error", False).value
         )
         self.active_view_rotate_on_retry = bool(
-            self.declare_parameter("active_view_rotate_on_retry", True).value
+            self.declare_parameter("active_view_rotate_on_retry", False).value
         )
         self.home_pose_name = self.declare_parameter("home_pose_name", "home").value
         self.home_pose_duration = float(
@@ -156,7 +159,7 @@ class TaskManager(Node):
             self.declare_parameter("fail_on_ambiguous_target", False).value
         )
         self.retry_on_perception_errors = bool(
-            self.declare_parameter("retry_on_perception_errors", True).value
+            self.declare_parameter("retry_on_perception_errors", False).value
         )
         self.retry_on_grasp_errors = bool(
             self.declare_parameter("retry_on_grasp_errors", True).value
@@ -1025,9 +1028,6 @@ class TaskManager(Node):
         return selection, request_time, summary, ErrorCode.NONE
 
     def _select_target_from_active_views(self, context: TaskContext, timeout_sec: float):
-        best_selection = None
-        best_request_time = self.get_clock().now()
-        best_score = -1.0
         summaries = []
         per_view_timeout = (
             self.active_view_detection_timeout
@@ -1077,19 +1077,14 @@ class TaskManager(Node):
             summaries.append(f"{pose_name}: {summary}")
             if selection is None or selection.selected is None:
                 continue
-            score = float(selection.selected.score)
-            if score > best_score:
-                best_selection = selection
-                best_request_time = request_time
-                best_score = score
 
-        if best_selection is not None:
             return (
-                best_selection,
-                best_request_time,
+                selection,
+                request_time,
                 " | ".join(summaries) if summaries else "Active perception selected target.",
                 ErrorCode.NONE,
             )
+
         message = "Active perception found no target. " + " | ".join(summaries)
         return None, self.get_clock().now(), message, ErrorCode.TARGET_NOT_FOUND
 

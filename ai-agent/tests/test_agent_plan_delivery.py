@@ -39,6 +39,10 @@ def test_delivery_phone_success() -> None:
     action_types = {item["actionType"] for item in data["actionPlan"]}
     assert "SAVE_REQUEST_MISSION" in action_types
     assert "INVOKE_CONTROL_PC" in action_types
+    control_action = next(
+        item for item in data["actionPlan"] if item["actionType"] == "INVOKE_CONTROL_PC"
+    )
+    assert control_action["timeoutMs"] == 200000
     assert data["payload"]["robotTaskPayload"]["handoverTargetLocation"] == "PATIENT_REACHABLE_AREA"
     assert "missionId" not in data["payload"]["robotTaskPayload"]
     assert data["payload"]["robotTaskPayload"]["targetObject"] == "휴대폰"

@@ -203,7 +203,7 @@ class TaskContext:
     delivery_zone: str = ""
     delivery_position: Point = field(default_factory=Point)
     delivery_z_is_surface: bool = True
-    timeout_sec: float = 30.0
+    timeout_sec: float = 200.0
     max_retries: int = 0
     execute: bool = True
     state: TaskState = TaskState.RECEIVED
@@ -224,7 +224,7 @@ class TaskContext:
         request_id = request.request_id.strip() or str(uuid.uuid4())
         raw_task_type = request.task_type.strip().upper()
         task_type = TaskType(raw_task_type)
-        timeout_sec = float(request.timeout_sec) if request.timeout_sec > 0.0 else 30.0
+        timeout_sec = float(request.timeout_sec) if request.timeout_sec > 0.0 else 200.0
         return cls(
             request_id=request_id,
             session_id=request.session_id.strip(),

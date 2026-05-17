@@ -33,12 +33,12 @@ def generate_launch_description():
     )
     enable_active_perception_arg = DeclareLaunchArgument(
         "enable_active_perception",
-        default_value="false",
+        default_value="true",
         description="Move through named view poses and select the best detection before picking.",
     )
     active_view_pose_names_arg = DeclareLaunchArgument(
         "active_view_pose_names",
-        default_value="",
+        default_value="front,top,left-to-right,right-to-left",
         description="Comma-separated named poses to use for active perception.",
     )
     active_view_pose_duration_arg = DeclareLaunchArgument(
@@ -48,7 +48,7 @@ def generate_launch_description():
     )
     active_view_detection_timeout_arg = DeclareLaunchArgument(
         "active_view_detection_timeout",
-        default_value="1.5",
+        default_value="3.0",
         description="Seconds to observe detections from each active perception view.",
     )
     active_view_fail_on_motion_error_arg = DeclareLaunchArgument(

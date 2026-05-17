@@ -167,12 +167,34 @@
 
     <link name="base_link">
       <xacro:mesh_visual_collision mesh="base_link.stl" material="hardware_dark" />
+      <xacro:arm_inertial mass="6.520" ixx="0.050355" iyy="0.027833" izz="0.057533" xyz="0.001390 0.047218 0.054141" />
+    </link>
+
+    <joint name="base_link_cover_fixed_joint" type="fixed">
+      <parent link="base_link" />
+      <child link="base_link_cover_link" />
+      <origin xyz="-0.045 0.2 -0.005" rpy="0 0 0" />
+    </joint>
+
+    <link name="base_link_cover_link">
+      <xacro:mesh_visual_collision mesh="base_link_cover_1.stl" origin_xyz="0.045 -0.2 0.005" material="hardware_silver" />
+      <xacro:arm_inertial mass="0.671" ixx="0.000578" iyy="0.002198" izz="0.001725" xyz="0.045 -0.008318 0.062316" />
+    </link>
+
+    <joint name="base_yaw_lift_fixed_joint" type="fixed">
+      <parent link="base_link" />
+      <child link="base_yaw_link" />
+      <origin xyz="0 0 0.11" rpy="0 0 0" />
+    </joint>
+
+    <link name="base_yaw_link">
+      <xacro:mesh_visual_collision mesh="base_yaw_1.stl" origin_xyz="0 0 -0.11" material="hardware_silver" />
       <xacro:cylinder_collision xyz="0 0 0.023" radius="0.075" length="0.046" />
       <xacro:arm_inertial mass="1.862" ixx="0.002798" iyy="0.002393" izz="0.004451" xyz="0 -0.002545 0.013809" />
     </link>
 
     <joint name="base_motor_fixed_joint" type="fixed">
-      <parent link="base_link" />
+      <parent link="base_yaw_link" />
       <child link="base_motor_link" />
       <origin xyz="-0.01445 0.008 0.029" rpy="0 0 0" />
     </joint>

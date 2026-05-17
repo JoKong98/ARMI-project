@@ -45,7 +45,7 @@ def build_action_plan(state: dict[str, Any]) -> list[dict[str, Any]]:
                     category=ActionCategory.COMMAND,
                     execution_mode=ExecutionMode.ASYNC,
                     payload_ref=PayloadRef.ROBOT_TASK_PAYLOAD,
-                    timeout_ms=30000,
+                    timeout_ms=200000,
                     retry_policy={"retryable": True, "max_retry": 1},
                 ),
             ],
@@ -68,7 +68,7 @@ def build_action_plan(state: dict[str, Any]) -> list[dict[str, Any]]:
                     category=ActionCategory.COMMAND,
                     execution_mode=ExecutionMode.ASYNC,
                     payload_ref=PayloadRef.ROBOT_TASK_PAYLOAD,
-                    timeout_ms=30000,
+                    timeout_ms=200000,
                     retry_policy={"retryable": True, "max_retry": 1},
                 )
             ],

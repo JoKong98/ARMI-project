@@ -25,7 +25,7 @@ def test_return_home_builds_robot_task_without_object_policy() -> None:
     ]
     control_action = data["actionPlan"][1]
     assert control_action["executionMode"] == "ASYNC"
-    assert control_action["timeoutMs"] == 30000
+    assert control_action["timeoutMs"] == 200000
     assert control_action["retryPolicy"] == {"retryable": True, "maxRetry": 1}
     assert data["actionPlan"][0]["required"] is True
     assert data["payload"]["robotTaskPayload"]["taskType"] == "ROBOT_ACTION"
