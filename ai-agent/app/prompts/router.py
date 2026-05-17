@@ -34,6 +34,8 @@ Set needsLongTermMemory true only when recalling patient preferences, personal
 history, or past conversation topics would meaningfully improve the response.
 Examples that should be true:
 - "예전에 제가 뭘 좋아한다고 했었죠?" → true (선호 기억 조회)
+- "제가 뭘 좋아한다고 했었나요?" → true (선호 기억 조회)
+- "예전에 제가 어디 이야기 했었죠?" → true (에피소드 기억 조회)
 - "제 고향이 어디라고 했었나요?" → true (프로필 기억 조회)
 - "부산 이야기 했던 거 기억해요?" → true (에피소드 기억 조회)
 - "제 약속이 언제였죠?" → true (과거 언급 일정 조회)
@@ -64,9 +66,6 @@ Examples that should be false:
 - "오른쪽 팔이 아프다고 기록해줘요" → false (새 요청, 참조 없음)
 - "간호사 불러주세요" → false (새 액션 요청)
 - "주스 가져다줘" → false (명확한 오브젝트명, 참조 없음)
-Questions about patient preferences, personal history, or past conversation
-topics must use needsLongTermMemory=true and needsContext=false — they refer to
-long-term memory, not the immediately preceding assistant reply.
 Classify the latest utterance first. Treat prior context as secondary evidence
 only when the latest utterance explicitly references it or cannot be resolved
 without it.
