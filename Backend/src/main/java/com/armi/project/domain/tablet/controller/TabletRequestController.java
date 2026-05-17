@@ -13,8 +13,10 @@ import com.armi.project.common.response.ApiResponse;
 import com.armi.project.common.response.ErrorResponse;
 import com.armi.project.common.security.jwt.JwtAuthenticationPrincipal;
 import com.armi.project.domain.tablet.dto.request.PatientRequestCreateRequest;
+import com.armi.project.domain.tablet.dto.request.ReturnHomeRequest;
 import com.armi.project.domain.tablet.dto.response.EmergencyStopResponse;
 import com.armi.project.domain.tablet.dto.response.PatientRequestCreateResponse;
+import com.armi.project.domain.tablet.dto.response.ReturnHomeResponse;
 import com.armi.project.domain.tablet.facade.TabletRequestFacade;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -141,6 +143,17 @@ public class TabletRequestController {
 		@AuthenticationPrincipal JwtAuthenticationPrincipal principal
 	) {
 		EmergencyStopResponse response = tabletRequestFacade.emergencyStop(tabletId, principal);
+		return ResponseEntity.ok(ApiResponse.success(response));
+	}
+
+	@PostMapping("/{tabletId}/return-home")
+	@Operation(summary = "로봇 Return Home 버튼 명령")
+	public ResponseEntity<ApiResponse<ReturnHomeResponse>> returnHome(
+		@PathVariable String tabletId,
+		@AuthenticationPrincipal JwtAuthenticationPrincipal principal,
+		@RequestBody(required = false) ReturnHomeRequest request
+	) {
+		ReturnHomeResponse response = tabletRequestFacade.returnHome(tabletId, request, principal);
 		return ResponseEntity.ok(ApiResponse.success(response));
 	}
 }
