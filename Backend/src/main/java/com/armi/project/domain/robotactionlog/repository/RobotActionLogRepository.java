@@ -9,4 +9,6 @@ import com.armi.project.domain.robotactionlog.entity.RobotActionLog;
 public interface RobotActionLogRepository extends JpaRepository<RobotActionLog, Long> {
 
 	Optional<RobotActionLog> findByControlRequestId(String controlRequestId);
+
+	Optional<RobotActionLog> findTopByMissionIdAndRobotIdIsNotNullOrderByCreatedAtDesc(Long missionId);
 }

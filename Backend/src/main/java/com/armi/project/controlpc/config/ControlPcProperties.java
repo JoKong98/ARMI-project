@@ -9,8 +9,13 @@ public record ControlPcProperties(
 	String address,
 	Duration connectTimeout,
 	String robotId,
+	long missionTimeoutMs,
 	Grpc grpc
 ) {
+
+	public ControlPcProperties(String address, Duration connectTimeout, String robotId, Grpc grpc) {
+		this(address, connectTimeout, robotId, 120000L, grpc);
+	}
 
 	public record Grpc(
 		Auth auth,

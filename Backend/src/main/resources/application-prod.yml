@@ -40,6 +40,7 @@ app:
     address: ${CONTROL_PC_ADDRESS}
     connect-timeout: ${CONTROL_PC_CONNECT_TIMEOUT:3s}
     robot-id: ${CONTROL_PC_ROBOT_ID}
+    mission-timeout-ms: ${CONTROL_PC_MISSION_TIMEOUT_MS:120000}
     grpc:
       timestamp-correction-ms: ${CONTROL_PC_TIMESTAMP_CORRECTION_MS:0}
       auth:
