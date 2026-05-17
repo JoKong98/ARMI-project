@@ -1255,6 +1255,22 @@ class _PatientTesseractHomeScreenState
         title: '로봇 정지 명령을 보냈어요.',
         subtitle: '안전을 위해 로봇 동작을 멈추고 있어요.',
       );
+    } on ArmiApiException catch (e) {
+      debugPrint('[EmergencyStop] rest fallback failed error=$e');
+      final title = '로봇 정지에 실패했어요.';
+      final subtitle = switch (e.code) {
+        'ROBOT_NOT_FOUND' => '로봇 정보를 찾을 수 없어요.',
+        'ACTIVE_MISSION_NOT_FOUND' => '현재 진행 중인 미션이 없어요.',
+        'CONTROL_PC_UNAVAILABLE' => '로봇 제어 PC에 연결할 수 없어요.',
+        'CONTROL_PC_TIMEOUT' => '로봇 제어 PC 응답이 지연되고 있어요.',
+        _ => '잠시 후 다시 시도해 주세요.',
+      };
+      _appendConversationMessage(isUser: false, text: '$title $subtitle');
+      await _switchState(
+        avatarState: ArmiAvatarState.confused,
+        title: title,
+        subtitle: subtitle,
+      );
     } catch (error, stackTrace) {
       debugPrint('[EmergencyStop] rest fallback failed error=$error');
       debugPrintStack(stackTrace: stackTrace);
