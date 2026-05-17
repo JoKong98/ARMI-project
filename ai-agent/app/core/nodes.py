@@ -1104,6 +1104,38 @@ class GraphNodes:
                 node_start,
             )
 
+    def get_long_term_memory(self, state: dict[str, Any]) -> dict[str, Any]:
+        node_start = time.perf_counter()
+        update = self._trace_update(state, "get_long_term_memory")
+        if RuntimeTool.GET_LONG_TERM_MEMORY.value in state.get("used_tools", []):
+            return self._with_latency(
+                state,
+                {**update, "long_term_memories": state.get("long_term_memories", [])},
+                "longTermMemoryMs",
+                node_start,
+            )
+        memories: list[dict] = []
+        try:
+            memories = self._call_async(
+                self.dependencies.memory_client.query,
+                query_text=state.get("utterance", ""),
+                patient_id=int(state["patient_id"]),
+            )
+        except Exception:
+            logger.exception(
+                "Long-term memory query failed: patientId=%s", state.get("patient_id")
+            )
+        return self._with_latency(
+            state,
+            {
+                **update,
+                **self._used_tool_update(state, RuntimeTool.GET_LONG_TERM_MEMORY.value),
+                "long_term_memories": memories,
+            },
+            "longTermMemoryMs",
+            node_start,
+        )
+
     def reference_resolution(self, state: dict[str, Any]) -> dict[str, Any]:
         node_start = time.perf_counter()
         update = {
@@ -1553,7 +1585,11 @@ class GraphNodes:
         required_tools = [
             tool
             for tool in required_tools
-            if tool in {RuntimeTool.GET_RECENT_CONTEXT.value, RuntimeTool.SYSTEM_TIME.value}
+            if tool in {
+                RuntimeTool.GET_RECENT_CONTEXT.value,
+                RuntimeTool.SYSTEM_TIME.value,
+                RuntimeTool.GET_LONG_TERM_MEMORY.value,
+            }
         ]
 
         update: dict[str, Any] = {
@@ -1669,7 +1705,11 @@ class GraphNodes:
         required_tools = [
             tool
             for tool in required_tools
-            if tool in {RuntimeTool.GET_RECENT_CONTEXT.value, RuntimeTool.SYSTEM_TIME.value}
+            if tool in {
+                RuntimeTool.GET_RECENT_CONTEXT.value,
+                RuntimeTool.SYSTEM_TIME.value,
+                RuntimeTool.GET_LONG_TERM_MEMORY.value,
+            }
         ]
         dialogue_act = self._dialogue_act_for_router_result(
             state,
@@ -2254,6 +2294,9 @@ class GraphNodes:
         if task_type == TaskType.INFO_REQUEST.value or intent == Intent.INFO_REQUEST.value:
             if GraphNodes._is_deterministic_current_info_request(state):
                 tools.append(RuntimeTool.SYSTEM_TIME.value)
+        if task_type in {TaskType.SMALL_TALK.value, TaskType.INFO_REQUEST.value} or \
+                intent in {Intent.SMALL_TALK.value, Intent.INFO_REQUEST.value}:
+            tools.append(RuntimeTool.GET_LONG_TERM_MEMORY.value)
         return tools
 
     def _dialogue_act_for_router_result(

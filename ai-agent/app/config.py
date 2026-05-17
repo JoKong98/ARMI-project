@@ -7,6 +7,7 @@ from pathlib import Path
 
 from app.clients.context_client import ContextClient, HttpContextClient, MockContextClient
 from app.clients.llm_client import LLMClient, get_llm_client
+from app.clients.memory_client import HttpMemoryClient, MemoryClient, MockMemoryClient
 from app.clients.object_policy_client import (
     HttpObjectPolicyClient,
     MockObjectPolicyClient,
@@ -155,6 +156,12 @@ class Settings:
     reference_model_timeout_seconds: float = field(
         default_factory=lambda: _env_float("REFERENCE_MODEL_TIMEOUT_SECONDS", 5.0)
     )
+    memory_worker_base_url: str | None = field(
+        default_factory=lambda: _env_value("MEMORY_WORKER_BASE_URL")
+    )
+    memory_query_timeout_seconds: float = field(
+        default_factory=lambda: _env_float("MEMORY_QUERY_TIMEOUT_SECONDS", 3.0)
+    )
     max_loop_count: int = field(default_factory=lambda: _env_int("MAX_LOOP_COUNT", 3))
     agent_graph_checkpointer_enabled: bool = field(
         default_factory=lambda: _env_bool("AGENT_GRAPH_CHECKPOINTER_ENABLED", False)
@@ -187,6 +194,7 @@ class AgentDependencies:
     context_client: ContextClient
     object_policy_client: ObjectPolicyClient
     web_search_client: WebSearchClient
+    memory_client: MemoryClient = field(default_factory=MockMemoryClient)
     reasoning_client: LLMClient | None = None
     response_client: LLMClient | None = None
     info_answer_client: LLMClient | None = None
@@ -242,12 +250,23 @@ def build_dependencies(settings: Settings | None = None) -> AgentDependencies:
             timeout_seconds=settings.spring_tool_timeout_seconds,
         )
 
+    if settings.use_mock_clients or not settings.memory_worker_base_url:
+        memory_client: MemoryClient = MockMemoryClient()
+    else:
+        memory_client = HttpMemoryClient(
+            memory_worker_base_url=settings.memory_worker_base_url,
+            api_key=settings.spring_to_agent_token,
+            api_key_header=settings.internal_api_token_header,
+            timeout_seconds=settings.memory_query_timeout_seconds,
+        )
+
     return AgentDependencies(
         settings=settings,
         llm_client=reasoning_client,
         context_client=context_client,
         object_policy_client=object_policy_client,
         web_search_client=web_search_client,
+        memory_client=memory_client,
         reasoning_client=reasoning_client,
         response_client=response_client,
         info_answer_client=info_answer_client,

@@ -75,6 +75,7 @@ class RuntimeTool(StrEnum):
     GET_OBJECT_POLICY = "GET_OBJECT_POLICY"
     WEB_SEARCH = "WEB_SEARCH"
     SYSTEM_TIME = "SYSTEM_TIME"
+    GET_LONG_TERM_MEMORY = "GET_LONG_TERM_MEMORY"
 
 
 class ActionType(StrEnum):

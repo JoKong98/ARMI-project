@@ -72,3 +72,4 @@ class FinalAnswerInput(CamelModel):
     safety_constraints: list[str] = Field(default_factory=list)
     error_code: str | None = None
     urgency: str = "NORMAL"
+    long_term_memories: list[dict[str, Any]] = Field(default_factory=list)

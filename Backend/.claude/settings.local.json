@@ -50,7 +50,8 @@
       "Bash(JAVA_HOME=\"C:\\\\Users\\\\SSAFY\\\\.jdks\\\\temurin-21.0.10\" ./gradlew test --no-daemon -q)",
       "Bash(JAVA_HOME=\"C:\\\\Users\\\\SSAFY\\\\.jdks\\\\temurin-21.0.10\" ./gradlew test --no-daemon)",
       "Bash(./gradlew compileJava compileTestJava)",
-      "Bash(xargs cat)"
+      "Bash(xargs cat)",
+      "Bash(python -c \"from app.core.graph import compile_graph; g = compile_graph\\(\\); print\\('graph OK'\\)\")"
     ]
   }
 }

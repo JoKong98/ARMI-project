@@ -147,6 +147,7 @@ def build_final_answer_input(state: dict[str, Any]) -> FinalAnswerInput:
         safety_constraints=FINAL_ANSWER_SAFETY_CONSTRAINTS,
         error_code=state.get("error_code"),
         urgency=state.get("urgency", "NORMAL"),
+        long_term_memories=_format_long_term_memories(state.get("long_term_memories", [])),
     )
 
 
@@ -522,3 +523,28 @@ def _entity_text(entities: Any, key: str) -> str | None:
         value = entities.get(camel_key)
     text = truncate_text(value, max_chars=160)
     return text or None
+
+
+LONG_TERM_MEMORY_CONTENT_MAX_CHARS = 120
+
+
+def _format_long_term_memories(memories: list[Any]) -> list[dict[str, Any]]:
+    if not memories:
+        return []
+    result = []
+    for m in memories:
+        if not isinstance(m, dict):
+            continue
+        content = truncate_text(
+            m.get("content") or m.get("memoryContent", ""),
+            max_chars=LONG_TERM_MEMORY_CONTENT_MAX_CHARS,
+        )
+        if not content:
+            continue
+        result.append({
+            "category": m.get("memoryCategory") or m.get("memory_category", ""),
+            "type": m.get("memoryType") or m.get("memory_type", ""),
+            "content": content,
+            "importance": m.get("importance", 0),
+        })
+    return result
