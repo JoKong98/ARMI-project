@@ -3429,7 +3429,7 @@ class _PatientTesseractHomeScreenState
               ),
             const SizedBox(width: 6),
             Text(
-              isReturnMode ? '제자리로 돌아오기' : '로봇 정지',
+              isReturnMode ? '복귀' : '로봇 정지',
               style: TextStyle(
                 fontSize: textSize,
                 fontWeight: FontWeight.w800,
