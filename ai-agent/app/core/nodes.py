@@ -1376,8 +1376,9 @@ class GraphNodes:
         raw_result: dict[str, Any],
     ) -> RouterOutput:
         data = dict(raw_result)
-        if "requiredTools" not in data and "required_tools" not in data:
-            data["requiredTools"] = self._required_tools_for_router_result(state, data)
+        inferred_tools = self._required_tools_for_router_result(state, data)
+        existing_tools = list(data.get("requiredTools") or data.get("required_tools") or [])
+        data["requiredTools"] = list(set(existing_tools) | set(inferred_tools))
         if "requiredActions" not in data and "required_actions" not in data:
             data["requiredActions"] = self._required_actions_for_intent(
                 data.get("intent") or Intent.UNKNOWN.value
