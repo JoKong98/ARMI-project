@@ -85,7 +85,8 @@ API 표기 기준:
 | 3 | 환자 요청 생성 | POST | `/api/v1/tablets/{tabletId}/requests` | P0 |
 | 4 | 간호사 호출 생성 | POST | `/api/v1/tablets/{tabletId}/nurse-calls` | P0 |
 | 5 | 로봇 긴급 정지 | POST | `/api/v1/tablets/{tabletId}/emergency-stop` | P0 |
-| 5-1 | 태블릿 setup 인증 | POST | `/api/v1/tablets/auth/setup` | MVP 합계 제외 |
+| 5-1 | 로봇 Return Home | POST | `/api/v1/tablets/{tabletId}/return-home` | P0 |
+| 5-2 | 태블릿 setup 인증 | POST | `/api/v1/tablets/auth/setup` | MVP 합계 제외 |
 
 ### Request / Chat API
 
@@ -211,7 +212,8 @@ Spring은 Agent payload를 받은 뒤 Redis runtime 상태와 Control PC Health�
 
 - `EXECUTING` 상태에서 정상 미션 흐름 내부의 `EXECUTING -> RETURNING_HOME` 전이는 허용한다.
 - 하지만 사용자가 새로 보내는 외부 `RETURN_HOME` 명령은 `EXECUTING` 상태에서 `ROBOT_BUSY`로 차단한다.
-- `DELIVER_OBJECT`, `RETURN_HOME`은 모두 새 실행 추적 단위가 필요하므로 `SAVE_REQUEST_MISSION`을 선행한다.
+- 대화 기반 `DELIVER_OBJECT`는 `SAVE_REQUEST_MISSION`을 선행한다.
+- 버튼 기반 `POST /api/v1/tablets/{tabletId}/return-home`은 Agent/actionPlan을 거치지 않고 `TabletRequestFacade.returnHome(...)`가 직접 request/mission을 생성한 뒤 Control PC로 `RETURN_HOME`을 전송한다.
 - `EMERGENCY_STOP`은 새 작업이 아니라 현재 작업 중단 명령이므로 `SAVE_REQUEST_MISSION`을 선행하지 않는다.
 
 ## Mission Cancel API Contract
@@ -527,6 +529,11 @@ Spring은 raw snake_case action field를 공식 계약으로 보지 않는다.
 | 로봇 복귀 | `ROBOT_ACTION` | `RETURN_HOME` | `SAVE_REQUEST_MISSION` → `INVOKE_CONTROL_PC` | `requestRecordPayload`, `robotTaskPayload` |
 | 간호사 호출 | `NURSE_CALL` | `CALL_NURSE` | `SAVE_REQUEST_MISSION` → `TRIGGER_NURSE_CALL` | `requestRecordPayload`, `nurseCallPayload` |
 | 의료진 전달 | `STAFF_MESSAGE` | `SAVE_STAFF_MESSAGE` | `SAVE_REQUEST_MISSION` → `SAVE_STAFF_MESSAGE` | `requestRecordPayload`, `staffPayload` |
+
+추가 예외:
+
+- `POST /api/v1/tablets/{tabletId}/return-home`은 Agent actionPlan 표를 타지 않는 직접 실행 API다.
+- 이 경로는 `SAVE_REQUEST_MISSION` resultRefId를 참조하지 않고, Spring이 request/mission/runtime state를 직접 만든 뒤 `RobotControlDispatchService`로 `RETURN_HOME` SubmitTask를 전송한다.
 | 긴급 정지 | `SYSTEM_CONTROL` | `EMERGENCY_STOP` | `INVOKE_CONTROL_PC` | `systemControlPayload` |
 | 정보 요청 | `INFO_REQUEST` | `INFO_REQUEST` | 빈 배열 | 전체 null |
 | 일반 대화 | `SMALL_TALK` | `SMALL_TALK` | 빈 배열 | 전체 null |
@@ -565,6 +572,8 @@ Spring이 `nurse_calls`, `patient_inquiries`, `robot_action_logs`처럼 `mission
 | `TRIGGER_NURSE_CALL` | `SAVE_REQUEST_MISSION.resultRefId` |
 | `SAVE_STAFF_MESSAGE` | `SAVE_REQUEST_MISSION.resultRefId` |
 | `INVOKE_CONTROL_PC` for `EMERGENCY_STOP` | 현재 active mission 조회 |
+
+버튼 기반 `POST /api/v1/tablets/{tabletId}/return-home`은 위 표의 예외다. 이 API는 Agent payload/action result를 사용하지 않고 Spring이 생성한 missionId를 곧바로 dispatch에 전달한다.
 
 ### Agent Plan Response 예시: 간호사 호출
 
@@ -828,6 +837,7 @@ Spring이 `nurse_calls`, `patient_inquiries`, `robot_action_logs`처럼 `mission
 - 구현됨: 요청 상태 조회 `GET /api/v1/requests/{requestId}`
 - 구현됨: 미션 취소 `POST /api/v1/missions/{missionId}/cancel`
 - 구현됨: 로봇 긴급 정지 `POST /api/v1/tablets/{tabletId}/emergency-stop`
+- 구현됨: 로봇 Return Home `POST /api/v1/tablets/{tabletId}/return-home`
 - 구현됨: WebSocket STOMP broker config, 내부 envelope 유지 + 외부 flat payload 발행, tablet/mission publisher, staff topic 발행 메서드
 - 구현됨: `MISSION_CANCELED` enum, payload, mission/tablet publisher 메서드, `WebSocketRealtimePublisher` adapter, `MissionCancelFacade` 도메인 flow 연결
 - 미구현: Control PC gRPC dependency/client/stream 수신
@@ -841,6 +851,7 @@ Spring이 `nurse_calls`, `patient_inquiries`, `robot_action_logs`처럼 `mission
 | --- | --- | --- | --- |
 | `GET /api/v1/requests/{requestId}` | WebSocket 실패/재접속 fallback용 P1 조회 API | 구현됨. tablet token 인증 필요, `mission`/`latestMessage` nullable 응답 지원 | request ownership 검증 후속 작업 |
 | `POST /api/v1/tablets/{tabletId}/emergency-stop` | active mission 긴급정지 | 구현됨. 새 Mission을 만들지 않고 active mission을 조회해 `ControlPcClient.emergencyStop(...)` 호출 | `SAFETY_STOP` WebSocket 발행 연결, 실 gRPC adapter 연결 |
+| `POST /api/v1/tablets/{tabletId}/return-home` | 버튼 기반 로봇 복귀 | 구현됨. Agent/actionPlan 없이 request/mission을 직접 생성하고 `RobotControlDispatchService`로 `RETURN_HOME` SubmitTask 전송 | `MISSION_CREATED` 발행 후 기존 mission progress/completed/failed fan-out 재사용 |
 | `POST /api/v1/missions/{missionId}/cancel` | 사용자/운영자 취소 | 구현됨. `MissionCancelFacade`가 runtime store 갱신 후 `RealtimePublisher`를 통해 `MISSION_CANCELED` 발행 | mission 상세 채널 권한 검증은 후속 |
 | WebSocket STOMP config | `/ws`, `/topic`, `/app` | 구현됨. `/ws` handshake는 permitAll, STOMP CONNECT는 `JwtChannelInterceptor`, tablet topic SUBSCRIBE는 `TabletSubscriptionChannelInterceptor`로 검증 | mission 상세 채널 SUBSCRIBE 권한 검증은 후속 |
 | 공통 WebSocket publisher | 내부 envelope 유지 + 외부 flat payload 발행 | `common.websocket.publisher.WebSocketEventPublisher`, `WebSocketPayloadFlattener` 구현됨 | 도메인 흐름별 호출 연결 확대 |
@@ -1026,6 +1037,8 @@ Channel: `/topic/tablets/{tabletId}`
 | `INQUIRY_SAVED` | 의료진 문의 저장 완료 | `patientInquiryId`, `inquiryStatus`, `message` |
 | `ERROR` | 요청 처리 중 오류 발생 | `code`, `message` |
 
+Return Home은 전용 FE event type을 만들지 않고 위 mission event를 그대로 사용한다. 생성 시점에는 `intent=RETURN_HOME`으로 구분하고, Control PC 진행 이벤트는 기존 `MISSION_PROGRESS`/`MISSION_COMPLETED`/`MISSION_FAILED` 경로를 재사용한다.
+
 ### Mission Events
 
 External payload 기준:
@@ -1155,5 +1168,6 @@ gRPC 세부 책임과 resilience 기준은 `docs/aiden-docs/16-controlpc-grpc-co
 - `MISSION_CANCELED`와 `SAFETY_STOP`을 같은 이벤트로 처리하지 않는다.
 - `TRIGGER_NURSE_CALL`을 Agent actionPlan에서 단독 실행하지 않는다.
 - `SAVE_STAFF_MESSAGE`를 Agent actionPlan에서 단독 실행하지 않는다.
-- `ROBOT_ACTION / RETURN_HOME`을 `SAVE_REQUEST_MISSION` 없이 `INVOKE_CONTROL_PC` 단독으로 실행하지 않는다.
+- Agent actionPlan 안에서는 `ROBOT_ACTION / RETURN_HOME`을 `SAVE_REQUEST_MISSION` 없이 `INVOKE_CONTROL_PC` 단독으로 실행하지 않는다.
+- 단, 버튼 기반 `POST /api/v1/tablets/{tabletId}/return-home`은 Agent/actionPlan 범위 밖의 직접 실행 API로서 예외다.
 - Agent HTTP 응답에서 raw snake_case action field를 공식 계약으로 사용하지 않는다.
