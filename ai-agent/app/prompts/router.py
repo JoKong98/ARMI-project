@@ -54,7 +54,7 @@ Allowed pairs:
 - FALLBACK: UNKNOWN
 
 Set needsContext true ONLY when the utterance contains an explicit reference
-word such as "그거", "아까", "방금", "그것", "이전에", "그 전에",
+word such as "그거", "아까", "방금", "그것", "그 전에",
 "that", "earlier", "the previous one", or "instead of that".
 Examples that should be true:
 - "아까 그거 말고 주스 가져다줘" → true ("아까 그거" 명시적 참조)
