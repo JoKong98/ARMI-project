@@ -60,8 +60,6 @@ Examples that should be true:
 - "아까 그거 말고 주스 가져다줘" → true ("아까 그거" 명시적 참조)
 - "방금 한 거 취소해줘" → true ("방금" 참조)
 Examples that should be false:
-- "예전에 제가 어디 이야기 했었죠?" → false (장기기억 조회, needsLongTermMemory=true)
-- "제가 뭘 좋아한다고 했었나요?" → false (장기기억 선호 조회, needsLongTermMemory=true)
 - "물 좀 가져다줘요" → false (명확한 오브젝트, 참조 없음)
 - "오른쪽 팔이 아프다고 기록해줘요" → false (새 요청, 참조 없음)
 - "간호사 불러주세요" → false (새 액션 요청)
