@@ -809,7 +809,7 @@ class _PatientTesseractHomeScreenState
         title: '요청을 처리하고 있어요.',
         subtitle: subtitle,
       ));
-      _executingMoveTimer = Timer(const Duration(seconds: 7), () {
+      _executingMoveTimer = Timer(const Duration(seconds: 12), () {
         if (!mounted) return;
         unawaited(_switchState(
           avatarState: ArmiAvatarState.grabbing,
