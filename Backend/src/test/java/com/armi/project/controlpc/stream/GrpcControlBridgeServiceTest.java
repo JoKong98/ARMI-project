@@ -47,7 +47,7 @@ class GrpcControlBridgeServiceTest {
 			.withBean(ObjectMapper.class, ObjectMapper::new)
 			.withBean(ControlPcTaskEventProcessor.class, () -> mock(ControlPcTaskEventProcessor.class))
 			.withBean(ControlPcMetricsRecorder.class, () -> mock(ControlPcMetricsRecorder.class))
-			.withBean(ControlPcProperties.class, () -> new ControlPcProperties(null, null, null, new ControlPcProperties.Grpc(new ControlPcProperties.Auth(false, ""), 0L)))
+			.withBean(ControlPcProperties.class, () -> new ControlPcProperties(null, null, null, 120000L, new ControlPcProperties.Grpc(new ControlPcProperties.Auth(false, ""), 0L)))
 			.withUserConfiguration(
 				RedisMissionRuntimeStateStore.class,
 				RedisNurseCallRuntimeStateStore.class,
@@ -74,7 +74,7 @@ class GrpcControlBridgeServiceTest {
 		RobotRuntimeStateStore store = mock(RobotRuntimeStateStore.class);
 		when(storeProvider.getIfAvailable()).thenReturn(store);
 		ControlPcMetricsRecorder metricsRecorder = mock(ControlPcMetricsRecorder.class);
-		ControlPcProperties controlPcProperties = new ControlPcProperties(null, null, null, new ControlPcProperties.Grpc(new ControlPcProperties.Auth(false, ""), 0L));
+		ControlPcProperties controlPcProperties = new ControlPcProperties(null, null, null, 120000L, new ControlPcProperties.Grpc(new ControlPcProperties.Auth(false, ""), 0L));
 		GrpcControlBridgeService service = new GrpcControlBridgeService(processor, storeProvider, metricsRecorder, controlPcProperties);
 		StreamObserver<SpringMessage> responseObserver = mock(StreamObserver.class);
 		StreamObserver<ControlPcMessage> requestObserver = service.openControlChannel(responseObserver);
@@ -95,7 +95,7 @@ class GrpcControlBridgeServiceTest {
 		ControlPcTaskEventProcessor processor = mock(ControlPcTaskEventProcessor.class);
 		ObjectProvider<RobotRuntimeStateStore> storeProvider = mock(ObjectProvider.class);
 		ControlPcMetricsRecorder metricsRecorder = mock(ControlPcMetricsRecorder.class);
-		ControlPcProperties controlPcProperties = new ControlPcProperties(null, null, null, new ControlPcProperties.Grpc(new ControlPcProperties.Auth(false, ""), 0L));
+		ControlPcProperties controlPcProperties = new ControlPcProperties(null, null, null, 120000L, new ControlPcProperties.Grpc(new ControlPcProperties.Auth(false, ""), 0L));
 		GrpcControlBridgeService service = new GrpcControlBridgeService(processor, storeProvider, metricsRecorder, controlPcProperties);
 		StreamObserver<SpringMessage> responseObserver = mock(StreamObserver.class);
 		StreamObserver<ControlPcMessage> requestObserver = service.openControlChannel(responseObserver);
@@ -113,7 +113,7 @@ class GrpcControlBridgeServiceTest {
 		ObjectProvider<RobotRuntimeStateStore> storeProvider = mock(ObjectProvider.class);
 		when(storeProvider.getIfAvailable()).thenReturn(null);
 		ControlPcMetricsRecorder metricsRecorder = mock(ControlPcMetricsRecorder.class);
-		ControlPcProperties controlPcProperties = new ControlPcProperties(null, null, null, new ControlPcProperties.Grpc(new ControlPcProperties.Auth(false, ""), 0L));
+		ControlPcProperties controlPcProperties = new ControlPcProperties(null, null, null, 120000L, new ControlPcProperties.Grpc(new ControlPcProperties.Auth(false, ""), 0L));
 		GrpcControlBridgeService service = new GrpcControlBridgeService(processor, storeProvider, metricsRecorder, controlPcProperties);
 		StreamObserver<SpringMessage> responseObserver = mock(StreamObserver.class);
 		StreamObserver<ControlPcMessage> requestObserver = service.openControlChannel(responseObserver);
@@ -131,7 +131,7 @@ class GrpcControlBridgeServiceTest {
 		ControlPcTaskEventProcessor processor = mock(ControlPcTaskEventProcessor.class);
 		ObjectProvider<RobotRuntimeStateStore> storeProvider = mock(ObjectProvider.class);
 		ControlPcMetricsRecorder metricsRecorder = mock(ControlPcMetricsRecorder.class);
-		ControlPcProperties controlPcProperties = new ControlPcProperties(null, null, null, new ControlPcProperties.Grpc(new ControlPcProperties.Auth(false, ""), 0L));
+		ControlPcProperties controlPcProperties = new ControlPcProperties(null, null, null, 120000L, new ControlPcProperties.Grpc(new ControlPcProperties.Auth(false, ""), 0L));
 		GrpcControlBridgeService service = new GrpcControlBridgeService(processor, storeProvider, metricsRecorder, controlPcProperties);
 		StreamObserver<SpringMessage> responseObserver = mock(StreamObserver.class);
 		StreamObserver<ControlPcMessage> requestObserver = service.openControlChannel(responseObserver);
@@ -149,7 +149,7 @@ class GrpcControlBridgeServiceTest {
 		ControlPcTaskEventProcessor processor = mock(ControlPcTaskEventProcessor.class);
 		ObjectProvider<RobotRuntimeStateStore> storeProvider = mock(ObjectProvider.class);
 		ControlPcMetricsRecorder metricsRecorder = mock(ControlPcMetricsRecorder.class);
-		ControlPcProperties controlPcProperties = new ControlPcProperties(null, null, null, new ControlPcProperties.Grpc(new ControlPcProperties.Auth(false, ""), 0L));
+		ControlPcProperties controlPcProperties = new ControlPcProperties(null, null, null, 120000L, new ControlPcProperties.Grpc(new ControlPcProperties.Auth(false, ""), 0L));
 		GrpcControlBridgeService service = new GrpcControlBridgeService(processor, storeProvider, metricsRecorder, controlPcProperties);
 		StreamObserver<SpringMessage> responseObserver = mock(StreamObserver.class);
 		StreamObserver<ControlPcMessage> requestObserver = service.openControlChannel(responseObserver);
@@ -173,7 +173,7 @@ class GrpcControlBridgeServiceTest {
 		ControlPcTaskEventProcessor processor = mock(ControlPcTaskEventProcessor.class);
 		ObjectProvider<RobotRuntimeStateStore> storeProvider = mock(ObjectProvider.class);
 		ControlPcMetricsRecorder metricsRecorder = mock(ControlPcMetricsRecorder.class);
-		ControlPcProperties controlPcProperties = new ControlPcProperties(null, null, null, new ControlPcProperties.Grpc(new ControlPcProperties.Auth(false, ""), 0L));
+		ControlPcProperties controlPcProperties = new ControlPcProperties(null, null, null, 120000L, new ControlPcProperties.Grpc(new ControlPcProperties.Auth(false, ""), 0L));
 		GrpcControlBridgeService service = new GrpcControlBridgeService(processor, storeProvider, metricsRecorder, controlPcProperties);
 		StreamObserver<SpringMessage> responseObserver = mock(StreamObserver.class);
 		StreamObserver<ControlPcMessage> requestObserver = service.openControlChannel(responseObserver);

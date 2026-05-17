@@ -91,6 +91,12 @@ class ControlPcTaskEventProcessorTest {
 	private MissionService missionService;
 
 	@Mock
+	private RobotMissionFailureCoordinator robotMissionFailureCoordinator;
+
+	@Mock
+	private RobotMissionFailureLogGate robotMissionFailureLogGate;
+
+	@Mock
 	private RobotRuntimeStateStore robotRuntimeStateStore;
 
 	@Mock
@@ -126,6 +132,11 @@ class ControlPcTaskEventProcessorTest {
 		)).thenReturn(true);
 		org.mockito.Mockito.lenient().when(staffRobotWebSocketPublisher.publishStatusChanged(
 			org.mockito.ArgumentMatchers.any(StaffRobotStatusEventPayload.class)
+		)).thenReturn(true);
+		org.mockito.Mockito.lenient().when(robotMissionFailureLogGate.shouldLogMissionlessHwError(
+			org.mockito.ArgumentMatchers.anyString(),
+			org.mockito.ArgumentMatchers.any(),
+			org.mockito.ArgumentMatchers.anyLong()
 		)).thenReturn(true);
 	}
 
@@ -293,6 +304,30 @@ class ControlPcTaskEventProcessorTest {
 
 		UpdateMissionRuntimeStateCommand command = captureMissionRuntimeCommand();
 		assertThat(command.taskStatus()).isEqualTo(RobotTaskStatus.UNKNOWN);
+	}
+
+	@Test
+	@DisplayName("missionId/controlRequestId 없는 HW_ERROR는 로봇 미션 실패 coordinator로 위임한다")
+	void process_missionlessHwError_delegatesRobotMissionFailure() {
+		ControlPcTaskEventProcessor processor = createProcessor();
+		ControlPcTaskEvent event = taskEventWithControlRequestId(
+			null,
+			"ROB-001",
+			"HW_ERROR",
+			"DIAGNOSTICS_TIMEOUT",
+			"hardware error",
+			null
+		);
+
+		processor.process(event);
+
+		verify(robotMissionFailureLogGate).shouldLogMissionlessHwError(
+			org.mockito.ArgumentMatchers.eq("ROB-001"),
+			org.mockito.ArgumentMatchers.eq("DIAGNOSTICS_TIMEOUT"),
+			org.mockito.ArgumentMatchers.anyLong()
+		);
+		verify(robotMissionFailureCoordinator).failActiveRobotMissionByHwError("ROB-001", event);
+		verify(robotRuntimeStateStore, never()).update(org.mockito.ArgumentMatchers.any(UpdateRobotRuntimeStateCommand.class));
 	}
 
 	@Test
@@ -1085,7 +1120,9 @@ class ControlPcTaskEventProcessorTest {
 			new ControlPcEventLogGate(),
 			new MissionWebSocketPublishGate(),
 			new ControlPcMissionContextResolver(controlRequestMapStoreProvider, missionRuntimeStateStoreProvider),
-			new ControlPcRuntimeUpdater(robotRuntimeStateStoreProvider, tabletRuntimeStateStoreProvider)
+			new ControlPcRuntimeUpdater(robotRuntimeStateStoreProvider, tabletRuntimeStateStoreProvider),
+			robotMissionFailureCoordinator,
+			robotMissionFailureLogGate
 		);
 	}
 
