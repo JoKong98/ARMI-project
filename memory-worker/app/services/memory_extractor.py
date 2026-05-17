@@ -32,7 +32,7 @@ class MockMemoryExtractor:
                         {
                             "memoryCategory": MemoryCategory.PROFILE,
                             "memoryType": ProfileMemoryType.PREFERENCE,
-                            "content": "환자는 물보다 주스를 선호한다.",
+                            "content": "선호하는 음료: 물보다 주스를 선호함",
                             "chunkText": "환자 선호 정보. 음료 요청 시 물보다 주스를 선호함.",
                             "evidenceSnippet": text,
                             "sourceRequestIds": [message.request_id],
@@ -48,7 +48,7 @@ class MockMemoryExtractor:
                         {
                             "memoryCategory": MemoryCategory.EPISODIC,
                             "memoryType": EpisodicMemoryType.LIFE_STORY,
-                            "content": "환자는 부산 바닷가에서 가족과 산책했던 추억을 긍정적으로 회상했다.",
+                            "content": "개인 경험 또는 사건: 부산 바닷가에서 가족과 산책했던 추억을 긍정적으로 회상했다.",
                             "chunkText": "환자의 개인 추억. 부산 바닷가, 가족과 산책, 긍정적인 감정.",
                             "evidenceSnippet": text,
                             "sourceRequestIds": [message.request_id],
