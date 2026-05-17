@@ -339,6 +339,24 @@ class MockArmiApiRepository implements ArmiApiRepository {
     );
   }
 
+  @override
+  Future<ReturnHomeResDto> returnHome({
+    required String tabletId,
+    String? reason,
+  }) async {
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    final missionId = _nextMissionId++;
+    return ReturnHomeResDto(
+      missionId: missionId,
+      requestId: _nextRequestId++,
+      robotId: _robotId,
+      missionStatus: 'READY',
+      taskStatus: 'RECEIVED',
+      controlRequestId: 'ctrl-mock-$missionId',
+      acceptedAt: DateTime.now().toIso8601String(),
+    );
+  }
+
   Future<_NormalizedRequest> _normalizeRequest(
     CreatePatientRequestReqDto request,
   ) async {

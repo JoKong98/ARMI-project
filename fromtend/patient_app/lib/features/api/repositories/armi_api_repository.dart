@@ -46,4 +46,9 @@ abstract class ArmiApiRepository {
     required String tabletId,
     required CreateNurseCallReqDto request,
   });
+
+  Future<ReturnHomeResDto> returnHome({
+    required String tabletId,
+    String? reason,
+  });
 }

@@ -7,4 +7,5 @@ export 'request_status_dto.dart';
 export 'session_messages_dto.dart';
 export 'staff_nurse_call_dto.dart';
 export 'tablet_setup_auth_dto.dart';
+export 'return_home_dto.dart';
 export 'voice_registration_dto.dart';

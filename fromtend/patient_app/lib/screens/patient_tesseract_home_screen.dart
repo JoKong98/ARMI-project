@@ -244,6 +244,8 @@ class _PatientTesseractHomeScreenState
   bool _isSendingRobotReturnHome = false;
   bool _isRobotStopped = false;
   int? _activeNurseCallId;
+  bool _isReturnHomeFlowActive = false;
+  bool _isSendingReturnHome = false;
 
   // ── Realtime (WebSocket/STOMP) ─────────────────────────────────────────────
   final ArmiRealtimeService _realtimeService = ArmiRealtimeService();
@@ -661,6 +663,46 @@ class _PatientTesseractHomeScreenState
     final missionStatus = event.missionStatus ?? _activeMissionStatus ?? '';
     final taskStatus = event.taskStatus ?? '';
 
+    // Return Home 플로우는 별도 처리 (일반 로봇 미션과 독립)
+    if (_isReturnHomeFlowActive) {
+      if (_isCompletedStatus(missionStatus) || _isCompletedStatus(taskStatus)) {
+        if (mounted) {
+          setState(() {
+            _isReturnHomeFlowActive = false;
+            _isSendingReturnHome = false;
+          });
+        } else {
+          _isReturnHomeFlowActive = false;
+          _isSendingReturnHome = false;
+        }
+        unawaited(_switchState(
+          avatarState: ArmiAvatarState.confirm,
+          title: '로봇팔이 기본 위치로 복귀했습니다.',
+          subtitle: '필요한 게 있으면 이어서 말씀해 주세요.',
+        ));
+        return;
+      }
+      if (_isFailedStatus(missionStatus) || _isFailedStatus(taskStatus)) {
+        if (mounted) {
+          setState(() {
+            _isReturnHomeFlowActive = false;
+            _isSendingReturnHome = false;
+          });
+        } else {
+          _isReturnHomeFlowActive = false;
+          _isSendingReturnHome = false;
+        }
+        unawaited(_switchState(
+          avatarState: ArmiAvatarState.confused,
+          title: '로봇팔 복귀에 실패했습니다.',
+          subtitle: '다시 시도하거나 관리자에게 문의하세요.',
+        ));
+        return;
+      }
+      // 진행 중: moving 상태 유지 (별도 UI 처리 없음)
+      return;
+    }
+
     if (_isCompletedStatus(missionStatus) || _isCompletedStatus(taskStatus) ||
         event.eventType == 'MISSION_COMPLETED') {
       if (mounted) {
@@ -1056,6 +1098,8 @@ class _PatientTesseractHomeScreenState
   Future<void> _forceResetHome() async {
     _isRobotMissionFlowActive = false;
     _isNurseCallFlowActive = false;
+    _isReturnHomeFlowActive = false;
+    _isSendingReturnHome = false;
     _isDirectInputModeActive = false;
     _selectedAction = null;
     _activeNurseCallId = null;
@@ -2129,6 +2173,97 @@ class _PatientTesseractHomeScreenState
       );
     } finally {
       _isBusy = false;
+    }
+  }
+
+  // ── Return Home ────────────────────────────────────────────────────────────
+
+  Future<void> _triggerReturnHome() async {
+    if (_isSendingReturnHome || _isReturnHomeFlowActive) return;
+    if (_isBusy) return;
+
+    _isSendingReturnHome = true;
+    debugPrint('[ReturnHome] return home pressed');
+
+    try {
+      await _switchState(
+        avatarState: ArmiAvatarState.thinking,
+        title: '로봇팔 복귀 요청 중...',
+        subtitle: '잠시만 기다려 주세요.',
+      );
+
+      if (!_hasTabletSession()) {
+        await _switchState(
+          avatarState: ArmiAvatarState.confused,
+          title: '기기 연결이 필요해요.',
+          subtitle: '태블릿 연결 상태를 먼저 확인해 주세요.',
+        );
+        return;
+      }
+
+      final res = await _repository.returnHome(
+        tabletId: ArmiTabletSessionStore.tabletId!,
+        reason: 'User requested return home',
+      );
+      debugPrint('[ReturnHome] API success missionId=${res.missionId}');
+
+      if (mounted) {
+        setState(() {
+          _isReturnHomeFlowActive = true;
+          _activeMissionId = res.missionId;
+        });
+      } else {
+        _isReturnHomeFlowActive = true;
+        _activeMissionId = res.missionId;
+      }
+
+      _subscribeMissionIfNeeded(res.missionId);
+
+      await _switchState(
+        avatarState: ArmiAvatarState.moving,
+        title: '로봇팔이 기본 위치로 이동 중입니다.',
+        subtitle: '완료되면 알려드릴게요.',
+      );
+    } on ArmiApiException catch (e) {
+      debugPrint('[ReturnHome] API error ${e.statusCode} ${e.code}: ${e.message}');
+      final message = _returnHomeErrorMessage(e);
+      await _switchState(
+        avatarState: ArmiAvatarState.confused,
+        title: message,
+        subtitle: '잠시 후 다시 시도해 주세요.',
+      );
+    } catch (error, stackTrace) {
+      debugPrint('[ReturnHome] failed: $error');
+      debugPrintStack(stackTrace: stackTrace);
+      await _switchState(
+        avatarState: ArmiAvatarState.confused,
+        title: '로봇팔 복귀 요청에 실패했습니다.',
+        subtitle: '네트워크 상태를 확인하거나 다시 시도해 주세요.',
+      );
+    } finally {
+      _isSendingReturnHome = false;
+    }
+  }
+
+  String _returnHomeErrorMessage(ArmiApiException e) {
+    switch (e.code) {
+      case 'ROBOT_BUSY':
+        return '현재 로봇이 다른 작업을 수행 중입니다.';
+      case 'RETURN_HOME_ALREADY_IN_PROGRESS':
+        return '이미 기본 위치로 복귀 중입니다.';
+      default:
+        switch (e.statusCode) {
+          case 401:
+            return '인증이 만료되었습니다. 다시 로그인해 주세요.';
+          case 403:
+            return '해당 태블릿에서 사용할 수 없는 기능입니다.';
+          case 503:
+            return '로봇 제어 PC가 연결되어 있지 않습니다.';
+          case 404:
+            return '연결된 로봇이 없습니다.';
+          default:
+            return '로봇팔 복귀 요청에 실패했습니다.';
+        }
     }
   }
 
@@ -3305,6 +3440,59 @@ class _PatientTesseractHomeScreenState
     );
   }
 
+  // ── Return Home button ─────────────────────────────────────────────────────
+  /// 우상단 파란 Return Home 버튼 (긴급 호출 버튼 아래)
+  Widget _buildReturnHomeButton({
+    required double width,
+    required double height,
+    required double textSize,
+  }) {
+    final busy = _isSendingReturnHome || _isReturnHomeFlowActive;
+    return GestureDetector(
+      onTap: busy ? null : _triggerReturnHome,
+      child: AnimatedOpacity(
+        duration: const Duration(milliseconds: 220),
+        opacity: busy ? 0.55 : 1.0,
+        child: Container(
+          width: width,
+          height: height,
+          decoration: BoxDecoration(
+            color: const Color(0xFF1565C0),
+            borderRadius: BorderRadius.circular(30),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x441565C0),
+                blurRadius: 16,
+                spreadRadius: -4,
+                offset: Offset(0, 6),
+              ),
+            ],
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                Icons.home_rounded,
+                color: Colors.white,
+                size: textSize + 4,
+              ),
+              const SizedBox(width: 10),
+              Text(
+                busy ? '복귀 중...' : '복귀',
+                style: TextStyle(
+                  fontSize: textSize,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.white,
+                  letterSpacing: -0.2,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   // ── Build ──────────────────────────────────────────────────────────────────
 
   @override
@@ -3386,6 +3574,12 @@ class _PatientTesseractHomeScreenState
                 (emergencyActionWidth + 35.688283) * 0.8;
             final emergencyActionHeight =
                 (contentHeight * 0.064).clamp(54.0, 68.0) * 0.8;
+
+            // ── Return Home button ────────────────────────────────────────────
+            // 긴급 호출 버튼 아래 파란 Return Home 버튼 크기 (살짝 작게)
+            final returnHomeBtnWidth = emergencyBtnWidth;
+            final returnHomeBtnHeight =
+                (contentHeight * 0.072).clamp(58.0, 74.0);
 
             // ── Text sizes ──────────────────────────────────────────────────
             final titleSize = (width * 0.028).clamp(34.0, 44.0);
@@ -3613,6 +3807,17 @@ class _PatientTesseractHomeScreenState
                         right: 34,
                         child: _buildNightModeToggle(
                           btnSize: connectionPillHeight * 1.5,
+                        ),
+                      ),
+
+                      // ── 8. Return Home button — below emergency button ───
+                      Positioned(
+                        top: 28 + emergencyBtnHeight + 10,
+                        right: 34,
+                        child: _buildReturnHomeButton(
+                          width: returnHomeBtnWidth,
+                          height: returnHomeBtnHeight,
+                          textSize: buttonTextSize - 2,
                         ),
                       ),
                       if (_isConversationMode)

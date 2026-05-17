@@ -38,4 +38,7 @@ class ArmiApiConfig {
 
   static String sessionMessagesPath(int sessionId) =>
       '/api/v1/sessions/$sessionId/messages';
+
+  static String returnHomePath(String tabletId) =>
+      '/api/v1/tablets/$tabletId/return-home';
 }

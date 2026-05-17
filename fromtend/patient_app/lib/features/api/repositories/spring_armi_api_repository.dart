@@ -499,4 +499,16 @@ class SpringArmiApiRepository implements ArmiApiRepository {
     );
     return CreateNurseCallResDto.fromJson(data);
   }
+
+  @override
+  Future<ReturnHomeResDto> returnHome({
+    required String tabletId,
+    String? reason,
+  }) async {
+    final data = await _postData(
+      ArmiApiConfig.returnHomePath(tabletId),
+      ReturnHomeReqDto(reason: reason).toJson(),
+    );
+    return ReturnHomeResDto.fromJson(data);
+  }
 }
