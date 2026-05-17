@@ -11,6 +11,7 @@ import com.armi.project.common.websocket.dto.payload.MissionProgressEventPayload
 import com.armi.project.common.websocket.dto.payload.SafetyStopEventPayload;
 import com.armi.project.common.websocket.enums.WebSocketEventType;
 import com.armi.project.controlpc.dto.ControlPcTaskEvent;
+import com.armi.project.domain.mission.entity.MissionStatus;
 
 @Component
 public class ControlPcMissionWebSocketMapper {
@@ -34,42 +35,114 @@ public class ControlPcMissionWebSocketMapper {
 
 	public MissionProgressEventPayload toProgressPayload(ControlPcTaskEvent event) {
 		return new MissionProgressEventPayload(
+			"MISSION_PROGRESS",
+			timestampUnixMs(event),
+			event.controlRequestId(),
 			event.missionId(),
+			event.robotId(),
+			MissionStatus.IN_PROGRESS,
+			event.taskType(),
 			event.taskStatus(),
 			event.currentStep(),
 			event.progressPercent(),
 			event.message(),
-			event.retryCount()
+			event.errorCode(),
+			event.result(),
+			event.selectedLabel(),
+			event.selectedScore(),
+			event.selectedPosition(),
+			event.selectedGraspType(),
+			event.selectedGraspQuality(),
+			event.selectedGraspSource(),
+			event.planMode(),
+			event.snapshotPath(),
+			event.retryCount(),
+			event.executionTimeMs()
 		);
 	}
 
 	public MissionCompletedEventPayload toCompletedPayload(ControlPcTaskEvent event) {
 		return new MissionCompletedEventPayload(
+			"MISSION_COMPLETED",
+			timestampUnixMs(event),
+			event.controlRequestId(),
 			event.missionId(),
+			event.robotId(),
+			MissionStatus.COMPLETED,
+			event.taskType(),
 			event.taskStatus(),
+			event.currentStep(),
+			event.progressPercent(),
+			event.message(),
+			event.errorCode(),
 			event.result(),
-			event.message()
+			event.selectedLabel(),
+			event.selectedScore(),
+			event.selectedPosition(),
+			event.selectedGraspType(),
+			event.selectedGraspQuality(),
+			event.selectedGraspSource(),
+			event.planMode(),
+			event.snapshotPath(),
+			event.retryCount(),
+			event.executionTimeMs()
 		);
 	}
 
 	public MissionFailedEventPayload toFailedPayload(ControlPcTaskEvent event) {
 		return new MissionFailedEventPayload(
+			"MISSION_FAILED",
+			timestampUnixMs(event),
+			event.controlRequestId(),
 			event.missionId(),
+			event.robotId(),
+			MissionStatus.FAILED,
+			event.taskType(),
 			event.taskStatus(),
+			event.currentStep(),
+			event.progressPercent(),
+			event.message(),
 			event.errorCode(),
 			event.failReason(),
-			event.message(),
-			event.retryCount()
+			event.result(),
+			event.selectedLabel(),
+			event.selectedScore(),
+			event.selectedPosition(),
+			event.selectedGraspType(),
+			event.selectedGraspQuality(),
+			event.selectedGraspSource(),
+			event.planMode(),
+			event.snapshotPath(),
+			event.retryCount(),
+			event.executionTimeMs()
 		);
 	}
 
 	public SafetyStopEventPayload toSafetyStopPayload(ControlPcTaskEvent event) {
 		return new SafetyStopEventPayload(
+			"SAFETY_STOP",
+			timestampUnixMs(event),
+			event.controlRequestId(),
 			event.missionId(),
 			event.robotId(),
+			MissionStatus.CANCELED,
+			event.taskType(),
 			event.taskStatus(),
+			event.currentStep(),
+			event.progressPercent(),
 			event.message(),
-			event.errorCode()
+			event.errorCode(),
+			event.result(),
+			event.selectedLabel(),
+			event.selectedScore(),
+			event.selectedPosition(),
+			event.selectedGraspType(),
+			event.selectedGraspQuality(),
+			event.selectedGraspSource(),
+			event.planMode(),
+			event.snapshotPath(),
+			event.retryCount(),
+			event.executionTimeMs()
 		);
 	}
 
@@ -91,4 +164,9 @@ public class ControlPcMissionWebSocketMapper {
 		}
 		return event.taskStatus().trim().toUpperCase();
 	}
+
+	private long timestampUnixMs(ControlPcTaskEvent event) {
+		return event.timestampUnixMs() != null ? event.timestampUnixMs() : System.currentTimeMillis();
+	}
 }
+

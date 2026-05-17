@@ -22,5 +22,7 @@ public enum WebSocketEventType {
 	INQUIRY_CREATED,
 	INQUIRY_STATUS_CHANGED,
 
+	ROBOT_STATUS_CHANGED,
+
 	ERROR
 }

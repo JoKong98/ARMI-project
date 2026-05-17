@@ -41,6 +41,10 @@ public final class WebSocketDestinations {
 		return TOPIC_PREFIX + "/staff/inquiries";
 	}
 
+	public static String staffRobots() {
+		return TOPIC_PREFIX + "/staff/robots";
+	}
+
 	public static String tabletNurseCall(String tabletId, Long nurseCallId) {
 		if (!StringUtils.hasText(tabletId)) {
 			throw new IllegalArgumentException("tabletId must not be null or blank");

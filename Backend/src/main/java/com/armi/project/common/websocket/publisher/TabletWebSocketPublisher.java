@@ -3,8 +3,11 @@ package com.armi.project.common.websocket.publisher;
 import com.armi.project.common.websocket.destination.WebSocketDestinations;
 import com.armi.project.common.websocket.dto.payload.ConfirmationRequiredEventPayload;
 import com.armi.project.common.websocket.dto.payload.MissionCanceledEventPayload;
+import com.armi.project.common.websocket.dto.payload.MissionCompletedEventPayload;
 import com.armi.project.common.websocket.dto.payload.MissionCreatedEventPayload;
 import com.armi.project.common.websocket.dto.payload.MissionEventPayload;
+import com.armi.project.common.websocket.dto.payload.MissionFailedEventPayload;
+import com.armi.project.common.websocket.dto.payload.MissionProgressEventPayload;
 import com.armi.project.common.websocket.dto.payload.NurseCallEventPayload;
 import com.armi.project.common.websocket.dto.payload.PatientInquiryEventPayload;
 import com.armi.project.common.websocket.dto.payload.SafetyStopEventPayload;
@@ -83,11 +86,23 @@ public class TabletWebSocketPublisher {
 		return publish(tabletId, WebSocketEventType.MISSION_PROGRESS, payload);
 	}
 
+	public boolean missionProgress(String tabletId, MissionProgressEventPayload payload) {
+		return publish(tabletId, WebSocketEventType.MISSION_PROGRESS, payload);
+	}
+
 	public boolean missionCompleted(String tabletId, MissionEventPayload payload) {
 		return publish(tabletId, WebSocketEventType.MISSION_COMPLETED, payload);
 	}
 
+	public boolean missionCompleted(String tabletId, MissionCompletedEventPayload payload) {
+		return publish(tabletId, WebSocketEventType.MISSION_COMPLETED, payload);
+	}
+
 	public boolean missionFailed(String tabletId, MissionEventPayload payload) {
+		return publish(tabletId, WebSocketEventType.MISSION_FAILED, payload);
+	}
+
+	public boolean missionFailed(String tabletId, MissionFailedEventPayload payload) {
 		return publish(tabletId, WebSocketEventType.MISSION_FAILED, payload);
 	}
 
