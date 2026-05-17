@@ -1044,6 +1044,119 @@ class ControlPcTaskEventProcessorTest {
 	}
 
 	@Test
+	@DisplayName("RETURN_HOME progress updates runtime and publishes WebSocket payload")
+	void returnHomeProgress_updatesRuntimeAndPublishes() {
+		ControlPcTaskEventProcessor processor = createProcessor();
+		when(missionRuntimeStateStoreProvider.getIfAvailable()).thenReturn(missionRuntimeStateStore);
+		when(missionRuntimeStateStore.findByMissionId(5010L)).thenReturn(Optional.of(returnHomeRuntimeState(
+			10,
+			"returning",
+			RobotTaskStatus.EXECUTING,
+			"return_home",
+			null,
+			0,
+			OffsetDateTime.now().minusSeconds(2)
+		)));
+		when(robotRuntimeStateStoreProvider.getIfAvailable()).thenReturn(robotRuntimeStateStore);
+		when(robotRuntimeStateStore.findByRobotId("ROBOT-01")).thenReturn(Optional.empty());
+
+		processor.process(returnHomeEvent("EXECUTING", "return_home", 30, "returning", null, 0));
+
+		UpdateMissionRuntimeStateCommand command = captureMissionRuntimeCommand();
+		assertThat(command.missionId()).isEqualTo(5010L);
+		assertThat(command.intent()).isEqualTo(Intent.RETURN_HOME);
+		assertThat(command.taskStatus()).isEqualTo(RobotTaskStatus.EXECUTING);
+		ArgumentCaptor<MissionProgressEventPayload> payloadCaptor =
+			ArgumentCaptor.forClass(MissionProgressEventPayload.class);
+		verify(missionWebSocketPublisher).publishMissionProgress(
+			org.mockito.ArgumentMatchers.eq(5010L),
+			payloadCaptor.capture()
+		);
+		assertThat(payloadCaptor.getValue().taskType()).isEqualTo("RETURN_HOME");
+	}
+
+	@Test
+	@DisplayName("RETURN_HOME completed event finalizes mission")
+	void returnHomeCompleted_finalizesMission() {
+		ControlPcTaskEventProcessor processor = createProcessor();
+		stubReturnHomeTerminalRuntimeStores();
+		Mission mission = createReturnHomeMission(5010L, MissionStatus.IN_PROGRESS);
+		when(missionService.getMission(5010L)).thenReturn(mission);
+		when(missionWebSocketPublisher.publishMissionCompleted(
+			org.mockito.ArgumentMatchers.eq(5010L),
+			org.mockito.ArgumentMatchers.any()
+		)).thenReturn(true);
+
+		List<TransactionSynchronization> synchronizations = processWithSynchronization(
+			processor,
+			returnHomeEvent("COMPLETED", "home", 100, "completed", null, 0)
+		);
+		synchronizations.forEach(TransactionSynchronization::afterCommit);
+
+		verify(missionService).changeStatus(mission, MissionStatus.COMPLETED);
+		verify(missionWebSocketPublisher).publishMissionCompleted(
+			org.mockito.ArgumentMatchers.eq(5010L),
+			org.mockito.ArgumentMatchers.any(MissionCompletedEventPayload.class)
+		);
+	}
+
+	@Test
+	@DisplayName("RETURN_HOME failed event finalizes mission as FAILED")
+	void returnHomeFailed_finalizesMissionAsFailed() {
+		ControlPcTaskEventProcessor processor = createProcessor();
+		stubReturnHomeTerminalRuntimeStores();
+		Mission mission = createReturnHomeMission(5010L, MissionStatus.IN_PROGRESS);
+		when(missionService.getMission(5010L)).thenReturn(mission);
+		when(missionWebSocketPublisher.publishMissionFailed(
+			org.mockito.ArgumentMatchers.eq(5010L),
+			org.mockito.ArgumentMatchers.any()
+		)).thenReturn(true);
+
+		List<TransactionSynchronization> synchronizations = processWithSynchronization(
+			processor,
+			returnHomeEvent("FAILED", "home", 80, "return failed", "CONTROL_TIMEOUT", 0)
+		);
+		synchronizations.forEach(TransactionSynchronization::afterCommit);
+
+		verify(missionService).failMission(mission, "return failed");
+		verify(missionWebSocketPublisher).publishMissionFailed(
+			org.mockito.ArgumentMatchers.eq(5010L),
+			org.mockito.ArgumentMatchers.any(MissionFailedEventPayload.class)
+		);
+	}
+
+	@Test
+	@DisplayName("RETURN_HOME duplicate terminal event does not finalize twice")
+	void returnHomeDuplicateTerminal_doesNotFinalizeTwice() {
+		ControlPcTaskEventProcessor processor = createProcessor();
+		stubReturnHomeTerminalRuntimeStores();
+		Mission inProgress = createReturnHomeMission(5010L, MissionStatus.IN_PROGRESS);
+		Mission completed = createReturnHomeMission(5010L, MissionStatus.COMPLETED);
+		when(missionService.getMission(5010L)).thenReturn(inProgress, completed);
+		when(missionWebSocketPublisher.publishMissionCompleted(
+			org.mockito.ArgumentMatchers.eq(5010L),
+			org.mockito.ArgumentMatchers.any()
+		)).thenReturn(true);
+
+		List<TransactionSynchronization> first = processWithSynchronization(
+			processor,
+			returnHomeEvent("COMPLETED", "home", 100, "completed", null, 0)
+		);
+		first.forEach(TransactionSynchronization::afterCommit);
+		List<TransactionSynchronization> second = processWithSynchronization(
+			processor,
+			returnHomeEvent("COMPLETED", "home", 100, "completed", null, 0)
+		);
+		second.forEach(TransactionSynchronization::afterCommit);
+
+		verify(missionService, times(1)).changeStatus(inProgress, MissionStatus.COMPLETED);
+		verify(missionWebSocketPublisher, times(1)).publishMissionCompleted(
+			org.mockito.ArgumentMatchers.eq(5010L),
+			org.mockito.ArgumentMatchers.any(MissionCompletedEventPayload.class)
+		);
+	}
+
+	@Test
 	@DisplayName("disconnect marks robot OFFLINE and fails active mission")
 	void handleRobotDisconnected_activeMission_failsMissionAndKeepsRobotOffline() {
 		ControlPcTaskEventProcessor processor = createProcessor();
@@ -1161,8 +1274,42 @@ class ControlPcTaskEventProcessorTest {
 		org.mockito.Mockito.lenient().when(tabletRuntimeStateStore.findByTabletId("TAB-05")).thenReturn(Optional.empty());
 	}
 
+	private void stubReturnHomeTerminalRuntimeStores() {
+		org.mockito.Mockito.lenient().when(missionRuntimeStateStoreProvider.getIfAvailable())
+			.thenReturn(missionRuntimeStateStore);
+		org.mockito.Mockito.lenient().when(missionRuntimeStateStore.findByMissionId(5010L))
+			.thenReturn(Optional.of(returnHomeRuntimeState(
+				100,
+				"message",
+				RobotTaskStatus.COMPLETED,
+				"home",
+				null,
+				0,
+				OffsetDateTime.now()
+			)));
+		org.mockito.Mockito.lenient().when(robotRuntimeStateStoreProvider.getIfAvailable())
+			.thenReturn(robotRuntimeStateStore);
+		org.mockito.Mockito.lenient().when(robotRuntimeStateStore.findByRobotId("ROBOT-01")).thenReturn(Optional.empty());
+		org.mockito.Mockito.lenient().when(tabletRuntimeStateStoreProvider.getIfAvailable())
+			.thenReturn(tabletRuntimeStateStore);
+		org.mockito.Mockito.lenient().when(tabletRuntimeStateStore.findByTabletId("TAB-05")).thenReturn(Optional.empty());
+	}
+
 	private Mission createMission(Long missionId, MissionStatus missionStatus) {
 		Mission mission = Mission.create(7001L, 3001L, TaskType.ROBOT_ACTION, Intent.DELIVER_OBJECT, InputType.VOICE);
+		setField(mission, "missionId", missionId);
+		setField(mission, "missionStatus", missionStatus);
+		return mission;
+	}
+
+	private Mission createReturnHomeMission(Long missionId, MissionStatus missionStatus) {
+		Mission mission = Mission.create(
+			7010L,
+			3001L,
+			TaskType.ROBOT_ACTION,
+			Intent.RETURN_HOME,
+			InputType.QUICK_BUTTON
+		);
 		setField(mission, "missionId", missionId);
 		setField(mission, "missionStatus", missionStatus);
 		return mission;
@@ -1193,6 +1340,39 @@ class ControlPcTaskEventProcessorTest {
 			12L,
 			"ROBOT-01",
 			Intent.DELIVER_OBJECT,
+			MissionStatus.IN_PROGRESS,
+			null,
+			currentStep,
+			progressPercent,
+			null,
+			null,
+			taskStatus,
+			message,
+			errorCode,
+			retryCount,
+			errorCode != null ? errorCode : message,
+			updatedAt
+		);
+	}
+
+	private MissionRuntimeState returnHomeRuntimeState(
+		Integer progressPercent,
+		String message,
+		RobotTaskStatus taskStatus,
+		String currentStep,
+		String errorCode,
+		Integer retryCount,
+		OffsetDateTime updatedAt
+	) {
+		return new MissionRuntimeState(
+			5010L,
+			7010L,
+			3001L,
+			101L,
+			"TAB-05",
+			12L,
+			"ROBOT-01",
+			Intent.RETURN_HOME,
 			MissionStatus.IN_PROGRESS,
 			null,
 			currentStep,
@@ -1311,6 +1491,40 @@ class ControlPcTaskEventProcessorTest {
 			null,
 			null,
 			null,
+			null,
+			null
+		);
+	}
+
+	private ControlPcTaskEvent returnHomeEvent(
+		String taskStatus,
+		String currentStep,
+		Integer progressPercent,
+		String message,
+		String errorCode,
+		Integer retryCount
+	) {
+		return new ControlPcTaskEvent(
+			5010L,
+			"ROBOT-01",
+			"RETURN_HOME",
+			taskStatus,
+			currentStep,
+			progressPercent,
+			message,
+			errorCode,
+			null,
+			"SUCCESS",
+			retryCount,
+			null,
+			null,
+			null,
+			null,
+			null,
+			"ctrl-home",
+			null,
+			null,
+			"execute",
 			null,
 			null
 		);

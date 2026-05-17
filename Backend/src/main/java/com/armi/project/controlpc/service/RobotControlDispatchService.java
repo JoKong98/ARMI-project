@@ -62,6 +62,9 @@ public class RobotControlDispatchService {
 	public static final String ROBOT_RUNTIME_NOT_IDLE_ERROR_CODE = ROBOT_NOT_READY_ERROR_CODE;
 	public static final String RETURN_HOME_ALREADY_IN_PROGRESS_ERROR_CODE = "RETURN_HOME_ALREADY_IN_PROGRESS";
 	public static final String ROBOT_BUSY_ERROR_CODE = "ROBOT_BUSY";
+	public static final int RETURN_HOME_TIMEOUT_SEC = 60;
+	public static final int RETURN_HOME_MAX_RETRIES = 0;
+	public static final String RETURN_HOME_PLAN_MODE = "execute";
 
 	private final ObjectProvider<ControlPcClient> controlPcClientProvider;
 	private final ObjectProvider<MissionRuntimeStateStore> missionRuntimeStateStoreProvider;
@@ -125,11 +128,15 @@ public class RobotControlDispatchService {
 
 		ControlTaskCommand taskCommand = toControlTaskCommand(command);
 		log.info(
-			"Control PC 전송 명령 생성. missionId={}, robotId={}, controlRequestId={}, taskType={}",
+			"Control PC 전송 명령 생성. missionId={}, robotId={}, controlRequestId={}, taskType={}, timeoutSec={}, maxRetries={}, planOnly={}, planMode={}",
 			command.missionId(),
 			command.robotId(),
 			taskCommand.controlRequestId(),
-			taskCommand.controlTaskType()
+			taskCommand.controlTaskType(),
+			taskCommand.timeoutSec(),
+			taskCommand.maxRetries(),
+			taskCommand.planOnly(),
+			taskCommand.planMode()
 		);
 		saveControlRequestMap(taskCommand.controlRequestId(), command.missionId(), command.requestId(),
 			command.sessionId(), command.tabletId(), command.patientId(), command.bedStationId(), command.robotId());
@@ -406,11 +413,18 @@ public class RobotControlDispatchService {
 			command.deliveryZone(),
 			null,
 			null,
-			command.maxRetry(),
-			toTimeoutSec(command.timeoutMs()),
+			toMaxRetries(command),
+			toTimeoutSec(command),
 			false,
-			null
+			toPlanMode(command)
 		);
+	}
+
+	private Integer toTimeoutSec(RobotTaskDispatchCommand command) {
+		if (command.intent() == Intent.RETURN_HOME) {
+			return RETURN_HOME_TIMEOUT_SEC;
+		}
+		return toTimeoutSec(command.timeoutMs());
 	}
 
 	private Integer toTimeoutSec(Integer timeoutMs) {
@@ -418,6 +432,20 @@ public class RobotControlDispatchService {
 			return null;
 		}
 		return Math.ceilDiv(timeoutMs, 1000);
+	}
+
+	private Integer toMaxRetries(RobotTaskDispatchCommand command) {
+		if (command.intent() == Intent.RETURN_HOME) {
+			return RETURN_HOME_MAX_RETRIES;
+		}
+		return command.maxRetry();
+	}
+
+	private String toPlanMode(RobotTaskDispatchCommand command) {
+		if (command.intent() == Intent.RETURN_HOME) {
+			return RETURN_HOME_PLAN_MODE;
+		}
+		return null;
 	}
 
 	private String generateControlRequestId() {

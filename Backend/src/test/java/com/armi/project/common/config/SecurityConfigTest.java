@@ -187,6 +187,15 @@ class SecurityConfigTest {
 	}
 
 	@Test
+	@DisplayName("Return Home 태블릿 경로는 토큰 없이 호출하면 401 JSON 응답을 반환한다")
+	void returnHome_unauthenticated_returns401() throws Exception {
+		mockMvc.perform(post("/api/v1/tablets/TAB-001/return-home"))
+			.andExpect(status().isUnauthorized())
+			.andExpect(jsonPath("$.status").value(401))
+			.andExpect(jsonPath("$.code").value("AUTH_001"));
+	}
+
+	@Test
 	@DisplayName("TABLET 토큰은 스태프 권한 경로에 접근할 수 없다")
 	void tabletTokenCannotAccessStaffPath() throws Exception {
 		String token = jwtProvider.issueTabletToken("TAB-001", 1L, 1L);

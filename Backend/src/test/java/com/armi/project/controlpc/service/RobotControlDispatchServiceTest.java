@@ -306,6 +306,12 @@ class RobotControlDispatchServiceTest {
 		assertThat(result.success()).isTrue();
 		verify(controlPcClient).submitTask(taskCommandCaptor.capture());
 		assertThat(taskCommandCaptor.getValue().controlTaskType()).isEqualTo(ControlTaskType.RETURN_HOME);
+		assertThat(taskCommandCaptor.getValue().targetItem()).isNull();
+		assertThat(taskCommandCaptor.getValue().deliveryZone()).isNull();
+		assertThat(taskCommandCaptor.getValue().timeoutSec()).isEqualTo(RobotControlDispatchService.RETURN_HOME_TIMEOUT_SEC);
+		assertThat(taskCommandCaptor.getValue().maxRetries()).isEqualTo(RobotControlDispatchService.RETURN_HOME_MAX_RETRIES);
+		assertThat(taskCommandCaptor.getValue().planOnly()).isFalse();
+		assertThat(taskCommandCaptor.getValue().planMode()).isEqualTo(RobotControlDispatchService.RETURN_HOME_PLAN_MODE);
 		verify(robotRuntimeStateStore).update(commandCaptor.capture());
 		assertThat(commandCaptor.getValue().robotStatus()).isEqualTo(RobotRuntimeStatus.RETURNING_HOME);
 	}

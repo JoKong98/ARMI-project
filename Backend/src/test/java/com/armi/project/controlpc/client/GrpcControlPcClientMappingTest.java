@@ -63,6 +63,40 @@ class GrpcControlPcClientMappingTest {
 		assertThat(request.getMaxRetries()).isZero();
 	}
 
+	@Test
+	void returnHomeSubmitTask_omitsDeliveryFields() {
+		GrpcControlPcClient client = new GrpcControlPcClient(mock(GrpcControlBridgeService.class));
+
+		SubmitTaskRequest request = invokeMethod(
+			client,
+			"toSubmitTaskRequest",
+			returnHomeCommand()
+		);
+
+		assertThat(request).isNotNull();
+		assertThat(request.getTaskType()).isEqualTo("RETURN_HOME");
+		assertThat(request.getTargetItem()).isEmpty();
+		assertThat(request.getDeliveryZone()).isEmpty();
+		assertThat(request.hasDeliveryPosition()).isFalse();
+	}
+
+	@Test
+	void returnHomeSubmitTask_setsTimeoutRetryPlanMode() {
+		GrpcControlPcClient client = new GrpcControlPcClient(mock(GrpcControlBridgeService.class));
+
+		SubmitTaskRequest request = invokeMethod(
+			client,
+			"toSubmitTaskRequest",
+			returnHomeCommand()
+		);
+
+		assertThat(request).isNotNull();
+		assertThat(request.getTimeoutSec()).isEqualTo(60);
+		assertThat(request.getMaxRetries()).isZero();
+		assertThat(request.getPlanOnly()).isFalse();
+		assertThat(request.getPlanMode()).isEqualTo("execute");
+	}
+
 	private ControlTaskCommand command(ControlTaskType controlTaskType) {
 		return new ControlTaskCommand(
 			"ctrl-1",
@@ -82,6 +116,28 @@ class GrpcControlPcClientMappingTest {
 			3,
 			false,
 			null
+		);
+	}
+
+	private ControlTaskCommand returnHomeCommand() {
+		return new ControlTaskCommand(
+			"ctrl-home",
+			5010L,
+			7010L,
+			3001L,
+			"TAB-05",
+			101L,
+			12L,
+			"ROBOT-01",
+			ControlTaskType.RETURN_HOME,
+			null,
+			null,
+			null,
+			null,
+			0,
+			60,
+			false,
+			"execute"
 		);
 	}
 }
