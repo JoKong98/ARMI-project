@@ -36,6 +36,7 @@ import com.armi.project.domain.patientinquiry.repository.PatientInquiryRepositor
 import com.armi.project.domain.prohibiteditem.repository.ProhibitedItemRepository;
 import com.armi.project.domain.request.repository.RequestRepository;
 import com.armi.project.domain.robot.repository.RobotRepository;
+import com.armi.project.domain.robotactionlog.repository.RobotActionLogRepository;
 import com.armi.project.domain.session.repository.SessionRepository;
 import com.armi.project.domain.tablet.entity.Tablet;
 import com.armi.project.domain.tablet.repository.TabletRepository;
@@ -68,6 +69,9 @@ class TabletVoiceRegistrationControllerTest {
 
 	@MockitoBean
 	private RobotRepository robotRepository;
+
+	@MockitoBean
+	private RobotActionLogRepository robotActionLogRepository;
 
 	@MockitoBean
 	private SessionRepository sessionRepository;

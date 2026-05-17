@@ -10,6 +10,7 @@ import com.armi.project.domain.patient.repository.PatientRepository;
 import com.armi.project.domain.prohibiteditem.repository.ProhibitedItemRepository;
 import com.armi.project.domain.request.repository.RequestRepository;
 import com.armi.project.domain.robot.repository.RobotRepository;
+import com.armi.project.domain.robotactionlog.repository.RobotActionLogRepository;
 import com.armi.project.domain.session.repository.SessionRepository;
 import com.armi.project.domain.patientmemory.repository.PatientMemoryRepository;
 import com.armi.project.domain.staff.repository.StaffRepository;
@@ -40,6 +41,9 @@ class ProjectApplicationTest {
 
 	@MockitoBean
 	RobotRepository robotRepository;
+
+	@MockitoBean
+	RobotActionLogRepository robotActionLogRepository;
 
 	@MockitoBean
 	SessionRepository sessionRepository;

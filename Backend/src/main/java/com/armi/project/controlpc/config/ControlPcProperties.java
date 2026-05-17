@@ -13,8 +13,10 @@ public record ControlPcProperties(
 	Grpc grpc
 ) {
 
-	public ControlPcProperties(String address, Duration connectTimeout, String robotId, Grpc grpc) {
-		this(address, connectTimeout, robotId, 120000L, grpc);
+	public ControlPcProperties {
+		if (missionTimeoutMs <= 0) {
+			missionTimeoutMs = 120000L;
+		}
 	}
 
 	public record Grpc(
