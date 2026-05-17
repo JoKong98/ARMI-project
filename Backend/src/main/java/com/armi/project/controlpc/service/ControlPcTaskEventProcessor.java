@@ -191,6 +191,19 @@ public class ControlPcTaskEventProcessor {
 			);
 			return;
 		}
+		if ("RETURN_HOME".equalsIgnoreCase(event.taskType())) {
+			log.info(
+				"RETURN_HOME_TERMINAL_PROCESSED. missionId={}, controlRequestId={}, robotId={}, taskStatus={}, result={}, errorCode={}, retryCount={}, executionTimeMs={}",
+				missionId,
+				event.controlRequestId(),
+				context.robotId(),
+				event.taskStatus(),
+				event.result(),
+				event.errorCode(),
+				event.retryCount(),
+				event.executionTimeMs()
+			);
+		}
 		TerminalRuntimeUpdatePlan terminalPlan = runtimeUpdater.planTerminal(event, context, now);
 		registerTerminalAfterCommitPublish(event, context, terminalPlan, now);
 	}

@@ -212,6 +212,8 @@ Domain Status
 | `INQUIRY_SAVED` | 환자 문의 접수 완료 | 접수 안내 |
 | `INQUIRY_CREATED` | 의료진 문의 생성 | staff 화면 갱신 |
 | `INQUIRY_STATUS_CHANGED` | 의료진 문의 상태 변경 | staff 화면 갱신 |
+
+버튼 기반 Return Home은 별도 FE event type을 추가하지 않는다. `MISSION_CREATED`에서 `intent=RETURN_HOME`으로 생성 사실을 구분하고, 이후 진행/완료/실패는 기존 `MISSION_PROGRESS`/`MISSION_COMPLETED`/`MISSION_FAILED` payload 계약을 그대로 사용한다.
 | `ERROR` | 처리 중 오류 알림 | 오류 표시 |
 
 추가 규칙:

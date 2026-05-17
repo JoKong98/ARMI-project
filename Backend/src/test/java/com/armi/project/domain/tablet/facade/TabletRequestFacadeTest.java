@@ -37,14 +37,18 @@ import com.armi.project.agent.service.AgentPlanActionExecutionResult;
 import com.armi.project.agent.service.AgentPlanActionService;
 import com.armi.project.common.exception.BusinessException;
 import com.armi.project.common.exception.RequestErrorCode;
+import com.armi.project.common.runtime.model.RobotRuntimeState;
+import com.armi.project.common.runtime.model.RobotRuntimeStatus;
 import com.armi.project.common.runtime.model.UpdateMissionRuntimeStateCommand;
 import com.armi.project.common.runtime.model.UpdateTabletRuntimeStateCommand;
 import com.armi.project.common.runtime.store.MissionRuntimeStateStore;
+import com.armi.project.common.runtime.store.RobotRuntimeStateStore;
 import com.armi.project.common.runtime.store.TabletRuntimeStateStore;
 import com.armi.project.common.security.jwt.JwtAuthenticationPrincipal;
 import com.armi.project.common.security.jwt.TokenType;
 import com.armi.project.controlpc.dto.EmergencyStopDispatchCommand;
 import com.armi.project.controlpc.dto.RobotControlDispatchResult;
+import com.armi.project.controlpc.dto.RobotTaskDispatchCommand;
 import com.armi.project.controlpc.service.RobotControlDispatchService;
 import com.armi.project.domain.bedstation.dto.response.BedStationHomeContext;
 import com.armi.project.domain.bedstation.service.BedStationService;
@@ -66,6 +70,7 @@ import com.armi.project.domain.tablet.converter.TabletRequestConverter;
 import com.armi.project.domain.tablet.dto.request.PatientRequestCreateRequest;
 import com.armi.project.domain.tablet.dto.response.EmergencyStopResponse;
 import com.armi.project.domain.tablet.dto.response.PatientRequestCreateResponse;
+import com.armi.project.domain.tablet.dto.response.ReturnHomeResponse;
 import com.armi.project.domain.tablet.entity.Tablet;
 import com.armi.project.domain.tablet.service.TabletService;
 import com.armi.project.realtime.publisher.RealtimePublisher;
@@ -116,10 +121,16 @@ class TabletRequestFacadeTest {
 	private ObjectProvider<MissionRuntimeStateStore> missionRuntimeStateStoreProvider;
 
 	@Mock
+	private ObjectProvider<RobotRuntimeStateStore> robotRuntimeStateStoreProvider;
+
+	@Mock
 	private TabletRuntimeStateStore tabletRuntimeStateStore;
 
 	@Mock
 	private MissionRuntimeStateStore missionRuntimeStateStore;
+
+	@Mock
+	private RobotRuntimeStateStore robotRuntimeStateStore;
 
 	@Test
 	@DisplayName("Creates patient request and calls Agent Plan")
@@ -626,6 +637,128 @@ class TabletRequestFacadeTest {
 		);
 	}
 
+	@Test
+	@DisplayName("Return Home creates request and mission without Agent")
+	void returnHome_createsRequestAndMission() {
+		TabletRequestFacade facade = createFacade();
+		Session session = createSession();
+		Request newRequest = createRequest();
+		Mission mission = createReturnHomeMission(5010L, MissionStatus.RECEIVED);
+		Mission readyMission = createReturnHomeMission(5010L, MissionStatus.READY);
+		stubReturnHomeContext(session, newRequest, mission, readyMission, RobotRuntimeStatus.STOPPED);
+		when(robotControlDispatchService.dispatchRobotTask(any())).thenReturn(RobotControlDispatchResult.success(
+			5010L,
+			new com.armi.project.controlpc.dto.ControlSubmitResult(true, "ctrl-home", "RECEIVED", "accepted", null)
+		));
+
+		ReturnHomeResponse response = facade.returnHome("TAB-05", null, createPrincipal("TAB-05"));
+
+		assertThat(response.missionId()).isEqualTo(5010L);
+		assertThat(response.requestId()).isEqualTo(7001L);
+		assertThat(response.robotId()).isEqualTo("ROBOT-01");
+		assertThat(response.missionStatus()).isEqualTo("IN_PROGRESS");
+		assertThat(response.taskStatus()).isEqualTo("RECEIVED");
+		assertThat(response.controlRequestId()).isEqualTo("ctrl-home");
+		verify(requestService).createRequest(3001L, 101L);
+		verify(missionService).createMission(
+			7001L,
+			3001L,
+			TaskType.ROBOT_ACTION,
+			Intent.RETURN_HOME,
+			InputType.QUICK_BUTTON
+		);
+		verify(missionService).markReady(5010L);
+		verify(agentPlanClient, never()).call(any());
+		verify(agentPlanActionService, never()).execute(any(), any());
+	}
+
+	@Test
+	@DisplayName("Return Home initializes mission and tablet runtime state")
+	void returnHome_initializesRuntimeState() {
+		TabletRequestFacade facade = createFacade();
+		Session session = createSession();
+		Request newRequest = createRequest();
+		Mission mission = createReturnHomeMission(5010L, MissionStatus.RECEIVED);
+		Mission readyMission = createReturnHomeMission(5010L, MissionStatus.READY);
+		stubReturnHomeContext(session, newRequest, mission, readyMission, RobotRuntimeStatus.ERROR);
+		when(robotControlDispatchService.dispatchRobotTask(any())).thenReturn(RobotControlDispatchResult.success(
+			5010L,
+			new com.armi.project.controlpc.dto.ControlSubmitResult(true, "ctrl-home", "RECEIVED", "accepted", null)
+		));
+
+		facade.returnHome("TAB-05", null, createPrincipal("TAB-05"));
+
+		ArgumentCaptor<UpdateMissionRuntimeStateCommand> missionRuntimeCaptor =
+			ArgumentCaptor.forClass(UpdateMissionRuntimeStateCommand.class);
+		verify(missionRuntimeStateStore).update(missionRuntimeCaptor.capture());
+		assertThat(missionRuntimeCaptor.getValue().missionId()).isEqualTo(5010L);
+		assertThat(missionRuntimeCaptor.getValue().requestId()).isEqualTo(7001L);
+		assertThat(missionRuntimeCaptor.getValue().sessionId()).isEqualTo(3001L);
+		assertThat(missionRuntimeCaptor.getValue().tabletId()).isEqualTo("TAB-05");
+		assertThat(missionRuntimeCaptor.getValue().robotId()).isEqualTo("ROBOT-01");
+		assertThat(missionRuntimeCaptor.getValue().intent()).isEqualTo(Intent.RETURN_HOME);
+		assertThat(missionRuntimeCaptor.getValue().missionStatus()).isEqualTo(MissionStatus.READY);
+
+		ArgumentCaptor<UpdateTabletRuntimeStateCommand> tabletRuntimeCaptor =
+			ArgumentCaptor.forClass(UpdateTabletRuntimeStateCommand.class);
+		verify(tabletRuntimeStateStore).update(tabletRuntimeCaptor.capture());
+		assertThat(tabletRuntimeCaptor.getValue().tabletId()).isEqualTo("TAB-05");
+		assertThat(tabletRuntimeCaptor.getValue().missionId()).isEqualTo(5010L);
+		assertThat(tabletRuntimeCaptor.getValue().robotId()).isEqualTo("ROBOT-01");
+		assertThat(tabletRuntimeCaptor.getValue().hasActiveMission()).isTrue();
+		verify(realtimePublisher).publishTabletMissionCreated(
+			"TAB-05",
+			5010L,
+			7001L,
+			3001L,
+			TaskType.ROBOT_ACTION.name(),
+			Intent.RETURN_HOME.name(),
+			MissionStatus.IN_PROGRESS
+		);
+	}
+
+	@Test
+	@DisplayName("Return Home blocks EXECUTING robot before creating request")
+	void returnHome_blocksExecutingRobot() {
+		TabletRequestFacade facade = createFacade();
+		stubReturnHomeRuntimeOnly(RobotRuntimeStatus.EXECUTING);
+
+		assertThatThrownBy(() -> facade.returnHome("TAB-05", null, createPrincipal("TAB-05")))
+			.isInstanceOf(BusinessException.class)
+			.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
+				.isEqualTo(RequestErrorCode.MISSION_ALREADY_IN_PROGRESS));
+
+		verify(requestService, never()).createRequest(any(), any());
+		verify(robotControlDispatchService, never()).dispatchRobotTask(any());
+	}
+
+	@Test
+	@DisplayName("Return Home allows STOPPED robot")
+	void returnHome_allowsStoppedRobot() {
+		assertReturnHomeAllowed(RobotRuntimeStatus.STOPPED);
+	}
+
+	@Test
+	@DisplayName("Return Home allows ERROR robot")
+	void returnHome_allowsErrorRobot() {
+		assertReturnHomeAllowed(RobotRuntimeStatus.ERROR);
+	}
+
+	@Test
+	@DisplayName("Return Home blocks duplicate RETURNING_HOME robot")
+	void returnHome_blocksDuplicateReturningHome() {
+		TabletRequestFacade facade = createFacade();
+		stubReturnHomeRuntimeOnly(RobotRuntimeStatus.RETURNING_HOME);
+
+		assertThatThrownBy(() -> facade.returnHome("TAB-05", null, createPrincipal("TAB-05")))
+			.isInstanceOf(BusinessException.class)
+			.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
+				.isEqualTo(RequestErrorCode.MISSION_ALREADY_IN_PROGRESS));
+
+		verify(requestService, never()).createRequest(any(), any());
+		verify(robotControlDispatchService, never()).dispatchRobotTask(any());
+	}
+
 	private void stubRequestCreation(
 		Session session,
 		Request newRequest,
@@ -644,6 +777,69 @@ class TabletRequestFacadeTest {
 		when(tabletService.getActiveTablet("TAB-05")).thenReturn(Tablet.create("TAB-05", "HW-TAB-05"));
 		when(bedStationService.getHomeContextByTabletId("TAB-05")).thenReturn(createHomeContext());
 		when(sessionService.findActiveSession("TAB-05")).thenReturn(Optional.ofNullable(session));
+	}
+
+	private void stubReturnHomeRuntimeOnly(RobotRuntimeStatus robotRuntimeStatus) {
+		when(tabletService.getActiveTablet("TAB-05")).thenReturn(Tablet.create("TAB-05", "HW-TAB-05"));
+		when(bedStationService.getHomeContextByTabletId("TAB-05")).thenReturn(createHomeContext());
+		when(robotRuntimeStateStoreProvider.getIfAvailable()).thenReturn(robotRuntimeStateStore);
+		when(robotRuntimeStateStore.findByRobotId("ROBOT-01")).thenReturn(Optional.of(new RobotRuntimeState(
+			"ROBOT-01",
+			robotRuntimeStatus,
+			null,
+			null,
+			null,
+			null
+		)));
+	}
+
+	private void stubReturnHomeContext(
+		Session session,
+		Request newRequest,
+		Mission mission,
+		Mission readyMission,
+		RobotRuntimeStatus robotRuntimeStatus
+	) {
+		stubReturnHomeRuntimeOnly(robotRuntimeStatus);
+		when(sessionService.getOrCreateSession(101L, "TAB-05", 12L)).thenReturn(session);
+		when(requestService.createRequest(3001L, 101L)).thenReturn(newRequest);
+		when(missionService.createMission(
+			7001L,
+			3001L,
+			TaskType.ROBOT_ACTION,
+			Intent.RETURN_HOME,
+			InputType.QUICK_BUTTON
+		)).thenReturn(mission);
+		when(missionService.markReady(5010L)).thenReturn(readyMission);
+		when(tabletRuntimeStateStoreProvider.getIfAvailable()).thenReturn(tabletRuntimeStateStore);
+		when(missionRuntimeStateStoreProvider.getIfAvailable()).thenReturn(missionRuntimeStateStore);
+	}
+
+	private void assertReturnHomeAllowed(RobotRuntimeStatus robotRuntimeStatus) {
+		TabletRequestFacade facade = createFacade();
+		Session session = createSession();
+		Request newRequest = createRequest();
+		Mission mission = createReturnHomeMission(5010L, MissionStatus.RECEIVED);
+		Mission readyMission = createReturnHomeMission(5010L, MissionStatus.READY);
+		stubReturnHomeContext(session, newRequest, mission, readyMission, robotRuntimeStatus);
+		when(robotControlDispatchService.dispatchRobotTask(any())).thenReturn(RobotControlDispatchResult.success(
+			5010L,
+			new com.armi.project.controlpc.dto.ControlSubmitResult(true, "ctrl-home", "RECEIVED", "accepted", null)
+		));
+
+		ReturnHomeResponse response = facade.returnHome("TAB-05", null, createPrincipal("TAB-05"));
+
+		ArgumentCaptor<RobotTaskDispatchCommand> dispatchCaptor =
+			ArgumentCaptor.forClass(RobotTaskDispatchCommand.class);
+		assertThat(response.missionId()).isEqualTo(5010L);
+		verify(robotControlDispatchService).dispatchRobotTask(dispatchCaptor.capture());
+		assertThat(dispatchCaptor.getValue().intent()).isEqualTo(Intent.RETURN_HOME);
+		assertThat(dispatchCaptor.getValue().targetObject()).isNull();
+		assertThat(dispatchCaptor.getValue().deliveryZone()).isNull();
+		assertThat(dispatchCaptor.getValue().timeoutMs())
+			.isEqualTo(RobotControlDispatchService.RETURN_HOME_TIMEOUT_SEC * 1000);
+		assertThat(dispatchCaptor.getValue().maxRetry())
+			.isEqualTo(RobotControlDispatchService.RETURN_HOME_MAX_RETRIES);
 	}
 
 	private void assertEmergencyStopFailureMapping(String dispatchErrorCode, RequestErrorCode expectedErrorCode) {
@@ -688,7 +884,8 @@ class TabletRequestFacadeTest {
 			robotControlDispatchService,
 			realtimePublisher,
 			tabletRuntimeStateStoreProvider,
-			missionRuntimeStateStoreProvider
+			missionRuntimeStateStoreProvider,
+			robotRuntimeStateStoreProvider
 		);
 	}
 
@@ -716,6 +913,19 @@ class TabletRequestFacadeTest {
 
 	private Mission createMission(Long missionId, MissionStatus status) {
 		Mission mission = Mission.create(7001L, 3001L, TaskType.ROBOT_ACTION, Intent.DELIVER_OBJECT, InputType.VOICE);
+		setField(mission, "missionId", missionId);
+		setField(mission, "missionStatus", status);
+		return mission;
+	}
+
+	private Mission createReturnHomeMission(Long missionId, MissionStatus status) {
+		Mission mission = Mission.create(
+			7001L,
+			3001L,
+			TaskType.ROBOT_ACTION,
+			Intent.RETURN_HOME,
+			InputType.QUICK_BUTTON
+		);
 		setField(mission, "missionId", missionId);
 		setField(mission, "missionStatus", status);
 		return mission;

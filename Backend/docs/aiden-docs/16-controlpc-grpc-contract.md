@@ -119,6 +119,24 @@ Spring -> Control PC
 | `max_retries` | int32 | N | 재시도 허용 횟수 | `0`, `1`, `2` |
 | `execute` | bool | N | 실제 실행 여부 | `false`: planning-only 검증 요청 |
 
+현재 proto 기준 실제 `SubmitTaskRequest` 필드는 아래를 추가로 포함한다.
+
+- `mission_id: int64`
+- `request_id: int64`
+- `session_id: int64`
+- `tablet_id: string`
+- `patient_id: int64`
+- `bed_station_id: int64`
+- `robot_id: string`
+- `timeout_sec: int32`
+- `plan_only: bool`
+- `plan_mode: string`
+
+주의:
+
+- 위 표의 `execute`는 현재 proto 필드명이 아니다. 구현은 `plan_only=false`, `plan_mode="execute"` 조합을 사용한다.
+- 버튼 기반 Return Home dispatch는 `task_type=RETURN_HOME`, `timeout_sec=60`, `max_retries=0`, `plan_only=false`, `plan_mode=execute`로 고정 전송한다.
+
 ### Point 타입
 
 | 이름 | 타입 | 용도 |
