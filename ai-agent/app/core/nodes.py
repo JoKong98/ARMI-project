@@ -5631,9 +5631,17 @@ class GraphNodes:
             country=inferred_country,
             topic=tavily_topic,
         )
+        _schedule_result_types = {"schedule", "result"}
+        _open_domain_categories = {"esports", "sports"}
+        _initial_tier = (
+            3
+            if inferred_domain_category in _open_domain_categories
+            and inferred_expected_answer_type not in _schedule_result_types
+            else 1
+        )
         source_policy_request = source_policy_payload(
             source_policy,
-            tier=1,
+            tier=_initial_tier,
             expected_answer_type=inferred_expected_answer_type,
         )
         include_domains = self._dedupe_strings(
