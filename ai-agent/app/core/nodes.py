@@ -5632,7 +5632,7 @@ class GraphNodes:
             topic=tavily_topic,
         )
         _schedule_result_types = {"schedule", "result"}
-        _open_domain_categories = {"esports", "sports"}
+        _open_domain_categories = {"esports", "sports", "weather"}
         _initial_tier = (
             3
             if inferred_domain_category in _open_domain_categories
