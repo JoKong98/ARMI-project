@@ -38,6 +38,7 @@ class ArmiRepository private constructor(
         }
 
         saveToken(response.tokenType, response.accessToken)
+        saveStaffId(response.staff.staffId)
         Log.d(TAG_AUTH, "login succeeded for ${response.staff.loginId}")
         response
     }
@@ -66,6 +67,10 @@ class ArmiRepository private constructor(
             Log.d(TAG_PUSH, "Skipping token registration because staff access token is missing")
             return@withContext
         }
+        if (isSameRegisteredWatchToken(token)) {
+            Log.d(TAG_PUSH, "Skipping token registration because token is unchanged for current staff")
+            return@withContext
+        }
 
         executeApiCall {
             apiService.registerWatchToken(
@@ -76,6 +81,7 @@ class ArmiRepository private constructor(
                 ),
             )
         }
+        saveRegisteredWatchToken(token)
         Log.d(TAG_PUSH, "FCM token registered successfully")
     }
 
@@ -85,6 +91,7 @@ class ArmiRepository private constructor(
         prefs.edit()
             .remove(KEY_TOKEN_TYPE)
             .remove(KEY_ACCESS_TOKEN)
+            .remove(KEY_STAFF_ID)
             .apply()
         Log.d(TAG_AUTH, "saved session cleared")
     }
@@ -119,6 +126,40 @@ class ArmiRepository private constructor(
             .apply()
     }
 
+    private fun saveStaffId(staffId: Long) {
+        prefs.edit()
+            .putLong(KEY_STAFF_ID, staffId)
+            .apply()
+    }
+
+    private fun currentStaffId(): Long? {
+        return if (prefs.contains(KEY_STAFF_ID)) {
+            prefs.getLong(KEY_STAFF_ID, -1L).takeIf { it > 0L }
+        } else {
+            null
+        }
+    }
+
+    private fun isSameRegisteredWatchToken(token: String): Boolean {
+        val currentStaffId = currentStaffId() ?: return false
+        val registeredToken = prefs.getString(KEY_LAST_REGISTERED_WATCH_TOKEN, null)
+        val registeredStaffId = if (prefs.contains(KEY_LAST_REGISTERED_WATCH_STAFF_ID)) {
+            prefs.getLong(KEY_LAST_REGISTERED_WATCH_STAFF_ID, -1L).takeIf { it > 0L }
+        } else {
+            null
+        }
+
+        return registeredToken == token && registeredStaffId == currentStaffId
+    }
+
+    private fun saveRegisteredWatchToken(token: String) {
+        val currentStaffId = currentStaffId() ?: return
+        prefs.edit()
+            .putString(KEY_LAST_REGISTERED_WATCH_TOKEN, token)
+            .putLong(KEY_LAST_REGISTERED_WATCH_STAFF_ID, currentStaffId)
+            .apply()
+    }
+
     private suspend fun <T> executeApiCall(block: suspend () -> ApiResponse<T>): T {
         return try {
             val response = block()
@@ -141,6 +182,9 @@ class ArmiRepository private constructor(
         private const val PREFS_NAME = "armi_watch_prefs"
         private const val KEY_TOKEN_TYPE = "token_type"
         private const val KEY_ACCESS_TOKEN = "access_token"
+        private const val KEY_STAFF_ID = "staff_id"
+        private const val KEY_LAST_REGISTERED_WATCH_TOKEN = "last_registered_watch_token"
+        private const val KEY_LAST_REGISTERED_WATCH_STAFF_ID = "last_registered_watch_staff_id"
         private const val TAG_API = "ARMI_WATCH_API"
         private const val TAG_AUTH = "ARMI_WATCH_AUTH"
         private const val TAG_CALL = "ARMI_WATCH_CALL"
