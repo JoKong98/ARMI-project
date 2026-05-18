@@ -23,7 +23,7 @@ public class AgentSessionMemoryClient {
 	public AgentSessionMemoryClient(AgentProperties agentProperties, RestClient.Builder restClientBuilder) {
 		validateProperties(agentProperties);
 		this.memoryPath = agentProperties.memoryPath();
-		RestClient.Builder builder = restClientBuilder.baseUrl(agentProperties.baseUrl());
+		RestClient.Builder builder = restClientBuilder.baseUrl(agentProperties.memoryBaseUrl());
 		builder.defaultHeader(InternalApiConstants.HEADER_NAME, agentProperties.outboundToken());
 		if (agentProperties.connectTimeout() != null && agentProperties.readTimeout() != null) {
 			SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
@@ -57,8 +57,8 @@ public class AgentSessionMemoryClient {
 	}
 
 	private void validateProperties(AgentProperties agentProperties) {
-		if (agentProperties.baseUrl() == null || agentProperties.baseUrl().isBlank()) {
-			throw new IllegalStateException("Agent baseUrl is required.");
+		if (agentProperties.memoryBaseUrl() == null || agentProperties.memoryBaseUrl().isBlank()) {
+			throw new IllegalStateException("Agent memoryBaseUrl is required.");
 		}
 		if (agentProperties.outboundToken() == null || agentProperties.outboundToken().isBlank()) {
 			throw new IllegalStateException("Agent outboundToken is required.");
