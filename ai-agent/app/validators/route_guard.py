@@ -611,9 +611,11 @@ def is_emergency_stop_text(text: str) -> bool:
 
 def is_nurse_call_text(text: str) -> bool:
     normalized = normalize_text(text)
-    return any(keyword in normalized for keyword in NURSE_CALL_KEYWORDS) or is_urgent_symptom_text(
-        normalized
-    )
+    if any(keyword in normalized for keyword in NURSE_CALL_KEYWORDS) or is_urgent_symptom_text(normalized):
+        return True
+    if _PHYSICAL_HELP_RE.search(normalized) and not any(kw in normalized for kw in DELIVERY_KEYWORDS):
+        return True
+    return False
 
 
 def is_staff_message_text(text: str) -> bool:
@@ -629,6 +631,7 @@ _INFO_VERB_ENDING_RE = re.compile(
     r"(?:^|\s)(?:알려|설명해|검색해)\s*(?:줘|주세요|달라|달라고)?\s*$"
 )
 _INFO_VERB_FILLER_TOKENS = frozenset({"알려", "설명해", "검색해", "줘", "주세요", "달라", "달라고", "좀", "제발", "그냥"})
+_PHYSICAL_HELP_RE = re.compile(r"도와\s*(?:줘|주세요|달라|달라고|주길|주면)")
 
 
 def is_info_request_text(text: str) -> bool:
