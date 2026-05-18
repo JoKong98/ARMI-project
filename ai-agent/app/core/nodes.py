@@ -80,6 +80,7 @@ from app.search_source_policy import (
 from app.schemas.enums import (
     ActionType,
     AgentStateStatus,
+    Channel,
     FinalReason,
     Intent,
     NextAction,
@@ -102,6 +103,7 @@ from app.validators.route_guard import (
     extract_staff_target_role,
     extract_target_object,
     has_context_reference,
+    info_search_follow_up_decision,
     infer_body_part,
     infer_symptom_message_type,
     infer_symptom_urgency,
@@ -117,6 +119,7 @@ from app.validators.route_guard import (
     is_symptom_report_text,
     needs_recent_context,
     requires_staff_message_routing,
+    RouteDecision,
     route_override_for_text,
     should_repair_nurse_call_to_staff_message,
 )
@@ -654,6 +657,18 @@ class GraphNodes:
                 "problemDefinitionLlmMs",
                 node_start,
             )
+        quick_update = self._quick_button_router_update(state)
+        if quick_update is not None:
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    **quick_update,
+                    "latency": {"problemDefinitionLlmMs": 0},
+                },
+                "problemDefinitionLlmMs",
+                node_start,
+            )
         deterministic_update = self._deterministic_router_update(state)
         if deterministic_update is not None:
             return self._with_latency(
@@ -678,7 +693,7 @@ class GraphNodes:
             schema_name="router",
             client=self._reasoning_client(),
             messages=router_messages,
-            timeout_seconds=self.dependencies.settings.llm_timeout_seconds,
+            timeout_seconds=self.dependencies.settings.router_llm_timeout_seconds,
         )
         llm_trace_update = self._llm_trace_update(state, trace_entry)
         llm_latency = int(trace_entry.get("elapsedMs", 0) or 0)
@@ -1156,6 +1171,29 @@ class GraphNodes:
         )
         if state.get("intent") != Intent.DELIVER_OBJECT.value and not is_delivery_recovery:
             return self._with_latency(state, update, "resolveReferenceLlmMs", node_start)
+
+        follow_up_decision = info_search_follow_up_decision(
+            utterance_text,
+            state.get("recent_context", []),
+            state.get("entities") if isinstance(state.get("entities"), dict) else {},
+        )
+        if follow_up_decision is not None:
+            reroute_update = self._route_decision_router_update(
+                state,
+                follow_up_decision,
+                route_override_reason=follow_up_decision.reason,
+            )
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    **reroute_update,
+                    "reference_resolution_mode": "CONTEXT_ROUTE_REPAIR",
+                    "latency": {"resolveReferenceLlmMs": 0},
+                },
+                "resolveReferenceLlmMs",
+                node_start,
+            )
         if is_delivery_recovery:
             update["intent"] = Intent.DELIVER_OBJECT.value
             update["task_type"] = TaskType.ROBOT_ACTION.value
@@ -1641,6 +1679,38 @@ class GraphNodes:
                 **self._policy_block_update({**state, **update}, "POLICY_BLOCKED"),
             }
         return update
+
+    _QUICK_BUTTON_CODE_MAP: dict[str, tuple[str, str]] = {
+        "CALL_NURSE": (TaskType.NURSE_CALL.value, Intent.CALL_NURSE.value),
+        "EMERGENCY_STOP": (TaskType.SYSTEM_CONTROL.value, Intent.EMERGENCY_STOP.value),
+    }
+
+    def _quick_button_router_update(self, state: dict[str, Any]) -> dict[str, Any] | None:
+        if state.get("input_type") != Channel.QUICK_BUTTON.value:
+            return None
+        code = str(state.get("quick_action_code") or "").upper().strip()
+        mapped = self._QUICK_BUTTON_CODE_MAP.get(code)
+        if mapped is None:
+            return None
+        task_type, intent = mapped
+        entities: dict[str, Any] = {}
+        if intent == Intent.CALL_NURSE.value:
+            entities = {"call_reason": f"퀵 버튼 요청: {code}"}
+        elif intent == Intent.EMERGENCY_STOP.value:
+            entities = {"system_command": "EMERGENCY_STOP"}
+        decision = RouteDecision(
+            task_type=task_type,
+            intent=intent,
+            entities=entities,
+            problem_definition=self._problem_definition_for_intent(intent),
+            required_outcome="퀵 버튼 요청에 맞는 payload 생성",
+            reason=f"quick_button:{code}",
+        )
+        return self._route_decision_router_update(
+            state,
+            decision,
+            route_override_reason=f"quick_button:{code}",
+        )
 
     def _deterministic_router_update(self, state: dict[str, Any]) -> dict[str, Any] | None:
         if not self._route_override_enabled():
@@ -5294,15 +5364,22 @@ class GraphNodes:
         normalized_query = str(query or "").strip()
         if not normalized_query:
             return ""
+        absolute_hint = self._absolute_calendar_date_query_hint(
+            state,
+            text=" ".join(
+                part for part in (reference_text, normalized_query) if part
+            ),
+        )
         hint = self._relative_date_query_hint(
             state,
             text=" ".join(
                 part for part in (reference_text, normalized_query) if part
             ),
         )
+        hint = absolute_hint or hint
         if not hint or hint.lower() in normalized_query.lower():
             return normalized_query
-        if self._extract_explicit_dates(
+        if not absolute_hint and self._extract_explicit_dates(
             normalized_query,
             reference_year=self._requested_datetime(state).year,
             reference_month=self._requested_datetime(state).month,
@@ -5344,6 +5421,58 @@ class GraphNodes:
         if any(token in normalized for token in ("recent", "latest", "최근", "최신")):
             return f"as of {reference.isoformat()}"
         return None
+
+    @staticmethod
+    def _absolute_calendar_date_query_hint(state: dict[str, Any], *, text: str) -> str | None:
+        normalized = str(text or "").lower()
+        if not normalized:
+            return None
+        if re.search(r"\b20\d{2}[-./년]\s*\d{1,2}[-./월]\s*\d{1,2}", normalized):
+            return None
+        match = re.search(r"(?<!\d)(\d{1,2})\s*월\s*(\d{1,2})\s*일", normalized)
+        if not match:
+            return None
+        reference = GraphNodes._requested_datetime(state).date()
+        try:
+            month = int(match.group(1))
+            day = int(match.group(2))
+            candidates = [
+                datetime(reference.year + offset, month, day).date()
+                for offset in (-1, 0, 1)
+            ]
+        except ValueError:
+            return None
+
+        past_markers = (
+            "있었",
+            "했어",
+            "했던",
+            "결과",
+            "기준",
+            "어제",
+            "지난",
+            "끝난",
+            "누가 잘",
+            "제일 잘",
+        )
+        future_markers = (
+            "있어?",
+            "있나",
+            "예정",
+            "일정",
+            "언제",
+            "다음",
+            "앞으로",
+        )
+        if any(marker in normalized for marker in past_markers):
+            past_candidates = [candidate for candidate in candidates if candidate <= reference]
+            if past_candidates:
+                return max(past_candidates).isoformat()
+        if any(marker in normalized for marker in future_markers):
+            future_candidates = [candidate for candidate in candidates if candidate >= reference]
+            if future_candidates:
+                return min(future_candidates).isoformat()
+        return min(candidates, key=lambda candidate: abs((candidate - reference).days)).isoformat()
 
     @staticmethod
     def _normalize_korean_attached_particles(text: str) -> str:

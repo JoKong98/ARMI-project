@@ -84,9 +84,45 @@ INFO_REQUEST_KEYWORDS = (
     "궁금",
     "보여줘",
     "찾아줘",
+    "찾아 줘",
+    "찾아봐",
+    "찾아 봐",
+    "찾아달",
+    "찾아 달",
     "누구",
     "누구랑",
     "누구와",
+)
+INFO_SEARCH_FOLLOW_UP_KEYWORDS = (
+    "다시 찾아",
+    "다시 검색",
+    "재검색",
+    "검색해",
+    "검색 해",
+    "찾아봐",
+    "찾아 봐",
+    "찾아달",
+    "찾아 달",
+    "네가 찾아",
+    "니가 찾아",
+    "너가 찾아",
+    "너보고 찾아",
+    "찾으라고",
+    "찾아달라고",
+    "찾아 달라고",
+)
+INFO_CONTEXT_FAILURE_KEYWORDS = (
+    "검색",
+    "찾아",
+    "정보",
+    "결과",
+    "확인하지 못",
+    "확인 못",
+    "충분히 확인",
+    "다시 찾아",
+    "다시 검색",
+    "키워드",
+    "구체적으로",
 )
 EXTERNAL_KNOWLEDGE_KEYWORDS = (
     "오늘",
@@ -277,6 +313,16 @@ DELIVERY_KEYWORDS = (
     "건네 줘",
 )
 GENERIC_DELIVERY_SUFFIXES = ("줘", "주세요")
+RETURN_HOME_KEYWORDS = (
+    "제자리",
+    "제 자리",
+    "복귀",
+    "원위치",
+    "돌아가줘",
+    "돌아와줘",
+    "돌아가 줘",
+    "돌아와 줘",
+)
 DELIVERY_REMOVE_TOKENS = (
     "가져다줘",
     "가져다 줘",
@@ -361,6 +407,16 @@ def route_override_for_text(
             reason="keyword:staff_message",
         )
 
+    if is_return_home_text(normalized):
+        return RouteDecision(
+            task_type=TaskType.ROBOT_ACTION.value,
+            intent=Intent.RETURN_HOME.value,
+            entities=base_entities,
+            problem_definition="환자가 로봇 복귀를 요청했다.",
+            required_outcome="Spring이 로봇 복귀 mission을 실행할 수 있는 payload 생성",
+            reason="keyword:return_home",
+        )
+
     if is_object_delivery_text(normalized):
         target_object = extract_target_object(normalized)
         if target_object:
@@ -425,6 +481,48 @@ def route_override_for_text(
     return None
 
 
+def is_info_search_follow_up_text(text: str) -> bool:
+    normalized = normalize_text(text)
+    return any(keyword in normalized for keyword in INFO_SEARCH_FOLLOW_UP_KEYWORDS)
+
+
+def recent_context_indicates_info_search(context: Any) -> bool:
+    if not isinstance(context, list):
+        return False
+    for item in reversed(context[-8:]):
+        if not isinstance(item, dict):
+            continue
+        text = normalize_text(str(item.get("text") or ""))
+        if not text:
+            continue
+        if is_info_request_text(text):
+            return True
+        if any(keyword in text for keyword in INFO_CONTEXT_FAILURE_KEYWORDS):
+            return True
+    return False
+
+
+def info_search_follow_up_decision(
+    text: str,
+    context: Any,
+    entities: dict[str, Any] | None = None,
+) -> RouteDecision | None:
+    normalized = normalize_text(text)
+    if not is_info_search_follow_up_text(normalized):
+        return None
+    if not recent_context_indicates_info_search(context):
+        return None
+    base_entities = entities or {}
+    return RouteDecision(
+        task_type=TaskType.INFO_REQUEST.value,
+        intent=Intent.INFO_REQUEST.value,
+        entities={**base_entities, "query": text, "needs_recent_context": True},
+        problem_definition="환자가 직전 정보 검색 흐름에 대한 재검색 또는 정정을 요청했다.",
+        required_outcome="최근 대화 문맥을 반영해 정보 검색을 다시 수행하고 응답 생성",
+        reason="context:info_search_follow_up",
+    )
+
+
 def is_object_delivery_text(text: str) -> bool:
     normalized = normalize_text(text)
     # 다른 의도와 겹치는지 먼저 확인하여 오탐을 방지합니다.
@@ -476,6 +574,11 @@ def _strip_trailing_particle(token: str) -> str:
         if token.endswith(particle) and len(token) > len(particle):
             return token[: -len(particle)]
     return token
+
+
+def is_return_home_text(text: str) -> bool:
+    normalized = normalize_text(text)
+    return any(keyword in normalized for keyword in RETURN_HOME_KEYWORDS)
 
 
 def is_emergency_stop_text(text: str) -> bool:

@@ -280,6 +280,7 @@ Spring이 환자 발화를 전달하면 Agent가 plan 결과를 반환합니다.
 | `AGENT_SESSION_MEMORY_ENABLED` | sessionId 기반 in-memory memory 사용 | `!USE_MOCK_CLIENTS` |
 | `AGENT_SESSION_MEMORY_MAX_MESSAGES` | 세션별 memory 최대 메시지 수 | `20` |
 | `LLM_TIMEOUT_SECONDS` | router JSON LLM timeout | `5` |
+| `ROUTER_LLM_TIMEOUT_SECONDS` | router 전용 JSON LLM timeout. 미설정 시 `LLM_TIMEOUT_SECONDS` 사용 | `LLM_TIMEOUT_SECONDS` |
 | `MAX_LOOP_COUNT` | reflection loop 최대 횟수 | `3` |
 | `AGENT_LOOP_MONITORING` | graph/node/llm 로그 활성화 | `false` |
 | `HTTPX_LOGGING_ENABLED` | httpx 로그 활성화 | `false` |

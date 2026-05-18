@@ -141,6 +141,12 @@ class Settings:
     llm_timeout_seconds: float = field(
         default_factory=lambda: _env_float("LLM_TIMEOUT_SECONDS", 5.0)
     )
+    router_llm_timeout_seconds: float = field(
+        default_factory=lambda: _env_float(
+            "ROUTER_LLM_TIMEOUT_SECONDS",
+            _env_float("LLM_TIMEOUT_SECONDS", 5.0),
+        )
+    )
     reasoning_model: str | None = field(
         default_factory=lambda: os.getenv("REASONING_MODEL") or os.getenv("OLLAMA_MODEL")
     )
