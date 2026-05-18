@@ -18,6 +18,7 @@ public record NurseCallListItemContext(
 	String bedNumber,
 	NurseCallPriority priority,
 	NurseCallStatus nurseCallStatus,
+	String requestText,
 	OffsetDateTime createdAt,
 	OffsetDateTime resolvedAt
 ) {

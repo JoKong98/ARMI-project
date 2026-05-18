@@ -52,6 +52,7 @@ class NurseCallServiceImplTest {
 			"A",
 			NurseCallPriority.EMERGENCY,
 			NurseCallStatus.PENDING,
+			"간호사 호출 요청",
 			null,
 			null
 		);
