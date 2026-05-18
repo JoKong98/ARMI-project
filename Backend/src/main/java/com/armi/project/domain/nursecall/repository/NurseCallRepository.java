@@ -41,12 +41,15 @@ public interface NurseCallRepository extends JpaRepository<NurseCall, Long> {
 			b.bedNumber,
 			n.priority,
 			n.nurseCallStatus,
+			c.userText,
 			n.createdAt,
 			n.resolvedAt
 		)
 		FROM NurseCall n
 		JOIN Patient p ON p.patientId = n.patientId
 		LEFT JOIN BedStation b ON b.patientId = n.patientId
+		LEFT JOIN Mission m ON m.missionId = n.missionId
+		LEFT JOIN ChatMessage c ON c.requestId = m.requestId
 		WHERE (:status IS NULL OR n.nurseCallStatus = :status)
 			AND (:priority IS NULL OR n.priority = :priority)
 			AND (:patientId IS NULL OR n.patientId = :patientId)

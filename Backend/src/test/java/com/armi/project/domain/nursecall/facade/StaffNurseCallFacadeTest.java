@@ -287,6 +287,7 @@ class StaffNurseCallFacadeTest {
 			"A",
 			NurseCallPriority.EMERGENCY,
 			NurseCallStatus.PENDING,
+			"수액이 다 들어간 것 같아요, 와주세요.",
 			OffsetDateTime.parse("2026-04-27T10:30:00+09:00"),
 			null
 		);

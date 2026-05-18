@@ -32,10 +32,9 @@ class StaffDeviceTokenServiceImplTest {
 		StaffDeviceTokenServiceImpl service = new StaffDeviceTokenServiceImpl(staffDeviceTokenRepository);
 		StaffDeviceToken saved = StaffDeviceToken.create(1L, StaffDeviceType.GALAXY_WATCH, "fcm-token");
 		setField(saved, "staffDeviceTokenId", 10L);
-		when(staffDeviceTokenRepository.findByStaffIdAndDeviceTypeAndFcmToken(
+		when(staffDeviceTokenRepository.findByStaffIdAndDeviceType(
 			1L,
-			StaffDeviceType.GALAXY_WATCH,
-			"fcm-token"
+			StaffDeviceType.GALAXY_WATCH
 		)).thenReturn(Optional.empty());
 		when(staffDeviceTokenRepository.save(org.mockito.ArgumentMatchers.any(StaffDeviceToken.class))).thenReturn(saved);
 
@@ -63,10 +62,9 @@ class StaffDeviceTokenServiceImplTest {
 		setField(existing, "staffDeviceTokenId", 10L);
 		OffsetDateTime oldRegisteredAt = OffsetDateTime.parse("2026-05-17T10:00:00+09:00");
 		setField(existing, "lastRegisteredAt", oldRegisteredAt);
-		when(staffDeviceTokenRepository.findByStaffIdAndDeviceTypeAndFcmToken(
+		when(staffDeviceTokenRepository.findByStaffIdAndDeviceType(
 			1L,
-			StaffDeviceType.GALAXY_WATCH,
-			"fcm-token"
+			StaffDeviceType.GALAXY_WATCH
 		)).thenReturn(Optional.of(existing));
 
 		StaffDeviceTokenRegistrationResult result = service.registerWatchToken(
@@ -77,9 +75,37 @@ class StaffDeviceTokenServiceImplTest {
 
 		verify(staffDeviceTokenRepository, never()).save(org.mockito.ArgumentMatchers.any());
 		assertThat(result.token().getStaffDeviceTokenId()).isEqualTo(10L);
+		assertThat(result.token().getFcmToken()).isEqualTo("fcm-token");
 		assertThat(result.token().isActive()).isTrue();
 		assertThat(result.token().getLastRegisteredAt()).isAfter(oldRegisteredAt);
 		assertThat(result.newToken()).isFalse();
+	}
+
+	@Test
+	@DisplayName("Same staff and device registration replaces FCM token on the existing row")
+	void registerWatchToken_sameStaffAndDevice_replacesFcmToken() {
+		StaffDeviceTokenServiceImpl service = new StaffDeviceTokenServiceImpl(staffDeviceTokenRepository);
+		StaffDeviceToken existing = StaffDeviceToken.create(1L, StaffDeviceType.GALAXY_WATCH, "old-fcm-token");
+		setField(existing, "staffDeviceTokenId", 10L);
+		OffsetDateTime oldRegisteredAt = OffsetDateTime.parse("2026-05-17T10:00:00+09:00");
+		setField(existing, "lastRegisteredAt", oldRegisteredAt);
+		when(staffDeviceTokenRepository.findByStaffIdAndDeviceType(
+			1L,
+			StaffDeviceType.GALAXY_WATCH
+		)).thenReturn(Optional.of(existing));
+
+		StaffDeviceTokenRegistrationResult result = service.registerWatchToken(
+			1L,
+			StaffDeviceType.GALAXY_WATCH,
+			"new-fcm-token"
+		);
+
+		assertThat(result.token().getStaffDeviceTokenId()).isEqualTo(10L);
+		assertThat(result.token().getFcmToken()).isEqualTo("new-fcm-token");
+		assertThat(result.token().isActive()).isTrue();
+		assertThat(result.token().getLastRegisteredAt()).isAfter(oldRegisteredAt);
+		assertThat(result.newToken()).isFalse();
+		verify(staffDeviceTokenRepository, never()).save(org.mockito.ArgumentMatchers.any());
 	}
 
 	@Test
@@ -91,10 +117,9 @@ class StaffDeviceTokenServiceImplTest {
 		existing.markInactive();
 		OffsetDateTime oldRegisteredAt = OffsetDateTime.parse("2026-05-17T10:00:00+09:00");
 		setField(existing, "lastRegisteredAt", oldRegisteredAt);
-		when(staffDeviceTokenRepository.findByStaffIdAndDeviceTypeAndFcmToken(
+		when(staffDeviceTokenRepository.findByStaffIdAndDeviceType(
 			1L,
-			StaffDeviceType.GALAXY_WATCH,
-			"fcm-token"
+			StaffDeviceType.GALAXY_WATCH
 		)).thenReturn(Optional.of(existing));
 
 		StaffDeviceTokenRegistrationResult result = service.registerWatchToken(
@@ -103,6 +128,7 @@ class StaffDeviceTokenServiceImplTest {
 			"fcm-token"
 		);
 
+		assertThat(result.token().getFcmToken()).isEqualTo("fcm-token");
 		assertThat(result.token().isActive()).isTrue();
 		assertThat(result.token().getLastRegisteredAt()).isAfter(oldRegisteredAt);
 		assertThat(result.newToken()).isFalse();

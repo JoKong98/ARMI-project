@@ -68,6 +68,11 @@ public class StaffDeviceToken {
 		this.lastRegisteredAt = now;
 	}
 
+	public void replaceFcmTokenAndRenew(String fcmToken) {
+		this.fcmToken = fcmToken;
+		renewRegistration();
+	}
+
 	public void markInactive() {
 		this.active = false;
 		this.updatedAt = OffsetDateTime.now();
