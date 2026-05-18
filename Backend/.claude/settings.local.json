@@ -49,7 +49,8 @@
       "Bash(JAVA_HOME=\"C:\\\\Users\\\\SSAFY\\\\.jdks\\\\temurin-21.0.10\" ./gradlew compileJava compileTestJava --no-daemon -q)",
       "Bash(JAVA_HOME=\"C:\\\\Users\\\\SSAFY\\\\.jdks\\\\temurin-21.0.10\" ./gradlew test --no-daemon -q)",
       "Bash(JAVA_HOME=\"C:\\\\Users\\\\SSAFY\\\\.jdks\\\\temurin-21.0.10\" ./gradlew test --no-daemon)",
-      "Bash(./gradlew compileJava compileTestJava)"
+      "Bash(./gradlew compileJava compileTestJava)",
+      "Bash(psql *)"
     ]
   }
 }
