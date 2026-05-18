@@ -625,6 +625,12 @@ def is_staff_message_text(text: str) -> bool:
     return bool(extract_staff_message_content(normalized))
 
 
+_INFO_VERB_ENDING_RE = re.compile(
+    r"(?:^|\s)(?:알려|설명해|검색해)\s*(?:줘|주세요|달라|달라고)?\s*$"
+)
+_INFO_VERB_FILLER_TOKENS = frozenset({"알려", "설명해", "검색해", "줘", "주세요", "달라", "달라고", "좀", "제발", "그냥"})
+
+
 def is_info_request_text(text: str) -> bool:
     normalized = normalize_text(text)
     if is_opinion_or_recommendation_chat(normalized):
@@ -639,6 +645,10 @@ def is_info_request_text(text: str) -> bool:
         return True
     if is_current_web_info_request(normalized):
         return True
+    if _INFO_VERB_ENDING_RE.search(normalized):
+        topic_tokens = [t for t in normalized.split() if t not in _INFO_VERB_FILLER_TOKENS]
+        if len(topic_tokens) >= 2:
+            return True
     if not any(keyword in normalized for keyword in INFO_KEYWORDS):
         return _looks_like_targeted_knowledge_question(normalized)
     if any(keyword in normalized for keyword in INFO_REQUEST_KEYWORDS):
