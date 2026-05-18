@@ -2,9 +2,12 @@ package com.armi.project.common.fcm;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.lang.reflect.Method;
+
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.context.annotation.Profile;
 
 class FcmConfigTest {
 
@@ -100,5 +103,16 @@ class FcmConfigTest {
 				assertThat(context.getStartupFailure())
 					.hasRootCauseMessage("FCM credentials path is required when app.fcm.enabled=true.");
 			});
+	}
+
+	@Test
+	@DisplayName("FakeFcmClient bean method excludes prod profile")
+	void fakeClientBeanMethodExcludesProdProfile() throws NoSuchMethodException {
+		Method method = FcmConfig.class.getDeclaredMethod("fakeFcmClient");
+
+		Profile profile = method.getAnnotation(Profile.class);
+
+		assertThat(profile).isNotNull();
+		assertThat(profile.value()).containsExactly("(local | test) & !dev & !prod");
 	}
 }

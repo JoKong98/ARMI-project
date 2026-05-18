@@ -10,6 +10,8 @@ import static org.springframework.test.util.ReflectionTestUtils.setField;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -26,7 +28,7 @@ import com.armi.project.domain.staff.exception.StaffErrorCode;
 import com.armi.project.domain.staff.service.StaffDeviceTokenRegistrationResult;
 import com.armi.project.domain.staff.service.StaffDeviceTokenService;
 
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, OutputCaptureExtension.class})
 class StaffDeviceFacadeTest {
 
 	@Mock
@@ -55,6 +57,24 @@ class StaffDeviceFacadeTest {
 			org.mockito.ArgumentMatchers.eq("fcm-token")
 		);
 		assertThat(typeCaptor.getValue()).isEqualTo(StaffDeviceType.GALAXY_WATCH);
+	}
+
+	@Test
+	@DisplayName("Watch token registration log does not expose raw FCM token")
+	void registerWatchToken_logDoesNotExposeRawFcmToken(CapturedOutput output) {
+		StaffDeviceFacade facade = new StaffDeviceFacade(staffDeviceTokenService);
+		StaffDeviceToken token = StaffDeviceToken.create(1L, StaffDeviceType.GALAXY_WATCH, "sample-raw-fcm-token");
+		setField(token, "staffDeviceTokenId", 10L);
+		when(staffDeviceTokenService.registerWatchToken(1L, StaffDeviceType.GALAXY_WATCH, "sample-raw-fcm-token"))
+			.thenReturn(new StaffDeviceTokenRegistrationResult(token, true));
+
+		facade.registerWatchToken(
+			createStaffPrincipal(1L),
+			new WatchTokenRegisterRequest("GALAXY_WATCH", "sample-raw-fcm-token")
+		);
+
+		assertThat(output.getOut()).contains("event=WATCH_TOKEN_REGISTERED");
+		assertThat(output.getOut()).doesNotContain("sample-raw-fcm-token");
 	}
 
 	@Test

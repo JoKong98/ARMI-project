@@ -28,6 +28,7 @@ import com.armi.project.common.security.jwt.JwtProvider;
 import com.armi.project.domain.bedstation.entity.BedStation;
 import com.armi.project.domain.bedstation.repository.BedStationRepository;
 import com.armi.project.domain.mission.repository.MissionRepository;
+import com.armi.project.domain.nursecall.repository.NurseCallReadRepository;
 import com.armi.project.domain.nursecall.repository.NurseCallRepository;
 import com.armi.project.domain.patient.entity.Patient;
 import com.armi.project.domain.patient.entity.Sex;
@@ -41,6 +42,7 @@ import com.armi.project.domain.session.repository.SessionRepository;
 import com.armi.project.domain.tablet.entity.Tablet;
 import com.armi.project.domain.tablet.repository.TabletRepository;
 import com.armi.project.domain.patientmemory.repository.PatientMemoryRepository;
+import com.armi.project.domain.staff.repository.StaffDeviceTokenRepository;
 import com.armi.project.domain.staff.repository.StaffRepository;
 
 @SpringBootTest
@@ -63,6 +65,9 @@ class TabletVoiceRegistrationControllerTest {
 
 	@MockitoBean
 	private NurseCallRepository nurseCallRepository;
+
+	@MockitoBean
+	private NurseCallReadRepository nurseCallReadRepository;
 
 	@MockitoBean
 	private PatientRepository patientRepository;
@@ -90,6 +95,9 @@ class TabletVoiceRegistrationControllerTest {
 
 	@MockitoBean
 	StaffRepository staffRepository;
+
+	@MockitoBean
+	StaffDeviceTokenRepository staffDeviceTokenRepository;
 
 	@MockitoBean
 	PatientMemoryRepository patientMemoryRepository;

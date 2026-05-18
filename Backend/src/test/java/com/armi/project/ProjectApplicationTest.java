@@ -4,6 +4,7 @@ import com.armi.project.common.security.refresh.StaffRefreshTokenStore;
 import com.armi.project.domain.chatmessage.repository.ChatMessageRepository;
 import com.armi.project.domain.bedstation.repository.BedStationRepository;
 import com.armi.project.domain.mission.repository.MissionRepository;
+import com.armi.project.domain.nursecall.repository.NurseCallReadRepository;
 import com.armi.project.domain.nursecall.repository.NurseCallRepository;
 import com.armi.project.domain.patientinquiry.repository.PatientInquiryRepository;
 import com.armi.project.domain.patient.repository.PatientRepository;
@@ -13,6 +14,7 @@ import com.armi.project.domain.robot.repository.RobotRepository;
 import com.armi.project.domain.robotactionlog.repository.RobotActionLogRepository;
 import com.armi.project.domain.session.repository.SessionRepository;
 import com.armi.project.domain.patientmemory.repository.PatientMemoryRepository;
+import com.armi.project.domain.staff.repository.StaffDeviceTokenRepository;
 import com.armi.project.domain.staff.repository.StaffRepository;
 import com.armi.project.domain.tablet.repository.TabletRepository;
 import org.junit.jupiter.api.Test;
@@ -35,6 +37,9 @@ class ProjectApplicationTest {
 
 	@MockitoBean
 	NurseCallRepository nurseCallRepository;
+
+	@MockitoBean
+	NurseCallReadRepository nurseCallReadRepository;
 
 	@MockitoBean
 	PatientRepository patientRepository;
@@ -62,6 +67,9 @@ class ProjectApplicationTest {
 
 	@MockitoBean
 	StaffRepository staffRepository;
+
+	@MockitoBean
+	StaffDeviceTokenRepository staffDeviceTokenRepository;
 
 	@MockitoBean
 	PatientMemoryRepository patientMemoryRepository;
