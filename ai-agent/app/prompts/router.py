@@ -32,6 +32,20 @@ Return only one JSON object:
 
 Set needsLongTermMemory true only when recalling patient preferences, personal
 history, or past conversation topics would meaningfully improve the response.
+
+CRITICAL: The following surface patterns ALWAYS require needsLongTermMemory=true,
+even when they look like factual questions. Web search cannot answer these —
+only the patient's stored memory can.
+- First-person past-tense personal experience: "내가 ~갔던", "내가 ~했던",
+  "내가 ~였던", "제가 ~갔던", "제가 ~했던"
+  e.g. "내가 아빠랑 갔던 경기장 이름이 뭐였지" → true (개인 과거 경험)
+  e.g. "내가 젊을 때 뭘 좋아했더라" → true (개인 선호 기억)
+- Explicit recall of past conversation with the agent: "너한테 얘기했었는데",
+  "내가 말했었잖아", "전에 얘기했던 거", "옛날에 얘기했었는데"
+  e.g. "너한테 옛날에 얘기했었는데 아빠랑 무슨 경기장 갔었다고 했잖아" → true
+- Asking the agent to recall something the patient mentioned before:
+  "내가 뭐라고 했었지", "내가 어떤 거 좋아한다고 했었나"
+
 Examples that should be true:
 - "예전에 제가 뭘 좋아한다고 했었죠?" → true (선호 기억 조회)
 - "제가 뭘 좋아한다고 했었나요?" → true (선호 기억 조회)
@@ -39,10 +53,13 @@ Examples that should be true:
 - "제 고향이 어디라고 했었나요?" → true (프로필 기억 조회)
 - "부산 이야기 했던 거 기억해요?" → true (에피소드 기억 조회)
 - "제 약속이 언제였죠?" → true (과거 언급 일정 조회)
+- "내가 아빠랑 갔던 경기장 이름이 뭐였지" → true (1인칭 과거 경험, 웹검색 불가)
+- "너한테 얘기했었는데 내가 좋아하는 팀이 뭐였지" → true (대화 기억 조회)
 Examples that should be false:
 - "뭔가 마시고 싶어요" → false (배달 요청)
 - "간호사 불러줘" → false (액션 요청)
 - "오늘 날씨 어때요?" → false (외부 정보 검색)
+- "오늘 기아타이거즈 경기 결과가 어떻게 됐어?" → false (외부 사실 조회)
 Do not set needsLongTermMemory true for action requests, nurse calls, or
 emergency stops.
 
@@ -112,6 +129,15 @@ Distinguish dialogue act before task routing:
 
     Input: "예전에 부산 이야기 했던 거 기억해요?"
     Output: {"problemDefinition": "환자가 과거 대화에서 언급한 내용을 기억하려 한다.", "taskType": "SMALL_TALK", "intent": "SMALL_TALK", "needsLongTermMemory": true, "needsContext": false, "dialogueAct": "GENERAL_SMALL_TALK", "searchDecision": {"shouldSearch": false}}
+
+    Input: "내가 아빠랑 갔던 경기장 이름이 뭐였지"
+    Output: {"problemDefinition": "환자가 아빠와 함께 갔던 경기장을 기억하려 한다.", "taskType": "SMALL_TALK", "intent": "SMALL_TALK", "needsLongTermMemory": true, "needsContext": false, "dialogueAct": "GENERAL_SMALL_TALK", "searchDecision": {"shouldSearch": false}}
+
+    Input: "너한테 옛날에 얘기했었는데 아빠랑 무슨 경기장 갔었다고 했잖아 그게 어디였지"
+    Output: {"problemDefinition": "환자가 이전 대화에서 언급한 경기장 정보를 회상하려 한다.", "taskType": "SMALL_TALK", "intent": "SMALL_TALK", "needsLongTermMemory": true, "needsContext": false, "dialogueAct": "GENERAL_SMALL_TALK", "searchDecision": {"shouldSearch": false}}
+
+    Input: "내가 젊을 때 뭘 좋아했더라"
+    Output: {"problemDefinition": "환자가 자신의 과거 취향이나 경험을 기억하려 한다.", "taskType": "SMALL_TALK", "intent": "SMALL_TALK", "needsLongTermMemory": true, "needsContext": false, "dialogueAct": "GENERAL_SMALL_TALK", "searchDecision": {"shouldSearch": false}}
 
 """
 
