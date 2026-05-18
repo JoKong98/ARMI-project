@@ -40,6 +40,9 @@ class ArmCommandServer(Node):
         self.callback_group = ReentrantCallbackGroup()
 
         self.declare_parameter("controller_action", "/arm_controller/follow_joint_trajectory")
+        self.declare_parameter(
+            "gripper_controller_action", "/gripper_controller/follow_joint_trajectory"
+        )
         self.declare_parameter("move_group_action", "/move_action")
         self.declare_parameter("planning_group", "arm")
         self.declare_parameter("end_effector_link", "gripper_tcp_link")
@@ -68,8 +71,25 @@ class ArmCommandServer(Node):
                 "gripper_finger_joint",
             ],
         )
+        self.declare_parameter(
+            "arm_joint_names",
+            [
+                "base_yaw_joint",
+                "shoulder_pitch_joint",
+                "upper_arm_roll_joint",
+                "elbow_pitch_joint",
+                "forearm_roll_joint",
+                "wrist_pitch_joint",
+                "wrist_yaw_joint",
+                "tool_roll_joint",
+            ],
+        )
+        self.declare_parameter("gripper_joint_names", ["gripper_finger_joint"])
 
         self.controller_action = self.get_parameter("controller_action").value
+        self.gripper_controller_action = self.get_parameter(
+            "gripper_controller_action"
+        ).value
         self.move_group_action = self.get_parameter("move_group_action").value
         self.planning_group = self.get_parameter("planning_group").value
         self.end_effector_link = self.get_parameter("end_effector_link").value
@@ -91,6 +111,8 @@ class ArmCommandServer(Node):
             self.get_parameter("orientation_tolerance").value
         )
         self.joint_names = list(self.get_parameter("joint_names").value)
+        self.arm_joint_names = list(self.get_parameter("arm_joint_names").value)
+        self.gripper_joint_names = list(self.get_parameter("gripper_joint_names").value)
 
         self.current_positions: Dict[str, float] = {}
         self.last_goal_handle = None
@@ -100,6 +122,12 @@ class ArmCommandServer(Node):
             self,
             FollowJointTrajectory,
             self.controller_action,
+            callback_group=self.callback_group,
+        )
+        self.gripper_trajectory_client = ActionClient(
+            self,
+            FollowJointTrajectory,
+            self.gripper_controller_action,
             callback_group=self.callback_group,
         )
         self.move_group_client = ActionClient(
@@ -167,10 +195,10 @@ class ArmCommandServer(Node):
             data = yaml.safe_load(stream)
 
         file_joint_names = list(data.get("joint_names", []))
-        if file_joint_names != self.joint_names:
+        unknown_file_joints = [joint for joint in file_joint_names if joint not in self.joint_names]
+        if unknown_file_joints:
             raise RuntimeError(
-                f"Named pose joint_names {file_joint_names} do not match configured "
-                f"joint_names {self.joint_names}"
+                f"Named pose file has unknown joints: {', '.join(unknown_file_joints)}"
             )
 
         poses = {}
@@ -217,14 +245,16 @@ class ArmCommandServer(Node):
 
         pose_joint_names, pose_positions = self.named_poses[request.name]
         try:
-            joint_names, positions = self._merge_joint_target(pose_joint_names, pose_positions)
+            joint_names, positions = self._validate_joint_target(
+                pose_joint_names, pose_positions
+            )
         except ValueError as error:
             response.success = False
             response.message = str(error)
             return response
 
         duration = float(request.duration) if request.duration > 0.0 else 0.0
-        success, message = self._send_joint_trajectory(
+        success, message = self._send_partitioned_joint_trajectory(
             joint_names, positions, duration, request.wait
         )
         response.success = success
@@ -235,7 +265,7 @@ class ArmCommandServer(Node):
 
     def _handle_go_to_joint_target(self, request, response):
         try:
-            joint_names, positions = self._merge_joint_target(
+            joint_names, positions = self._validate_joint_target(
                 request.joint_names, request.positions
             )
         except ValueError as error:
@@ -243,7 +273,7 @@ class ArmCommandServer(Node):
             response.message = str(error)
             return response
 
-        success, message = self._send_joint_trajectory(
+        success, message = self._send_partitioned_joint_trajectory(
             joint_names, positions, float(request.duration), request.wait
         )
         response.success = success
@@ -294,7 +324,7 @@ class ArmCommandServer(Node):
         response.message = "Cancel requested." if response.success else "Cancel timed out."
         return response
 
-    def _merge_joint_target(
+    def _validate_joint_target(
         self, requested_names: Iterable[str], requested_positions: Iterable[float]
     ) -> Tuple[List[str], List[float]]:
         requested_names = list(requested_names)
@@ -308,33 +338,74 @@ class ArmCommandServer(Node):
         if unknown:
             raise ValueError(f"Unknown joint names: {', '.join(unknown)}")
 
-        target_by_name = dict(zip(requested_names, requested_positions))
-        positions = []
-        missing_state = []
-        for name in self.joint_names:
-            if name in target_by_name:
-                positions.append(target_by_name[name])
-            elif name in self.current_positions:
-                positions.append(self.current_positions[name])
-            else:
-                missing_state.append(name)
+        return requested_names, requested_positions
 
-        if missing_state:
-            raise ValueError(
-                "Partial joint target needs current joint states, but none were "
-                f"received for: {', '.join(missing_state)}"
-            )
-        return self.joint_names, positions
-
-    def _send_joint_trajectory(
+    def _send_partitioned_joint_trajectory(
         self,
         joint_names: List[str],
         target_positions: List[float],
         duration: float,
         wait: bool,
     ) -> Tuple[bool, str]:
-        if not self.trajectory_client.wait_for_server(timeout_sec=2.0):
-            return False, f"Controller action server not available: {self.controller_action}"
+        targets = dict(zip(joint_names, target_positions))
+        unknown = [
+            name
+            for name in joint_names
+            if name not in self.arm_joint_names and name not in self.gripper_joint_names
+        ]
+        if unknown:
+            return False, f"No controller configured for: {', '.join(unknown)}"
+
+        partitions = []
+        arm_names = [name for name in joint_names if name in self.arm_joint_names]
+        if arm_names:
+            partitions.append(
+                (
+                    "arm",
+                    self.trajectory_client,
+                    self.controller_action,
+                    arm_names,
+                    [targets[name] for name in arm_names],
+                )
+            )
+        gripper_names = [name for name in joint_names if name in self.gripper_joint_names]
+        if gripper_names:
+            partitions.append(
+                (
+                    "gripper",
+                    self.gripper_trajectory_client,
+                    self.gripper_controller_action,
+                    gripper_names,
+                    [targets[name] for name in gripper_names],
+                )
+            )
+
+        messages = []
+        for label, client, action_name, names, positions in partitions:
+            success, message = self._send_joint_trajectory(
+                client,
+                action_name,
+                names,
+                positions,
+                duration,
+                wait,
+            )
+            messages.append(f"{label}: {message}")
+            if not success:
+                return False, "; ".join(messages)
+        return True, "; ".join(messages)
+
+    def _send_joint_trajectory(
+        self,
+        client: ActionClient,
+        action_name: str,
+        joint_names: List[str],
+        target_positions: List[float],
+        duration: float,
+        wait: bool,
+    ) -> Tuple[bool, str]:
+        if not client.wait_for_server(timeout_sec=2.0):
+            return False, f"Controller action server not available: {action_name}"
 
         duration = self._duration_for_target(joint_names, target_positions, duration)
 
@@ -348,7 +419,7 @@ class ArmCommandServer(Node):
         goal = FollowJointTrajectory.Goal()
         goal.trajectory = trajectory
 
-        send_future = self.trajectory_client.send_goal_async(goal)
+        send_future = client.send_goal_async(goal)
         if not self._wait_for_future(send_future, timeout_sec=2.0):
             return False, "Timed out while sending trajectory goal"
 

@@ -35,6 +35,17 @@
     <joint name="tool_roll_joint" value="0.0" />
   </group_state>
 
+  <group_state name="return_object_view" group="arm">
+    <joint name="base_yaw_joint" value="-1.570796" />
+    <joint name="shoulder_pitch_joint" value="0.349066" />
+    <joint name="upper_arm_roll_joint" value="0.0" />
+    <joint name="elbow_pitch_joint" value="0.349066" />
+    <joint name="forearm_roll_joint" value="0.0" />
+    <joint name="wrist_pitch_joint" value="0.0" />
+    <joint name="wrist_yaw_joint" value="0.0" />
+    <joint name="tool_roll_joint" value="0.0" />
+  </group_state>
+
   <group_state name="top" group="arm">
     <joint name="base_yaw_joint" value="0.0" />
     <joint name="shoulder_pitch_joint" value="0.872665" />
@@ -146,11 +157,11 @@
   </group_state>
 
   <group_state name="open" group="gripper">
-    <joint name="gripper_finger_joint" value="-0.785398" />
+    <joint name="gripper_finger_joint" value="-0.392699" />
   </group_state>
 
   <group_state name="pregrasp" group="gripper">
-    <joint name="gripper_finger_joint" value="-0.523599" />
+    <joint name="gripper_finger_joint" value="-0.392699" />
   </group_state>
 
   <group_state name="closed" group="gripper">

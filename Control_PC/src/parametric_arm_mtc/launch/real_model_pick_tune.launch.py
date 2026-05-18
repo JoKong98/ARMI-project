@@ -52,7 +52,7 @@ def generate_launch_description():
                     "initial_wrist_pitch": "0.0",
                     "initial_wrist_yaw": "-0.785398",
                     "initial_tool_roll": "0.0",
-                    "initial_gripper_finger": "-0.785398",
+                    "initial_gripper_finger": "-0.392699",
                     "gripper_tcp_x": "0.0",
                     "gripper_tcp_y": "-0.070",
                     "gripper_tcp_z": "0.0",

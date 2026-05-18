@@ -278,6 +278,7 @@ def build_parser() -> argparse.ArgumentParser:
         "task_type",
         choices=[
             "PICK_AND_DELIVER",
+            "RETURN_OBJECT_TO_ORIGIN",
             "RETURN_HOME",
             "EMERGENCY_STOP",
             "RECOVER_FROM_ESTOP",

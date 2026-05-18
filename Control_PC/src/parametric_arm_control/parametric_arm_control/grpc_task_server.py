@@ -197,6 +197,7 @@ class GrpcControlTaskServer(Node):
             return ErrorCode.INVALID_REQUEST.value, "task_type is required."
         if task_type not in {
             "PICK_AND_DELIVER",
+            "RETURN_OBJECT_TO_ORIGIN",
             "RETURN_HOME",
             "EMERGENCY_STOP",
             "RECOVER_FROM_ESTOP",
@@ -211,6 +212,12 @@ class GrpcControlTaskServer(Node):
                 return (
                     ErrorCode.INVALID_REQUEST.value,
                     "delivery_zone or delivery_position is required for PICK_AND_DELIVER.",
+                )
+        if task_type == "RETURN_OBJECT_TO_ORIGIN":
+            if not target_item:
+                return (
+                    ErrorCode.INVALID_REQUEST.value,
+                    "target_item is required for RETURN_OBJECT_TO_ORIGIN.",
                 )
         return None
 

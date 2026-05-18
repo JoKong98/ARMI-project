@@ -844,9 +844,22 @@ class YoloDepthDetector(Node):
     @staticmethod
     def _label_grasp_weight(label: str, grasp_type: str) -> float:
         normalized = canonical_label(label).casefold().replace("_", " ")
-        if normalized in {"cup", "bottles", "water bottle", "drinks", "mug", "can"}:
+        if normalized in {"cup", "bottles", "bottle", "water bottle", "drinks", "mug", "can"}:
             return 1.0 if grasp_type in {"front", "side"} else 0.88
-        if normalized in {"remote", "cell phone", "phone", "book"}:
+        if normalized in {
+            "remote",
+            "remote_control",
+            "remote control",
+            "cell_phone",
+            "cell phone",
+            "phone",
+            "mobile phone",
+            "tissue",
+            "book",
+            "comb",
+            "orange",
+            "oranges",
+        }:
             return 1.0 if grasp_type == "top_down" else 0.80
         return 0.95 if grasp_type == "top_down" else 0.85
 

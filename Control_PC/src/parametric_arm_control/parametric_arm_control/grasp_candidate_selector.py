@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 import math
 from dataclasses import dataclass
-from typing import Sequence
+from typing import Mapping, Sequence
 
 from parametric_arm_interfaces.msg import (
     DetectedObject,
@@ -25,14 +25,15 @@ class GraspCandidateSelector:
         min_quality: float = 0.0,
         max_position_distance: float = 0.18,
         prefer_types: Sequence[str] = ("front", "side", "top_down"),
+        label_grasp_preferences: Mapping[str, Sequence[str]] | str | None = None,
     ):
         self.min_quality = float(min_quality)
         self.max_position_distance = float(max_position_distance)
         self.prefer_types = tuple(prefer_types)
-        self._type_rank = {
-            grasp_type: len(self.prefer_types) - index
-            for index, grasp_type in enumerate(self.prefer_types)
-        }
+        self._type_rank = self._rank_for_types(self.prefer_types)
+        self.label_grasp_preferences = self._parse_label_grasp_preferences(
+            label_grasp_preferences
+        )
         self._target_selector = TargetSelector()
 
     def select(
@@ -84,6 +85,48 @@ class GraspCandidateSelector:
             ),
         )
 
+    @staticmethod
+    def _rank_for_types(prefer_types: Sequence[str]) -> dict[str, int]:
+        return {
+            grasp_type: len(prefer_types) - index
+            for index, grasp_type in enumerate(prefer_types)
+        }
+
+    @staticmethod
+    def _parse_label_grasp_preferences(
+        preferences: Mapping[str, Sequence[str]] | str | None,
+    ) -> dict[str, tuple[str, ...]]:
+        if preferences is None:
+            return {}
+        if isinstance(preferences, str):
+            parsed: dict[str, tuple[str, ...]] = {}
+            for rule in preferences.split(";"):
+                if ":" not in rule:
+                    continue
+                labels_text, modes_text = rule.split(":", 1)
+                modes = tuple(
+                    mode.strip().casefold()
+                    for mode in modes_text.split(",")
+                    if mode.strip()
+                )
+                if not modes:
+                    continue
+                for label in labels_text.split("|"):
+                    normalized = label.strip().casefold()
+                    if normalized:
+                        parsed[normalized] = modes
+            return parsed
+
+        parsed = {}
+        for label, modes in preferences.items():
+            normalized = str(label).strip().casefold()
+            parsed_modes = tuple(
+                str(mode).strip().casefold() for mode in modes if str(mode).strip()
+            )
+            if normalized and parsed_modes:
+                parsed[normalized] = parsed_modes
+        return parsed
+
     def to_mtc_grasp_mode(self, candidate: GraspCandidate | None, fallback: str) -> str:
         if candidate is None:
             return fallback
@@ -92,6 +135,9 @@ class GraspCandidateSelector:
         if candidate.grasp_type in {"front", "side"}:
             return "front"
         return fallback
+
+    def preferred_types_for_label(self, label: str) -> tuple[str, ...]:
+        return self.label_grasp_preferences.get(label.strip().casefold(), ())
 
     def _matches_target(self, label: str, target_item: str) -> bool:
         if not target_item.strip():
@@ -106,13 +152,22 @@ class GraspCandidateSelector:
             preferred_match = 1
         else:
             preferred_match = 0
+
+        label_rank = self._label_type_rank(candidate.label).get(candidate.grasp_type, 0)
         return (
+            label_rank,
             preferred_match,
             self._type_rank.get(candidate.grasp_type, 0),
             float(candidate.quality),
             float(candidate.score),
             1 if candidate.source == "segment_mask" else 0,
         )
+
+    def _label_type_rank(self, label: str) -> dict[str, int]:
+        modes = self.label_grasp_preferences.get(label.strip().casefold())
+        if not modes:
+            return {}
+        return self._rank_for_types(modes)
 
     @staticmethod
     def _distance(candidate: GraspCandidate, detection: DetectedObject) -> float:

@@ -144,6 +144,11 @@ def generate_launch_description():
         default_value="false",
         description="Start active perception from the next named view pose on each task retry.",
     )
+    return_object_view_pose_name_arg = DeclareLaunchArgument(
+        "return_object_view_pose_name",
+        default_value="return_object_view",
+        description="Named pose to observe from first during RETURN_OBJECT_TO_ORIGIN tasks.",
+    )
     retry_on_perception_errors_arg = DeclareLaunchArgument(
         "retry_on_perception_errors",
         default_value="false",
@@ -184,6 +189,18 @@ def generate_launch_description():
         default_value="0.8",
         description="Minimum seconds to observe detections before early pick target selection.",
     )
+    label_grasp_preferences_arg = DeclareLaunchArgument(
+        "label_grasp_preferences",
+        default_value=(
+            "cell_phone|cell phone|phone|mobile phone|remote_control|remote|"
+            "remote control|tissue|comb|book|orange|oranges:top_down,front,side;"
+            "cup|bottles|bottle|water bottle|drinks|mug|can:front,side,top_down"
+        ),
+        description=(
+            "Semicolon-separated label grasp preference rules. "
+            "Example: cell_phone|comb:top_down,front;cup|bottles:front,side,top_down"
+        ),
+    )
     grasp_dataset_log_enabled_arg = DeclareLaunchArgument(
         "grasp_dataset_log_enabled",
         default_value="true",
@@ -193,6 +210,11 @@ def generate_launch_description():
         "grasp_dataset_dir",
         default_value="/home/ascroid/robot_ws/task_logs/grasp_dataset",
         description="Directory where grasp learning samples are stored.",
+    )
+    object_memory_path_arg = DeclareLaunchArgument(
+        "object_memory_path",
+        default_value="/home/ascroid/robot_ws/task_logs/object_memory.json",
+        description="JSON file used to remember object origin poses for RETURN_OBJECT_TO_ORIGIN.",
     )
     confidence_threshold_arg = DeclareLaunchArgument(
         "confidence_threshold",
@@ -390,6 +412,7 @@ def generate_launch_description():
             "angle_delta": LaunchConfiguration("angle_delta"),
             "min_detection_hits": LaunchConfiguration("min_detection_hits"),
             "detection_settle_time": LaunchConfiguration("detection_settle_time"),
+            "label_grasp_preferences": LaunchConfiguration("label_grasp_preferences"),
             "grasp_dataset_log_enabled": LaunchConfiguration("grasp_dataset_log_enabled"),
             "grasp_dataset_dir": LaunchConfiguration("grasp_dataset_dir"),
         }.items(),
@@ -415,6 +438,7 @@ def generate_launch_description():
             "active_view_detection_timeout": LaunchConfiguration("active_view_detection_timeout"),
             "active_view_fail_on_motion_error": LaunchConfiguration("active_view_fail_on_motion_error"),
             "active_view_rotate_on_retry": LaunchConfiguration("active_view_rotate_on_retry"),
+            "return_object_view_pose_name": LaunchConfiguration("return_object_view_pose_name"),
             "retry_on_perception_errors": LaunchConfiguration("retry_on_perception_errors"),
             "enable_grasp_fallback": LaunchConfiguration("enable_grasp_fallback"),
             "fallback_grasp_modes": LaunchConfiguration("fallback_grasp_modes"),
@@ -422,8 +446,10 @@ def generate_launch_description():
             "max_grasp_attempts": LaunchConfiguration("max_grasp_attempts"),
             "min_detection_hits": LaunchConfiguration("min_detection_hits"),
             "detection_settle_time": LaunchConfiguration("detection_settle_time"),
+            "label_grasp_preferences": LaunchConfiguration("label_grasp_preferences"),
             "grasp_dataset_log_enabled": LaunchConfiguration("grasp_dataset_log_enabled"),
             "grasp_dataset_dir": LaunchConfiguration("grasp_dataset_dir"),
+            "object_memory_path": LaunchConfiguration("object_memory_path"),
         }.items(),
         condition=IfCondition(LaunchConfiguration("use_task_manager")),
     )
@@ -518,6 +544,7 @@ def generate_launch_description():
             active_view_detection_timeout_arg,
             active_view_fail_on_motion_error_arg,
             active_view_rotate_on_retry_arg,
+            return_object_view_pose_name_arg,
             retry_on_perception_errors_arg,
             enable_grasp_fallback_arg,
             fallback_grasp_modes_arg,
@@ -526,8 +553,10 @@ def generate_launch_description():
             angle_delta_arg,
             min_detection_hits_arg,
             detection_settle_time_arg,
+            label_grasp_preferences_arg,
             grasp_dataset_log_enabled_arg,
             grasp_dataset_dir_arg,
+            object_memory_path_arg,
             confidence_threshold_arg,
             publish_rate_hz_arg,
             yolo_detection_enabled_arg,

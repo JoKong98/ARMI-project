@@ -36,6 +36,7 @@ control_task_manager:
     active_view_detection_timeout: 3.0
     active_view_fail_on_motion_error: false
     active_view_rotate_on_retry: false
+    return_object_view_pose_name: return_object_view
     home_pose_name: home
     home_pose_duration: 8.0
     return_home_after_failure: true
@@ -64,6 +65,9 @@ control_task_manager:
     grasp_candidate_timeout: 0.5
     min_grasp_quality: 0.0
     max_grasp_position_distance: 0.18
+    # Label-specific grasp ranking. Use this to prefer top-down for flat/thin
+    # objects and front/side grasping for cup-like or bottle-like objects.
+    label_grasp_preferences: "cell_phone|cell phone|phone|mobile phone|remote_control|remote|remote control|tissue|comb|book|orange|oranges:top_down,front,side;cup|bottles|bottle|water bottle|drinks|mug|can:front,side,top_down"
     angle_delta: 0.523599
     max_solutions: 1
     publish_solution: true
@@ -72,6 +76,7 @@ control_task_manager:
     event_log_dir: /home/ascroid/robot_ws/task_logs
     grasp_dataset_log_enabled: true
     grasp_dataset_dir: /home/ascroid/robot_ws/task_logs/grasp_dataset
+    object_memory_path: /home/ascroid/robot_ws/task_logs/object_memory.json
     snapshot_enabled: true
     snapshot_image_topic: /recognized_objects/annotated_image
     snapshot_dir: /home/ascroid/robot_ws/task_logs/snapshots

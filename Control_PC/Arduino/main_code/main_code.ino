@@ -38,7 +38,7 @@ const uint32_t RUN_ACC_TIME_MS = 1000;
 const uint8_t GRIPPER_MOTOR_ID = 9;
 const uint8_t GRIPPER_SIBLING_MOTOR_ID = 8;
 const size_t GRIPPER_INDEX = 8;
-const float GRIPPER_OPEN_DEG = -45.0f;
+const float GRIPPER_OPEN_DEG = -20.0f;
 const float GRIPPER_CLOSE_DEG = 10.0f;
 const float GRIPPER_SOFT_HOME_DEG = 0.0f;
 const float GRIPPER_CLOSE_THRESHOLD_DEG = -5.0f;
@@ -50,7 +50,7 @@ const float GRIPPER_OPEN_STOP_TOLERANCE_DEG = 2.0f;
 const float GRIPPER_CLOSE_STOP_TOLERANCE_DEG = 1.0f;
 const uint8_t DXL_SHUTDOWN_OVERLOAD_BIT = 0x20;
 const int32_t GRIPPER_OPEN_PWM_RAW = -180;
-const int32_t GRIPPER_CLOSE_PWM_RAW = 400;
+const int32_t GRIPPER_CLOSE_PWM_RAW = 800;
 const int32_t GRIPPER_HOLD_PWM_RAW = 80;
 const uint32_t GRIPPER_CLOSE_PWM_RAMP_MS = 1000;
 const int32_t GRIPPER_CLOSE_PWM_START_RAW = 120;
@@ -123,10 +123,10 @@ bool latestTargetDirty = false;
 // clamped before converting to Dynamixel ticks. Keep this table aligned with
 // parametric_arm_control/config/arduino_bridge.yaml.
 const float MOTOR_MIN_DEG[MOTOR_COUNT] = {
-  -180.0f, 0.0f, -180.0f, 0.0f, -180.0f, -120.0f, -90.0f, -180.0f, -90.0f
+  -160.0f, 0.0f, -180.0f, 0.0f, -180.0f, -120.0f, -90.0f, -180.0f, -90.0f
 };
 const float MOTOR_MAX_DEG[MOTOR_COUNT] = {
-  180.0f, 180.0f, 180.0f, 180.0f, 180.0f, 120.0f, 90.0f, 180.0f, 10.0f
+  160.0f, 180.0f, 180.0f, 180.0f, 180.0f, 120.0f, 90.0f, 180.0f, 10.0f
 };
 
 // Per-motor software zero in Dynamixel single-turn ticks.

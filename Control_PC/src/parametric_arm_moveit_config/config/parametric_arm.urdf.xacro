@@ -18,10 +18,10 @@
   <xacro:arg name="initial_tool_roll" default="0.0" />
   <xacro:arg name="initial_gripper_finger" default="0.0" />
   <xacro:arg name="include_gripper" default="true" />
-  <xacro:arg name="gripper_opening" default="-0.785398" />
+  <xacro:arg name="gripper_opening" default="-0.392699" />
   <xacro:arg name="gripper_min_position" default="-1.570796" />
   <xacro:arg name="gripper_max_position" default="0.174533" />
-  <xacro:arg name="gripper_pregrasp" default="-0.523599" />
+  <xacro:arg name="gripper_pregrasp" default="-0.392699" />
   <xacro:arg name="gripper_tcp_x" default="0.0" />
   <xacro:arg name="gripper_tcp_y" default="-0.070" />
   <xacro:arg name="gripper_tcp_z" default="0.020" />

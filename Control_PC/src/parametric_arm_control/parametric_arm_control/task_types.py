@@ -11,6 +11,7 @@ from parametric_arm_interfaces.msg import DetectedObject
 
 class TaskType(str, Enum):
     PICK_AND_DELIVER = "PICK_AND_DELIVER"
+    RETURN_OBJECT_TO_ORIGIN = "RETURN_OBJECT_TO_ORIGIN"
     RETURN_HOME = "RETURN_HOME"
     EMERGENCY_STOP = "EMERGENCY_STOP"
     RECOVER_FROM_ESTOP = "RECOVER_FROM_ESTOP"
@@ -42,6 +43,7 @@ class TaskStep(str, Enum):
     VALIDATED = "validated"
     PRECHECK = "precheck"
     TASK_RETRY = "retry"
+    LOOKUP_OBJECT_ORIGIN = "lookup_object_origin"
     MOVE_TO_VIEW_POSE = "move_to_view_pose"
     ACTIVE_PERCEPTION_START = "active_perception_start"
     DETECT_TARGET = "detect_target"

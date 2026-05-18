@@ -48,10 +48,10 @@ DEFAULT_OUTPUT_NAMES = JOINT_NAMES_BY_ID
 DEFAULT_INITIAL_POSITIONS = [0.0] * 9
 DEFAULT_OUTPUT_DEGREES = [0.0] * 9
 DEG_TO_RAD = math.pi / 180.0
-DEFAULT_MIN_DEGREES = [-180.0, 0.0, -180.0, 0.0, -180.0, -80.0, -90.0, -180.0, -90.0]
-DEFAULT_MAX_DEGREES = [180.0, 180.0, 180.0, 180.0, 180.0, 80.0, 90.0, 180.0, 10.0]
+DEFAULT_MIN_DEGREES = [-160.0, 0.0, -180.0, 0.0, -180.0, -80.0, -90.0, -180.0, -90.0]
+DEFAULT_MAX_DEGREES = [160.0, 180.0, 180.0, 180.0, 180.0, 80.0, 90.0, 180.0, 10.0]
 DEFAULT_JOINT_STATE_MIN_POSITIONS = [
-    -math.pi,
+    math.radians(-160.0),
     0.0,
     -math.pi,
     0.0,
@@ -62,7 +62,7 @@ DEFAULT_JOINT_STATE_MIN_POSITIONS = [
     -1.570796,
 ]
 DEFAULT_JOINT_STATE_MAX_POSITIONS = [
-    math.pi,
+    math.radians(160.0),
     math.pi,
     math.pi,
     math.pi,
@@ -114,7 +114,6 @@ def parse_int_set(value: str) -> Set[int]:
 class StateSnapshot:
     t_ms: int
     positions_deg: List[float]
-    velocities_deg_s: List[float]
     errors: List[int]
     mode: str = "UNKNOWN"
     estop_latched: bool = False
@@ -174,11 +173,13 @@ class ArduinoTrajectoryBridge(Node):
         self.declare_parameter("gripper_hold_pwm_raw", 80)
         self.declare_parameter("gripper_close_pwm_ramp_ms", 1000)
         self.declare_parameter("gripper_close_pwm_start_raw", 120)
-        self.declare_parameter("gripper_open_position_rad", -0.785398)
+        self.declare_parameter("gripper_open_position_rad", -0.392699)
         self.declare_parameter("gripper_home_position_rad", 0.0)
         self.declare_parameter("gripper_close_position_rad", 0.174533)
         self.declare_parameter("gripper_home_tolerance_rad", 0.087266)
         self.declare_parameter("response_collect_timeout_sec", 1.50)
+        self.declare_parameter("publish_raw_state", False)
+        self.declare_parameter("diagnostic_publish_interval_sec", 1.0)
 
         self.declare_parameter(
             "controller_action", "/arm_controller/follow_joint_trajectory"
@@ -372,6 +373,14 @@ class ArduinoTrajectoryBridge(Node):
         self.response_collect_timeout_sec = float(
             self.get_parameter("response_collect_timeout_sec").value
         )
+        self.publish_raw_state = bool(
+            self.get_parameter("publish_raw_state").value
+        )
+        self.diagnostic_publish_interval_sec = max(
+            0.0,
+            float(self.get_parameter("diagnostic_publish_interval_sec").value),
+        )
+        self._last_diagnostic_publish_monotonic = 0.0
 
         self.controller_action = str(self.get_parameter("controller_action").value)
         self.gripper_controller_action = str(
@@ -506,6 +515,7 @@ class ArduinoTrajectoryBridge(Node):
 
         self._serial = None
         self._serial_lock = threading.Lock()
+        self._connect_lock = threading.Lock()
         self._serial_rx_buffer_lock = threading.Lock()
         self._serial_rx_buffer = bytearray()
         self._state_lock = threading.Lock()
@@ -669,81 +679,82 @@ class ArduinoTrajectoryBridge(Node):
             )
             return False
 
-        for attempt in range(1, self.serial_connect_attempts + 1):
-            with self._serial_lock:
-                if self._serial and self._serial.is_open:
-                    return True
-
-            serial_handle = None
-            try:
-                serial_kwargs = {
-                    "port": self.serial_port,
-                    "baudrate": self.serial_baudrate,
-                    "timeout": self.serial_timeout_sec,
-                    "write_timeout": self.serial_write_timeout_sec,
-                }
-                if self.serial_exclusive:
-                    serial_kwargs["exclusive"] = True
-                try:
-                    serial_handle = serial.Serial(**serial_kwargs)
-                except TypeError:
-                    serial_kwargs.pop("exclusive", None)
-                    serial_handle = serial.Serial(**serial_kwargs)
-                if self.serial_open_settle_sec > 0.0:
-                    time.sleep(self.serial_open_settle_sec)
-                if self.serial_reset_output_on_connect:
-                    serial_handle.reset_output_buffer()
-                if self.post_connect_delay_sec > 0.0:
-                    self.get_logger().info(
-                        "Waiting %.1f sec for Arduino setup/home sequence."
-                        % self.post_connect_delay_sec
-                    )
-                    time.sleep(self.post_connect_delay_sec)
-                if self.serial_reset_input_on_connect:
-                    serial_handle.reset_input_buffer()
-
+        with self._connect_lock:
+            for attempt in range(1, self.serial_connect_attempts + 1):
                 with self._serial_lock:
-                    self._serial = serial_handle
-                    self._serial_connected_monotonic = time.monotonic()
-                    self._last_serial_line_monotonic = 0.0
-                    self._last_state_monotonic = 0.0
-                    self._state_packets_received = 0
-                    self._ready = False
-                self._reset_serial_rx_buffer()
+                    if self._serial and self._serial.is_open:
+                        return True
 
-                self._start_reader_thread()
-                self.get_logger().info(
-                    f"Connected to Arduino on {self.serial_port} "
-                    f"(attempt {attempt}/{self.serial_connect_attempts})"
-                )
-                break
-            except (SerialException, OSError, TypeError, ValueError) as exc:
-                if serial_handle is not None:
+                serial_handle = None
+                try:
+                    serial_kwargs = {
+                        "port": self.serial_port,
+                        "baudrate": self.serial_baudrate,
+                        "timeout": self.serial_timeout_sec,
+                        "write_timeout": self.serial_write_timeout_sec,
+                    }
+                    if self.serial_exclusive:
+                        serial_kwargs["exclusive"] = True
                     try:
-                        serial_handle.close()
-                    except Exception:
-                        pass
-                self.get_logger().warn(
-                    "Failed to open Arduino serial port %s "
-                    "(attempt %d/%d): %s. If this repeats, check for another "
-                    "process holding the port with `lsof %s` or `fuser %s`."
-                    % (
-                        self.serial_port,
-                        attempt,
-                        self.serial_connect_attempts,
-                        exc,
-                        self.serial_port,
-                        self.serial_port,
+                        serial_handle = serial.Serial(**serial_kwargs)
+                    except TypeError:
+                        serial_kwargs.pop("exclusive", None)
+                        serial_handle = serial.Serial(**serial_kwargs)
+                    if self.serial_open_settle_sec > 0.0:
+                        time.sleep(self.serial_open_settle_sec)
+                    if self.serial_reset_output_on_connect:
+                        serial_handle.reset_output_buffer()
+                    if self.post_connect_delay_sec > 0.0:
+                        self.get_logger().info(
+                            "Waiting %.1f sec for Arduino setup/home sequence."
+                            % self.post_connect_delay_sec
+                        )
+                        time.sleep(self.post_connect_delay_sec)
+                    if self.serial_reset_input_on_connect:
+                        serial_handle.reset_input_buffer()
+
+                    with self._serial_lock:
+                        self._serial = serial_handle
+                        self._serial_connected_monotonic = time.monotonic()
+                        self._last_serial_line_monotonic = 0.0
+                        self._last_state_monotonic = 0.0
+                        self._state_packets_received = 0
+                        self._ready = False
+                    self._reset_serial_rx_buffer()
+
+                    self._start_reader_thread()
+                    self.get_logger().info(
+                        f"Connected to Arduino on {self.serial_port} "
+                        f"(attempt {attempt}/{self.serial_connect_attempts})"
                     )
+                    break
+                except (SerialException, OSError, TypeError, ValueError) as exc:
+                    if serial_handle is not None:
+                        try:
+                            serial_handle.close()
+                        except Exception:
+                            pass
+                    self.get_logger().warn(
+                        "Failed to open Arduino serial port %s "
+                        "(attempt %d/%d): %s. If this repeats, check for another "
+                        "process holding the port with `lsof %s` or `fuser %s`."
+                        % (
+                            self.serial_port,
+                            attempt,
+                            self.serial_connect_attempts,
+                            exc,
+                            self.serial_port,
+                            self.serial_port,
+                        )
+                    )
+                    if attempt < self.serial_connect_attempts:
+                        time.sleep(self.serial_connect_retry_delay_sec)
+            else:
+                self.get_logger().error(
+                    f"Failed to open Arduino serial port {self.serial_port} "
+                    f"after {self.serial_connect_attempts} attempt(s)."
                 )
-                if attempt < self.serial_connect_attempts:
-                    time.sleep(self.serial_connect_retry_delay_sec)
-        else:
-            self.get_logger().error(
-                f"Failed to open Arduino serial port {self.serial_port} "
-                f"after {self.serial_connect_attempts} attempt(s)."
-            )
-            return False
+                return False
 
         if self.auto_stream_on:
             try:
@@ -1042,7 +1053,8 @@ class ArduinoTrajectoryBridge(Node):
         return lines
 
     def _handle_serial_line(self, line: str):
-        self.raw_state_pub.publish(String(data=line))
+        if self.publish_raw_state:
+            self.raw_state_pub.publish(String(data=line))
 
         if line.startswith("state,"):
             snapshot = self._parse_state_line(line)
@@ -1058,26 +1070,48 @@ class ArduinoTrajectoryBridge(Node):
 
     def _parse_state_line(self, line: str) -> Optional[StateSnapshot]:
         parts = [item.strip() for item in line.split(",")]
-        expected_len = 2 + self.output_count * 3
-        if len(parts) < expected_len or parts[0] != "state":
+        if len(parts) < 2 or parts[0] != "state":
             return None
+
+        compact_len = 2 + self.output_count * 2
+        legacy_len = 2 + self.output_count * 3
+        metadata_keys = {"mode", "estop", "estop_pin"}
 
         try:
             t_ms = int(parts[1])
             positions_deg: List[float] = []
-            velocities_deg_s: List[float] = []
             errors: List[int] = []
-            index = 2
-            for _ in range(self.output_count):
-                positions_deg.append(float(parts[index]))
-                velocities_deg_s.append(float(parts[index + 1]))
-                errors.append(int(parts[index + 2]))
-                index += 3
-            metadata = self._parse_state_metadata(parts[index:])
+
+            # Preferred compact format from the optimized Arduino sketch:
+            # state,t_ms,pos1_deg,err1,...,pos9_deg,err9,mode,...
+            if (
+                len(parts) >= compact_len
+                and (
+                    len(parts) == compact_len
+                    or parts[compact_len].strip().casefold() in metadata_keys
+                )
+            ):
+                index = 2
+                for _ in range(self.output_count):
+                    positions_deg.append(float(parts[index]))
+                    errors.append(int(parts[index + 1]))
+                    index += 2
+                metadata = self._parse_state_metadata(parts[index:])
+            elif len(parts) >= legacy_len:
+                # Backward compatibility for the older format:
+                # state,t_ms,pos1_deg,vel1_deg_s,err1,...
+                index = 2
+                for _ in range(self.output_count):
+                    positions_deg.append(float(parts[index]))
+                    errors.append(int(parts[index + 2]))
+                    index += 3
+                metadata = self._parse_state_metadata(parts[index:])
+            else:
+                return None
+
             return StateSnapshot(
                 t_ms=t_ms,
                 positions_deg=positions_deg,
-                velocities_deg_s=velocities_deg_s,
                 errors=errors,
                 mode=metadata.get("mode", "UNKNOWN"),
                 estop_latched=self._truthy_metadata(metadata.get("estop", "0")),
@@ -1139,20 +1173,28 @@ class ArduinoTrajectoryBridge(Node):
                 position_rad = self._degrees_to_ros_position(
                     index, snapshot.positions_deg[index], joint_name
                 )
-                velocity_rad_s = self._degrees_to_ros_velocity(
-                    index, snapshot.velocities_deg_s[index], joint_name
-                )
                 self.current_positions[joint_name] = self._clamp_joint_position(
                     joint_name, position_rad
                 )
-                self.current_velocities[joint_name] = velocity_rad_s
+                # The Arduino state stream intentionally omits velocity to keep
+                # Dynamixel bus and serial load low. Keep the internal value at
+                # zero and publish JointState.velocity as an empty array.
+                self.current_velocities[joint_name] = 0.0
                 if joint_name != "gripper_finger_joint":
                     self.last_output_degrees[index] = snapshot.positions_deg[index]
 
         self._publish_current_joint_state()
-        self.diagnostic_pub.publish(
-            self._make_diagnostic_array(snapshot)
-        )
+
+        now = time.monotonic()
+        if (
+            self.diagnostic_publish_interval_sec <= 0.0
+            or now - self._last_diagnostic_publish_monotonic
+            >= self.diagnostic_publish_interval_sec
+        ):
+            self._last_diagnostic_publish_monotonic = now
+            self.diagnostic_pub.publish(
+                self._make_diagnostic_array(snapshot)
+            )
 
     def _publish_current_joint_state(self):
         msg = JointState()
@@ -1163,7 +1205,7 @@ class ArduinoTrajectoryBridge(Node):
                 self._clamp_joint_position(name, self.current_positions.get(name, 0.0))
                 for name in msg.name
             ]
-            msg.velocity = [self.current_velocities.get(name, 0.0) for name in msg.name]
+            msg.velocity = []
             msg.effort = []
         self.joint_state_pub.publish(msg)
 
@@ -1220,9 +1262,6 @@ class ArduinoTrajectoryBridge(Node):
                 KeyValue(key="motor_id", value=str(index + 1)),
                 KeyValue(key="joint_name", value=joint_name),
                 KeyValue(key="position_deg", value=f"{snapshot.positions_deg[index]:.3f}"),
-                KeyValue(
-                    key="velocity_deg_s", value=f"{snapshot.velocities_deg_s[index]:.3f}"
-                ),
                 KeyValue(key="hardware_error_status", value=str(error_code)),
             ]
             statuses.append(status)

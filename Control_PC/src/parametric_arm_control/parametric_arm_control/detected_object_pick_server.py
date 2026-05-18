@@ -101,6 +101,14 @@ class DetectedObjectPickServer(Node):
         self.max_grasp_position_distance = float(
             self.declare_parameter("max_grasp_position_distance", 0.18).value
         )
+        self.label_grasp_preferences = str(
+            self.declare_parameter(
+                "label_grasp_preferences",
+                "cell_phone|cell phone|phone|mobile phone|remote_control|remote|"
+                "remote control|tissue|comb|book|orange|oranges:top_down,front,side;"
+                "cup|bottles|bottle|water bottle|drinks|mug|can:front,side,top_down",
+            ).value
+        )
         self.grasp_dataset_log_enabled = bool(
             self.declare_parameter("grasp_dataset_log_enabled", True).value
         )
@@ -117,6 +125,7 @@ class DetectedObjectPickServer(Node):
         self.grasp_selector = GraspCandidateSelector(
             min_quality=self.min_grasp_quality,
             max_position_distance=self.max_grasp_position_distance,
+            label_grasp_preferences=self.label_grasp_preferences,
         )
         self.grasp_dataset_logger = GraspDatasetLogger(
             self,
@@ -598,7 +607,9 @@ class DetectedObjectPickServer(Node):
         detection: DetectedObject,
         candidates: Optional[GraspCandidateArray],
     ) -> list[GraspAttempt]:
-        modes = self._attempt_modes(request.grasp_mode)
+        modes = self._attempt_modes(
+            request.grasp_mode, detection.label or requested_label
+        )
         attempts: list[GraspAttempt] = []
         seen: set[tuple[str, str, bool]] = set()
 
@@ -646,18 +657,27 @@ class DetectedObjectPickServer(Node):
         result = self.grasp_selector.select(
             candidates, requested_label, detection, preferred
         )
-        candidate = result.selected
-        if candidate is None:
+        ranked = [result.selected, *result.alternatives] if result.selected else []
+        if not ranked:
             self.get_logger().info(
                 f"{result.reason} No exact candidate for fallback mode '{grasp_mode}'."
             )
             return None
-        if preferred == "front" and candidate.grasp_type not in {"front", "side"}:
-            return None
-        if preferred == "top_down" and candidate.grasp_type != "top_down":
-            return None
-        self.get_logger().info(result.reason)
-        return candidate
+        for candidate in ranked:
+            if preferred == "front" and candidate.grasp_type not in {"front", "side"}:
+                continue
+            if preferred == "top_down" and candidate.grasp_type != "top_down":
+                continue
+            self.get_logger().info(
+                f"Selected grasp {candidate.grasp_type} "
+                f"quality={candidate.quality:.2f} source={candidate.source} "
+                f"for fallback mode '{grasp_mode}'."
+            )
+            return candidate
+        self.get_logger().info(
+            f"{result.reason} No exact candidate for fallback mode '{grasp_mode}'."
+        )
+        return None
 
     @staticmethod
     def _append_attempt(
@@ -682,8 +702,14 @@ class DetectedObjectPickServer(Node):
             )
         )
 
-    def _attempt_modes(self, requested_grasp_mode: str) -> list[str]:
+    def _attempt_modes(
+        self, requested_grasp_mode: str, selected_label: str = ""
+    ) -> list[str]:
         modes = []
+        for preferred in self.grasp_selector.preferred_types_for_label(selected_label):
+            mode = self._normalize_grasp_mode(preferred)
+            if mode:
+                modes.append(mode)
         requested = self._normalize_grasp_mode(requested_grasp_mode)
         if requested:
             modes.append(requested)

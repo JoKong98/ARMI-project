@@ -144,12 +144,12 @@ def generate_launch_description():
     )
     gripper_opening_arg = DeclareLaunchArgument(
         "gripper_opening",
-        default_value="-0.785398",
+        default_value="-0.392699",
         description="Default open command for the actuated gripper finger joint, in radians.",
     )
     gripper_pregrasp_arg = DeclareLaunchArgument(
         "gripper_pregrasp",
-        default_value="-0.523599",
+        default_value="-0.392699",
         description="Default pregrasp opening for the gripper, in radians.",
     )
     gripper_tcp_x_arg = DeclareLaunchArgument(

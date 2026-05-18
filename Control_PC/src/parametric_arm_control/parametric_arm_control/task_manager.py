@@ -22,6 +22,7 @@ from std_srvs.srv import SetBool, Trigger
 
 from parametric_arm_control.grasp_dataset_logger import GraspDatasetLogger
 from parametric_arm_control.grasp_candidate_selector import GraspCandidateSelector
+from parametric_arm_control.object_memory_store import ObjectMemoryStore
 from parametric_arm_control.result_publisher import ResultPublisher
 from parametric_arm_control.safety_monitor import SafetyMonitor
 from parametric_arm_control.snapshot_recorder import SnapshotRecorder
@@ -144,6 +145,9 @@ class TaskManager(Node):
         self.active_view_rotate_on_retry = bool(
             self.declare_parameter("active_view_rotate_on_retry", False).value
         )
+        self.return_object_view_pose_name = self.declare_parameter(
+            "return_object_view_pose_name", "return_object_view"
+        ).value
         self.home_pose_name = self.declare_parameter("home_pose_name", "home").value
         self.home_pose_duration = float(
             self.declare_parameter("home_pose_duration", 8.0).value
@@ -204,6 +208,14 @@ class TaskManager(Node):
         self.max_grasp_position_distance = float(
             self.declare_parameter("max_grasp_position_distance", 0.18).value
         )
+        self.label_grasp_preferences = str(
+            self.declare_parameter(
+                "label_grasp_preferences",
+                "cell_phone|cell phone|phone|mobile phone|remote_control|remote|"
+                "remote control|tissue|comb|book|orange|oranges:top_down,front,side;"
+                "cup|bottles|bottle|water bottle|drinks|mug|can:front,side,top_down",
+            ).value
+        )
         self.angle_delta = float(self.declare_parameter("angle_delta", 6.283185).value)
         self.max_solutions = int(self.declare_parameter("max_solutions", 1).value)
         self.publish_solution = bool(
@@ -231,6 +243,9 @@ class TaskManager(Node):
         self.grasp_dataset_dir = self.declare_parameter(
             "grasp_dataset_dir", "/home/ascroid/robot_ws/task_logs/grasp_dataset"
         ).value
+        self.object_memory_path = self.declare_parameter(
+            "object_memory_path", "/home/ascroid/robot_ws/task_logs/object_memory.json"
+        ).value
         self.default_delivery_position = self._point_from_params(
             "default_delivery", 0.32, 0.30, 0.035
         )
@@ -250,6 +265,7 @@ class TaskManager(Node):
         self.grasp_selector = GraspCandidateSelector(
             min_quality=self.min_grasp_quality,
             max_position_distance=self.max_grasp_position_distance,
+            label_grasp_preferences=self.label_grasp_preferences,
         )
         self.result_publisher = ResultPublisher(
             self,
@@ -268,6 +284,7 @@ class TaskManager(Node):
             enabled=self.grasp_dataset_log_enabled,
             dataset_dir=self.grasp_dataset_dir,
         )
+        self.object_memory_store = ObjectMemoryStore(self.object_memory_path)
 
         self.pick_place_client = self.create_client(
             PickPlaceToPose, self.pick_place_service, callback_group=self.callback_group
@@ -430,12 +447,51 @@ class TaskManager(Node):
             return self._run_recover_from_estop(context)
         if context.task_type == TaskType.RETURN_HOME:
             return self._run_return_home(context)
+        if context.task_type == TaskType.RETURN_OBJECT_TO_ORIGIN:
+            result = self._run_return_object_to_origin(context)
+            return self._return_home_after_pick_failure(context, result)
         result = self._run_pick_and_deliver(context)
         return self._return_home_after_pick_failure(context, result)
 
+    def _run_return_object_to_origin(self, context: TaskContext):
+        origin_record = self.object_memory_store.lookup_origin(
+            self._object_memory_lookup_keys(context.target_item)
+        )
+        origin_point = ObjectMemoryStore.point_from_record(origin_record or {})
+        if origin_record is None or origin_point is None:
+            message = (
+                f"No remembered origin pose is available for target_item='{context.target_item}'."
+            )
+            return context.make_result(False, message, ErrorCode.INVALID_REQUEST)
+
+        context.delivery_position = origin_point
+        context.delivery_zone = "object_origin"
+        context.delivery_z_is_surface = False
+
+        self._publish_event(
+            context,
+            TaskState.VALIDATED,
+            TaskStep.LOOKUP_OBJECT_ORIGIN,
+            10.0,
+            "Loaded remembered origin pose "
+            f"({origin_point.x:.3f}, {origin_point.y:.3f}, {origin_point.z:.3f}) "
+            f"from {self.object_memory_path}.",
+        )
+
+        result = self._run_pick_and_deliver(context)
+        if result.success:
+            try:
+                self.object_memory_store.mark_returned(
+                    self._object_memory_lookup_keys(context.target_item),
+                    context.request_id,
+                )
+            except OSError as error:
+                self.get_logger().warn(f"Failed to update object memory return state: {error}")
+        return result
+
     def _run_pick_and_deliver(self, context: TaskContext):
         if context.target_item == "":
-            message = "PICK_AND_DELIVER needs target_item."
+            message = f"{context.task_type.value} needs target_item."
             return context.make_result(False, message, ErrorCode.INVALID_REQUEST)
 
         delivery_position = self._resolve_delivery_position(context)
@@ -448,7 +504,7 @@ class TaskManager(Node):
                 return failure
 
             if self.view_pose_name and not (
-                self.enable_active_perception and self._active_view_pose_names()
+                self.enable_active_perception and self._active_view_pose_names(context)
             ):
                 self._publish_event(
                     context,
@@ -575,6 +631,8 @@ class TaskManager(Node):
                     return failure
                 if pick_response is not None and pick_response.success:
                     message = pick_response.message or "Task completed."
+                    if context.task_type == TaskType.PICK_AND_DELIVER:
+                        self._remember_object_origin(context)
                     self._record_grasp_dataset_attempt(
                         context,
                         delivery_position,
@@ -896,9 +954,13 @@ class TaskManager(Node):
         )
 
     def _validate_context(self, context: TaskContext):
-        if context.task_type == TaskType.PICK_AND_DELIVER:
+        if context.task_type in {
+            TaskType.PICK_AND_DELIVER,
+            TaskType.RETURN_OBJECT_TO_ORIGIN,
+        }:
             if not context.target_item:
                 return ErrorCode.INVALID_REQUEST, "targetItem is required."
+        if context.task_type == TaskType.PICK_AND_DELIVER:
             if not context.delivery_zone and self._is_zero_point(context.delivery_position):
                 context.delivery_position = self._copy_point(self.default_delivery_position)
                 context.delivery_z_is_surface = False
@@ -973,6 +1035,45 @@ class TaskManager(Node):
         )
         return True
 
+    def _remember_object_origin(self, context: TaskContext) -> None:
+        if context.selected_target is None:
+            return
+        keys = self._object_memory_remember_keys(context)
+        if not keys:
+            return
+        point = self._copy_point(context.selected_target.pose.pose.position)
+        label = context.selected_target.label
+        stored_at = context.delivery_zone or "delivery_position"
+        try:
+            self.object_memory_store.remember_origin(
+                keys=keys,
+                label=label,
+                point=point,
+                frame_id=context.selected_target.pose.header.frame_id or "base_link",
+                request_id=context.request_id,
+                session_id=context.session_id,
+                stored_at=stored_at,
+            )
+        except OSError as error:
+            self.get_logger().warn(f"Failed to write object memory: {error}")
+            return
+        except Exception as error:
+            self.get_logger().warn(f"Unexpected object memory write failure: {error}")
+            return
+        self.get_logger().info(
+            f"Remembered origin for {label or context.target_item}: "
+            f"({point.x:.3f}, {point.y:.3f}, {point.z:.3f}) -> {self.object_memory_path}"
+        )
+
+    def _object_memory_lookup_keys(self, target_item: str) -> list[str]:
+        return ObjectMemoryStore.lookup_keys(target_item, self.selector.labels_for(target_item))
+
+    def _object_memory_remember_keys(self, context: TaskContext) -> list[str]:
+        keys = self._object_memory_lookup_keys(context.target_item)
+        if context.selected_target is not None:
+            keys.append(context.selected_target.label)
+        return keys
+
     def _set_yolo_detection_enabled(self, enabled: bool) -> bool:
         if not self.manage_yolo_detection:
             return True
@@ -1004,7 +1105,7 @@ class TaskManager(Node):
         timeout_sec = min(
             self.detection_timeout, max(0.1, context.deadline() - time.monotonic())
         )
-        if self.enable_active_perception and self._active_view_pose_names():
+        if self.enable_active_perception and self._active_view_pose_names(context):
             return self._select_target_from_active_views(context, timeout_sec)
 
         self._publish_event(
@@ -1461,7 +1562,14 @@ class TaskManager(Node):
         )
 
     def _build_grasp_attempts(self, context: TaskContext, grasp_result):
-        modes = self._attempt_modes(self.grasp_mode)
+        modes = self._attempt_modes(
+            self.grasp_mode,
+            (
+                context.selected_target.label
+                if context.selected_target is not None
+                else context.target_item
+            ),
+        )
         attempts: list[GraspAttempt] = []
         seen: set[tuple[str, str, bool]] = set()
 
@@ -1587,8 +1695,14 @@ class TaskManager(Node):
             )
         )
 
-    def _attempt_modes(self, requested_grasp_mode: str) -> list[str]:
+    def _attempt_modes(
+        self, requested_grasp_mode: str, selected_label: str = ""
+    ) -> list[str]:
         modes = []
+        for preferred in self.grasp_selector.preferred_types_for_label(selected_label):
+            mode = self._normalize_grasp_mode(preferred)
+            if mode:
+                modes.append(mode)
         requested = self._normalize_grasp_mode(requested_grasp_mode)
         if requested:
             modes.append(requested)
@@ -1605,8 +1719,14 @@ class TaskManager(Node):
                 unique_modes.append(mode)
         return unique_modes
 
-    def _active_view_pose_names(self) -> list[str]:
+    def _active_view_pose_names(self, context: Optional[TaskContext] = None) -> list[str]:
         names = []
+        if (
+            context is not None
+            and context.task_type == TaskType.RETURN_OBJECT_TO_ORIGIN
+            and self.return_object_view_pose_name
+        ):
+            names.append(self.return_object_view_pose_name.strip())
         if self.view_pose_name:
             names.append(self.view_pose_name.strip())
         for token in self.active_view_pose_names.split(","):
@@ -1620,7 +1740,7 @@ class TaskManager(Node):
         return unique_names
 
     def _ordered_active_view_pose_names(self, context: Optional[TaskContext]) -> list[str]:
-        names = self._active_view_pose_names()
+        names = self._active_view_pose_names(context)
         if (
             not names
             or context is None
