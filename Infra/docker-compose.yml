@@ -75,6 +75,8 @@ services:
         condition: service_healthy
     networks:
       - armi-dev-network
+    volumes:
+      - ${FIREBASE_CREDENTIALS_HOST_PATH}:/app/firebase/firebase-service-account.json:ro
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health | grep '\"status\":\"UP\"' || exit 1"]
       interval: 15s
