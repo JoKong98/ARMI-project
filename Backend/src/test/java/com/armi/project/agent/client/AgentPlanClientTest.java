@@ -47,6 +47,7 @@ class AgentPlanClientTest {
 		server = MockRestServiceServer.bindTo(restClientBuilder).build();
 		AgentProperties agentProperties = new AgentProperties(
 			"http://agent.test",
+			null,
 			"internal-token",
 			"internal-token",
 			"/internal/api/v1/agent/memory/session",

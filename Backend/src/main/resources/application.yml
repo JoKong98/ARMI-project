@@ -57,6 +57,7 @@ app:
     max-age: 3600
   agent:
     base-url: ${AGENT_BASE_URL:http://localhost:8000}
+    memory-base-url: ${MEMORY_WORKER_BASE_URL:${AGENT_BASE_URL:http://localhost:8000}}
     outbound-token: ${AGENT_OUTBOUND_TOKEN:local-outbound-token}
     inbound-token: ${AGENT_INBOUND_TOKEN:local-inbound-token}
     memory-path: ${AGENT_MEMORY_PATH:/internal/api/v1/agent/memory/session}
