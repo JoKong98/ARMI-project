@@ -22,13 +22,13 @@ public class StaffDeviceTokenServiceImpl implements StaffDeviceTokenService {
 		StaffDeviceType deviceType,
 		String fcmToken
 	) {
-		return staffDeviceTokenRepository.findByStaffIdAndDeviceTypeAndFcmToken(staffId, deviceType, fcmToken)
-			.map(this::renew)
+		return staffDeviceTokenRepository.findByStaffIdAndDeviceType(staffId, deviceType)
+			.map(token -> replace(token, fcmToken))
 			.orElseGet(() -> create(staffId, deviceType, fcmToken));
 	}
 
-	private StaffDeviceTokenRegistrationResult renew(StaffDeviceToken token) {
-		token.renewRegistration();
+	private StaffDeviceTokenRegistrationResult replace(StaffDeviceToken token, String fcmToken) {
+		token.replaceFcmTokenAndRenew(fcmToken);
 		return new StaffDeviceTokenRegistrationResult(token, false);
 	}
 

@@ -10,10 +10,9 @@ import com.armi.project.domain.staff.entity.StaffDeviceType;
 
 public interface StaffDeviceTokenRepository extends JpaRepository<StaffDeviceToken, Long> {
 
-	Optional<StaffDeviceToken> findByStaffIdAndDeviceTypeAndFcmToken(
+	Optional<StaffDeviceToken> findByStaffIdAndDeviceType(
 		Long staffId,
-		StaffDeviceType deviceType,
-		String fcmToken
+		StaffDeviceType deviceType
 	);
 
 	List<StaffDeviceToken> findByDeviceTypeAndActiveTrue(StaffDeviceType deviceType);
