@@ -32,6 +32,7 @@ app:
     setup-password: ${TABLET_SETUP_PASSWORD}
   agent:
     base-url: ${AGENT_BASE_URL}
+    memory-base-url: ${MEMORY_WORKER_BASE_URL:${AGENT_BASE_URL}}
     outbound-token: ${AGENT_OUTBOUND_TOKEN}
     inbound-token: ${AGENT_INBOUND_TOKEN}
     connect-timeout: ${AGENT_CONNECT_TIMEOUT:2s}

@@ -36,6 +36,7 @@ class AgentSessionMemoryClientTest {
 		server = MockRestServiceServer.bindTo(restClientBuilder).build();
 		AgentProperties agentProperties = new AgentProperties(
 			"http://agent.test",
+			"http://memory-worker.test",
 			"internal-token",
 			"internal-token",
 			"/internal/api/v1/agent/memory/session",
@@ -48,7 +49,7 @@ class AgentSessionMemoryClientTest {
 	@Test
 	@DisplayName("Agent memory API에 세션 대화 원문을 POST한다")
 	void requestMemoryExtraction_success() {
-		server.expect(once(), requestTo("http://agent.test/internal/api/v1/agent/memory/session"))
+		server.expect(once(), requestTo("http://memory-worker.test/internal/api/v1/agent/memory/session"))
 			.andExpect(method(HttpMethod.POST))
 			.andExpect(header(InternalApiConstants.HEADER_NAME, "internal-token"))
 			.andExpect(content().contentType(MediaType.APPLICATION_JSON))
@@ -68,7 +69,7 @@ class AgentSessionMemoryClientTest {
 	@Test
 	@DisplayName("Agent memory API 실패는 false로 반환한다")
 	void requestMemoryExtraction_agentError_returnsFalse() {
-		server.expect(once(), requestTo("http://agent.test/internal/api/v1/agent/memory/session"))
+		server.expect(once(), requestTo("http://memory-worker.test/internal/api/v1/agent/memory/session"))
 			.andRespond(withServerError());
 
 		boolean result = agentSessionMemoryClient.requestMemoryExtraction(createRequest());

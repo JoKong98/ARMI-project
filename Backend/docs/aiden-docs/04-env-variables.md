@@ -55,6 +55,18 @@ profile 규칙:
 - 운영 credential에 해당하는 default 값을 문서나 yml에 넣지 않는다.
 - 새 환경변수를 추가하면 사용 위치, 필요 profile, 예시 값을 함께 문서화한다.
 
+## Agent Env
+
+AI Agent와 Memory Worker는 별도 서비스로 배포될 수 있으므로 base URL을 분리한다.
+
+- `AGENT_BASE_URL`: AI Agent plan/health 요청 base URL
+  - 사용 위치: `app.agent.base-url`
+  - 예시: `http://34.50.30.85:8000`
+- `MEMORY_WORKER_BASE_URL`: session memory extraction 요청 base URL
+  - 사용 위치: `app.agent.memory-base-url`
+  - 예시: `http://34.50.30.85:8001`
+  - 미설정 시 `AGENT_BASE_URL`로 fallback한다.
+
 ## Secret Rules
 
 secret 관리 기준:
