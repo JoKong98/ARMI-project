@@ -33,14 +33,26 @@ class ArmiFirebaseMessagingService : FirebaseMessagingService() {
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
+        Log.d(
+            TAG_PUSH,
+            "Raw push received: " +
+                "messageId=${message.messageId}, " +
+                "from=${message.from}, " +
+                "data=${message.data}, " +
+                "notification=${message.notification}, " +
+                "priority=${message.priority}, " +
+                "originalPriority=${message.originalPriority}",
+        )
+
         val call = PushNurseCall.fromRemoteData(message.data)
         if (call == null) {
-            Log.d(TAG_PUSH, "Ignored push payload: ${message.data}")
+            Log.w(TAG_PUSH, "Push parse failed: data=${message.data}")
             return
         }
 
-        Log.d(TAG_PUSH, "Push received: id=${call.nurseCallId} priority=${call.priority}")
+        Log.d(TAG_PUSH, "Push parsed: id=${call.nurseCallId} priority=${call.priority}")
         WatchNotificationHelper.showCallNotification(this, call)
+        Log.d(TAG_PUSH, "Notification dispatch requested: id=${call.nurseCallId}")
 
         if (call.priority == PRIORITY_EMERGENCY) {
             WatchHaptics.vibrateEmergencyCall(this)

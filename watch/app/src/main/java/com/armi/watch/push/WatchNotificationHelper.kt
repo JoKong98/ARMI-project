@@ -62,7 +62,12 @@ object WatchNotificationHelper {
                 .setContentIntent(pendingIntent)
                 .build()
 
+            Log.d(
+                TAG_PUSH,
+                "Notification ready: id=${call.nurseCallId}, channel=${WatchAlertConfig.CHANNEL_ID}, title=$title",
+            )
             NotificationManagerCompat.from(context).notify(call.nurseCallId.toInt(), notification)
+            Log.d(TAG_PUSH, "Notification displayed: id=${call.nurseCallId}")
         }.onFailure { throwable ->
             Log.w(TAG_PUSH, "Notification publish failed", throwable)
         }
@@ -84,6 +89,7 @@ object WatchNotificationHelper {
                 enableVibration(true)
             }
             manager.createNotificationChannel(channel)
+            Log.d(TAG_PUSH, "Notification channel ready: id=${channel.id}")
         }.onFailure { throwable ->
             Log.w(TAG_PUSH, "Notification channel creation failed", throwable)
         }
