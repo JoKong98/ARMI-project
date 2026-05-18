@@ -24,3 +24,10 @@ logs/
 *.bak
 *.htpasswd
 /nginx/.htpasswd
+
+
+# Firebase
+firebase/firebase-service-account.json
+**/firebase-service-account.json
+*.service-account.json
+secrets/
