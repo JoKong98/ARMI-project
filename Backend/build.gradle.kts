@@ -53,6 +53,9 @@ dependencies {
 	runtimeOnly("io.jsonwebtoken:jjwt-impl:0.12.6")
 	runtimeOnly("io.jsonwebtoken:jjwt-jackson:0.12.6")
 
+	// Firebase
+	implementation("com.google.firebase:firebase-admin:9.4.3")
+
 	// gRPC
 	implementation("io.grpc:grpc-netty-shaded:$grpcVersion")
 	implementation("io.grpc:grpc-protobuf:$grpcVersion")

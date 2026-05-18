@@ -55,6 +55,9 @@ app:
     inbound-token: test-inbound-token
     connect-timeout: 1s
     read-timeout: 1s
+  fcm:
+    enabled: false
+    credentials-path:
 
 management:
   endpoints:
