@@ -7297,11 +7297,16 @@ class GraphNodes:
                 )
             )
         )
+        search_validation = state.get("search_validation") or {}
         direct_answer = self._coerce_optional_string(
-            search_results.get("directAnswer") or search_results.get("direct_answer")
+            search_results.get("directAnswer")
+            or search_results.get("direct_answer")
+            or (search_validation.get("direct_answer") if isinstance(search_validation, dict) else None)
         )
         grounded_summary = self._coerce_optional_string(
-            search_results.get("groundedSummary") or search_results.get("grounded_summary")
+            search_results.get("groundedSummary")
+            or search_results.get("grounded_summary")
+            or (search_validation.get("grounded_summary") if isinstance(search_validation, dict) else None)
         )
         deterministic_draft = build_info_answer_draft(
             state.get("search_results"),
@@ -7404,6 +7409,7 @@ class GraphNodes:
             "deterministicAnswerDraft": response_text,
             "fallbackResponseText": response_text,
             "expectedAnswerType": expected_answer_type,
+            "directAnswer": direct_answer,
             "groundedSummary": grounded_summary,
             "bestEvidenceText": grounded_summary or deterministic_draft,
         }
