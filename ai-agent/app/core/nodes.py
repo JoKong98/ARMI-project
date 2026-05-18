@@ -1728,7 +1728,12 @@ class GraphNodes:
             return None
         if decision is None:
             return None
-        if decision.task_type in {TaskType.SYSTEM_CONTROL.value, TaskType.ROBOT_ACTION.value}:
+        if decision.task_type in {
+            TaskType.SYSTEM_CONTROL.value,
+            TaskType.ROBOT_ACTION.value,
+            TaskType.NURSE_CALL.value,
+            TaskType.STAFF_MESSAGE.value,
+        }:
             return self._route_decision_router_update(
                 state,
                 decision,
