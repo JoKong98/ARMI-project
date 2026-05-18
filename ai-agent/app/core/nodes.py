@@ -114,6 +114,7 @@ from app.validators.route_guard import (
     is_finance_quote_request,
     is_info_request_text,
     is_object_delivery_text,
+    is_personal_memory_recall,
     is_service_complaint_text,
     is_small_talk_text,
     is_symptom_report_text,
@@ -1716,6 +1717,8 @@ class GraphNodes:
         if not self._route_override_enabled():
             return None
         normalized_text = str(state.get("normalized_text") or state.get("utterance") or "")
+        if is_personal_memory_recall(normalized_text):
+            return None
         decision = route_override_for_text(normalized_text, state.get("entities", {}))
         if self._should_defer_for_context_reference(
             normalized_text,

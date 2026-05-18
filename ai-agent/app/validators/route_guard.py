@@ -7,6 +7,22 @@ from typing import Any
 from app.schemas.enums import Intent, TaskType
 
 
+_PERSONAL_MEMORY_RECALL_RE = re.compile(
+    r"내가\s+\S+\s*(갔던|했던|였던|먹었던|봤던|살았던|다녔던|다니던|좋아했던|싫어했던|말했던|얘기했던)"
+    r"|제가\s+\S+\s*(갔던|했던|였던|먹었던|봤던|살았던|다녔던|다니던|좋아했던|싫어했던|말했던|얘기했던)"
+    r"|너한테\s*(옛날에|예전에|전에)?\s*얘기했"
+    r"|내가\s*(너한테|전에|예전에|옛날에)\s*얘기"
+    r"|내가\s+뭐라고\s+했"
+    r"|내가\s+뭘?\s*좋아한다고\s*했"
+)
+
+
+def is_personal_memory_recall(text: str) -> bool:
+    normalized = text.lower().strip()
+    normalized = " ".join(normalized.split())
+    return bool(_PERSONAL_MEMORY_RECALL_RE.search(normalized))
+
+
 @dataclass(frozen=True)
 class RouteDecision:
     task_type: str
