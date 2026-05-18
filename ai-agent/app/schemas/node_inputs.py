@@ -50,6 +50,7 @@ class FinalAnswerInput(CamelModel):
     intent: str
     agent_state: str
     problem_definition: str
+    long_term_memories: list[dict[str, Any]] = Field(default_factory=list)
     context_summary: str | None = None
     recent_context: list[dict[str, Any]] = Field(default_factory=list)
     last_user_utterance: str | None = None
@@ -72,4 +73,3 @@ class FinalAnswerInput(CamelModel):
     safety_constraints: list[str] = Field(default_factory=list)
     error_code: str | None = None
     urgency: str = "NORMAL"
-    long_term_memories: list[dict[str, Any]] = Field(default_factory=list)
