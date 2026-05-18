@@ -77,10 +77,23 @@ class ArmiSpeakerEnrollmentScreen extends StatefulWidget {
 class _ArmiSpeakerEnrollmentScreenState
     extends State<ArmiSpeakerEnrollmentScreen> with TickerProviderStateMixin {
   // ── 등록 문장 ────────────────────────────────────────────────────────────
+  // 다양한 음소·길이·리듬을 커버해 화자 임베딩 품질 향상
   static const List<String> _sentences = [
-    '아미야, 내 목소리를 등록할게요.',
-    '아미야, 물이 필요하면 도와주세요.',
-    '아미야, 간호사에게 알려주세요.',
+    '아미야, 물 가져다줘.',
+    '아미야, 간호사 불러줘.',
+    '아미야, 고마워.',
+    '아미야, 불편한 곳이 있어요.',
+    '아미야, 화장실에 가고 싶어요.',
+    '배가 아파서 불편해요.',
+    '오늘 날씨가 좋네요.',
+    '조금 더 쉬고 싶어요.',
+    '이불이 너무 더워요.',
+    '저는 지금 많이 피곤해요.',
+    '창문 좀 열어 주세요.',
+    '약을 먹어야 할 시간이에요.',
+    '따뜻한 물 한 잔 마시고 싶어요.',
+    '빨리 나아서 집에 가고 싶어요.',
+    '오늘 점심이 맛있었어요.',
   ];
 
   // ── VAD 매개변수 ──────────────────────────────────────────────────────────
@@ -114,7 +127,7 @@ class _ArmiSpeakerEnrollmentScreenState
   int _currentRound = 0;  // 현재 진행 중인 라운드
   /// 이번 세션에서 수행할 총 라운드 수.
   /// 초기 등록: 3라운드, 추가 학습: 1라운드 (가볍게 반복 가능)
-  int _totalRounds = 3;
+  int _totalRounds = 1; // 15개 다양한 문장 × 1라운드
   final List<Float32List> _collectedSamples = [];
   bool _verificationPassed = false;
   /// _initialize()가 기존 임베딩 프로필을 발견하여 success로 바로 진입한 경우 true.
@@ -633,7 +646,7 @@ class _ArmiSpeakerEnrollmentScreenState
     await prefs.remove('${_sessionsKey}_$_patientId');
     setState(() {
       _completedSessions = 0;
-      _totalRounds = 3;
+      _totalRounds = 1;
     });
 
     _showSnackBar('음성 등록이 초기화되었습니다.');
@@ -932,15 +945,18 @@ Color get _micColor {
                       ),
                       if (_showProgressDots) ...[
                         const Spacer(),
-                        Text(
-                          '${_currentRound + 1} / $_totalRounds',
-                          style: TextStyle(
-                            fontSize: h * 0.020,
-                            fontWeight: FontWeight.w700,
-                            color: ArmiColors.textSecondary,
+                        // 2라운드 이상일 때만 라운드 카운터 표시
+                        if (_totalRounds > 1) ...[
+                          Text(
+                            '${_currentRound + 1} / $_totalRounds',
+                            style: TextStyle(
+                              fontSize: h * 0.020,
+                              fontWeight: FontWeight.w700,
+                              color: ArmiColors.textSecondary,
+                            ),
                           ),
-                        ),
-                        SizedBox(width: w * 0.016),
+                          SizedBox(width: w * 0.016),
+                        ],
                         _ProgressDots(
                           total: _sentences.length,
                           current: _currentSample,

@@ -769,11 +769,14 @@ class _PatientTesseractHomeScreenState
   }
 
   void _handleRealtimeNurseCallEvent(ArmiRealtimeEvent event) {
-    if (!_isNurseCallFlowActive) return;
     final status = event.nurseCallStatus;
     final upper = status?.toUpperCase() ?? '';
+    final isTerminal = _isCompletedStatus(upper) || _isFailedStatus(upper);
+    // flow가 비활성일 때: terminal 상태(완료/실패)는 통과시켜 confirm/confused 표시
+    // 그 외(진행 중) 이벤트는 무시 — 스테일 상태 오염 방지
+    if (!_isNurseCallFlowActive && !isTerminal) return;
     // 완료/실패 등 terminal 상태이면 flow 플래그 해제
-    if (_isCompletedStatus(upper) || _isFailedStatus(upper)) {
+    if (isTerminal) {
       if (mounted) {
         setState(() {
           _isNurseCallFlowActive = false;
