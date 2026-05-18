@@ -32,7 +32,23 @@ public class StaffDeviceController {
 	private final StaffDeviceFacade staffDeviceFacade;
 
 	@PostMapping("/watch-token")
-	@Operation(summary = "Register watch FCM token", description = "Registers or refreshes a staff Galaxy Watch FCM token.")
+	@Operation(
+		summary = "Register watch FCM token",
+		description = "Requires a STAFF bearer token. Registers or refreshes a GALAXY_WATCH FCM token.",
+		requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(
+			required = true,
+			content = @Content(
+				mediaType = "application/json",
+				schema = @Schema(implementation = WatchTokenRegisterRequest.class),
+				examples = @ExampleObject(value = """
+					{
+					  "deviceType": "GALAXY_WATCH",
+					  "fcmToken": "sample-fcm-registration-token"
+					}
+					""")
+			)
+		)
+	)
 	@ApiResponses({
 		@io.swagger.v3.oas.annotations.responses.ApiResponse(
 			responseCode = "200",

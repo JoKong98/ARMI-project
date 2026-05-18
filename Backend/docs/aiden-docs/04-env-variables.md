@@ -122,3 +122,27 @@ Backend monitoring 환경변수 기준:
 
 - `.env.dev` 존재 여부나 key 존재 여부는 확인할 수 있다.
 - `.env.dev`의 실제 값은 출력하지 않는다.
+
+## Watch FCM Env
+
+The nurse-call Galaxy Watch FCM integration uses environment variables only.
+Do not commit Firebase service account JSON files or paste their contents into
+code, tests, logs, Swagger examples, or documents.
+
+Required production-style variables:
+
+```env
+FCM_ENABLED=true
+FIREBASE_CREDENTIALS_PATH=/app/secrets/firebase-service-account.json
+```
+
+Variable behavior:
+
+- `FCM_ENABLED=true`: enables real FCM sending in `dev` / `prod` profiles.
+- `FCM_ENABLED=false`: disables FCM sending and uses `DisabledFcmClient`.
+- `FIREBASE_CREDENTIALS_PATH`: container-internal path to the Firebase service account JSON file.
+- The documented credentials path is an example path only. Mount or inject the actual file as a server/container secret.
+- Local and test profiles must not call Firebase. They use fake or disabled FCM clients.
+- Production profiles must not create `FakeFcmClient`.
+- If FCM is enabled in `dev` / `prod` and the credentials path is blank, application startup fails fast.
+- Do not log the credentials path, credentials file content, raw FCM token, JWT, access token, patient name, or request text.

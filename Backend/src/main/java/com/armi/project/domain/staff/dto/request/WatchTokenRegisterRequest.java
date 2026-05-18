@@ -8,7 +8,7 @@ public record WatchTokenRegisterRequest(
 	@Schema(description = "Staff device type", example = "GALAXY_WATCH")
 	String deviceType,
 
-	@Schema(description = "Firebase FCM registration token", example = "actual-firebase-fcm-registration-token")
+	@Schema(description = "Firebase FCM registration token issued by the staff watch app", example = "sample-fcm-registration-token")
 	@NotBlank String fcmToken
 ) {
 }
