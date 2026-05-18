@@ -195,10 +195,10 @@ def select_source_policy(
     del expected_answer_type
     normalized_topic = _normalize_text(topic)
 
-    if normalized_topic == "news":
-        return SOURCE_POLICIES["news"]
     if category in {"sports", "esports", "finance", "weather"}:
         return SOURCE_POLICIES[category]
+    if normalized_topic == "news":
+        return SOURCE_POLICIES["news"]
     if category in {"public_policy", "law"}:
         return SOURCE_POLICIES["public_policy"]
     if category == "politics":
