@@ -350,3 +350,10 @@ Stream closed by server
 ```
 
 `Dropping ROS task event without Spring context`는 Spring bridge를 거치지 않고 로컬에서 task를 제출했을 때 나올 수 있는 정상적인 로그입니다.
+
+
+## 12. 간단화한 명령어
+
+ros2 launch parametric_arm_control real_vision_arm_demo.launch.py 
+
+이거 쓰면 됩니다.
