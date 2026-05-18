@@ -114,7 +114,7 @@ class MainActivity : ComponentActivity() {
                     if (authUiState.isLoggedIn) {
                         nurseCallViewModel.loadPendingCalls()
                         requestNotificationPermissionIfNeeded()
-                        registerWatchPushToken(repository)
+                        registerWatchPushToken(applicationContext, repository)
                     } else {
                         clearSelectedCall()
                         pendingPushNavigation = null

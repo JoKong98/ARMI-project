@@ -66,6 +66,16 @@ data class NurseCallStatusUpdateResponse(
     val resolvedAt: String?,
 )
 
+data class WatchTokenRegisterRequest(
+    val deviceType: String,
+    val fcmToken: String,
+)
+
+data class WatchTokenRegisterResponse(
+    val deviceType: String,
+    val registered: Boolean,
+)
+
 data class ApiErrorResponse(
     val status: Int?,
     val code: String?,

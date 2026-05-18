@@ -8,6 +8,7 @@ import com.armi.watch.data.model.LoginResponse
 import com.armi.watch.data.model.NurseCallListResponse
 import com.armi.watch.data.model.NurseCallStatusUpdateRequest
 import com.armi.watch.data.model.NurseCallStatusUpdateResponse
+import com.armi.watch.data.model.WatchTokenRegisterRequest
 import com.armi.watch.data.network.ApiException
 import com.armi.watch.data.network.ArmiApiConfig
 import com.armi.watch.data.network.ArmiApiService
@@ -66,7 +67,16 @@ class ArmiRepository private constructor(
             return@withContext
         }
 
-        // TODO: Call POST /api/v1/staff/devices/watch-token when backend API is available.
+        executeApiCall {
+            apiService.registerWatchToken(
+                authorization = authorizationHeader(),
+                request = WatchTokenRegisterRequest(
+                    deviceType = DEVICE_TYPE_GALAXY_WATCH,
+                    fcmToken = token,
+                ),
+            )
+        }
+        Log.d(TAG_PUSH, "FCM token registered successfully")
     }
 
     fun hasSavedToken(): Boolean = accessToken().isNotBlank()
@@ -135,6 +145,7 @@ class ArmiRepository private constructor(
         private const val TAG_AUTH = "ARMI_WATCH_AUTH"
         private const val TAG_CALL = "ARMI_WATCH_CALL"
         private const val TAG_PUSH = "ARMI_WATCH_PUSH"
+        private const val DEVICE_TYPE_GALAXY_WATCH = "GALAXY_WATCH"
 
         fun create(context: Context): ArmiRepository {
             val gson = Gson()

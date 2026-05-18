@@ -1,5 +1,6 @@
 package com.armi.watch.push
 
+import android.content.Context
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
@@ -7,6 +8,7 @@ import com.armi.watch.ArmiWatchApplication
 import com.armi.watch.data.ArmiRepository
 import com.armi.watch.data.model.PRIORITY_EMERGENCY
 import com.armi.watch.util.WatchHaptics
+import com.google.firebase.FirebaseApp
 import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
@@ -112,7 +114,23 @@ class ArmiFirebaseMessagingService : FirebaseMessagingService() {
     }
 }
 
-fun registerWatchPushToken(repository: ArmiRepository) {
+fun registerWatchPushToken(
+    context: Context,
+    repository: ArmiRepository,
+) {
+    val firebaseReady = runCatching {
+        FirebaseApp.getApps(context).isNotEmpty()
+    }.getOrDefault(false)
+
+    if (!firebaseReady) {
+        Log.w(
+            "ARMI_WATCH_PUSH",
+            "Firebase token fetch skipped because FirebaseApp is not initialized. " +
+                "Place google-services.json under watch/app and reinstall the app.",
+        )
+        return
+    }
+
     runCatching {
         FirebaseMessaging.getInstance().token
             .addOnSuccessListener { token ->

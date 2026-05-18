@@ -6,6 +6,8 @@ import com.armi.watch.data.model.LoginResponse
 import com.armi.watch.data.model.NurseCallListResponse
 import com.armi.watch.data.model.NurseCallStatusUpdateRequest
 import com.armi.watch.data.model.NurseCallStatusUpdateResponse
+import com.armi.watch.data.model.WatchTokenRegisterRequest
+import com.armi.watch.data.model.WatchTokenRegisterResponse
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.Header
@@ -34,4 +36,10 @@ interface ArmiApiService {
         @Path("nurseCallId") nurseCallId: Long,
         @Body request: NurseCallStatusUpdateRequest,
     ): ApiResponse<NurseCallStatusUpdateResponse>
+
+    @POST("/api/v1/staff/devices/watch-token")
+    suspend fun registerWatchToken(
+        @Header("Authorization") authorization: String,
+        @Body request: WatchTokenRegisterRequest,
+    ): ApiResponse<WatchTokenRegisterResponse>
 }
