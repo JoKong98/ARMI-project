@@ -96,12 +96,28 @@ bool streamEnabled = true;
 uint32_t lastStreamMs = 0;
 uint32_t streamIntervalMs = DEFAULT_STREAM_INTERVAL_MS;
 
+const uint32_t SERIAL_WAIT_TIMEOUT_MS = 1500;
+const uint32_t ERROR_REFRESH_INTERVAL_MS = 1000;
+const uint32_t GRIPPER_PWM_SERVICE_INTERVAL_MS = 50;
+int32_t cachedHardwareError[MOTOR_COUNT] = { -1, -1, -1, -1, -1, -1, -1, -1, -1 };
+uint32_t lastErrorRefreshMs = 0;
+uint32_t lastGripperPwmServiceMs = 0;
+
+const uint32_t MOTOR_ONLINE_CHECK_INTERVAL_MS = 1000;
+const uint32_t REINIT_STABLE_WAIT_MS = 1000;
+uint32_t lastMotorOnlineCheckMs = 0;
+uint32_t reinitWaitStartMs = 0;
+bool motorWasOffline = false;
+bool autoReinitEnabled = true;
+
 // -------------------- State machine --------------------
 enum ControllerMode {
   BOOT_HOLD,
   BOOT_HOMING,
   READY,
   RECOVERING,
+  REINIT_WAIT,
+  REINITIALIZING,
   ESTOP
 };
 
@@ -167,6 +183,8 @@ const char* modeName() {
     case BOOT_HOMING: return "BOOT_HOMING";
     case READY: return "READY";
     case RECOVERING: return "RECOVERING";
+    case REINIT_WAIT: return "REINIT_WAIT";
+    case REINITIALIZING: return "REINITIALIZING";
     case ESTOP: return "ESTOP";
   }
   return "UNKNOWN";
@@ -528,7 +546,9 @@ void printStatus() {
   DEBUG_SERIAL.print(" | estopLatched=");
   DEBUG_SERIAL.print(estopLatched ? 1 : 0);
   DEBUG_SERIAL.print(" | estopPin=");
-  DEBUG_SERIAL.println(digitalRead(ESTOP_BUTTON_PIN) == LOW ? "PRESSED" : "released");
+  DEBUG_SERIAL.print(digitalRead(ESTOP_BUTTON_PIN) == LOW ? "PRESSED" : "released");
+  DEBUG_SERIAL.print(" | autoReinit=");
+  DEBUG_SERIAL.println(autoReinitEnabled ? 1 : 0);
 
   for (size_t i = 0; i < MOTOR_COUNT; i++) {
     uint8_t id = MOTOR_IDS[i];
@@ -630,7 +650,132 @@ void printStatus() {
   DEBUG_SERIAL.println(gripperClosePwmStartRaw);
 }
 
+void refreshHardwareErrorCacheIfDue() {
+  uint32_t now = millis();
+  if (now - lastErrorRefreshMs < ERROR_REFRESH_INTERVAL_MS) return;
+  lastErrorRefreshMs = now;
+
+  for (size_t i = 0; i < MOTOR_COUNT; i++) {
+    if (!motorOnline[i]) {
+      cachedHardwareError[i] = -1;
+      continue;
+    }
+    cachedHardwareError[i] = dxl.readControlTableItem(HARDWARE_ERROR_STATUS, MOTOR_IDS[i]);
+  }
+}
+
+bool allRequiredMotorsOnline() {
+  for (size_t i = 0; i < MOTOR_COUNT; i++) {
+    if (!motorOnline[i]) return false;
+  }
+  return true;
+}
+
+void enterReinitWait(const char* reason) {
+  if (mode == ESTOP || estopLatched) return;
+  if (!autoReinitEnabled) return;
+
+  latestTargetDirty = false;
+  reinitWaitStartMs = millis();
+  mode = REINIT_WAIT;
+
+  DEBUG_SERIAL.print("auto_reinit,wait,reason=");
+  DEBUG_SERIAL.println(reason);
+}
+
+void serviceMotorOnlineCheck() {
+  uint32_t now = millis();
+  if (now - lastMotorOnlineCheckMs < MOTOR_ONLINE_CHECK_INTERVAL_MS) return;
+  lastMotorOnlineCheckMs = now;
+
+  bool anyOffline = false;
+  bool anyReappeared = false;
+
+  for (size_t i = 0; i < MOTOR_COUNT; i++) {
+    bool wasOnline = motorOnline[i];
+    bool online = dxl.ping(MOTOR_IDS[i]);
+
+    if (wasOnline != online) {
+      motorOnline[i] = online;
+      cachedHardwareError[i] = online ? 0 : -1;
+
+      DEBUG_SERIAL.print("motor_online,id=");
+      DEBUG_SERIAL.print(MOTOR_IDS[i]);
+      DEBUG_SERIAL.print(",online=");
+      DEBUG_SERIAL.println(online ? 1 : 0);
+
+      if (wasOnline && !online) {
+        motorWasOffline = true;
+      }
+      if (!wasOnline && online) {
+        anyReappeared = true;
+      }
+    }
+
+    if (!motorOnline[i]) {
+      anyOffline = true;
+    }
+  }
+
+  // Dynamixel power loss while Arduino USB remains alive.
+  // Stop accepting motion until all motors come back and have been reconfigured.
+  if (mode == READY && anyOffline) {
+    motorWasOffline = true;
+    enterReinitWait("motor_offline");
+    return;
+  }
+
+  if ((mode == REINIT_WAIT || mode == REINITIALIZING) && anyOffline) {
+    // Keep extending the stable wait window while any required motor is still missing.
+    reinitWaitStartMs = now;
+    return;
+  }
+
+  if (mode == READY && anyReappeared && motorWasOffline) {
+    enterReinitWait("motor_reappeared");
+  }
+}
+
+void handleReinitWait() {
+  if (estopLatched || mode == ESTOP) return;
+
+  if (!allRequiredMotorsOnline()) {
+    reinitWaitStartMs = millis();
+    return;
+  }
+
+  uint32_t now = millis();
+  if (now - reinitWaitStartMs < REINIT_STABLE_WAIT_MS) {
+    return;
+  }
+
+  DEBUG_SERIAL.println("auto_reinit,start");
+  mode = REINITIALIZING;
+  latestTargetDirty = false;
+
+  // Do not dxl.reboot() here. The motors have already rebooted due to power loss.
+  // Reapply operating mode, time-based profile, PWM settings, torque enable, and
+  // current-position hold goals so the arm does not jump.
+  configureAllMotorsTimeBased(RUN_MOVE_TIME_MS, RUN_ACC_TIME_MS);
+
+  if (!allRequiredMotorsOnline()) {
+    DEBUG_SERIAL.println("auto_reinit,failed,offline_after_config");
+    mode = REINIT_WAIT;
+    reinitWaitStartMs = millis();
+    return;
+  }
+
+  refreshHardwareErrorCacheIfDue();
+
+  motorWasOffline = false;
+  mode = READY;
+  DEBUG_SERIAL.println("auto_reinit,done");
+}
+
+
 void streamState() {
+  refreshHardwareErrorCacheIfDue();
+
   DEBUG_SERIAL.print("state,");
   DEBUG_SERIAL.print(millis());
 
@@ -638,32 +783,26 @@ void streamState() {
     uint8_t id = MOTOR_IDS[i];
 
     float posDeg = 0.0f;
-    float velDegPerSec = 0.0f;
     int32_t err = -1;
 
     if (!motorOnline[i]) {
       DEBUG_SERIAL.print(",");
       DEBUG_SERIAL.print(posDeg, 3);
       DEBUG_SERIAL.print(",");
-      DEBUG_SERIAL.print(velDegPerSec, 3);
-      DEBUG_SERIAL.print(",");
       DEBUG_SERIAL.print(err);
       continue;
     }
 
-    // To keep loop lighter, skip ping here and directly try reading.
+    // Compact state stream: position every cycle, hardware error from a slower cache.
+    // This keeps the Dynamixel bus and USB serial much lighter than reading
+    // position + velocity + hardware error for every motor at every stream tick.
     int32_t posTick = dxl.readControlTableItem(PRESENT_POSITION, id);
-    int32_t velRaw = dxl.readControlTableItem(PRESENT_VELOCITY, id);
-    int32_t hwErr = dxl.readControlTableItem(HARDWARE_ERROR_STATUS, id);
 
     posDeg = tickToDeg(i, posTick);
-    velDegPerSec = velRawToDegPerSec(velRaw);
-    err = hwErr;
+    err = cachedHardwareError[i];
 
     DEBUG_SERIAL.print(",");
     DEBUG_SERIAL.print(posDeg, 3);
-    DEBUG_SERIAL.print(",");
-    DEBUG_SERIAL.print(velDegPerSec, 3);
     DEBUG_SERIAL.print(",");
     DEBUG_SERIAL.print(err);
   }
@@ -674,6 +813,8 @@ void streamState() {
   DEBUG_SERIAL.print(estopLatched ? 1 : 0);
   DEBUG_SERIAL.print(",estop_pin,");
   DEBUG_SERIAL.print(digitalRead(ESTOP_BUTTON_PIN) == LOW ? 1 : 0);
+  DEBUG_SERIAL.print(",auto_reinit,");
+  DEBUG_SERIAL.print(autoReinitEnabled ? 1 : 0);
   DEBUG_SERIAL.println();
 }
 
@@ -801,8 +942,11 @@ void applyAnglesCommand(const String& payload) {
 void printUsage() {
   DEBUG_SERIAL.println();
   DEBUG_SERIAL.println("Commands:");
+  DEBUG_SERIAL.println("  init");
   DEBUG_SERIAL.println("  home");
   DEBUG_SERIAL.println("  recover");
+  DEBUG_SERIAL.println("  auto_reinit_on");
+  DEBUG_SERIAL.println("  auto_reinit_off");
   DEBUG_SERIAL.println("  status");
   DEBUG_SERIAL.println("  stream_on");
   DEBUG_SERIAL.println("  stream_off");
@@ -821,11 +965,21 @@ void printUsage() {
   DEBUG_SERIAL.println("  angles,a1,a2,a3,a4,a5,a6,a7,a8,a9");
   DEBUG_SERIAL.println();
   DEBUG_SERIAL.println("State stream format:");
-  DEBUG_SERIAL.println("  state,t_ms,pos1_deg,vel1_deg_s,err1,...,pos9_deg,vel9_deg_s,err9,mode,MODE,estop,0|1,estop_pin,0|1");
+  DEBUG_SERIAL.println("  state,t_ms,pos1_deg,err1,...,pos9_deg,err9,mode,MODE,estop,0|1,estop_pin,0|1");
   DEBUG_SERIAL.println();
 }
 
 void handleCommand(const String& cmdLine) {
+  if (cmdLine.equalsIgnoreCase("init")) {
+    if (estopLatched) {
+      DEBUG_SERIAL.println("error,estop_latched");
+      return;
+    }
+    enterReadyMode();
+    DEBUG_SERIAL.println("init,done");
+    return;
+  }
+
   if (cmdLine.equalsIgnoreCase("home")) {
     if (estopLatched) {
       DEBUG_SERIAL.println("error,estop_latched");
@@ -841,6 +995,18 @@ void handleCommand(const String& cmdLine) {
     } else {
       startRecovering();
     }
+    return;
+  }
+
+  if (cmdLine.equalsIgnoreCase("auto_reinit_on")) {
+    autoReinitEnabled = true;
+    DEBUG_SERIAL.println("auto_reinit,enabled=1");
+    return;
+  }
+
+  if (cmdLine.equalsIgnoreCase("auto_reinit_off")) {
+    autoReinitEnabled = false;
+    DEBUG_SERIAL.println("auto_reinit,enabled=0");
     return;
   }
 
@@ -1120,6 +1286,12 @@ void serviceLatestTarget() {
 void serviceGripperHoldOutput() {
   if (mode == ESTOP || estopLatched) return;
 
+  uint32_t now = millis();
+  if (now - lastGripperPwmServiceMs < GRIPPER_PWM_SERVICE_INTERVAL_MS) {
+    return;
+  }
+  lastGripperPwmServiceMs = now;
+
   if (!motorOnline[GRIPPER_INDEX]) {
     gripperPwmAction = GRIPPER_PWM_IDLE;
     return;
@@ -1187,7 +1359,10 @@ void serviceStateStreaming() {
 
 void setup() {
   DEBUG_SERIAL.begin(115200);
-  while (!DEBUG_SERIAL) {}
+  uint32_t serialWaitStart = millis();
+  while (!DEBUG_SERIAL && millis() - serialWaitStart < SERIAL_WAIT_TIMEOUT_MS) {
+    delay(10);
+  }
 
   pinMode(ESTOP_BUTTON_PIN, INPUT_PULLUP);
   attachInterrupt(digitalPinToInterrupt(ESTOP_BUTTON_PIN), onLocalEstopInterrupt, FALLING);
@@ -1201,9 +1376,10 @@ void setup() {
   if (AUTO_HOME_ON_BOOT) {
     startBootHoming();
   } else {
-    DEBUG_SERIAL.println("AUTO_HOME_ON_BOOT disabled. Holding current posture.");
-    enterReadyMode();
+    DEBUG_SERIAL.println("AUTO_HOME_ON_BOOT disabled. Waiting in BOOT_HOLD for init/home/recover command.");
+    mode = BOOT_HOLD;
   }
+  DEBUG_SERIAL.println("boot,ready_for_commands");
 
   if (digitalRead(ESTOP_BUTTON_PIN) == LOW) {
     enterEstop();
@@ -1213,6 +1389,7 @@ void setup() {
 void loop() {
   serviceLocalEstopButton();
   handleSerialInput();
+  serviceMotorOnlineCheck();
 
   switch (mode) {
     case BOOT_HOLD:
@@ -1224,6 +1401,10 @@ void loop() {
       break;
     case RECOVERING:
       handleRecovering();
+      break;
+    case REINIT_WAIT:
+    case REINITIALIZING:
+      handleReinitWait();
       break;
     case ESTOP:
       break;

@@ -3,6 +3,10 @@ bool place_z_is_surface
 bool override_object_position
 geometry_msgs/Point object_position
 bool object_z_is_surface
+string object_shape
+geometry_msgs/Vector3 object_size
+bool override_object_yaw
+float64 object_yaw
 bool execute
 float64 execute_delay
 bool publish_solution

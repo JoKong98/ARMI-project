@@ -5,7 +5,7 @@ import time
 from typing import Optional
 
 import rclpy
-from geometry_msgs.msg import Point
+from geometry_msgs.msg import Point, Vector3
 from parametric_arm_interfaces.msg import (
     DetectedObject,
     DetectedObjectArray,
@@ -42,6 +42,11 @@ class GraspAttempt:
     grasp_candidate: object | None
     use_exact_grasp_pose: bool
     description: str
+    angle_delta: Optional[float] = None
+    max_solutions: Optional[int] = None
+    object_shape: str = ""
+    object_size: Optional[Vector3] = None
+    object_yaw: Optional[float] = None
 
 
 @dataclass(frozen=True)
@@ -145,6 +150,18 @@ class TaskManager(Node):
         self.active_view_rotate_on_retry = bool(
             self.declare_parameter("active_view_rotate_on_retry", False).value
         )
+        self.top_down_refine_with_top_view = bool(
+            self.declare_parameter("top_down_refine_with_top_view", True).value
+        )
+        self.top_down_refine_view_pose_name = self.declare_parameter(
+            "top_down_refine_view_pose_name", "top"
+        ).value
+        self.top_down_refine_min_xy_distance = float(
+            self.declare_parameter("top_down_refine_min_xy_distance", 0.08).value
+        )
+        self.top_down_refine_max_xy_distance = float(
+            self.declare_parameter("top_down_refine_max_xy_distance", 0.75).value
+        )
         self.return_object_view_pose_name = self.declare_parameter(
             "return_object_view_pose_name", "return_object_view"
         ).value
@@ -154,6 +171,9 @@ class TaskManager(Node):
         )
         self.return_home_after_failure = bool(
             self.declare_parameter("return_home_after_failure", True).value
+        )
+        self.return_home_before_pick_retry = bool(
+            self.declare_parameter("return_home_before_pick_retry", True).value
         )
         self.detection_timeout = float(
             self.declare_parameter("detection_timeout", 3.0).value
@@ -208,6 +228,34 @@ class TaskManager(Node):
         self.max_grasp_position_distance = float(
             self.declare_parameter("max_grasp_position_distance", 0.18).value
         )
+        self.object_box_labels = str(
+            self.declare_parameter(
+                "object_box_labels",
+                "cell_phone|cell phone|phone|mobile phone|remote_control|remote|"
+                "remote control|tissue|comb|book|orange|oranges",
+            ).value
+        )
+        self.object_cylinder_labels = str(
+            self.declare_parameter(
+                "object_cylinder_labels",
+                "cup|bottles|bottle|water bottle|drinks|mug|can",
+            ).value
+        )
+        self.object_collision_padding = max(
+            0.0, float(self.declare_parameter("object_collision_padding", 0.006).value)
+        )
+        self.object_box_aspect_ratio_threshold = max(
+            1.0,
+            float(self.declare_parameter("object_box_aspect_ratio_threshold", 1.35).value),
+        )
+        self.min_collision_object_size = max(
+            0.001,
+            float(self.declare_parameter("min_collision_object_size", 0.010).value),
+        )
+        self.max_collision_object_size = max(
+            self.min_collision_object_size,
+            float(self.declare_parameter("max_collision_object_size", 0.220).value),
+        )
         self.label_grasp_preferences = str(
             self.declare_parameter(
                 "label_grasp_preferences",
@@ -217,7 +265,19 @@ class TaskManager(Node):
             ).value
         )
         self.angle_delta = float(self.declare_parameter("angle_delta", 6.283185).value)
+        self.top_down_angle_delta = float(
+            self.declare_parameter("top_down_angle_delta", 0.523599).value
+        )
+        self.top_down_fine_angle_delta = float(
+            self.declare_parameter("top_down_fine_angle_delta", 0.261799).value
+        )
+        self.top_down_use_sampled_yaw = bool(
+            self.declare_parameter("top_down_use_sampled_yaw", True).value
+        )
         self.max_solutions = int(self.declare_parameter("max_solutions", 1).value)
+        self.top_down_max_solutions = int(
+            self.declare_parameter("top_down_max_solutions", 4).value
+        )
         self.publish_solution = bool(
             self.declare_parameter("publish_solution", True).value
         )
@@ -690,7 +750,13 @@ class TaskManager(Node):
             if attempt_failures:
                 last_message = "All grasp attempts failed. " + " | ".join(attempt_failures)
                 last_error_code = self._aggregate_attempt_error_codes(attempt_error_codes)
-                if self._retry_or_stop(context, attempt, last_error_code, last_message):
+                if self._retry_or_stop(
+                    context,
+                    attempt,
+                    last_error_code,
+                    last_message,
+                    return_home_before_retry=True,
+                ):
                     continue
                 break
 
@@ -974,7 +1040,7 @@ class TaskManager(Node):
     def _delivery_zone_position(self, zone: str) -> Point:
         normalized = zone.strip().casefold()
         presets = {
-            "patient_hand_zone": self._make_point(-0.320, -0.100, 0.100),
+            "patient_hand_zone": self._make_point(-0.450, 0.000, 0.000),
             "bed_left_side": self._make_point(0.30, 0.38, 0.100),
             "bed_right_side": self._make_point(0.30, -0.38, 0.100),
             "tray_zone": self._make_point(0.35, 0.00, 0.035),
@@ -1136,6 +1202,13 @@ class TaskManager(Node):
             else timeout_sec
         )
         view_duration = self.active_view_pose_duration
+        top_down_refinement_requested = self._prefers_top_down_grasp(context)
+        top_view_name = self.top_down_refine_view_pose_name.strip()
+        fallback_selection = None
+        fallback_request_time = None
+        fallback_summary = ""
+        should_try_top_view = False
+        top_view_attempted = False
 
         view_names = self._ordered_active_view_pose_names(context)
         self._publish_event(
@@ -1147,6 +1220,8 @@ class TaskManager(Node):
         )
 
         for pose_name in view_names:
+            if pose_name == top_view_name:
+                top_view_attempted = True
             view_response = self._move_named_pose(pose_name, view_duration)
             failure = self._blocking_failure(context, TaskStep.MOVE_TO_VIEW_POSE)
             if failure is not None:
@@ -1179,10 +1254,39 @@ class TaskManager(Node):
             if selection is None or selection.selected is None:
                 continue
 
+            if (
+                top_down_refinement_requested
+                and self.top_down_refine_with_top_view
+                and top_view_name
+                and pose_name != top_view_name
+                and top_view_name in view_names
+            ):
+                fallback_selection = selection
+                fallback_request_time = request_time
+                fallback_summary = " | ".join(summaries)
+                should_try_top_view, reason = self._top_down_refinement_is_observable(
+                    selection
+                )
+                summaries.append(f"top_down_refine: {reason}")
+                if should_try_top_view and not top_view_attempted:
+                    continue
+
             return (
                 selection,
                 request_time,
                 " | ".join(summaries) if summaries else "Active perception selected target.",
+                ErrorCode.NONE,
+            )
+
+        if fallback_selection is not None and fallback_request_time is not None:
+            if should_try_top_view and top_view_attempted:
+                summaries.append(
+                    f"{top_view_name}: no top-view correction; using previous observation."
+                )
+            return (
+                fallback_selection,
+                fallback_request_time,
+                " | ".join(summaries) if summaries else fallback_summary,
                 ErrorCode.NONE,
             )
 
@@ -1276,6 +1380,13 @@ class TaskManager(Node):
         request.object_position.z += self.pick_object_offset.z
 
         request.object_z_is_surface = False
+        request.object_shape = attempt.object_shape or self._object_shape_for_context(context)
+        object_size = self._collision_object_size_for_attempt(attempt)
+        if object_size is not None:
+            request.object_size = object_size
+        if attempt.object_yaw is not None:
+            request.override_object_yaw = True
+            request.object_yaw = float(attempt.object_yaw)
 
         self.get_logger().info(
             f"Pick target object raw=({context.selected_target.pose.pose.position.x:.3f}, "
@@ -1288,6 +1399,14 @@ class TaskManager(Node):
             f"{request.object_position.y:.3f}, "
             f"{request.object_position.z:.3f})"
         )
+        object_yaw_text = (
+            f"{request.object_yaw:.3f}" if request.override_object_yaw else "<none>"
+        )
+        self.get_logger().info(
+            f"Pick collision object shape={request.object_shape}, "
+            f"size=({request.object_size.x:.3f}, {request.object_size.y:.3f}, "
+            f"{request.object_size.z:.3f}), yaw={object_yaw_text}"
+        )
         request.execute = context.execute
         request.execute_delay = self.execute_delay
         request.publish_solution = self.publish_solution
@@ -1296,8 +1415,15 @@ class TaskManager(Node):
             request.override_grasp_pose = True
             request.grasp_pose = attempt.grasp_candidate.grasp_pose
             request.pre_grasp_pose = attempt.grasp_candidate.pre_grasp_pose
-        request.angle_delta = self.angle_delta
-        request.max_solutions = self.max_solutions
+        request.angle_delta = self._angle_delta_for_attempt(attempt)
+        request.max_solutions = self._max_solutions_for_attempt(attempt)
+        self.get_logger().info(
+            f"PickPlace grasp attempt mode={attempt.grasp_mode}, "
+            f"angle_delta={request.angle_delta:.6f}, "
+            f"max_solutions={request.max_solutions}, "
+            f"exact_grasp={request.override_grasp_pose}, "
+            f"description={attempt.description}"
+        )
         response = self._call_service(
             self.pick_place_client,
             request,
@@ -1312,6 +1438,107 @@ class TaskManager(Node):
                 f"Timed out waiting for {self.pick_place_service}.",
             )
         return response, ErrorCode.NONE, ""
+
+    def _angle_delta_for_attempt(self, attempt: GraspAttempt) -> float:
+        if attempt.angle_delta is not None and attempt.angle_delta > 0.0:
+            return attempt.angle_delta
+        if attempt.grasp_mode == "top_down" and self.top_down_angle_delta > 0.0:
+            return self.top_down_angle_delta
+        return self.angle_delta
+
+    def _max_solutions_for_attempt(self, attempt: GraspAttempt) -> int:
+        if attempt.max_solutions is not None and attempt.max_solutions > 0:
+            return attempt.max_solutions
+        if attempt.grasp_mode == "top_down" and self.top_down_max_solutions > 0:
+            return self.top_down_max_solutions
+        return self.max_solutions
+
+    def _collision_object_size_for_attempt(self, attempt: GraspAttempt) -> Optional[Vector3]:
+        if attempt.object_size is None:
+            return None
+        return self._padded_collision_size(attempt.object_size)
+
+    def _padded_collision_size(self, size: Vector3) -> Optional[Vector3]:
+        values = [float(size.x), float(size.y), float(size.z)]
+        if any(value <= 0.0 for value in values):
+            return None
+        output = Vector3()
+        output.x = self._clamp_collision_size(values[0] + self.object_collision_padding)
+        output.y = self._clamp_collision_size(values[1] + self.object_collision_padding)
+        output.z = self._clamp_collision_size(values[2] + self.object_collision_padding)
+        return output
+
+    def _clamp_collision_size(self, value: float) -> float:
+        return min(
+            self.max_collision_object_size,
+            max(self.min_collision_object_size, value),
+        )
+
+    def _object_shape_for_context(self, context: TaskContext) -> str:
+        label = context.selected_target.label if context.selected_target else context.target_item
+        return self._object_shape_for_size_and_label(label, None, self.grasp_mode)
+
+    def _object_shape_for_label(self, label: str, requested_grasp_mode: str = "") -> str:
+        return self._object_shape_for_size_and_label(label, None, requested_grasp_mode)
+
+    def _object_shape_for_size_and_label(
+        self,
+        label: str,
+        object_size: Optional[Vector3],
+        requested_grasp_mode: str = "",
+    ) -> str:
+        normalized_labels = self._normalized_label_candidates(label)
+        if normalized_labels & self._parse_label_set(self.object_box_labels):
+            return "box"
+        if object_size is not None:
+            xy_values = [abs(float(object_size.x)), abs(float(object_size.y))]
+            xy_min = min(xy_values)
+            xy_max = max(xy_values)
+            if xy_min > 1e-6 and xy_max / xy_min >= self.object_box_aspect_ratio_threshold:
+                return "box"
+        if normalized_labels & self._parse_label_set(self.object_cylinder_labels):
+            return "cylinder"
+        if self._attempt_modes(requested_grasp_mode or self.grasp_mode, label)[0] == "top_down":
+            return "box"
+        return "cylinder"
+
+    @staticmethod
+    def _candidate_object_size(candidate) -> Optional[Vector3]:
+        if candidate is None:
+            return None
+        size = getattr(candidate, "object_size", None)
+        if size is None:
+            return None
+        if float(size.x) <= 0.0 or float(size.y) <= 0.0 or float(size.z) <= 0.0:
+            return None
+        output = Vector3()
+        output.x = float(size.x)
+        output.y = float(size.y)
+        output.z = float(size.z)
+        return output
+
+    @staticmethod
+    def _candidate_object_yaw(candidate) -> Optional[float]:
+        if candidate is None or not bool(getattr(candidate, "has_object_yaw", False)):
+            return None
+        return float(getattr(candidate, "object_yaw", 0.0))
+
+    def _normalized_label_candidates(self, label: str) -> set[str]:
+        labels = {label}
+        labels.update(self.selector.labels_for(label))
+        return {
+            candidate.strip().casefold()
+            for candidate in labels
+            if str(candidate).strip()
+        }
+
+    @staticmethod
+    def _parse_label_set(labels: str) -> set[str]:
+        return {
+            label.strip().casefold()
+            for label in labels.split("|")
+            if label.strip()
+        }
 
     @staticmethod
     def _classify_pick_failure(message: str) -> ErrorCode:
@@ -1493,7 +1720,12 @@ class TaskManager(Node):
         )
 
     def _retry_or_stop(
-        self, context: TaskContext, attempt_index: int, error_code: ErrorCode, message: str
+        self,
+        context: TaskContext,
+        attempt_index: int,
+        error_code: ErrorCode,
+        message: str,
+        return_home_before_retry: bool = False,
     ) -> bool:
         total_attempts = context.max_retries + 1
         has_more_attempts = attempt_index < context.max_retries
@@ -1501,7 +1733,11 @@ class TaskManager(Node):
         if not has_more_attempts or not strategy.retryable:
             return False
         self._reset_task_selection_state(context)
-        self._settle_before_retry(error_code)
+        self._settle_before_retry(
+            context,
+            error_code,
+            return_home_before_retry=return_home_before_retry,
+        )
         self._publish_event(
             context,
             TaskState.DETECTING,
@@ -1512,7 +1748,12 @@ class TaskManager(Node):
         )
         return True
 
-    def _settle_before_retry(self, error_code: ErrorCode) -> None:
+    def _settle_before_retry(
+        self,
+        context: TaskContext,
+        error_code: ErrorCode,
+        return_home_before_retry: bool = False,
+    ) -> None:
         if error_code in {
             ErrorCode.COLLISION_RISK,
             ErrorCode.MOTION_FAILED,
@@ -1521,8 +1762,71 @@ class TaskManager(Node):
             ErrorCode.ROS_ERROR,
         }:
             self._request_motion_stop_for_retry()
+        if return_home_before_retry:
+            self._return_home_before_retry(context, error_code)
         if self.retry_stop_settle_sec > 0.0:
             time.sleep(self.retry_stop_settle_sec)
+
+    def _return_home_before_retry(self, context: TaskContext, error_code: ErrorCode) -> None:
+        if not self.return_home_before_pick_retry or not self.home_pose_name:
+            return
+        if error_code in {
+            ErrorCode.INVALID_REQUEST,
+            ErrorCode.SAFETY_ABORT,
+            ErrorCode.HARDWARE_ERROR,
+            ErrorCode.ESTOP_TRIGGERED,
+            ErrorCode.USER_CONFIRMATION_REQUIRED,
+        }:
+            return
+
+        self._publish_event(
+            context,
+            TaskState.EXECUTING,
+            TaskStep.RETURN_HOME,
+            88.0,
+            f"Pick/place attempt failed. Returning to home pose '{self.home_pose_name}' before retry.",
+            error_code,
+        )
+
+        failure = self._blocking_failure(
+            context,
+            TaskStep.RETURN_HOME,
+            check_timeout=False,
+        )
+        if failure is not None:
+            return
+
+        home_response = self._move_named_pose(self.home_pose_name, self.home_pose_duration)
+
+        failure = self._blocking_failure(
+            context,
+            TaskStep.RETURN_HOME,
+            check_timeout=False,
+        )
+        if failure is not None:
+            return
+
+        if home_response is None:
+            self.get_logger().warning(
+                "Cannot return home before retry; named pose service unavailable: "
+                f"{self.named_pose_service}"
+            )
+            return
+        if not home_response.success:
+            self.get_logger().warning(
+                "Return-home before retry failed: "
+                f"{home_response.message or 'motion failed'}"
+            )
+            return
+
+        self._publish_event(
+            context,
+            TaskState.EXECUTING,
+            TaskStep.RETURN_HOME,
+            90.0,
+            f"Returned to home before retry: {home_response.message or self.home_pose_name}",
+            error_code,
+        )
 
     def _request_motion_stop_for_retry(self) -> None:
         if not self.stop_client.wait_for_service(timeout_sec=0.5):
@@ -1562,45 +1866,113 @@ class TaskManager(Node):
         )
 
     def _build_grasp_attempts(self, context: TaskContext, grasp_result):
+        selected_candidate = grasp_result.selected if grasp_result is not None else None
+        selected_object_size = self._candidate_object_size(selected_candidate)
+        selected_label = (
+            context.selected_target.label
+            if context.selected_target is not None
+            else context.target_item
+        )
+        selected_object_shape = self._object_shape_for_size_and_label(
+            selected_label,
+            selected_object_size,
+            self.grasp_mode,
+        )
+        selected_object_yaw = self._candidate_object_yaw(selected_candidate)
         modes = self._attempt_modes(
             self.grasp_mode,
-            (
-                context.selected_target.label
-                if context.selected_target is not None
-                else context.target_item
-            ),
+            selected_label,
         )
         attempts: list[GraspAttempt] = []
-        seen: set[tuple[str, str, bool]] = set()
+        seen: set[tuple[str, str, bool, float]] = set()
 
-        if self.use_exact_grasp_pose and self.use_grasp_candidates:
-            candidate = grasp_result.selected
-            if candidate is not None:
-                candidate_mode = self.grasp_selector.to_mtc_grasp_mode(candidate, self.grasp_mode)
+        if self.top_down_use_sampled_yaw and modes and modes[0] == "top_down":
+            self._append_grasp_attempt(
+                attempts,
+                seen,
+                "top_down",
+                None,
+                False,
+                "sampled top_down grasp coarse yaw=30deg",
+                angle_delta=self.top_down_angle_delta,
+                max_solutions=self.top_down_max_solutions,
+                object_shape=selected_object_shape,
+                object_size=selected_object_size,
+                object_yaw=selected_object_yaw,
+            )
+            if (
+                self.enable_grasp_fallback
+                and self.top_down_fine_angle_delta > 0.0
+                and abs(self.top_down_fine_angle_delta - self.top_down_angle_delta) > 1e-6
+            ):
                 self._append_grasp_attempt(
                     attempts,
                     seen,
-                    candidate_mode,
-                    candidate,
-                    True,
-                    f"exact {candidate.grasp_type} grasp quality={candidate.quality:.2f} mode={candidate_mode}",
+                    "top_down",
+                    None,
+                    False,
+                    "sampled top_down grasp fine yaw=15deg",
+                    angle_delta=self.top_down_fine_angle_delta,
+                    max_solutions=self.top_down_max_solutions,
+                    object_shape=selected_object_shape,
+                    object_size=selected_object_size,
+                    object_yaw=selected_object_yaw,
                 )
+
+        if self.use_exact_grasp_pose and self.use_grasp_candidates:
+            candidate = selected_candidate
+            if candidate is not None:
+                candidate_mode = self.grasp_selector.to_mtc_grasp_mode(candidate, self.grasp_mode)
+                if self._use_exact_grasp_for_mode(candidate_mode):
+                    candidate_size = self._candidate_object_size(candidate)
+                    candidate_yaw = self._candidate_object_yaw(candidate)
+                    candidate_shape = self._object_shape_for_size_and_label(
+                        candidate.label,
+                        candidate_size,
+                        candidate_mode,
+                    )
+                    self._append_grasp_attempt(
+                        attempts,
+                        seen,
+                        candidate_mode,
+                        candidate,
+                        True,
+                        f"exact {candidate.grasp_type} grasp quality={candidate.quality:.2f} mode={candidate_mode}",
+                        object_shape=candidate_shape,
+                        object_size=candidate_size,
+                        object_yaw=candidate_yaw,
+                    )
                 if self.enable_grasp_fallback:
                     for alternative in grasp_result.alternatives:
                         alternative_mode = self.grasp_selector.to_mtc_grasp_mode(
                             alternative, alternative.grasp_type
                         )
-                        self._append_grasp_attempt(
-                            attempts,
-                            seen,
-                            alternative_mode,
-                            alternative,
-                            True,
-                            f"exact {alternative.grasp_type} grasp quality={alternative.quality:.2f} mode={alternative_mode}",
-                        )
+                        if self._use_exact_grasp_for_mode(alternative_mode):
+                            alternative_size = self._candidate_object_size(alternative)
+                            alternative_yaw = self._candidate_object_yaw(alternative)
+                            alternative_shape = self._object_shape_for_size_and_label(
+                                alternative.label,
+                                alternative_size,
+                                alternative_mode,
+                            )
+                            self._append_grasp_attempt(
+                                attempts,
+                                seen,
+                                alternative_mode,
+                                alternative,
+                                True,
+                                f"exact {alternative.grasp_type} grasp quality={alternative.quality:.2f} mode={alternative_mode}",
+                                object_shape=alternative_shape,
+                                object_size=alternative_size,
+                                object_yaw=alternative_yaw,
+                            )
 
-        if self.fallback_to_sampled_grasps:
+        if self.fallback_to_sampled_grasps or self.top_down_use_sampled_yaw:
             for mode in modes:
+                if not self.fallback_to_sampled_grasps and mode != "top_down":
+                    continue
+                angle_delta = self.top_down_angle_delta if mode == "top_down" else None
+                max_solutions = self.top_down_max_solutions if mode == "top_down" else None
                 self._append_grasp_attempt(
                     attempts,
                     seen,
@@ -1608,6 +1980,11 @@ class TaskManager(Node):
                     None,
                     False,
                     f"sampled {mode} grasp",
+                    angle_delta=angle_delta,
+                    max_solutions=max_solutions,
+                    object_shape=selected_object_shape,
+                    object_size=selected_object_size,
+                    object_yaw=selected_object_yaw,
                 )
 
         if not attempts:
@@ -1619,6 +1996,9 @@ class TaskManager(Node):
         if not self.enable_grasp_fallback:
             return attempts[:1]
         return attempts[: self.max_grasp_attempts]
+
+    def _use_exact_grasp_for_mode(self, grasp_mode: str) -> bool:
+        return not (grasp_mode == "top_down" and self.top_down_use_sampled_yaw)
 
     def _set_context_grasp_metadata(self, context: TaskContext, attempt: GraspAttempt):
         if attempt.grasp_candidate is not None:
@@ -1675,14 +2055,20 @@ class TaskManager(Node):
     @staticmethod
     def _append_grasp_attempt(
         attempts: list[GraspAttempt],
-        seen: set[tuple[str, str, bool]],
+        seen: set[tuple[str, str, bool, float]],
         grasp_mode: str,
         candidate,
         use_exact_grasp_pose: bool,
         description: str,
+        angle_delta: Optional[float] = None,
+        max_solutions: Optional[int] = None,
+        object_shape: str = "",
+        object_size: Optional[Vector3] = None,
+        object_yaw: Optional[float] = None,
     ):
         candidate_type = candidate.grasp_type if candidate is not None else "sampled"
-        key = (grasp_mode, candidate_type, use_exact_grasp_pose)
+        angle_key = round(float(angle_delta), 6) if angle_delta is not None else -1.0
+        key = (grasp_mode, candidate_type, use_exact_grasp_pose, angle_key)
         if key in seen:
             return
         seen.add(key)
@@ -1692,6 +2078,11 @@ class TaskManager(Node):
                 grasp_candidate=candidate,
                 use_exact_grasp_pose=use_exact_grasp_pose,
                 description=description,
+                angle_delta=angle_delta,
+                max_solutions=max_solutions,
+                object_shape=object_shape,
+                object_size=object_size,
+                object_yaw=object_yaw,
             )
         )
 
@@ -1719,6 +2110,37 @@ class TaskManager(Node):
                 unique_modes.append(mode)
         return unique_modes
 
+    def _prefers_top_down_grasp(self, context: Optional[TaskContext]) -> bool:
+        if context is None:
+            return False
+        modes = self._attempt_modes(self.grasp_mode, context.target_item)
+        return bool(modes and modes[0] == "top_down")
+
+    def _top_down_refinement_is_observable(self, selection) -> tuple[bool, str]:
+        if selection is None or selection.selected is None:
+            return False, "top-view correction skipped; no selected target."
+
+        position = selection.selected.pose.pose.position
+        xy_distance = (position.x * position.x + position.y * position.y) ** 0.5
+        min_distance = max(0.0, self.top_down_refine_min_xy_distance)
+        max_distance = max(0.0, self.top_down_refine_max_xy_distance)
+        if min_distance > 0.0 and xy_distance < min_distance:
+            return (
+                False,
+                f"top-view correction skipped; target xy radius {xy_distance:.3f}m "
+                f"is below {min_distance:.3f}m.",
+            )
+        if max_distance > 0.0 and xy_distance > max_distance:
+            return (
+                False,
+                f"top-view correction skipped; target xy radius {xy_distance:.3f}m "
+                f"is above {max_distance:.3f}m.",
+            )
+        return (
+            True,
+            f"top-view correction enabled; target xy radius {xy_distance:.3f}m.",
+        )
+
     def _active_view_pose_names(self, context: Optional[TaskContext] = None) -> list[str]:
         names = []
         if (
@@ -1737,6 +2159,16 @@ class TaskManager(Node):
         for name in names:
             if name and name not in unique_names:
                 unique_names.append(name)
+        if (
+            self.top_down_refine_with_top_view
+            and self._prefers_top_down_grasp(context)
+            and self.top_down_refine_view_pose_name
+        ):
+            top_view_name = self.top_down_refine_view_pose_name.strip()
+            if top_view_name in unique_names:
+                unique_names.remove(top_view_name)
+                insert_index = 1 if unique_names else 0
+                unique_names.insert(insert_index, top_view_name)
         return unique_names
 
     def _ordered_active_view_pose_names(self, context: Optional[TaskContext]) -> list[str]:

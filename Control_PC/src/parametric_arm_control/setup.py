@@ -44,6 +44,7 @@ setup(
             "pointcloud_obstacle_monitor = parametric_arm_control.pointcloud_obstacle_monitor:main",
             "pointcloud_object_locator = parametric_arm_control.pointcloud_object_locator:main",
             "recognized_object_tf_monitor = parametric_arm_control.recognized_object_tf_monitor:main",
+            "realsense_option_setter = parametric_arm_control.realsense_option_setter:main",
             "servo_twist_keyboard = parametric_arm_control.servo_twist_keyboard:main",
             "servo_twist_gui = parametric_arm_control.servo_twist_gui:main",
             "static_obstacle_snapshot = parametric_arm_control.static_obstacle_snapshot:main",

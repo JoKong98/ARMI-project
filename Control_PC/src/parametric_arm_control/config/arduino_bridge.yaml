@@ -13,10 +13,21 @@ arduino_trajectory_bridge:
     # opening the port and let the device settle before sending stream_on.
     serial_connect_attempts: 8
     serial_connect_retry_delay_sec: 1.5
-    serial_open_settle_sec: 0.5
+    serial_open_settle_sec: 1.0
     serial_reset_input_on_connect: true
     serial_reset_output_on_connect: true
-    post_connect_delay_sec: 10.0
+    # Opening the USB CDC port resets many Arduino-class boards. Make the reset
+    # explicit and then send init so the sketch leaves BOOT_HOLD only after the
+    # bridge is ready to read responses.
+    serial_toggle_dtr_on_connect: true
+    serial_dtr_reset_low_sec: 0.10
+    serial_dtr_reset_settle_sec: 2.0
+    post_connect_delay_sec: 3.0
+    arduino_init_on_connect: true
+    arduino_init_command: init
+    arduino_init_response_timeout_sec: 30.0
+    nonstate_response_quiet_sec: 0.25
+    keep_serial_open_on_stream_failure: true
     connect_on_start: true
     auto_reconnect: true
     dry_run: false
@@ -27,10 +38,10 @@ arduino_trajectory_bridge:
     # USB/Arduino reset timing can occasionally leave the bridge connected but
     # without state packets. Retry stream_on first; if the stream still does not
     # recover while no trajectory is executing, reopen the serial port.
-    stream_on_retry_sec: 1.0
-    state_stream_watchdog_sec: 3.0
-    state_stream_reconnect_sec: 8.0
-    state_stream_auto_reopen: true
+    stream_on_retry_sec: 2.0
+    state_stream_watchdog_sec: 5.0
+    state_stream_reconnect_sec: 30.0
+    state_stream_auto_reopen: false
     # Optional hardware bring-up warmup. Keep this disabled by default because
     # it moves the real arm as soon as the bridge connects. Enable from launch
     # only when the arm is clear and you want Arduino to home before MoveIt use.
@@ -103,12 +114,28 @@ arduino_trajectory_bridge:
     # last sampled point has already been sent.
     goal_completion_timeout_sec: 6.0
     joint_state_publish_rate_hz: 20.0
-    ignored_hardware_error_codes: [-1]
+    # Sentinel means "do not ignore any hardware error globally". Keep gripper
+    # overload bit 32 scoped below instead of hiding all motor-offline states.
+    ignored_hardware_error_codes: [-999999]
     # 2XC gripper can report hardware error bit 32 while it is intentionally
     # pressing against an object. Treat that as OK only for the gripper; keep
     # the same error visible on arm joints.
     ignored_hardware_error_codes_by_joint:
       - "gripper_finger_joint:32"
+    # If a non-ignored motor reports Dynamixel hardware error bit 32, stop
+    # accepting new trajectories, send Arduino home immediately, then recover
+    # after the home profile has had time to settle. The gripper's configured
+    # ignored 32 remains ignored here too.
+    hardware_error_auto_recover_enabled: true
+    hardware_error_auto_recover_codes: [32]
+    hardware_error_auto_recover_joints:
+      - ""
+    hardware_error_auto_recover_home_command: home
+    hardware_error_auto_recover_recover_command: recover
+    hardware_error_auto_recover_home_timeout_sec: 0.50
+    hardware_error_auto_recover_delay_sec: 10.50
+    hardware_error_auto_recover_timeout_sec: 3.00
+    hardware_error_auto_recover_cooldown_sec: 20.00
     # Keep MoveIt's current robot state tied to Arduino state packets for all
     # connected motors. Missing/dummy joints below still follow commands so the
     # full joint state remains complete.

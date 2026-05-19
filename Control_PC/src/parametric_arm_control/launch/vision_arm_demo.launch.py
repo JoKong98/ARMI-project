@@ -281,6 +281,26 @@ def generate_launch_description():
         default_value="true",
         description="Publish rule-based grasp candidates from YOLO/depth results.",
     )
+    object_size_use_depth_points_arg = DeclareLaunchArgument(
+        "object_size_use_depth_points",
+        default_value="true",
+        description="Estimate YOLO object_size from segmentation/depth points.",
+    )
+    object_size_depth_tolerance_arg = DeclareLaunchArgument(
+        "object_size_depth_tolerance",
+        default_value="0.12",
+        description="Depth window around median object depth for object_size estimation.",
+    )
+    object_yaw_min_aspect_ratio_arg = DeclareLaunchArgument(
+        "object_yaw_min_aspect_ratio",
+        default_value="1.20",
+        description="Minimum xy PCA aspect ratio before using object yaw.",
+    )
+    min_object_height_arg = DeclareLaunchArgument(
+        "min_object_height",
+        default_value="0.010",
+        description="Minimum reported object height for collision geometry.",
+    )
     use_exact_grasp_pose_arg = DeclareLaunchArgument(
         "use_exact_grasp_pose",
         default_value="true",
@@ -453,6 +473,21 @@ def generate_launch_description():
         default_value="0.523599",
         description="Yaw sampling step used by MTC when grasp_mode is front, in radians.",
     )
+    return_approximate_ik_solutions_arg = DeclareLaunchArgument(
+        "return_approximate_ik_solutions",
+        default_value="true",
+        description="Allow bounded approximate IK solutions for MTC grasp/place stages.",
+    )
+    approximate_ik_position_tolerance_arg = DeclareLaunchArgument(
+        "approximate_ik_position_tolerance",
+        default_value="0.010",
+        description="Maximum accepted approximate IK position error in meters.",
+    )
+    approximate_ik_orientation_tolerance_arg = DeclareLaunchArgument(
+        "approximate_ik_orientation_tolerance",
+        default_value="0.0872665",
+        description="Maximum accepted approximate IK orientation error in radians.",
+    )
     realsense_color_profile_arg = DeclareLaunchArgument(
         "realsense_color_profile",
         default_value="640,480,30",
@@ -467,6 +502,31 @@ def generate_launch_description():
         "realsense_ordered_pointcloud",
         default_value="false",
         description="Publish an ordered RealSense point cloud.",
+    )
+    realsense_apply_white_balance_arg = DeclareLaunchArgument(
+        "realsense_apply_white_balance",
+        default_value="true",
+        description="Apply fixed RealSense RGB white balance after the camera node starts.",
+    )
+    realsense_camera_node_name_arg = DeclareLaunchArgument(
+        "realsense_camera_node_name",
+        default_value="/camera/camera",
+        description="RealSense node name whose parameter service receives camera options.",
+    )
+    realsense_enable_auto_white_balance_arg = DeclareLaunchArgument(
+        "realsense_enable_auto_white_balance",
+        default_value="false",
+        description="Set RealSense rgb_camera.enable_auto_white_balance.",
+    )
+    realsense_white_balance_arg = DeclareLaunchArgument(
+        "realsense_white_balance",
+        default_value="4600",
+        description="Fixed RealSense rgb_camera.white_balance value in Kelvin-like raw units.",
+    )
+    realsense_option_timeout_sec_arg = DeclareLaunchArgument(
+        "realsense_option_timeout_sec",
+        default_value="20.0",
+        description="Seconds to wait for RealSense parameter service before giving up.",
     )
     realsense_base_x_arg = DeclareLaunchArgument(
         "realsense_base_x",
@@ -761,6 +821,15 @@ def generate_launch_description():
             "realsense_color_profile": LaunchConfiguration("realsense_color_profile"),
             "realsense_depth_profile": LaunchConfiguration("realsense_depth_profile"),
             "realsense_ordered_pointcloud": LaunchConfiguration("realsense_ordered_pointcloud"),
+            "realsense_apply_white_balance": LaunchConfiguration(
+                "realsense_apply_white_balance"
+            ),
+            "realsense_camera_node_name": LaunchConfiguration("realsense_camera_node_name"),
+            "realsense_enable_auto_white_balance": LaunchConfiguration(
+                "realsense_enable_auto_white_balance"
+            ),
+            "realsense_white_balance": LaunchConfiguration("realsense_white_balance"),
+            "realsense_option_timeout_sec": LaunchConfiguration("realsense_option_timeout_sec"),
             "use_workspace_table": LaunchConfiguration("use_workspace_table"),
             "workspace_floor_enabled": LaunchConfiguration("workspace_floor_enabled"),
             "workspace_floor_z": LaunchConfiguration("workspace_floor_z"),
@@ -780,6 +849,15 @@ def generate_launch_description():
             "max_solutions": LaunchConfiguration("max_solutions"),
             "angle_delta": LaunchConfiguration("angle_delta"),
             "front_angle_delta": LaunchConfiguration("front_angle_delta"),
+            "return_approximate_ik_solutions": LaunchConfiguration(
+                "return_approximate_ik_solutions"
+            ),
+            "approximate_ik_position_tolerance": LaunchConfiguration(
+                "approximate_ik_position_tolerance"
+            ),
+            "approximate_ik_orientation_tolerance": LaunchConfiguration(
+                "approximate_ik_orientation_tolerance"
+            ),
             "upper_arm_length": LaunchConfiguration("upper_arm_length"),
             "forearm_to_ee_length": LaunchConfiguration("forearm_to_ee_length"),
             "base_yaw_joint_x": LaunchConfiguration("base_yaw_joint_x"),
@@ -808,6 +886,10 @@ def generate_launch_description():
             "target_labels": LaunchConfiguration("target_labels"),
             "detection_mode": LaunchConfiguration("detection_mode"),
             "publish_grasp_candidates": LaunchConfiguration("publish_grasp_candidates"),
+            "object_size_use_depth_points": LaunchConfiguration("object_size_use_depth_points"),
+            "object_size_depth_tolerance": LaunchConfiguration("object_size_depth_tolerance"),
+            "object_yaw_min_aspect_ratio": LaunchConfiguration("object_yaw_min_aspect_ratio"),
+            "min_object_height": LaunchConfiguration("min_object_height"),
             "grasp_mode": LaunchConfiguration("grasp_mode"),
             "use_exact_grasp_pose": LaunchConfiguration("use_exact_grasp_pose"),
             "enable_active_perception": LaunchConfiguration("enable_active_perception"),
@@ -1037,6 +1119,10 @@ def generate_launch_description():
             target_labels_arg,
             detection_mode_arg,
             publish_grasp_candidates_arg,
+            object_size_use_depth_points_arg,
+            object_size_depth_tolerance_arg,
+            object_yaw_min_aspect_ratio_arg,
+            min_object_height_arg,
             use_exact_grasp_pose_arg,
             enable_active_perception_arg,
             active_view_pose_names_arg,
@@ -1070,9 +1156,17 @@ def generate_launch_description():
             max_solutions_arg,
             angle_delta_arg,
             front_angle_delta_arg,
+            return_approximate_ik_solutions_arg,
+            approximate_ik_position_tolerance_arg,
+            approximate_ik_orientation_tolerance_arg,
             realsense_color_profile_arg,
             realsense_depth_profile_arg,
             realsense_ordered_pointcloud_arg,
+            realsense_apply_white_balance_arg,
+            realsense_camera_node_name_arg,
+            realsense_enable_auto_white_balance_arg,
+            realsense_white_balance_arg,
+            realsense_option_timeout_sec_arg,
             realsense_base_x_arg,
             realsense_base_y_arg,
             realsense_base_z_arg,

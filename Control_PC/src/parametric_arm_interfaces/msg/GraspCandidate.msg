@@ -6,5 +6,7 @@ geometry_msgs/PoseStamped grasp_pose
 geometry_msgs/PoseStamped pre_grasp_pose
 geometry_msgs/Vector3 approach_vector
 geometry_msgs/Vector3 object_size
+bool has_object_yaw
+float32 object_yaw
 float32 quality
 string source

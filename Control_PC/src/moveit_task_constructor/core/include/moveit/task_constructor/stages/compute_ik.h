@@ -109,6 +109,13 @@ public:
 	void setMaxIKSolutions(uint32_t n) { setProperty("max_ik_solutions", n); }
 	void setIgnoreCollisions(bool flag) { setProperty("ignore_collisions", flag); }
 	void setMinSolutionDistance(double distance) { setProperty("min_solution_distance", distance); }
+	void setReturnApproximateSolutions(bool flag) { setProperty("return_approximate_solutions", flag); }
+	void setApproximateSolutionPositionTolerance(double tolerance) {
+		setProperty("approximate_solution_position_tolerance", tolerance);
+	}
+	void setApproximateSolutionOrientationTolerance(double tolerance) {
+		setProperty("approximate_solution_orientation_tolerance", tolerance);
+	}
 
 protected:
 	ordered<const SolutionBase*> upstream_solutions_;

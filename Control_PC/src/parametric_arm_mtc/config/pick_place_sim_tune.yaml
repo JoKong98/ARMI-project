@@ -24,17 +24,25 @@ parametric_pick_place_task:
     hand_collision_links: [left_finger_link, left_finger_tip_link, right_finger_link, right_finger_tip_link, gripper_tcp_link]
     forbid_gripper_object_collision_after_place: false
     allow_placeholder_support_surface_collisions: false
+    # Top-down grasps may need the finger tips to skim the floor/table briefly.
+    # Keep this limited to gripper links and restore the collision after lift.
+    allow_top_down_support_surface_scrape: true
     support_surface_name: sample_table
     support_surface_collision_links: [
       left_finger_link, left_finger_tip_link, right_finger_link, right_finger_tip_link, gripper_tcp_link,
       d435if_mount_link, d435if_camera_link, camera_link,
       
     ]
+    top_down_support_surface_collision_links: [
+      left_finger_link, left_finger_tip_link, right_finger_link, right_finger_tip_link, gripper_tcp_link
+    ]
 
     world_frame: base_link
     object_name: sample_object
+    object_shape: cylinder
     object_height: 0.070
     object_radius: 0.018
+    object_dimensions: [0.036, 0.036, 0.070]
     # The real arm faces the negative base_link Y direction in the current CAD
     # convention, so keep the simulated object on that front centerline.
     object_pose: [0.000, -0.400, 0.035, 0.0, 0.0, 0.0]
@@ -60,6 +68,9 @@ parametric_pick_place_task:
     # object yaw candidates so MoveIt can pick a reachable entry angle.
     front_angle_delta: 0.523599
     max_ik_solutions: 5
+    return_approximate_ik_solutions: true
+    approximate_ik_position_tolerance: 0.010
+    approximate_ik_orientation_tolerance: 0.0872665
     ignore_grasp_ik_collisions: true
     ignore_place_ik_collisions: false
     approach_object_min_dist: 0.0

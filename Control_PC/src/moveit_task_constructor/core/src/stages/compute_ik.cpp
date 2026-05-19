@@ -39,6 +39,7 @@
 #include <moveit/task_constructor/marker_tools.h>
 #include <moveit/task_constructor/fmt_p.h>
 
+#include <moveit/kinematics_base/kinematics_base.hpp>
 #include <moveit/planning_scene/planning_scene.hpp>
 #include <moveit/robot_state/conversions.hpp>
 #include <moveit/robot_state/robot_state.hpp>
@@ -46,6 +47,7 @@
 #include <Eigen/Geometry>
 #include <tf2_eigen/tf2_eigen.hpp>
 #include <chrono>
+#include <cmath>
 #include <functional>
 #include <iterator>
 #include <rclcpp/logging.hpp>
@@ -65,6 +67,11 @@ ComputeIK::ComputeIK(const std::string& name, Stage::pointer&& child) : WrapperB
 	p.declare<bool>("ignore_collisions", false);
 	p.declare<double>("min_solution_distance", 0.1,
 	                  "minimum distance between seperate IK solutions for the same target");
+	p.declare<bool>("return_approximate_solutions", false, "allow approximate IK solutions");
+	p.declare<double>("approximate_solution_position_tolerance", 0.0,
+	                  "maximum accepted approximate IK position error in meters; <= 0 disables this check");
+	p.declare<double>("approximate_solution_orientation_tolerance", 0.0,
+	                  "maximum accepted approximate IK orientation error in radians; <= 0 disables this check");
 	p.declare<moveit_msgs::msg::Constraints>("constraints", moveit_msgs::msg::Constraints(),
 	                                         "additional constraints to obey");
 
@@ -95,11 +102,18 @@ struct IKSolution
 	collision_detection::CollisionResult::ContactMap contacts;
 	bool collision_free;
 	bool satisfies_constraints;
+	bool satisfies_approximate_tolerance;
+	double approximate_position_error;
+	double approximate_orientation_error;
 };
 
 using IKSolutions = std::vector<IKSolution>;
 
 namespace {
+
+double orientationError(const Eigen::Matrix3d& actual, const Eigen::Matrix3d& target) {
+	return std::abs(Eigen::AngleAxisd(target.transpose() * actual).angle());
+}
 
 // ??? TODO: provide callback methods in PlanningScene class / probably not very useful here though...
 // TODO: move into MoveIt core, lift active_components_only_ from fcl to common interface
@@ -368,14 +382,21 @@ void ComputeIK::compute() {
 		scene->getCurrentState().copyJointGroupPositions(jmg, compare_pose);
 
 	double min_solution_distance = props.get<double>("min_solution_distance");
+	const bool return_approximate_solutions = props.get<bool>("return_approximate_solutions");
+	const double approximate_position_tolerance =
+	    props.get<double>("approximate_solution_position_tolerance");
+	const double approximate_orientation_tolerance =
+	    props.get<double>("approximate_solution_orientation_tolerance");
 
 	kinematic_constraints::KinematicConstraintSet constraint_set(robot_model);
 	constraint_set.add(props.get<moveit_msgs::msg::Constraints>("constraints"), scene->getTransforms());
 
 	IKSolutions ik_solutions;
-	auto is_valid = [scene, ignore_collisions, min_solution_distance, &constraint_set = std::as_const(constraint_set),
-	                 &ik_solutions](moveit::core::RobotState* state, const moveit::core::JointModelGroup* jmg,
-	                                const double* joint_positions) {
+	auto is_valid = [scene, ignore_collisions, min_solution_distance, return_approximate_solutions,
+	                 approximate_position_tolerance, approximate_orientation_tolerance, link, target_pose,
+	                 &constraint_set = std::as_const(constraint_set), &ik_solutions](
+	                    moveit::core::RobotState* state, const moveit::core::JointModelGroup* jmg,
+	                    const double* joint_positions) {
 		for (const auto& sol : ik_solutions) {
 			if (jmg->distance(joint_positions, sol.joint_positions.data()) < min_solution_distance)
 				return false;  // too close to already found solution
@@ -390,6 +411,18 @@ void ComputeIK::compute() {
 		// validate constraints
 		solution.satisfies_constraints = constraint_set.decide(*state).satisfied;
 
+		const Eigen::Isometry3d& actual_pose = state->getGlobalLinkTransform(link->getName());
+		solution.approximate_position_error =
+		    (actual_pose.translation() - target_pose.translation()).norm();
+		solution.approximate_orientation_error =
+		    orientationError(actual_pose.rotation(), target_pose.rotation());
+		const bool position_ok = approximate_position_tolerance <= 0.0 ||
+		                         solution.approximate_position_error <= approximate_position_tolerance;
+		const bool orientation_ok = approximate_orientation_tolerance <= 0.0 ||
+		                            solution.approximate_orientation_error <= approximate_orientation_tolerance;
+		solution.satisfies_approximate_tolerance =
+		    !return_approximate_solutions || (position_ok && orientation_ok);
+
 		// check for collisions
 		collision_detection::CollisionRequest req;
 		collision_detection::CollisionResult res;
@@ -400,7 +433,8 @@ void ComputeIK::compute() {
 		solution.collision_free = ignore_collisions || !res.collision;
 		solution.contacts = std::move(res.contacts);
 
-		return solution.satisfies_constraints && solution.collision_free;
+		return solution.satisfies_constraints && solution.collision_free &&
+		       solution.satisfies_approximate_tolerance;
 	};
 
 	uint32_t max_ik_solutions = props.get<uint32_t>("max_ik_solutions");
@@ -417,7 +451,10 @@ void ComputeIK::compute() {
 
 		size_t previous = ik_solutions.size();
 		auto iteration_timeout = std::min(remaining_time, jmg->getDefaultIKTimeout());
-		bool succeeded = sandbox_state.setFromIK(jmg, target_pose, link->getName(), iteration_timeout, is_valid);
+		kinematics::KinematicsQueryOptions query_options;
+		query_options.return_approximate_solution = return_approximate_solutions;
+		bool succeeded =
+		    sandbox_state.setFromIK(jmg, target_pose, link->getName(), iteration_timeout, is_valid, query_options);
 
 		auto now = std::chrono::steady_clock::now();
 		remaining_time -= std::chrono::duration<double>(now - start_time).count();
@@ -431,7 +468,8 @@ void ComputeIK::compute() {
 			solution.setComment(s.comment());
 			std::copy(frame_markers.begin(), frame_markers.end(), std::back_inserter(solution.markers()));
 
-			if (ik_solutions[i].collision_free && ik_solutions[i].satisfies_constraints)
+			if (ik_solutions[i].collision_free && ik_solutions[i].satisfies_constraints &&
+			    ik_solutions[i].satisfies_approximate_tolerance)
 				// compute cost as distance to compare_pose
 				solution.setCost(s.cost() + jmg->distance(ik_solutions[i].joint_positions.data(), compare_pose.data()));
 			else if (!ik_solutions[i].collision_free) {  // solution was in collision
@@ -439,6 +477,11 @@ void ComputeIK::compute() {
 				utils::addCollisionMarkers(solution.markers(), scene->getPlanningFrame(), ik_solutions[i].contacts);
 			} else if (!ik_solutions[i].satisfies_constraints) {  // solution was violating constraints
 				solution.markAsFailure("Constraints violated");
+			} else if (!ik_solutions[i].satisfies_approximate_tolerance) {
+				solution.markAsFailure(
+				    fmt::format("Approximate IK error too large: position {:.4f} m, orientation {:.4f} rad",
+				                ik_solutions[i].approximate_position_error,
+				                ik_solutions[i].approximate_orientation_error));
 			}
 			// set scene's robot state
 			moveit::core::RobotState& solution_state = solution_scene->getCurrentStateNonConst();
