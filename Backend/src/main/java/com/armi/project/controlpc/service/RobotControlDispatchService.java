@@ -456,6 +456,9 @@ public class RobotControlDispatchService {
 		if (intent == Intent.DELIVER_OBJECT) {
 			return ControlTaskType.PICK_AND_DELIVER;
 		}
+		if (intent == Intent.RETURN_OBJECT_TO_ORIGIN) {
+			return ControlTaskType.RETURN_OBJECT_TO_ORIGIN;
+		}
 		if (intent == Intent.RETURN_HOME) {
 			return ControlTaskType.RETURN_HOME;
 		}
@@ -464,6 +467,9 @@ public class RobotControlDispatchService {
 
 	private RobotActionType toRobotActionType(Intent intent) {
 		if (intent == Intent.DELIVER_OBJECT) {
+			return RobotActionType.PICK_AND_PLACE;
+		}
+		if (intent == Intent.RETURN_OBJECT_TO_ORIGIN) {
 			return RobotActionType.PICK_AND_PLACE;
 		}
 		if (intent == Intent.RETURN_HOME) {

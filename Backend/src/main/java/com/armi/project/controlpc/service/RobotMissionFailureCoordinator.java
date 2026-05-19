@@ -51,7 +51,11 @@ public class RobotMissionFailureCoordinator {
 	private static final String SOURCE_MANUAL = "MANUAL";
 	private static final String EVENT_TYPE_MISSION_FAILED = "MISSION_FAILED";
 
-	private static final Set<Intent> ROBOT_OPERATION_INTENTS = Set.of(Intent.DELIVER_OBJECT, Intent.RETURN_HOME);
+	private static final Set<Intent> ROBOT_OPERATION_INTENTS = Set.of(
+		Intent.DELIVER_OBJECT,
+		Intent.RETURN_OBJECT_TO_ORIGIN,
+		Intent.RETURN_HOME
+	);
 	private static final Set<MissionStatus> FAILABLE_ROBOT_STATUSES =
 		Set.of(MissionStatus.READY, MissionStatus.IN_PROGRESS);
 
