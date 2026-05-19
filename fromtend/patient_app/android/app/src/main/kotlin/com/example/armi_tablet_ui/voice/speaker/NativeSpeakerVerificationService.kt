@@ -373,7 +373,9 @@ internal class NativeSpeakerVerificationService(private val context: Context) {
         val score = cosineSimilarity(storedEmbedding, queryEmbedding)
         val accepted = score >= THRESHOLD
         val resultReason = if (accepted) "embedding_accepted" else "embedding_rejected"
-        Log.d(TAG, "verifyCaptured patientId=$patientId score=${"%.4f".format(score)} threshold=$THRESHOLD accepted=$accepted")
+        val scorePct = "${"%.1f".format(score * 100)}%"
+        val thresholdPct = "${"%.1f".format(THRESHOLD * 100)}%"
+        Log.d(TAG, "verifyCaptured patientId=$patientId score=$scorePct threshold=$thresholdPct accepted=$accepted")
         return NativeVerificationResult(
             accepted = accepted,
             score = score,
