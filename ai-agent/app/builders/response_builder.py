@@ -735,7 +735,7 @@ def _normalize_search_text(value: Any, *, query: str) -> str | None:
 
 
 def _split_search_fragments(text: str) -> list[str]:
-    fragments = re.split(r"(?<=[.!?])\s+|\s*[|·•]\s*|\n+", text)
+    fragments = re.split(r"(?<=[.!?])\s+|\s*[|•]\s*|\n+", text)
     return [fragment.strip() for fragment in fragments if fragment.strip()]
 
 
