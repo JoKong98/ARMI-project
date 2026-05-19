@@ -3616,11 +3616,11 @@ class GraphNodes:
         payload: dict[str, Any],
     ) -> dict[str, Any]:
         enriched = dict(search_results)
-        enriched.pop("directAnswer", None)
-        enriched.pop("direct_answer", None)
         for source_key, target_key in (
             ("grounded_summary", "groundedSummary"),
             ("groundedSummary", "groundedSummary"),
+            ("direct_answer", "directAnswer"),
+            ("directAnswer", "directAnswer"),
             ("expected_answer_type", "expectedAnswerType"),
             ("expectedAnswerType", "expectedAnswerType"),
         ):

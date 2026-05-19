@@ -447,6 +447,13 @@ def _search_answer(
     query = _search_query(search_results)
     candidates: list[tuple[str, str]] = []
 
+    direct_answer = _normalize_search_text(
+        search_results.get("directAnswer") or search_results.get("direct_answer"),
+        query=query,
+    )
+    if direct_answer:
+        candidates.append(("direct", direct_answer))
+
     grounded_summary = _normalize_search_text(search_results.get("groundedSummary"), query=query)
     if grounded_summary:
         candidates.append(("grounded", grounded_summary))
@@ -794,6 +801,8 @@ def _search_answer_score(
 ) -> int:
     score = min(len(text), 240)
     answer_type = normalize_expected_answer_type(expected_answer_type)
+    if source == "direct":
+        score += 600
     if source == "grounded":
         score += 500
     if source == "answer":
