@@ -2,6 +2,7 @@ package com.armi.project.domain.mission.entity;
 
 public enum Intent {
 	DELIVER_OBJECT,
+	RETURN_OBJECT_TO_ORIGIN,
 	RETURN_HOME,
 	EMERGENCY_STOP,
 	CALL_NURSE,

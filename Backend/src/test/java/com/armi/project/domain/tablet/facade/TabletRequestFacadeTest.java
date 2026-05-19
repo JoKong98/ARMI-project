@@ -19,6 +19,9 @@ import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
@@ -68,8 +71,11 @@ import com.armi.project.domain.session.entity.Session;
 import com.armi.project.domain.session.service.SessionService;
 import com.armi.project.domain.tablet.converter.TabletRequestConverter;
 import com.armi.project.domain.tablet.dto.request.PatientRequestCreateRequest;
+import com.armi.project.domain.tablet.dto.request.QuickPutBackItemCode;
+import com.armi.project.domain.tablet.dto.request.QuickPutBackRequest;
 import com.armi.project.domain.tablet.dto.response.EmergencyStopResponse;
 import com.armi.project.domain.tablet.dto.response.PatientRequestCreateResponse;
+import com.armi.project.domain.tablet.dto.response.QuickPutBackResponse;
 import com.armi.project.domain.tablet.dto.response.ReturnHomeResponse;
 import com.armi.project.domain.tablet.entity.Tablet;
 import com.armi.project.domain.tablet.service.TabletService;
@@ -759,6 +765,174 @@ class TabletRequestFacadeTest {
 		verify(robotControlDispatchService, never()).dispatchRobotTask(any());
 	}
 
+	@Test
+	@DisplayName("Quick put-back creates request chat message and mission without Agent")
+	void putBackQuickItem_createsRequestChatMessageAndMission() {
+		TabletRequestFacade facade = createFacade();
+		Session session = createSession();
+		Request newRequest = createRequest();
+		ChatMessage chatMessage = createChatMessage(7001L, 3001L, "PUT_BACK CELL_PHONE");
+		Mission mission = createQuickPutBackMission(5011L, MissionStatus.RECEIVED);
+		Mission readyMission = createQuickPutBackMission(5011L, MissionStatus.READY);
+		stubQuickPutBackContext(session, newRequest, chatMessage, mission, readyMission, RobotRuntimeStatus.IDLE);
+		when(robotControlDispatchService.dispatchRobotTask(any())).thenReturn(RobotControlDispatchResult.success(
+			5011L,
+			new com.armi.project.controlpc.dto.ControlSubmitResult(true, "ctrl-put-back", "RECEIVED", "accepted", null)
+		));
+
+		QuickPutBackResponse response = facade.putBackQuickItem(
+			"TAB-05",
+			new QuickPutBackRequest(QuickPutBackItemCode.CELL_PHONE, "quick button"),
+			createPrincipal("TAB-05")
+		);
+
+		assertThat(response.missionId()).isEqualTo(5011L);
+		assertThat(response.requestId()).isEqualTo(7001L);
+		assertThat(response.chatMessageId()).isEqualTo(11001L);
+		assertThat(response.robotId()).isEqualTo("ROBOT-01");
+		assertThat(response.itemCode()).isEqualTo(QuickPutBackItemCode.CELL_PHONE);
+		assertThat(response.targetItem()).isEqualTo("cell_phone");
+		assertThat(response.missionStatus()).isEqualTo("IN_PROGRESS");
+		assertThat(response.taskStatus()).isEqualTo("RECEIVED");
+		assertThat(response.controlRequestId()).isEqualTo("ctrl-put-back");
+		verify(chatMessageService).createUserMessage(7001L, 3001L, 101L, "PUT_BACK CELL_PHONE");
+		verify(missionService).createMission(
+			7001L,
+			3001L,
+			TaskType.ROBOT_ACTION,
+			Intent.RETURN_OBJECT_TO_ORIGIN,
+			InputType.QUICK_BUTTON
+		);
+		InOrder realtimeOrder = inOrder(realtimePublisher);
+		realtimeOrder.verify(realtimePublisher).publishTabletRequestReceived("TAB-05", 7001L, 3001L, "RECEIVED");
+		realtimeOrder.verify(realtimePublisher)
+			.publishTabletChatMessageCreated("TAB-05", 3001L, 11001L, "USER", "PUT_BACK CELL_PHONE");
+		realtimeOrder.verify(realtimePublisher)
+			.publishSessionChatMessage("TAB-05", 3001L, 11001L, "USER", "PUT_BACK CELL_PHONE", null, null,
+				chatMessage.getCreatedAt());
+		realtimeOrder.verify(realtimePublisher)
+			.publishTabletAiResponse("TAB-05", 7001L, 3001L, "PUT_BACK CELL_PHONE accepted.");
+		realtimeOrder.verify(realtimePublisher).publishTabletMissionCreated(
+			"TAB-05",
+			5011L,
+			7001L,
+			3001L,
+			TaskType.ROBOT_ACTION.name(),
+			Intent.RETURN_OBJECT_TO_ORIGIN.name(),
+			MissionStatus.IN_PROGRESS
+		);
+		verify(agentPlanClient, never()).call(any());
+		verify(agentPlanActionService, never()).execute(any(), any());
+	}
+
+	@ParameterizedTest
+	@CsvSource({
+		"CELL_PHONE,cell_phone",
+		"REMOTE_CONTROL,remote_control",
+		"CUP,cup",
+		"TISSUE,tissue",
+		"COMB,comb",
+		"DRINKS,drinks",
+		"BOTTLES,bottles",
+		"ORANGES,oranges"
+	})
+	@DisplayName("Quick put-back maps itemCode to Control PC target item")
+	void putBackQuickItem_mapsItemCodeToTargetItem(
+		QuickPutBackItemCode itemCode,
+		String expectedTargetItem
+	) {
+		TabletRequestFacade facade = createFacade();
+		Session session = createSession();
+		Request newRequest = createRequest();
+		ChatMessage chatMessage = createChatMessage(7001L, 3001L, "PUT_BACK " + itemCode.name());
+		Mission mission = createQuickPutBackMission(5011L, MissionStatus.RECEIVED);
+		Mission readyMission = createQuickPutBackMission(5011L, MissionStatus.READY);
+		stubQuickPutBackContext(session, newRequest, chatMessage, mission, readyMission, RobotRuntimeStatus.IDLE);
+		when(robotControlDispatchService.dispatchRobotTask(any())).thenReturn(RobotControlDispatchResult.success(
+			5011L,
+			new com.armi.project.controlpc.dto.ControlSubmitResult(true, "ctrl-put-back", "RECEIVED", "accepted", null)
+		));
+
+		facade.putBackQuickItem("TAB-05", new QuickPutBackRequest(itemCode, "quick button"), createPrincipal("TAB-05"));
+
+		ArgumentCaptor<RobotTaskDispatchCommand> dispatchCaptor =
+			ArgumentCaptor.forClass(RobotTaskDispatchCommand.class);
+		verify(robotControlDispatchService).dispatchRobotTask(dispatchCaptor.capture());
+		assertThat(dispatchCaptor.getValue().intent()).isEqualTo(Intent.RETURN_OBJECT_TO_ORIGIN);
+		assertThat(dispatchCaptor.getValue().targetObject()).isEqualTo(expectedTargetItem);
+		assertThat(dispatchCaptor.getValue().deliveryZone()).isNull();
+		assertThat(dispatchCaptor.getValue().timeoutMs()).isEqualTo(120_000);
+		assertThat(dispatchCaptor.getValue().maxRetry()).isZero();
+	}
+
+	@Test
+	@DisplayName("Quick put-back initializes mission and tablet runtime state")
+	void putBackQuickItem_initializesRuntimeState() {
+		TabletRequestFacade facade = createFacade();
+		Session session = createSession();
+		Request newRequest = createRequest();
+		ChatMessage chatMessage = createChatMessage(7001L, 3001L, "PUT_BACK CELL_PHONE");
+		Mission mission = createQuickPutBackMission(5011L, MissionStatus.RECEIVED);
+		Mission readyMission = createQuickPutBackMission(5011L, MissionStatus.READY);
+		stubQuickPutBackContext(session, newRequest, chatMessage, mission, readyMission, RobotRuntimeStatus.IDLE);
+		when(robotControlDispatchService.dispatchRobotTask(any())).thenReturn(RobotControlDispatchResult.success(
+			5011L,
+			new com.armi.project.controlpc.dto.ControlSubmitResult(true, "ctrl-put-back", "RECEIVED", "accepted", null)
+		));
+
+		facade.putBackQuickItem(
+			"TAB-05",
+			new QuickPutBackRequest(QuickPutBackItemCode.CELL_PHONE, "quick button"),
+			createPrincipal("TAB-05")
+		);
+
+		ArgumentCaptor<UpdateMissionRuntimeStateCommand> missionRuntimeCaptor =
+			ArgumentCaptor.forClass(UpdateMissionRuntimeStateCommand.class);
+		verify(missionRuntimeStateStore).update(missionRuntimeCaptor.capture());
+		assertThat(missionRuntimeCaptor.getValue().missionId()).isEqualTo(5011L);
+		assertThat(missionRuntimeCaptor.getValue().requestId()).isEqualTo(7001L);
+		assertThat(missionRuntimeCaptor.getValue().intent()).isEqualTo(Intent.RETURN_OBJECT_TO_ORIGIN);
+		assertThat(missionRuntimeCaptor.getValue().requestedTarget()).isEqualTo("cell_phone");
+		assertThat(missionRuntimeCaptor.getValue().robotId()).isEqualTo("ROBOT-01");
+
+		ArgumentCaptor<UpdateTabletRuntimeStateCommand> tabletRuntimeCaptor =
+			ArgumentCaptor.forClass(UpdateTabletRuntimeStateCommand.class);
+		verify(tabletRuntimeStateStore).update(tabletRuntimeCaptor.capture());
+		assertThat(tabletRuntimeCaptor.getValue().tabletId()).isEqualTo("TAB-05");
+		assertThat(tabletRuntimeCaptor.getValue().missionId()).isEqualTo(5011L);
+		assertThat(tabletRuntimeCaptor.getValue().robotId()).isEqualTo("ROBOT-01");
+		assertThat(tabletRuntimeCaptor.getValue().hasActiveMission()).isTrue();
+		verify(realtimePublisher).publishTabletMissionCreated(
+			"TAB-05",
+			5011L,
+			7001L,
+			3001L,
+			TaskType.ROBOT_ACTION.name(),
+			Intent.RETURN_OBJECT_TO_ORIGIN.name(),
+			MissionStatus.IN_PROGRESS
+		);
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = RobotRuntimeStatus.class, names = {"EXECUTING", "RETURNING_HOME", "STOPPED", "ERROR", "OFFLINE", "UNKNOWN"})
+	@DisplayName("Quick put-back blocks non-IDLE robot states before creating request")
+	void putBackQuickItem_blocksNonIdleRobot(RobotRuntimeStatus robotRuntimeStatus) {
+		TabletRequestFacade facade = createFacade();
+		stubReturnHomeRuntimeOnly(robotRuntimeStatus);
+
+		assertThatThrownBy(() -> facade.putBackQuickItem(
+			"TAB-05",
+			new QuickPutBackRequest(QuickPutBackItemCode.CELL_PHONE, "quick button"),
+			createPrincipal("TAB-05")
+		))
+			.isInstanceOf(BusinessException.class)
+			.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
+				.isEqualTo(RequestErrorCode.ACTIVE_DELIVERY_MISSION_CONFLICT));
+
+		verify(requestService, never()).createRequest(any(), any());
+		verify(robotControlDispatchService, never()).dispatchRobotTask(any());
+	}
+
 	private void stubRequestCreation(
 		Session session,
 		Request newRequest,
@@ -811,6 +985,31 @@ class TabletRequestFacadeTest {
 			InputType.QUICK_BUTTON
 		)).thenReturn(mission);
 		when(missionService.markReady(5010L)).thenReturn(readyMission);
+		when(tabletRuntimeStateStoreProvider.getIfAvailable()).thenReturn(tabletRuntimeStateStore);
+		when(missionRuntimeStateStoreProvider.getIfAvailable()).thenReturn(missionRuntimeStateStore);
+	}
+
+	private void stubQuickPutBackContext(
+		Session session,
+		Request newRequest,
+		ChatMessage chatMessage,
+		Mission mission,
+		Mission readyMission,
+		RobotRuntimeStatus robotRuntimeStatus
+	) {
+		stubReturnHomeRuntimeOnly(robotRuntimeStatus);
+		when(sessionService.getOrCreateSession(101L, "TAB-05", 12L)).thenReturn(session);
+		when(requestService.createRequest(3001L, 101L)).thenReturn(newRequest);
+		when(chatMessageService.createUserMessage(7001L, 3001L, 101L, chatMessage.getUserText()))
+			.thenReturn(chatMessage);
+		when(missionService.createMission(
+			7001L,
+			3001L,
+			TaskType.ROBOT_ACTION,
+			Intent.RETURN_OBJECT_TO_ORIGIN,
+			InputType.QUICK_BUTTON
+		)).thenReturn(mission);
+		when(missionService.markReady(5011L)).thenReturn(readyMission);
 		when(tabletRuntimeStateStoreProvider.getIfAvailable()).thenReturn(tabletRuntimeStateStore);
 		when(missionRuntimeStateStoreProvider.getIfAvailable()).thenReturn(missionRuntimeStateStore);
 	}
@@ -924,6 +1123,19 @@ class TabletRequestFacadeTest {
 			3001L,
 			TaskType.ROBOT_ACTION,
 			Intent.RETURN_HOME,
+			InputType.QUICK_BUTTON
+		);
+		setField(mission, "missionId", missionId);
+		setField(mission, "missionStatus", status);
+		return mission;
+	}
+
+	private Mission createQuickPutBackMission(Long missionId, MissionStatus status) {
+		Mission mission = Mission.create(
+			7001L,
+			3001L,
+			TaskType.ROBOT_ACTION,
+			Intent.RETURN_OBJECT_TO_ORIGIN,
 			InputType.QUICK_BUTTON
 		);
 		setField(mission, "missionId", missionId);

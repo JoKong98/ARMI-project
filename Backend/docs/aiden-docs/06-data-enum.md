@@ -173,6 +173,7 @@ DB/API:
 값:
 
 - `DELIVER_OBJECT`
+- `RETURN_OBJECT_TO_ORIGIN`
 - `RETURN_HOME`
 - `EMERGENCY_STOP`
 - `CALL_NURSE`
@@ -188,6 +189,7 @@ DB/API:
 연결 상태:
 
 - `DELIVER_OBJECT`: Control PC `PICK_AND_DELIVER`, robot action log `PICK_AND_PLACE`
+- `RETURN_OBJECT_TO_ORIGIN`: Control PC `RETURN_OBJECT_TO_ORIGIN`, robot action log `PICK_AND_PLACE`
 - `RETURN_HOME`: Control PC `RETURN_HOME`, robot action log `HOME`
 - `EMERGENCY_STOP`: 별도 mission 생성보다 active mission cancel/stop 흐름에서 사용
 - `CALL_NURSE`: nurse call 생성
@@ -252,6 +254,7 @@ DB/Redis:
 현재 실제 생성:
 
 - `DELIVER_OBJECT -> PICK_AND_PLACE`
+- `RETURN_OBJECT_TO_ORIGIN -> PICK_AND_PLACE`
 - `RETURN_HOME -> HOME`
 - emergency stop -> `STOP`
 
@@ -378,6 +381,7 @@ Terminal task status:
 값:
 
 - `PICK_AND_DELIVER`
+- `RETURN_OBJECT_TO_ORIGIN`
 - `RETURN_HOME`
 - `EMERGENCY_STOP`
 
@@ -388,6 +392,7 @@ Terminal task status:
 현재 실제 생성:
 
 - `DELIVER_OBJECT -> PICK_AND_DELIVER`
+- `RETURN_OBJECT_TO_ORIGIN -> RETURN_OBJECT_TO_ORIGIN`
 - `RETURN_HOME -> RETURN_HOME`
 - emergency stop flow -> `EMERGENCY_STOP`
 
@@ -443,6 +448,7 @@ Terminal task status:
 | intent | task type |
 | --- | --- |
 | `DELIVER_OBJECT` | `ROBOT_ACTION` |
+| `RETURN_OBJECT_TO_ORIGIN` | `ROBOT_ACTION` |
 | `RETURN_HOME` | `ROBOT_ACTION` |
 | `EMERGENCY_STOP` | `SYSTEM_CONTROL` |
 | `CALL_NURSE` | `NURSE_CALL` |
@@ -456,6 +462,7 @@ Terminal task status:
 | intent/flow | `ControlTaskType` | `RobotActionType` |
 | --- | --- | --- |
 | `DELIVER_OBJECT` | `PICK_AND_DELIVER` | `PICK_AND_PLACE` |
+| `RETURN_OBJECT_TO_ORIGIN` | `RETURN_OBJECT_TO_ORIGIN` | `PICK_AND_PLACE` |
 | `RETURN_HOME` | `RETURN_HOME` | `HOME` |
 | emergency stop flow | `EMERGENCY_STOP` | `STOP` |
 

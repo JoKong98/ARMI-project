@@ -22,7 +22,11 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 public class RobotMissionTimeoutScheduler {
 
-	private static final Set<Intent> ROBOT_OPERATION_INTENTS = Set.of(Intent.DELIVER_OBJECT, Intent.RETURN_HOME);
+	private static final Set<Intent> ROBOT_OPERATION_INTENTS = Set.of(
+		Intent.DELIVER_OBJECT,
+		Intent.RETURN_OBJECT_TO_ORIGIN,
+		Intent.RETURN_HOME
+	);
 	private static final Set<MissionStatus> FAILABLE_ROBOT_STATUSES =
 		Set.of(MissionStatus.READY, MissionStatus.IN_PROGRESS);
 

@@ -130,6 +130,51 @@ class RobotControlDispatchServiceTest {
 	}
 
 	@Test
+	@DisplayName("RETURN_OBJECT_TO_ORIGIN dispatch sends Control PC return-object task without delivery fields")
+	void dispatchRobotTask_returnObjectToOrigin_success() {
+		RobotControlDispatchService service = createService();
+		Mission mission = createMission(5011L, MissionStatus.RECEIVED);
+		when(controlPcClientProvider.getIfAvailable()).thenReturn(controlPcClient);
+		stubControlPcReady();
+		stubRobotRuntime(RobotRuntimeStatus.IDLE);
+		when(robotActionLogRepositoryProvider.getIfAvailable()).thenReturn(robotActionLogRepository);
+		when(missionService.getMission(5011L)).thenReturn(mission);
+		when(missionService.changeStatus(eq(mission), any(MissionStatus.class))).thenAnswer(invocation -> {
+			MissionStatus status = invocation.getArgument(1);
+			mission.changeStatus(status);
+			return mission;
+		});
+		when(controlPcClient.submitTask(any(ControlTaskCommand.class))).thenReturn(success("RECEIVED", null));
+
+		RobotControlDispatchResult result = service.dispatchRobotTask(new RobotTaskDispatchCommand(
+			5011L,
+			"ROBOT-01",
+			7001L,
+			3001L,
+			101L,
+			"TAB-05",
+			12L,
+			Intent.RETURN_OBJECT_TO_ORIGIN,
+			"cell_phone",
+			null,
+			120_000,
+			0
+		));
+
+		ArgumentCaptor<ControlTaskCommand> commandCaptor = ArgumentCaptor.forClass(ControlTaskCommand.class);
+		assertThat(result.success()).isTrue();
+		verify(controlPcClient).submitTask(commandCaptor.capture());
+		assertThat(commandCaptor.getValue().controlTaskType()).isEqualTo(ControlTaskType.RETURN_OBJECT_TO_ORIGIN);
+		assertThat(commandCaptor.getValue().robotId()).isEqualTo("ROBOT-01");
+		assertThat(commandCaptor.getValue().targetItem()).isEqualTo("cell_phone");
+		assertThat(commandCaptor.getValue().deliveryZone()).isNull();
+		assertThat(commandCaptor.getValue().timeoutSec()).isEqualTo(120);
+		assertThat(commandCaptor.getValue().maxRetries()).isZero();
+		assertThat(commandCaptor.getValue().planOnly()).isFalse();
+		assertThat(commandCaptor.getValue().planMode()).isNull();
+	}
+
+	@Test
 	@DisplayName("EMERGENCY_STOP cancels active mission and sends EmergencyStopCommand")
 	void emergencyStop_cancelsActiveMission_success() {
 		RobotControlDispatchService service = createService();
