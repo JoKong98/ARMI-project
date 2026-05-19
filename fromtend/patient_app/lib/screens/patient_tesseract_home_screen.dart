@@ -243,7 +243,6 @@ class _PatientTesseractHomeScreenState
   bool _isNurseCallFlowActive = false;
   bool _isNightMode = false;
   bool _isSendingEmergencyStop = false;
-  bool _isSendingRobotReturnHome = false;
   bool _isRobotStopped = false;
   int? _activeNurseCallId;
   bool _isReturnHomeFlowActive = false;
@@ -1111,7 +1110,6 @@ class _PatientTesseractHomeScreenState
     _selectedAction = null;
     _activeNurseCallId = null;
     _isRobotStopped = false;
-    _isSendingRobotReturnHome = false;
     _executingMoveTimer?.cancel();
     _executingMoveTimer = null;
     _clearActiveMission();
@@ -1295,32 +1293,6 @@ class _PatientTesseractHomeScreenState
         });
       } else {
         _isSendingEmergencyStop = false;
-      }
-    }
-  }
-
-  Future<void> _handleRobotReturnHome() async {
-    if (_isSendingRobotReturnHome) return;
-    setState(() {
-      _isSendingRobotReturnHome = true;
-    });
-    try {
-      _appendConversationMessage(
-        isUser: false,
-        text: '복귀 명령 API가 아직 연결되지 않았어요.',
-      );
-      await _switchState(
-        avatarState: ArmiAvatarState.confused,
-        title: '복귀 기능 준비 중',
-        subtitle: '복귀 명령 API가 아직 연결되지 않았어요.',
-      );
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isSendingRobotReturnHome = false;
-        });
-      } else {
-        _isSendingRobotReturnHome = false;
       }
     }
   }
@@ -1517,94 +1489,6 @@ class _PatientTesseractHomeScreenState
     }
   }
 
-  // ── 발화자 검증 ────────────────────────────────────────────────────────────
-
-  /// PCM 16-bit 리틀엔디언 → Float32 (-1.0 ~ 1.0) 변환
-  static Float32List _pcm16ToFloat32(Uint8List pcmBytes) {
-    final numSamples = pcmBytes.length ~/ 2;
-    final result = Float32List(numSamples);
-    final byteData = ByteData.sublistView(pcmBytes);
-    for (int i = 0; i < numSamples; i++) {
-      result[i] = byteData.getInt16(i * 2, Endian.little) / 32768.0;
-    }
-    return result;
-  }
-
-  /// Native Kotlin 임베딩 기반 발화자 검증.
-  /// - 등록된 임베딩 프로파일이 없으면 true(허용)
-  /// - 검증 오류 시 true(허용) — 서비스 중단 방지
-  Future<bool> _verifySpeaker(Uint8List? audioBytes) async {
-    final patientId =
-        ArmiTabletSessionStore.patientId?.toString() ??
-        ArmiTabletSessionStore.tabletId;
-    if (patientId == null) {
-      debugPrint('[SpeakerVerify/Native] patientId 없음 → 허용');
-      return true;
-    }
-
-    final hasProfile =
-        await _nativeSpeakerVerClient.hasEmbeddingVoiceProfile(patientId);
-    if (!hasProfile) {
-      debugPrint('[SpeakerVerify/Native] 임베딩 프로파일 없음 → 허용');
-      return true;
-    }
-
-    // ── PCM bytes가 있으면 직접 전달, 없으면 native 캡처 결과 사용 ──────
-    if (audioBytes != null && audioBytes.length >= 8000) {
-      // onBufferReceived 지원 기기: Flutter PCM → Kotlin 검증
-      try {
-        final samples = _pcm16ToFloat32(audioBytes);
-        debugPrint('[SpeakerVerify/Native] samples 경로 samples=${samples.length}');
-        final result = await _nativeSpeakerVerClient.verifySamplesVoiceProfile(
-          patientId: patientId,
-          samples: samples,
-          sampleRate: 16000,
-        );
-        _logVerifyResult(result);
-        return result.accepted;
-      } catch (e) {
-        debugPrint('[SpeakerVerify/Native] 오류 → 허용: $e');
-        return true;
-      }
-    }
-
-    // onBufferReceived 미지원 기기: native capture 결과 사용
-    try {
-      debugPrint('[SpeakerVerify/Native] captured 경로 사용');
-      final result = await _nativeSpeakerVerClient.verifyCapturedVoiceProfile(patientId);
-      _logVerifyResult(result);
-      return result.accepted;
-    } catch (e) {
-      debugPrint('[SpeakerVerify/Native] captured 경로 오류 → 허용: $e');
-      return true;
-    }
-  }
-
-  void _logVerifyResult(NativeVerificationResultDto result) {
-    debugPrint(
-      '[SpeakerVerify] ${result.accepted ? "✅ ACCEPTED" : "❌ REJECTED"} '
-      'score=${result.score.toStringAsFixed(4)} '
-      'threshold=${result.threshold.toStringAsFixed(2)} '
-      'reason=${result.reason}',
-    );
-  }
-
-  /// 발화자 검증 실패 공통 처리.
-  ///
-  /// - 화면 문구 + TTS로 안내한다.
-  /// - wake word / 대화 루프 복구는 호출부의 finally 에서 처리한다.
-  Future<void> _handleSpeakerVerificationFailed() async {
-    await _switchState(
-      avatarState: ArmiAvatarState.confused,
-      title: '등록된 환자 목소리와 달라요.',
-      subtitle: '환자 본인의 목소리로 다시 말씀해 주세요.',
-      panelMode: _PanelMode.voice,
-    );
-    await _speakSystemOrMissionMessage(
-      '등록된 환자분의 목소리와 달라요. 환자 본인의 목소리로 다시 말씀해 주세요.',
-    );
-  }
-
   Future<void> _initializeWakeWord() async {
     try {
       await _wakeWordEngine.initialize();
@@ -1669,14 +1553,6 @@ class _PatientTesseractHomeScreenState
     return null;
   }
 
-  Uint8List? _consumeSttAudioBytes() {
-    final engine = _voiceEngine;
-    if (engine is NativeAndroidVoiceEngine) {
-      return engine.consumeLastListenAudioBytes();
-    }
-    return null;
-  }
-
   Future<void> _handleWakeWordDetected() async {
     if (!mounted || _isWakeWordHandling) {
       return;
@@ -1709,38 +1585,6 @@ class _PatientTesseractHomeScreenState
       // 엔진을 사전에 중지했으므로 서브 함수(shouldResumeWakeWord=false)가
       // 재시작을 생략한다. 바쁘지 않을 때 여기서 확실히 재시작한다.
       if (mounted && !_isBusy && !_wakeWordEngine.isListening) {
-        await _startWakeWordListening();
-      }
-    }
-  }
-
-  Future<void> _handleWakeWordWithCommand(String commandText) async {
-    if (_isBusy) return;
-    _isBusy = true;
-    _isConversationVoiceLoopActive = true;
-    final shouldResumeWakeWord = _wakeWordEngine.isListening;
-    try {
-      if (_wakeWordEngine.isListening) await _wakeWordEngine.stopListening();
-      _shouldKeepListeningInConversation = true;
-      await _enterConversationMode();
-      await _switchState(
-        avatarState: ArmiAvatarState.thinking,
-        title: '요청을 확인하고 있어요.',
-        subtitle: '잠시만 기다려 주세요.',
-        panelMode: _PanelMode.voice,
-      );
-      _appendConversationMessage(isUser: true, text: commandText);
-      await _handleRequestFlow(
-        inputType: 'VOICE',
-        utterance: commandText,
-        quickActionCode: null,
-        thinkingTitle: '요청을 확인하고 있어요.',
-        thinkingSubtitle: '잠시만 기다려 주세요.',
-      );
-    } finally {
-      _isConversationVoiceLoopActive = false;
-      _isBusy = false;
-      if (mounted && shouldResumeWakeWord) {
         await _startWakeWordListening();
       }
     }
