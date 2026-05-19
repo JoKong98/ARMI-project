@@ -15,6 +15,7 @@ import java.time.OffsetDateTime;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.web.method.annotation.AuthenticationPrincipalArgumentResolver;
 import org.springframework.test.web.servlet.MockMvc;
@@ -26,6 +27,8 @@ import com.armi.project.common.exception.RequestErrorCode;
 import com.armi.project.common.security.jwt.JwtAuthenticationPrincipal;
 import com.armi.project.common.security.jwt.TokenType;
 import com.armi.project.controlpc.service.RobotControlDispatchService;
+import com.armi.project.domain.tablet.dto.request.QuickPutBackItemCode;
+import com.armi.project.domain.tablet.dto.response.QuickPutBackResponse;
 import com.armi.project.domain.tablet.dto.response.EmergencyStopResponse;
 import com.armi.project.domain.tablet.dto.response.ReturnHomeResponse;
 import com.armi.project.domain.tablet.facade.TabletRequestFacade;
@@ -147,6 +150,78 @@ class TabletRequestControllerTest {
 				.with(authentication(authenticationToken())))
 			.andExpect(status().isServiceUnavailable())
 			.andExpect(jsonPath("$.code").value("CONTROL_PC_503_REQUEST_FAILED"));
+	}
+
+	@Test
+	@DisplayName("POST quick-actions put-back returns success response")
+	void putBackQuickItem_success() throws Exception {
+		when(tabletRequestFacade.putBackQuickItem(eq("TAB-05"), any(), any()))
+			.thenReturn(new QuickPutBackResponse(
+				5011L,
+				7011L,
+				11011L,
+				"ROBOT-01",
+				QuickPutBackItemCode.CELL_PHONE,
+				"cell_phone",
+				"IN_PROGRESS",
+				"RECEIVED",
+				"ctrl-put-back",
+				OffsetDateTime.parse("2026-05-18T16:31:00+09:00")
+			));
+
+		mockMvc.perform(post("/api/v1/tablets/TAB-05/quick-actions/put-back")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+					{
+					  "itemCode": "CELL_PHONE",
+					  "reason": "quick button"
+					}
+					""")
+				.with(authentication(authenticationToken())))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.success").value(true))
+			.andExpect(jsonPath("$.data.missionId").value(5011))
+			.andExpect(jsonPath("$.data.requestId").value(7011))
+			.andExpect(jsonPath("$.data.chatMessageId").value(11011))
+			.andExpect(jsonPath("$.data.robotId").value("ROBOT-01"))
+			.andExpect(jsonPath("$.data.itemCode").value("CELL_PHONE"))
+			.andExpect(jsonPath("$.data.targetItem").value("cell_phone"))
+			.andExpect(jsonPath("$.data.taskStatus").value("RECEIVED"))
+			.andExpect(jsonPath("$.data.controlRequestId").value("ctrl-put-back"));
+
+		verify(tabletRequestFacade).putBackQuickItem(eq("TAB-05"), any(), any());
+	}
+
+	@Test
+	@DisplayName("POST quick-actions put-back rejects null itemCode")
+	void putBackQuickItem_nullItemCode_returns400() throws Exception {
+		mockMvc.perform(post("/api/v1/tablets/TAB-05/quick-actions/put-back")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+					{
+					  "itemCode": null,
+					  "reason": "quick button"
+					}
+					""")
+			.with(authentication(authenticationToken())))
+		.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("COMMON_400"));
+	}
+
+	@Test
+	@DisplayName("POST quick-actions put-back rejects unsupported itemCode")
+	void putBackQuickItem_unsupportedItemCode_returns400() throws Exception {
+		mockMvc.perform(post("/api/v1/tablets/TAB-05/quick-actions/put-back")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+					{
+					  "itemCode": "WATER",
+					  "reason": "quick button"
+					}
+					""")
+			.with(authentication(authenticationToken())))
+		.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("COMMON_400_BODY"));
 	}
 
 	private UsernamePasswordAuthenticationToken authenticationToken() {
