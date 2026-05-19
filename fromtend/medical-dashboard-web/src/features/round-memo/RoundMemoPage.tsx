@@ -1,4 +1,4 @@
-﻿import type { RoundMemo } from '../../types/roundMemo';
+import type { RoundMemo } from '../../types/roundMemo';
 import MemoList from './MemoList';
 import MemoDetail from './MemoDetail';
 
@@ -14,22 +14,22 @@ export default function RoundMemoPage({ memos, selectedId, onSelect, onCheck, on
   const selectedMemo = memos.find((memo) => memo.id === selectedId) ?? null;
 
   return (
-    <div className="flex min-h-0 flex-1">
-      <div className="flex min-h-0 w-[56%] flex-col border-r border-[var(--armi-border-subtle)]">
+    <div className="flex min-h-0 flex-1 gap-4 px-[var(--armi-page-padding-x)] py-4">
+      <section className="armi-glass-panel flex min-h-0 w-[56%] flex-col overflow-hidden rounded-[var(--armi-radius-panel)]">
         <MemoList
           memos={memos}
           selectedId={selectedId}
           onSelect={onSelect}
         />
-      </div>
+      </section>
 
-      <div className="flex min-h-0 w-[44%] flex-col overflow-hidden">
+      <section className="armi-glass-panel flex min-h-0 w-[44%] flex-col overflow-hidden rounded-[var(--armi-radius-panel)]">
         <MemoDetail
           memo={selectedMemo}
           onCheck={onCheck}
           onSaveNote={onSaveNote}
         />
-      </div>
+      </section>
     </div>
   );
 }
