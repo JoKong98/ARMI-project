@@ -517,8 +517,10 @@ class _ArmiSpeakerEnrollmentScreenState
     );
     final passed = verifyResult.accepted;
     debugPrint(
-        '[SpeakerEnroll] native 검증 결과: accepted=$passed '
+        '[SpeakerEnroll] ${passed ? "✅" : "❌"} '
         'score=${verifyResult.score.toStringAsFixed(4)} '
+        'threshold=${verifyResult.threshold.toStringAsFixed(2)} '
+        'accepted=$passed '
         'reason=${verifyResult.reason}');
     _verificationPassed = passed;
 

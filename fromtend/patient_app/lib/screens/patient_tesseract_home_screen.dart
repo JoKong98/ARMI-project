@@ -1581,11 +1581,10 @@ class _PatientTesseractHomeScreenState
 
   void _logVerifyResult(NativeVerificationResultDto result) {
     debugPrint(
-      '[SpeakerVerify/Native] '
-      '${result.accepted ? "✅" : "❌"} '
-      'score ${result.score.toStringAsFixed(3)} / '
-      'threshold ${result.threshold.toStringAsFixed(2)}'
-      '${result.reason != null ? "  (${result.reason})" : ""}',
+      '[SpeakerVerify] ${result.accepted ? "✅ ACCEPTED" : "❌ REJECTED"} '
+      'score=${result.score.toStringAsFixed(4)} '
+      'threshold=${result.threshold.toStringAsFixed(2)} '
+      'reason=${result.reason}',
     );
   }
 

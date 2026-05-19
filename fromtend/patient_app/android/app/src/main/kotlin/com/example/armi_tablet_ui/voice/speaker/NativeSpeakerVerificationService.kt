@@ -138,7 +138,7 @@ internal class NativeSpeakerVerificationService(private val context: Context) {
             "patientId" to currentPatientId,
             "hasProfile" to hasProfile(),
             "mode" to mode,
-            "threshold" to 0.60,
+            "threshold" to THRESHOLD,
             "modelCopyState" to modelCopyState.name.lowercase(),
             "modelCopyError" to modelCopyError,
             // ── extractor 메타데이터 ─────────────────────────────────
@@ -164,7 +164,7 @@ internal class NativeSpeakerVerificationService(private val context: Context) {
         return NativeVerificationResult(
             accepted = true,
             score = 1.0,
-            threshold = 0.60,
+            threshold = THRESHOLD,
             reason = "stub_enrolled",
         )
     }
@@ -181,14 +181,14 @@ internal class NativeSpeakerVerificationService(private val context: Context) {
             NativeVerificationResult(
                 accepted = true,
                 score = 1.0,
-                threshold = 0.60,
+                threshold = THRESHOLD,
                 reason = "stub_profile_exists",
             )
         } else {
             NativeVerificationResult(
                 accepted = false,
                 score = 0.0,
-                threshold = 0.60,
+                threshold = THRESHOLD,
                 reason = "stub_no_profile",
             )
         }
@@ -270,7 +270,7 @@ internal class NativeSpeakerVerificationService(private val context: Context) {
             return NativeVerificationResult(
                 accepted = false,
                 score = 0.0,
-                threshold = 0.60,
+                threshold = THRESHOLD,
                 reason = reason,
             )
         }
@@ -279,14 +279,14 @@ internal class NativeSpeakerVerificationService(private val context: Context) {
             NativeVerificationResult(
                 accepted = true,
                 score = 1.0,
-                threshold = 0.60,
+                threshold = THRESHOLD,
                 reason = "stub_capture_accepted",
             )
         } else {
             NativeVerificationResult(
                 accepted = false,
                 score = 0.0,
-                threshold = 0.60,
+                threshold = THRESHOLD,
                 reason = "profile_missing",
             )
         }
@@ -336,7 +336,7 @@ internal class NativeSpeakerVerificationService(private val context: Context) {
      * 캡처된 오디오에서 임베딩을 추출하고 저장된 프로파일과 cosine similarity를 비교한다.
      *
      * - 오디오 유효성 검사 → 저장된 임베딩 로드 → 쿼리 임베딩 추출 → cosine similarity
-     * - threshold: [THRESHOLD] = 0.60
+     * - threshold: [THRESHOLD] = 0.50
      * - TODO: 다음 단계에서 실제 ONNX extractor로 교체.
      */
     fun verifyCaptured(
