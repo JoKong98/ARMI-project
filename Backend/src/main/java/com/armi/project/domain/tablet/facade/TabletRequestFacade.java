@@ -53,11 +53,15 @@ import com.armi.project.domain.session.exception.SessionErrorCode;
 import com.armi.project.domain.session.service.SessionService;
 import com.armi.project.domain.tablet.converter.TabletRequestConverter;
 import com.armi.project.domain.tablet.dto.request.PatientRequestCreateRequest;
+import com.armi.project.domain.tablet.dto.request.QuickPutBackRequest;
 import com.armi.project.domain.tablet.dto.request.ReturnHomeRequest;
 import com.armi.project.domain.tablet.dto.response.EmergencyStopResponse;
 import com.armi.project.domain.tablet.dto.response.PatientRequestCreateResponse;
+import com.armi.project.domain.tablet.dto.response.QuickPutBackResponse;
 import com.armi.project.domain.tablet.dto.response.ReturnHomeResponse;
 import com.armi.project.domain.tablet.exception.TabletErrorCode;
+import com.armi.project.domain.tablet.quickaction.QuickPutBackItemSpec;
+import com.armi.project.domain.tablet.quickaction.QuickPutBackPolicy;
 import com.armi.project.domain.tablet.service.TabletService;
 import com.armi.project.realtime.publisher.RealtimePublisher;
 
@@ -376,6 +380,157 @@ public class TabletRequestFacade {
 		);
 	}
 
+	public QuickPutBackResponse putBackQuickItem(
+		String tabletId,
+		QuickPutBackRequest request,
+		JwtAuthenticationPrincipal principal
+	) {
+		validateTabletAccess(tabletId, principal);
+		QuickPutBackItemSpec itemSpec = QuickPutBackItemSpec.from(request.itemCode());
+		String reason = sanitizeReason(request.reason());
+		log.info(
+			"QUICK_PUT_BACK_REQUEST_RECEIVED. tabletId={}, requesterType={}, itemCode={}, targetItem={}, reason={}",
+			tabletId,
+			principal.tokenType(),
+			itemSpec.itemCode(),
+			itemSpec.targetItem(),
+			reason
+		);
+
+		tabletService.getActiveTablet(tabletId);
+		BedStationHomeContext context = bedStationService.getHomeContextByTabletId(tabletId);
+		patientService.validateAdmittedStatus(context.patientId());
+		if (isBlank(context.robotId())) {
+			throw new BusinessException(RequestErrorCode.ROBOT_ID_NOT_FOUND);
+		}
+		validateQuickPutBackRuntime(context.robotId());
+
+		Session session = resolveSession(context.patientId(), tabletId, context.bedStationId());
+		Request newRequest = requestService.createRequest(session.getSessionId(), context.patientId());
+		ChatMessage chatMessage = chatMessageService.createUserMessage(
+			newRequest.getRequestId(),
+			session.getSessionId(),
+			context.patientId(),
+			QuickPutBackPolicy.userText(itemSpec)
+		);
+		publishRealtimeSafely(() -> realtimePublisher.publishTabletRequestReceived(
+			tabletId,
+			newRequest.getRequestId(),
+			session.getSessionId(),
+			newRequest.getRequestStatus().name()
+		));
+		publishRealtimeSafely(() -> realtimePublisher.publishTabletChatMessageCreated(
+			tabletId,
+			session.getSessionId(),
+			chatMessage.getChatMessageId(),
+			"USER",
+			chatMessage.getUserText()
+		));
+		publishRealtimeSafely(() -> realtimePublisher.publishSessionChatMessage(
+			tabletId,
+			session.getSessionId(),
+			chatMessage.getChatMessageId(),
+			"USER",
+			chatMessage.getUserText(),
+			null,
+			null,
+			chatMessage.getCreatedAt()
+		));
+		Mission mission = missionService.createMission(
+			newRequest.getRequestId(),
+			session.getSessionId(),
+			TaskType.ROBOT_ACTION,
+			Intent.RETURN_OBJECT_TO_ORIGIN,
+			InputType.QUICK_BUTTON
+		);
+		Mission readyMission = missionService.markReady(mission.getMissionId());
+		log.info(
+			"QUICK_PUT_BACK_MISSION_CREATED. tabletId={}, requestId={}, chatMessageId={}, missionId={}, robotId={}, itemCode={}, targetItem={}",
+			tabletId,
+			newRequest.getRequestId(),
+			chatMessage.getChatMessageId(),
+			readyMission.getMissionId(),
+			context.robotId(),
+			itemSpec.itemCode(),
+			itemSpec.targetItem()
+		);
+		updateQuickPutBackMissionRuntimeState(tabletId, session, newRequest, readyMission, context.robotId(), itemSpec);
+		updateTabletRuntimeState(tabletId, session, readyMission.getMissionId(), null, true, true, false,
+			context.robotId());
+
+		RobotControlDispatchResult result = robotControlDispatchService.dispatchRobotTask(new RobotTaskDispatchCommand(
+			readyMission.getMissionId(),
+			context.robotId(),
+			newRequest.getRequestId(),
+			session.getSessionId(),
+			context.patientId(),
+			tabletId,
+			context.bedStationId(),
+			Intent.RETURN_OBJECT_TO_ORIGIN,
+			itemSpec.targetItem(),
+			null,
+			QuickPutBackPolicy.TIMEOUT_MS,
+			QuickPutBackPolicy.MAX_RETRIES
+		));
+		if (!result.success()) {
+			requestService.failRequest(newRequest);
+			log.warn(
+				"QUICK_PUT_BACK_SUBMIT_TASK_REJECTED. tabletId={}, requestId={}, missionId={}, robotId={}, itemCode={}, targetItem={}, errorCode={}, message={}",
+				tabletId,
+				newRequest.getRequestId(),
+				readyMission.getMissionId(),
+				context.robotId(),
+				itemSpec.itemCode(),
+				itemSpec.targetItem(),
+				result.errorCode(),
+				result.message()
+			);
+			throwQuickPutBackException(result);
+		}
+		requestService.changeStatus(newRequest, RequestStatus.COMPLETED);
+		publishRealtimeSafely(() -> realtimePublisher.publishTabletAiResponse(
+			tabletId,
+			newRequest.getRequestId(),
+			session.getSessionId(),
+			QuickPutBackPolicy.aiResponseText(itemSpec)
+		));
+		publishRealtimeSafely(() -> realtimePublisher.publishTabletMissionCreated(
+			tabletId,
+			readyMission.getMissionId(),
+			newRequest.getRequestId(),
+			session.getSessionId(),
+			TaskType.ROBOT_ACTION.name(),
+			Intent.RETURN_OBJECT_TO_ORIGIN.name(),
+			MissionStatus.IN_PROGRESS
+		));
+		log.info(
+			"QUICK_PUT_BACK_SUBMIT_TASK_SENT. tabletId={}, requestId={}, missionId={}, robotId={}, controlRequestId={}, itemCode={}, targetItem={}, taskType={}, timeoutSec={}, maxRetries={}, planOnly={}",
+			tabletId,
+			newRequest.getRequestId(),
+			readyMission.getMissionId(),
+			context.robotId(),
+			result.controlRequestId(),
+			itemSpec.itemCode(),
+			itemSpec.targetItem(),
+			Intent.RETURN_OBJECT_TO_ORIGIN,
+			QuickPutBackPolicy.TIMEOUT_SEC,
+			QuickPutBackPolicy.MAX_RETRIES,
+			false
+		);
+		return new QuickPutBackResponse(
+			readyMission.getMissionId(),
+			newRequest.getRequestId(),
+			chatMessage.getChatMessageId(),
+			context.robotId(),
+			itemSpec.itemCode(),
+			itemSpec.targetItem(),
+			MissionStatus.IN_PROGRESS.name(),
+			result.taskStatus(),
+			result.controlRequestId(),
+			OffsetDateTime.now()
+		);
+	}
+
 	private void validateAgentReady() {
 		if (!agentHealthClient.isAgentReady()) {
 			throw new AgentClientException(
@@ -545,6 +700,42 @@ public class TabletRequestFacade {
 		)));
 	}
 
+	private void updateQuickPutBackMissionRuntimeState(
+		String tabletId,
+		Session session,
+		Request request,
+		Mission mission,
+		String robotId,
+		QuickPutBackItemSpec itemSpec
+	) {
+		MissionRuntimeStateStore store = missionRuntimeStateStoreProvider.getIfAvailable();
+		if (store == null) {
+			return;
+		}
+		safeRuntimeUpdate("quick put-back mission runtime update", () -> store.update(new UpdateMissionRuntimeStateCommand(
+			mission.getMissionId(),
+			request.getRequestId(),
+			session.getSessionId(),
+			session.getPatientId(),
+			tabletId,
+			session.getBedStationId(),
+			robotId,
+			Intent.RETURN_OBJECT_TO_ORIGIN,
+			mission.getMissionStatus(),
+			itemSpec.targetItem(),
+			null,
+			null,
+			null,
+			null,
+			null,
+			null,
+			null,
+			null,
+			null,
+			OffsetDateTime.now()
+		)));
+	}
+
 	private void updateMissionRuntimeState(
 		String tabletId,
 		Session session,
@@ -649,6 +840,20 @@ public class TabletRequestFacade {
 		}
 	}
 
+	private void validateQuickPutBackRuntime(String robotId) {
+		RobotRuntimeStateStore store = robotRuntimeStateStoreProvider.getIfAvailable();
+		if (store == null) {
+			throw new BusinessException(RequestErrorCode.CONTROL_PC_REQUEST_FAILED);
+		}
+		RobotRuntimeState state = store.findByRobotId(robotId).orElse(null);
+		if (state == null || state.robotStatus() == null) {
+			throw new BusinessException(RequestErrorCode.CONTROL_PC_REQUEST_FAILED);
+		}
+		if (!RobotAvailabilityPolicy.isRobotAvailableForDelivery(state.robotStatus())) {
+			throw new BusinessException(RequestErrorCode.ACTIVE_DELIVERY_MISSION_CONFLICT);
+		}
+	}
+
 	private void throwEmergencyStopException(RobotControlDispatchResult result) {
 		if (RobotControlDispatchService.ACTIVE_MISSION_NOT_FOUND_ERROR_CODE.equals(result.errorCode())) {
 			throw new BusinessException(RequestErrorCode.ACTIVE_MISSION_NOT_FOUND);
@@ -668,6 +873,28 @@ public class TabletRequestFacade {
 			throw new BusinessException(RequestErrorCode.MISSION_ALREADY_IN_PROGRESS);
 		}
 		throw new BusinessException(RequestErrorCode.CONTROL_PC_REQUEST_FAILED);
+	}
+
+	private void throwQuickPutBackException(RobotControlDispatchResult result) {
+		if (RobotControlDispatchService.ROBOT_ID_NOT_FOUND_ERROR_CODE.equals(result.errorCode())) {
+			throw new BusinessException(RequestErrorCode.ROBOT_ID_NOT_FOUND);
+		}
+		if (RobotControlDispatchService.ROBOT_NOT_READY_ERROR_CODE.equals(result.errorCode())
+			|| RobotControlDispatchService.ROBOT_BUSY_ERROR_CODE.equals(result.errorCode())) {
+			throw new BusinessException(RequestErrorCode.ACTIVE_DELIVERY_MISSION_CONFLICT);
+		}
+		throw new BusinessException(RequestErrorCode.CONTROL_PC_REQUEST_FAILED);
+	}
+
+	private String sanitizeReason(String reason) {
+		if (reason == null) {
+			return null;
+		}
+		String trimmed = reason.trim();
+		if (trimmed.length() <= 80) {
+			return trimmed;
+		}
+		return trimmed.substring(0, 80);
 	}
 
 	private boolean isBlank(String value) {
