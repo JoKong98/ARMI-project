@@ -13,6 +13,9 @@ from app.validators.object_policy_validator import get_matched_object
 from app.validators.task_intent_validator import guard_task_intent_pair
 
 
+ALLOWED_URGENCY_VALUES = frozenset({"NORMAL", "HIGH", "EMERGENCY"})
+
+
 def build_payloads(state: dict[str, Any]) -> dict[str, Any | None]:
     if state.get("agent_state") in {
         AgentStateStatus.FALLBACK.value,
@@ -132,7 +135,11 @@ def _with_staff_payload(state: dict[str, Any]) -> dict[str, Any | None]:
     message_type = entities.get("message_type") or _classify_staff_message(message)
     target_role = entities.get("target_role") or entities.get("targetRole") or "NURSE"
     body_part = entities.get("body_part") or entities.get("bodyPart") or _extract_body_part(message)
-    urgency = entities.get("urgency") or _staff_urgency(message, message_type)
+    urgency = (
+        _urgency_value(entities.get("urgency"))
+        if entities.get("urgency")
+        else _staff_urgency(message, message_type)
+    )
     payloads["request_record_payload"] = _request_record_payload(
         state,
         intent=Intent.SAVE_STAFF_MESSAGE.value,
@@ -199,9 +206,16 @@ def _request_record_payload(
 def _urgency(state: dict[str, Any]) -> str:
     state_urgency = state.get("urgency")
     if isinstance(state_urgency, str) and state_urgency:
-        return state_urgency
+        return _urgency_value(state_urgency)
     urgency = state.get("entities", {}).get("urgency")
-    return urgency if isinstance(urgency, str) and urgency else "NORMAL"
+    return _urgency_value(urgency) if isinstance(urgency, str) and urgency else "NORMAL"
+
+
+def _urgency_value(value: Any) -> str:
+    if not isinstance(value, str):
+        return "NORMAL"
+    normalized = value.strip().upper()
+    return normalized if normalized in ALLOWED_URGENCY_VALUES else "NORMAL"
 
 
 def _handover_target_location(state: dict[str, Any]) -> str:
