@@ -15,6 +15,7 @@ import '../features/onboarding/armi_speaker_enrollment_screen.dart';
 import '../features/onboarding/toss_page_route.dart';
 import '../features/voice/armi_wake_word_engine.dart';
 import '../features/voice/armi_voice_engine.dart';
+import '../features/voice/google_stt_client.dart';
 import '../features/voice/native_android_wake_word_engine.dart';
 import '../features/voice/native_android_voice_engine.dart';
 import '../features/voice/native_speaker_verification_client.dart';
@@ -152,6 +153,7 @@ class _PatientTesseractHomeScreenState
   final ArmiWakeWordEngine _wakeWordEngine = NativeAndroidWakeWordEngine();
   final NativeSpeakerVerificationClient _nativeSpeakerVerClient =
       NativeSpeakerVerificationClient();
+  final GoogleSttClient _googleSttClient = GoogleSttClient();
 
   final GlobalKey<ArmiAvatarWebViewState> _avatarKey =
       GlobalKey<ArmiAvatarWebViewState>();
@@ -1404,7 +1406,7 @@ class _PatientTesseractHomeScreenState
       panelMode: _PanelMode.voice,
     );
 
-    await _startVoiceFlow(requireSpeakerVerification: true);
+    await _startVoiceFlow();
   }
 
   Future<void> _handleWakeWordTriggered({
@@ -1417,7 +1419,6 @@ class _PatientTesseractHomeScreenState
       wakeWordPromptTitle: wakeWordPromptTitle ?? '네, 듣고 있어요.',
       wakeWordPromptSubtitle:
           wakeWordPromptSubtitle ?? '필요한 것을 말씀해 주세요.',
-      requireSpeakerVerification: true,
     );
   }
 
@@ -1641,6 +1642,13 @@ class _PatientTesseractHomeScreenState
     );
 
     if (mounted && wasListening) {
+      // 등록 화면은 record 패키지(네이티브 AudioRecord)로 마이크를 점유한다.
+      // 화면 dispose 시 _recorder.dispose()가 비동기(fire-and-forget)로 마이크를
+      // 해제하므로, 즉시 SpeechRecognizer(웨이크워드)를 재시작하면 마이크를
+      // 잡지 못해 무음으로 실패한다(= 추가 학습 후 웨이크워드 먹통의 원인).
+      // 네이티브 오디오 자원이 완전히 해제되도록 대기한 뒤 재시작한다.
+      await Future<void>.delayed(const Duration(milliseconds: 1000));
+      if (!mounted) return;
       unawaited(_startWakeWordListening());
     }
   }
@@ -1675,9 +1683,11 @@ class _PatientTesseractHomeScreenState
     }
 
     _isWakeWordHandling = true;
-    final commandText = _consumeWakeWordCommandText();
-    final wakeWordBytes = _consumeWakeWordAudioBytes();
-    debugPrint('[ARMI WakeWord] detected commandText=$commandText wakeWordBytes=${wakeWordBytes?.length ?? 0}');
+    // "아미야" 는 순수 웨이크워드로만 사용한다.
+    // 함께 인식된 commandText / 웨이크워드 오디오는 버퍼만 비우고 사용하지 않는다.
+    _consumeWakeWordCommandText();
+    _consumeWakeWordAudioBytes();
+    debugPrint('[ARMI WakeWord] detected (wake-word only)');
 
     if (_wakeWordEngine.isListening) await _wakeWordEngine.stopListening();
 
@@ -1685,29 +1695,12 @@ class _PatientTesseractHomeScreenState
       // 웨이크워드 감지 즉시 "네" 응답
       await _speakSystemOrMissionMessage('네');
 
-      if (commandText != null && commandText.isNotEmpty) {
-        // "아미야 + 명령어" 케이스: 웨이크워드 발화 오디오로 검증
-        final verified = await _verifySpeaker(wakeWordBytes);
-        if (!verified) {
-          debugPrint('[ARMI WakeWord] 발화자 검증 실패 → STT 모드 진입');
-          await _handleSpeakerVerificationFailed();
-          // 검증 실패해도 STT 모드로 진입해 다시 발화할 기회를 준다
-          await _handleWakeWordTriggered(
-            wakeWordPromptTitle: '다시 말씀해 주세요.',
-            wakeWordPromptSubtitle: '등록된 목소리로 천천히 말씀해 주세요.',
-          );
-          return;
-        }
-        debugPrint('[ARMI WakeWord] command text consumed; skip command STT');
-        await _handleWakeWordWithCommand(commandText);
-      } else {
-        // "아미야"만 발화한 케이스: STT 후 명령어 오디오로 검증
-        debugPrint('[ARMI WakeWord] no command text; start command STT');
-        await _handleWakeWordTriggered(
-          wakeWordPromptTitle: '네, 듣고 있어요.',
-          wakeWordPromptSubtitle: '필요한 것을 말씀해 주세요.',
-        );
-      }
+      // 항상 깨끗한 후속 청취로 진입한다. 이후 발화에 대해서만 발화자 검증.
+      debugPrint('[ARMI WakeWord] wake-word only → start command STT');
+      await _handleWakeWordTriggered(
+        wakeWordPromptTitle: '네, 듣고 있어요.',
+        wakeWordPromptSubtitle: '필요한 것을 말씀해 주세요.',
+      );
     } catch (error, stackTrace) {
       debugPrint('[ARMI WakeWord] handling failed: $error');
       debugPrintStack(stackTrace: stackTrace);
@@ -1753,11 +1746,12 @@ class _PatientTesseractHomeScreenState
     }
   }
 
+  /// 명령 발화 구간: AudioRecord(VAD) 캡처 → 화자 검증 + Google STT 병렬 → 요청 처리.
+  /// SpeechRecognizer는 사용하지 않는다.
   Future<void> _startVoiceFlow({
     String? wakeWordPromptTitle,
     String? wakeWordPromptSubtitle,
     bool isFollowUp = false,
-    bool requireSpeakerVerification = false,
   }) async {
     if (_isBusy) return;
     if (isFollowUp && _isConversationVoiceLoopActive) return;
@@ -1768,7 +1762,7 @@ class _PatientTesseractHomeScreenState
     try {
       if (_wakeWordEngine.isListening) {
         await _wakeWordEngine.stopListening();
-        debugPrint('[ARMI WakeWord] listening stopped for STT');
+        debugPrint('[VOICE FLOW] wake word stopped for command capture');
       }
 
       await _switchState(
@@ -1778,47 +1772,35 @@ class _PatientTesseractHomeScreenState
         panelMode: _PanelMode.voice,
       );
 
-      try {
-        await _voiceEngine.initialize();
-      } catch (error, stackTrace) {
-        debugPrint('[VOICE REQUEST] initialize failed: $error');
-        debugPrintStack(stackTrace: stackTrace);
-      }
-
-      final recognizedText = await _voiceEngine.listenOnce(
-        localeId: 'ko-KR',
-        listenFor: const Duration(seconds: 10),
+      // ── 1. VAD 캡처 (AudioRecord 단독) ────────────────────────────────
+      debugPrint('[VOICE FLOW] captureWithVad start t=${DateTime.now().millisecondsSinceEpoch}');
+      final captureResult = await _nativeSpeakerVerClient.captureWithVad(
+        maxMs: 6000,
+        minMs: 800,
+        silenceMs: 1000,
+        rmsThreshold: 0.01,
+      );
+      debugPrint(
+        '[VOICE FLOW] captureWithVad done '
+        'durationMs=${captureResult.durationMs} '
+        'sampleCount=${captureResult.sampleCount} '
+        'rms=${captureResult.rms.toStringAsFixed(4)} '
+        'error=${captureResult.error}',
       );
 
-      // ── 발화자 검증 (웨이크워드로 진입한 경우에만) ──────────────────────
-      // SpeechRecognizer가 마이크를 사용하므로 listenOnce 완료 후 bytes를 꺼내 검증.
-      if (requireSpeakerVerification) {
-        final sttBytes = _consumeSttAudioBytes();
-        final verified = await _verifySpeaker(sttBytes);
-        if (!verified) {
-          debugPrint('[SpeakerVerify] _startVoiceFlow: 검증 실패 → STT 재시작');
-          // 발화는 있었으므로 연속 실패 카운터 리셋
-          _consecutiveSttFailures = 0;
-          await _handleSpeakerVerificationFailed();
-          // sttFailed = true → finally 블록에서 STT 재시작 타이머 발동
-          sttFailed = true;
-          return;
-        }
-      }
-      // ────────────────────────────────────────────────────────────────────
-
-      if (recognizedText == null || recognizedText.trim().isEmpty) {
+      if (!captureResult.success || captureResult.sampleCount < 800) {
         sttFailed = true;
         _consecutiveSttFailures++;
-
-        // 2회 연속 STT 실패 → 대화 루프 자동 종료 (무한 "잘 듣지 못했어요" 방지)
-        if (_consecutiveSttFailures >= 2) {
+        if (_consecutiveSttFailures == 1) {
+          debugPrint('[VOICE FLOW] 1st capture miss → silent re-listen');
+          return;
+        }
+        if (_consecutiveSttFailures >= 3) {
           _consecutiveSttFailures = 0;
           _shouldKeepListeningInConversation = false;
           await _exitConversationMode();
           return;
         }
-
         const retryMessage = '잘 듣지 못했어요. 다시 한 번 말씀해 주세요.';
         _appendConversationMessage(isUser: false, text: retryMessage);
         await _speakAssistantMessage(retryMessage);
@@ -1831,14 +1813,82 @@ class _PatientTesseractHomeScreenState
         return;
       }
 
-      // STT 성공 — 연속 실패 카운터 리셋
-      _consecutiveSttFailures = 0;
+      // ── 2. 화자 검증 + Google STT 병렬 실행 ──────────────────────────
+      debugPrint('[VOICE FLOW] parallel: speaker verify + Google STT t=${DateTime.now().millisecondsSinceEpoch}');
+      final patientId =
+          ArmiTabletSessionStore.patientId?.toString() ??
+          ArmiTabletSessionStore.tabletId;
 
-      debugPrint('[VOICE REQUEST] recognized=$recognizedText');
-      _appendConversationMessage(isUser: true, text: recognizedText.trim());
+      // 화자 검증 시작 (Kotlin ONNX — 비동기 백그라운드)
+      final verifyFuture = _runSpeakerVerificationOnCaptured(patientId);
+
+      // LINEAR16 변환 후 Google STT 시작 (HTTP — 비동기)
+      final linear16 = await _nativeSpeakerVerClient.getLastCapturedLinear16();
+      final sttFuture = _googleSttClient.transcribe(
+        linear16,
+        sampleRate: captureResult.sampleRate > 0 ? captureResult.sampleRate : 16000,
+      );
+
+      // 둘 다 완료 대기
+      final speakerVerified = await verifyFuture;
+      final transcript = await sttFuture;
+
+      debugPrint(
+        '[REQUEST GATE] speakerVerified=$speakerVerified '
+        'transcript="${transcript ?? ''}" '
+        't=${DateTime.now().millisecondsSinceEpoch}',
+      );
+
+      // ── 3. 화자 검증 게이트 ─────────────────────────────────────────
+      if (!speakerVerified) {
+        sttFailed = true;
+        _consecutiveSttFailures++;
+        debugPrint('[SPEAKER VERIFY] ❌ rejected → abort');
+        const rejMsg = '목소리를 확인하지 못했어요. 다시 말씀해 주세요.';
+        _appendConversationMessage(isUser: false, text: rejMsg);
+        await _speakAssistantMessage(rejMsg);
+        await _switchState(
+          avatarState: ArmiAvatarState.confused,
+          title: '목소리를\n확인하지 못했어요.',
+          subtitle: '다시 한 번 말씀해 주세요.',
+          panelMode: _PanelMode.voice,
+        );
+        return;
+      }
+
+      // ── 4. STT 결과 게이트 ──────────────────────────────────────────
+      if (transcript == null || transcript.trim().isEmpty) {
+        sttFailed = true;
+        _consecutiveSttFailures++;
+        if (_consecutiveSttFailures == 1) {
+          debugPrint('[VOICE FLOW] 1st STT miss → silent re-listen');
+          return;
+        }
+        if (_consecutiveSttFailures >= 3) {
+          _consecutiveSttFailures = 0;
+          _shouldKeepListeningInConversation = false;
+          await _exitConversationMode();
+          return;
+        }
+        const retryMessage = '잘 듣지 못했어요. 다시 한 번 말씀해 주세요.';
+        _appendConversationMessage(isUser: false, text: retryMessage);
+        await _speakAssistantMessage(retryMessage);
+        await _switchState(
+          avatarState: ArmiAvatarState.confused,
+          title: '음성을\n이해하지 못했어요.',
+          subtitle: '다시 한 번 말씀해 주세요.',
+          panelMode: _PanelMode.voice,
+        );
+        return;
+      }
+
+      // ── 5. 성공 → 요청 처리 ─────────────────────────────────────────
+      _consecutiveSttFailures = 0;
+      debugPrint('[VOICE FLOW] ✅ transcript="$transcript"');
+      _appendConversationMessage(isUser: true, text: transcript.trim());
       await _handleRequestFlow(
         inputType: 'VOICE',
-        utterance: recognizedText.trim(),
+        utterance: transcript.trim(),
         quickActionCode: null,
         thinkingTitle: '요청을 이해했어요.',
         thinkingSubtitle: '요청을 전달하고 있어요.',
@@ -1849,16 +1899,46 @@ class _PatientTesseractHomeScreenState
       if (mounted && shouldResumeWakeWord) {
         await _startWakeWordListening();
       }
-      // STT 실패 후 대화 루프 유지 중이면 일정 시간 뒤 재시작
       if (sttFailed &&
           mounted &&
           _isConversationMode &&
           _shouldKeepListeningInConversation &&
           !_isDirectInputModeActive) {
         _scheduleConversationVoiceRestart(
-          delay: const Duration(milliseconds: 500),
+          delay: _consecutiveSttFailures == 1
+              ? const Duration(milliseconds: 150)
+              : const Duration(milliseconds: 500),
         );
       }
+    }
+  }
+
+  /// 마지막 캡처된 오디오로 화자 검증을 수행한다.
+  /// 프로파일 없음·오류 시 true(허용) 반환 — 서비스 중단 방지.
+  Future<bool> _runSpeakerVerificationOnCaptured(String? patientId) async {
+    if (patientId == null) {
+      debugPrint('[SPEAKER VERIFY] patientId null → pass');
+      return true;
+    }
+    try {
+      final hasProfile =
+          await _nativeSpeakerVerClient.hasEmbeddingVoiceProfile(patientId);
+      if (!hasProfile) {
+        debugPrint('[SPEAKER VERIFY] no profile → pass');
+        return true;
+      }
+      final result =
+          await _nativeSpeakerVerClient.verifyCapturedVoiceProfile(patientId);
+      debugPrint(
+        '[SPEAKER VERIFY] ${result.accepted ? "✅ ACCEPTED" : "❌ REJECTED"} '
+        'score=${result.score.toStringAsFixed(4)} '
+        'threshold=${result.threshold.toStringAsFixed(2)} '
+        'reason=${result.reason}',
+      );
+      return result.accepted;
+    } catch (e) {
+      debugPrint('[SPEAKER VERIFY] error → pass: $e');
+      return true;
     }
   }
 
@@ -1944,7 +2024,7 @@ class _PatientTesseractHomeScreenState
       if (!_shouldKeepListeningInConversation) return;
       if (_isConversationVoiceLoopActive || _isBusy) return;
       if (_isDirectInputModeActive) return;
-      unawaited(_startVoiceFlow(isFollowUp: true, requireSpeakerVerification: true));
+      unawaited(_startVoiceFlow(isFollowUp: true));
     });
   }
 

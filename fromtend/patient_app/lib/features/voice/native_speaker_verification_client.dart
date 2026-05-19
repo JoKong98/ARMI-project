@@ -202,14 +202,19 @@ class NativeSpeakerVerificationClient {
   }
 
   /// 오디오 캡처를 시작한다.
+  /// [preferMic] true이면 MIC 소스를 우선 사용한다.
+  ///   SpeechRecognizer와 동시에 실행할 때 VOICE_RECOGNITION 충돌을 피하기 위해 true로 전달한다.
   /// @return true: 시작 성공 / false: 권한 없음 또는 초기화 실패
-  Future<bool> startNativeAudioCapture() async {
+  Future<bool> startNativeAudioCapture({bool preferMic = false}) async {
     if (!Platform.isAndroid) {
       debugPrint('[NativeSpeakerVerClient] non-Android: startNativeAudioCapture skipped');
       return false;
     }
-    final result = await _channel.invokeMethod<bool>('startNativeAudioCapture');
-    debugPrint('[NativeSpeakerVerClient] startNativeAudioCapture result=$result');
+    final result = await _channel.invokeMethod<bool>(
+      'startNativeAudioCapture',
+      {'preferMic': preferMic},
+    );
+    debugPrint('[NativeSpeakerVerClient] startNativeAudioCapture preferMic=$preferMic result=$result');
     return result ?? false;
   }
 
@@ -232,6 +237,20 @@ class NativeSpeakerVerificationClient {
     final dto = NativeAudioCaptureResultDto.fromMap(raw ?? {});
     debugPrint('[NativeSpeakerVerClient] stopNativeAudioCapture $dto');
     return dto;
+  }
+
+  /// 마지막 캡처 PCM을 WAV로 저장하고 파일 경로를 반환한다 (PoC 검증용).
+  /// stopNativeAudioCapture() 이후 호출. 실패 시 null.
+  Future<String?> saveLastCapturedWav() async {
+    if (!Platform.isAndroid) return null;
+    try {
+      final path = await _channel.invokeMethod<String>('saveLastCapturedWav');
+      debugPrint('[AUDIO RECORD] saveLastCapturedWav path=$path');
+      return path;
+    } catch (e) {
+      debugPrint('[AUDIO RECORD] saveLastCapturedWav failed: $e');
+      return null;
+    }
   }
 
   /// 현재 오디오 캡처 상태를 조회한다.
@@ -332,6 +351,60 @@ class NativeSpeakerVerificationClient {
     final dto = NativeVerificationResultDto.fromMap(raw ?? {});
     debugPrint('[NativeSpeakerVerClient] verifyCaptured(embedding) $dto');
     return dto;
+  }
+
+  // ── VAD 캡처 + LINEAR16 반환 API ─────────────────────────────────────────
+
+  /// VAD 기반 자동 종료 오디오 캡처를 수행한다.
+  /// 최소 [minMs]ms 녹음 후 [silenceMs]ms 연속 무음 또는 [maxMs]ms 초과 시 자동 종료.
+  /// AudioRecord를 단독으로 사용한다 (SpeechRecognizer와 동시 실행 없음).
+  /// 결과는 Kotlin 내부 lastResult에 저장되어 verifyCapturedVoiceProfile에서 참조된다.
+  Future<NativeAudioCaptureResultDto> captureWithVad({
+    int maxMs = 6000,
+    int minMs = 800,
+    int silenceMs = 1000,
+    double rmsThreshold = 0.01,
+  }) async {
+    if (!Platform.isAndroid) {
+      return const NativeAudioCaptureResultDto(
+        success: false,
+        sampleRate: 0,
+        durationMs: 0,
+        sampleCount: 0,
+        rms: 0.0,
+        error: 'non_android',
+      );
+    }
+    debugPrint(
+      '[AUDIO RECORD] captureWithVad maxMs=$maxMs minMs=$minMs '
+      'silenceMs=$silenceMs rmsThreshold=$rmsThreshold',
+    );
+    final raw = await _channel.invokeMethod<Map<Object?, Object?>>(
+      'captureWithVad',
+      {
+        'maxMs': maxMs,
+        'minMs': minMs,
+        'silenceMs': silenceMs,
+        'rmsThreshold': rmsThreshold,
+      },
+    );
+    final dto = NativeAudioCaptureResultDto.fromMap(raw ?? {});
+    debugPrint('[AUDIO RECORD] captureWithVad result=$dto');
+    return dto;
+  }
+
+  /// 마지막 캡처 오디오를 LINEAR16 ByteArray로 반환한다 (Google STT 전달용).
+  /// captureWithVad() 이후에 호출해야 한다.
+  Future<Uint8List?> getLastCapturedLinear16() async {
+    if (!Platform.isAndroid) return null;
+    try {
+      final bytes = await _channel.invokeMethod<Uint8List>('getLastCapturedLinear16');
+      debugPrint('[AUDIO RECORD] getLastCapturedLinear16 bytes=${bytes?.length}');
+      return bytes;
+    } catch (e) {
+      debugPrint('[AUDIO RECORD] getLastCapturedLinear16 error: $e');
+      return null;
+    }
   }
 
   // ── 직접 샘플 전달 API (Flutter PCM → Kotlin 임베딩 추출) ──────────────────

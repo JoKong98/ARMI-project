@@ -165,7 +165,9 @@ class NativeSpeakerVerificationBridge(
                     }
 
                     "startNativeAudioCapture" -> {
-                        val started = audioCapture.startCapture()
+                        // preferMic=true: SpeechRecognizer와 동시 실행 시 VOICE_RECOGNITION 충돌 방지
+                        val preferMic = call.argument<Boolean>("preferMic") ?: false
+                        val started = audioCapture.startCapture(preferMic = preferMic)
                         if (started) {
                             result.success(true)
                         } else {
@@ -196,6 +198,20 @@ class NativeSpeakerVerificationBridge(
 
                     "getNativeAudioCaptureStatus" -> {
                         result.success(audioCapture.getStatus())
+                    }
+
+                    "saveLastCapturedWav" -> {
+                        val captured = audioCapture.getLastResult()
+                        if (captured == null || captured.samples.isEmpty()) {
+                            result.error("NO_CAPTURED_AUDIO", "No captured audio to save", null)
+                        } else {
+                            val path = audioCapture.saveAsWav(captured.samples, captured.sampleRate)
+                            if (path != null) {
+                                result.success(path)
+                            } else {
+                                result.error("WAV_SAVE_FAILED", "wav write failed", null)
+                            }
+                        }
                     }
 
                     "enrollCapturedVoiceProfileStub" -> {
@@ -294,6 +310,36 @@ class NativeSpeakerVerificationBridge(
                             "durationMs" to captured.durationMs,
                             "rms" to captured.rms,
                         ))
+                    }
+
+                    "captureWithVad" -> {
+                        val maxMs = call.argument<Int>("maxMs") ?: 6000
+                        val minMs = call.argument<Int>("minMs") ?: 800
+                        val silenceMs = call.argument<Int>("silenceMs") ?: 1000
+                        val rmsThreshold = (call.argument<Double>("rmsThreshold") ?: 0.01).toFloat()
+                        Thread(Thread.currentThread().threadGroup, {
+                            try {
+                                val r = audioCapture.captureWithVad(
+                                    maxMs = maxMs,
+                                    minMs = minMs,
+                                    silenceMs = silenceMs,
+                                    rmsThreshold = rmsThreshold,
+                                )
+                                mainHandler.post { result.success(r.toMetadataMap()) }
+                            } catch (e: Exception) {
+                                Log.e(TAG, "captureWithVad error: $e")
+                                mainHandler.post { result.error("VAD_CAPTURE_FAILED", e.message, null) }
+                            }
+                        }, "armi-vad-capture").apply { isDaemon = true }.start()
+                    }
+
+                    "getLastCapturedLinear16" -> {
+                        val bytes = audioCapture.getLastCapturedLinear16()
+                        if (bytes != null) {
+                            result.success(bytes)
+                        } else {
+                            result.error("NO_CAPTURED_AUDIO", "No captured audio available", null)
+                        }
                     }
 
                     else -> result.notImplemented()

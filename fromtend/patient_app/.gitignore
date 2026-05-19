@@ -46,3 +46,6 @@ app.*.map.json
 
 # Local Codex settings
 .claude/
+
+# Local API keys (never commit)
+assets/config/local_secrets.json

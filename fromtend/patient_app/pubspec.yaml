@@ -54,6 +54,7 @@ flutter:
     - assets/animations/
     - assets/images/
     - assets/models/
+    - assets/config/
     - assets/armi/armi_avatar_v18_final_service.html
     - assets/armi/armi_avatar_v18_front_slight_top_service.html
     - assets/images/armi_onboarding_bg_blue.png

@@ -491,7 +491,7 @@ class MainActivity : FlutterActivity() {
         })
 
         recognizer.startListening(intent)
-        Log.d(TAG, "[STT] startListening token=$token locale=$normalizedLocale timeout=${listenForMs}ms silence=2500ms minSpeech=4000ms")
+        Log.d(TAG, "[STT] startListening epochMs=${System.currentTimeMillis()} token=$token locale=$normalizedLocale timeout=${listenForMs}ms silence=2500ms minSpeech=4000ms")
     }
 
     private fun containsKorean(text: String): Boolean {

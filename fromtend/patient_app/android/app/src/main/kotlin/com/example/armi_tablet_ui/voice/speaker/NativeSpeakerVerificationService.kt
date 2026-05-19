@@ -354,8 +354,8 @@ internal class NativeSpeakerVerificationService(private val context: Context) {
             )
         }
 
-        val storedEmbedding = store.loadEmbedding(patientId)
-        if (storedEmbedding == null) {
+        val storedEmbeddings = store.loadEmbeddings(patientId)
+        if (storedEmbeddings.isEmpty()) {
             Log.w(TAG, "verifyCaptured patientId=$patientId no stored embedding")
             return NativeVerificationResult(
                 accepted = false, score = 0.0, threshold = THRESHOLD, reason = "profile_missing",
@@ -370,12 +370,32 @@ internal class NativeSpeakerVerificationService(private val context: Context) {
             )
         }
 
-        val score = cosineSimilarity(storedEmbedding, queryEmbedding)
+        // 누적된 등록 임베딩과 비교한다.
+        //  - centroid: 모든 등록 임베딩 평균 → 정규화 (세션이 쌓일수록 안정적)
+        //  - bestIndividual: 세션별 최대 유사도 (발화 환경 편차 보완)
+        //  최종 score = max(centroid, bestIndividual) → 추가 학습을 누적할수록 매칭 확률↑
+        val dimMatched = storedEmbeddings.filter { it.size == queryEmbedding.size }
+        if (dimMatched.isEmpty()) {
+            Log.w(TAG, "verifyCaptured patientId=$patientId all stored embeddings dim-mismatch (model changed?) → re-enroll required")
+            return NativeVerificationResult(
+                accepted = false, score = 0.0, threshold = THRESHOLD, reason = "profile_dim_mismatch",
+            )
+        }
+        val centroidEmbedding = centroid(dimMatched)
+        val centroidScore = cosineSimilarity(centroidEmbedding, queryEmbedding)
+        var bestIndividual = -1.0
+        for (emb in dimMatched) {
+            val s = cosineSimilarity(emb, queryEmbedding)
+            if (s > bestIndividual) bestIndividual = s
+        }
+        val score = maxOf(centroidScore, bestIndividual)
         val accepted = score >= THRESHOLD
         val resultReason = if (accepted) "embedding_accepted" else "embedding_rejected"
         val scorePct = "${"%.1f".format(score * 100)}%"
+        val centroidPct = "${"%.1f".format(centroidScore * 100)}%"
+        val bestPct = "${"%.1f".format(bestIndividual * 100)}%"
         val thresholdPct = "${"%.1f".format(THRESHOLD * 100)}%"
-        Log.d(TAG, "verifyCaptured patientId=$patientId score=$scorePct threshold=$thresholdPct accepted=$accepted")
+        Log.d(TAG, "verifyCaptured patientId=$patientId enrolledCount=${dimMatched.size} centroid=$centroidPct best=$bestPct score=$scorePct threshold=$thresholdPct accepted=$accepted")
         return NativeVerificationResult(
             accepted = accepted,
             score = score,
@@ -402,6 +422,31 @@ internal class NativeSpeakerVerificationService(private val context: Context) {
         }
         val denom = sqrt(normA) * sqrt(normB)
         return if (denom < 1e-9) 0.0 else dot / denom
+    }
+
+    /**
+     * 임베딩 리스트의 평균 벡터를 계산하고 L2 정규화하여 반환한다 (centroid).
+     * 누적 등록된 다중 임베딩의 대표 벡터로 사용한다.
+     * 입력이 비어있으면 빈 배열을 반환한다.
+     */
+    private fun centroid(embeddings: List<FloatArray>): FloatArray {
+        if (embeddings.isEmpty()) return FloatArray(0)
+        val dim = embeddings[0].size
+        val mean = DoubleArray(dim)
+        for (emb in embeddings) {
+            for (i in 0 until dim) mean[i] += emb[i]
+        }
+        for (i in 0 until dim) mean[i] /= embeddings.size
+        var norm = 0.0
+        for (v in mean) norm += v * v
+        norm = sqrt(norm)
+        val out = FloatArray(dim)
+        if (norm < 1e-9) {
+            for (i in 0 until dim) out[i] = mean[i].toFloat()
+        } else {
+            for (i in 0 until dim) out[i] = (mean[i] / norm).toFloat()
+        }
+        return out
     }
 
     private fun startModelCopyAsync() {
