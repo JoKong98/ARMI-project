@@ -74,8 +74,11 @@ public class NurseCallFacade {
 		tabletService.getActiveTablet(tabletId);
 		BedStationHomeContext context = bedStationService.getHomeContextByTabletId(tabletId);
 		patientService.validateAdmittedStatus(context.patientId());
-		Session session = sessionService.findActiveSession(tabletId)
-			.orElseThrow(() -> new BusinessException(NurseCallErrorCode.SESSION_NOT_FOUND));
+		Session session = sessionService.getOrCreateSession(
+			context.patientId(),
+			tabletId,
+			context.bedStationId()
+		);
 
 		if (priority == NurseCallPriority.EMERGENCY && nurseCallService.hasActiveEmergencyNurseCall(context.patientId())) {
 			throw new BusinessException(NurseCallErrorCode.ACTIVE_EMERGENCY_NURSE_CALL_CONFLICT);
