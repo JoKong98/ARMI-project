@@ -341,7 +341,7 @@ TTL: access token 잔여 만료 시간
 ### Robot Mission Failure Safety Net
 
 - `RobotMissionTimeoutScheduler`는 `robot_action_logs.created_at` 기준으로 제한 시간을 넘긴 활성 로봇 작동 미션만 조회한다.
-- 대상은 `task_type=ROBOT_ACTION`, `intent IN (DELIVER_OBJECT, RETURN_HOME)`, `mission_status IN (READY, IN_PROGRESS)`인 미션이다.
+- 대상은 `task_type=ROBOT_ACTION`, `intent IN (DELIVER_OBJECT, RETURN_OBJECT_TO_ORIGIN, RETURN_HOME)`, `mission_status IN (READY, IN_PROGRESS)`인 미션이다.
 - `SMALL_TALK`, `INFO_REQUEST`, `STAFF_MESSAGE`, `NURSE_CALL`, terminal mission은 timeout/HW_ERROR 실패 대상이 아니다.
 - `RobotMissionFailureCoordinator`는 DB 조건부 `FAILED` 전이, `mission_state`, `tablet_runtime`, `robot_status`, WebSocket 발행을 각각 독립 try-catch로 시도한다.
 - mission 없는 `HW_ERROR` task event는 `robotId` 기준 현재 활성 로봇 작동 미션을 찾아 `FAILED` 처리한다.

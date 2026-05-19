@@ -345,8 +345,9 @@ Agent DTO:
 | Repository | `TabletRepository` |
 | Entity/Enum | `Tablet`, `TabletStatus`, `VoiceState` |
 | Converter | `TabletAuthConverter`, `TabletHomeConverter`, `TabletVoiceRegistrationConverter`, `TabletRequestConverter` |
-| Request DTO | `TabletSetupRequest`, `VoiceRegistrationCompleteRequest`, `PatientRequestCreateRequest` |
-| Response DTO | `TabletSetupResponse`, `TabletHomeResponse`, `VoiceRegistrationCompleteResponse`, `PatientRequestCreateResponse` |
+| Request DTO | `TabletSetupRequest`, `VoiceRegistrationCompleteRequest`, `PatientRequestCreateRequest`, `QuickPutBackRequest` |
+| Response DTO | `TabletSetupResponse`, `TabletHomeResponse`, `VoiceRegistrationCompleteResponse`, `PatientRequestCreateResponse`, `QuickPutBackResponse` |
+| Quick action | `QuickPutBackItemSpec` itemCode -> target_item mapper, `QuickPutBackPolicy` user text/realtime ack/timeout/maxRetry policy |
 
 현재 흐름:
 
@@ -375,11 +376,11 @@ Agent DTO:
 | `controlpc/config/ControlPcConfig`, `ControlPcProperties` | fake/gRPC client bean 및 Control PC 설정 |
 | `controlpc/config/GrpcServerConfig` | dev/prod profile용 gRPC server/service 등록 |
 | `controlpc/config/ControlPcGrpcAuthServerInterceptor` | gRPC stream token 인증 |
-| `controlpc/dto/ControlTaskCommand` | `PICK_AND_DELIVER`, `RETURN_HOME` 명령 DTO |
+| `controlpc/dto/ControlTaskCommand` | `PICK_AND_DELIVER`, `RETURN_OBJECT_TO_ORIGIN`, `RETURN_HOME` 명령 DTO |
 | `controlpc/dto/EmergencyStopCommand` | active mission 긴급 정지 명령 DTO |
 | `controlpc/dto/ControlSubmitResult` | Control PC 작업 접수/결과 응답 DTO |
 | `controlpc/dto/ControlHealthResult` | Control PC readiness 응답 DTO |
-| `controlpc/dto/ControlTaskType` | Control PC 작업 유형. 현재 `PICK_AND_DELIVER`, `RETURN_HOME` |
+| `controlpc/dto/ControlTaskType` | Control PC 작업 유형. 현재 `PICK_AND_DELIVER`, `RETURN_OBJECT_TO_ORIGIN`, `RETURN_HOME` |
 | `controlpc/dto/PointCommand` | Control PC 좌표 전달 DTO |
 | `controlpc/dto/RobotTaskDispatchCommand` | 내부 로봇 작업 dispatch command |
 | `controlpc/dto/EmergencyStopDispatchCommand` | 내부 긴급정지 dispatch command |
@@ -391,6 +392,7 @@ Agent DTO:
 
 - `RobotControlDispatchResult`는 Return Home API 응답 추적을 위해 `controlRequestId`를 포함한다.
 - `RobotControlDispatchService`는 Return Home dispatch에서 `timeoutSec=60`, `maxRetries=0`, `planOnly=false`, `planMode=execute`를 고정 적용한다.
+- `RobotControlDispatchService`는 quick put-back dispatch에서 `task_type=RETURN_OBJECT_TO_ORIGIN`, `target_item=<item mapping>`, `planOnly=false`를 적용하고 `deliveryZone`/`planMode`는 비운다. `robot_id`는 Control PC의 selected robot id 역할을 한다. timeout/maxRetry 정책값은 `QuickPutBackPolicy`에서 command로 전달한다.
 | `controlpc/stream/GrpcControlBridgeService` | Control PC openControlChannel stream 수신/전송, 연결 상태와 disconnect 처리 |
 | `controlpc/controller/DevGrpcSubmitTaskController` | dev profile 테스트용 `/internal/dev/grpc/submit-task` endpoint |
 | `controlpc/policy/RobotAvailabilityPolicy` | 로봇 가용성 검증 정책 (작업/복귀 가능 여부 판단) |
@@ -748,6 +750,7 @@ MissionCancelFacade
 | `POST` | `/api/v1/tablets/{tabletId}/requests` | `TabletRequestController` | 구현됨. Agent plan/action, ChatMessage AI 응답 저장, runtime/WebSocket 발행 연결됨 |
 | `POST` | `/api/v1/tablets/{tabletId}/emergency-stop` | `TabletRequestController` | 구현됨 |
 | `POST` | `/api/v1/tablets/{tabletId}/return-home` | `TabletRequestController` | 구현됨. Agent/actionPlan 없이 request/mission 생성 후 Control PC `RETURN_HOME` dispatch |
+| `POST` | `/api/v1/tablets/{tabletId}/quick-actions/put-back` | `TabletRequestController` | 구현됨. Agent/actionPlan 없이 request/chatMessage/mission 생성, 기존 tablet realtime 이벤트 발행 후 Control PC `RETURN_OBJECT_TO_ORIGIN` dispatch |
 | `POST` | `/api/v1/tablets/{tabletId}/nurse-calls` | `NurseCallController` | 구현됨 |
 | `GET` | `/api/v1/sessions/{sessionId}/messages` | `SessionMessagesController` | 구현됨 |
 | `GET` | `/api/v1/missions/{missionId}/state` | `MissionStateController` | 구현됨. Redis runtime store 구현체 추가됨 |

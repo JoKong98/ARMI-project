@@ -86,7 +86,8 @@ API 표기 기준:
 | 4 | 간호사 호출 생성 | POST | `/api/v1/tablets/{tabletId}/nurse-calls` | P0 |
 | 5 | 로봇 긴급 정지 | POST | `/api/v1/tablets/{tabletId}/emergency-stop` | P0 |
 | 5-1 | 로봇 Return Home | POST | `/api/v1/tablets/{tabletId}/return-home` | P0 |
-| 5-2 | 태블릿 setup 인증 | POST | `/api/v1/tablets/auth/setup` | MVP 합계 제외 |
+| 5-2 | Quick put-back | POST | `/api/v1/tablets/{tabletId}/quick-actions/put-back` | P0 |
+| 5-3 | 태블릿 setup 인증 | POST | `/api/v1/tablets/auth/setup` | MVP 합계 제외 |
 
 ### Request / Chat API
 
@@ -534,6 +535,10 @@ Spring은 raw snake_case action field를 공식 계약으로 보지 않는다.
 
 - `POST /api/v1/tablets/{tabletId}/return-home`은 Agent actionPlan 표를 타지 않는 직접 실행 API다.
 - 이 경로는 `SAVE_REQUEST_MISSION` resultRefId를 참조하지 않고, Spring이 request/mission/runtime state를 직접 만든 뒤 `RobotControlDispatchService`로 `RETURN_HOME` SubmitTask를 전송한다.
+- `POST /api/v1/tablets/{tabletId}/quick-actions/put-back`도 Agent actionPlan 표를 타지 않는 직접 실행 API다.
+- 이 경로는 Spring이 request/chatMessage/mission/runtime state를 직접 만든 뒤 `RobotControlDispatchService`로 `RETURN_OBJECT_TO_ORIGIN` SubmitTask를 전송한다. Control PC에는 `task_type=RETURN_OBJECT_TO_ORIGIN`, `target_item=<itemCode mapping>`, `timeout_sec=120`, `max_retries=0`, `plan_only=false`, `robot_id=<selected robot id>`를 보내고 `delivery_zone`/`plan_mode`는 보내지 않는다.
+- Quick put-back은 `QuickPutBackItemSpec`에서 itemCode -> target_item 매핑만 관리하고, `QuickPutBackPolicy`에서 `PUT_BACK {ITEM_CODE}` user text, ack `AI_RESPONSE`, timeout/maxRetry 정책값을 관리한다.
+- Quick put-back도 기존 tablet realtime 흐름과 맞춰 `REQUEST_RECEIVED`, USER `CHAT_MESSAGE_CREATED`, session `CHAT_MESSAGE_CREATED`, deterministic `AI_RESPONSE`, `MISSION_CREATED`를 발행한다.
 | 긴급 정지 | `SYSTEM_CONTROL` | `EMERGENCY_STOP` | `INVOKE_CONTROL_PC` | `systemControlPayload` |
 | 정보 요청 | `INFO_REQUEST` | `INFO_REQUEST` | 빈 배열 | 전체 null |
 | 일반 대화 | `SMALL_TALK` | `SMALL_TALK` | 빈 배열 | 전체 null |
@@ -838,6 +843,7 @@ Spring이 `nurse_calls`, `patient_inquiries`, `robot_action_logs`처럼 `mission
 - 구현됨: 미션 취소 `POST /api/v1/missions/{missionId}/cancel`
 - 구현됨: 로봇 긴급 정지 `POST /api/v1/tablets/{tabletId}/emergency-stop`
 - 구현됨: 로봇 Return Home `POST /api/v1/tablets/{tabletId}/return-home`
+- 구현됨: Quick put-back `POST /api/v1/tablets/{tabletId}/quick-actions/put-back`
 - 구현됨: WebSocket STOMP broker config, 내부 envelope 유지 + 외부 flat payload 발행, tablet/mission publisher, staff topic 발행 메서드
 - 구현됨: `MISSION_CANCELED` enum, payload, mission/tablet publisher 메서드, `WebSocketRealtimePublisher` adapter, `MissionCancelFacade` 도메인 flow 연결
 - 미구현: Control PC gRPC dependency/client/stream 수신
@@ -852,6 +858,7 @@ Spring이 `nurse_calls`, `patient_inquiries`, `robot_action_logs`처럼 `mission
 | `GET /api/v1/requests/{requestId}` | WebSocket 실패/재접속 fallback용 P1 조회 API | 구현됨. tablet token 인증 필요, `mission`/`latestMessage` nullable 응답 지원 | request ownership 검증 후속 작업 |
 | `POST /api/v1/tablets/{tabletId}/emergency-stop` | active mission 긴급정지 | 구현됨. 새 Mission을 만들지 않고 active mission을 조회해 `ControlPcClient.emergencyStop(...)` 호출 | `SAFETY_STOP` WebSocket 발행 연결, 실 gRPC adapter 연결 |
 | `POST /api/v1/tablets/{tabletId}/return-home` | 버튼 기반 로봇 복귀 | 구현됨. Agent/actionPlan 없이 request/mission을 직접 생성하고 `RobotControlDispatchService`로 `RETURN_HOME` SubmitTask 전송 | `MISSION_CREATED` 발행 후 기존 mission progress/completed/failed fan-out 재사용 |
+| `POST /api/v1/tablets/{tabletId}/quick-actions/put-back` | Quick button item put-back | 구현됨. Agent/actionPlan 없이 request/chatMessage/mission을 직접 생성하고 `RETURN_OBJECT_TO_ORIGIN` SubmitTask 전송 | itemCode 8개 지원, `robot_id`가 selected robot id 역할, `delivery_zone`/`plan_mode` 미전송, `REQUEST_RECEIVED`/`CHAT_MESSAGE_CREATED`/`AI_RESPONSE`/`MISSION_CREATED` 발행 |
 | `POST /api/v1/missions/{missionId}/cancel` | 사용자/운영자 취소 | 구현됨. `MissionCancelFacade`가 runtime store 갱신 후 `RealtimePublisher`를 통해 `MISSION_CANCELED` 발행 | mission 상세 채널 권한 검증은 후속 |
 | WebSocket STOMP config | `/ws`, `/topic`, `/app` | 구현됨. `/ws` handshake는 permitAll, STOMP CONNECT는 `JwtChannelInterceptor`, tablet topic SUBSCRIBE는 `TabletSubscriptionChannelInterceptor`로 검증 | mission 상세 채널 SUBSCRIBE 권한 검증은 후속 |
 | 공통 WebSocket publisher | 내부 envelope 유지 + 외부 flat payload 발행 | `common.websocket.publisher.WebSocketEventPublisher`, `WebSocketPayloadFlattener` 구현됨 | 도메인 흐름별 호출 연결 확대 |
@@ -926,8 +933,8 @@ domain / facade / service
 | 이벤트 | 대상 채널 | enum | publisher | domain flow 연결 | 비고 |
 | --- | --- | --- | --- | --- | --- |
 | `REQUEST_RECEIVED` | `/topic/tablets/{tabletId}` | O | O | O | `TabletRequestFacade -> RealtimePublisher -> WebSocketRealtimePublisher` 경유 |
-| `AI_RESPONSE` | `/topic/tablets/{tabletId}` | O | O | O | Agent 응답 생성 직후 tablet topic 발행 |
-| `CHAT_MESSAGE_CREATED` | `/topic/tablets/{tabletId}`, `/topic/tablets/{tabletId}/sessions/{sessionId}` | O | O | O | USER/AI chat message 저장 후 발행 |
+| `AI_RESPONSE` | `/topic/tablets/{tabletId}` | O | O | O | Agent 응답 생성 직후 tablet topic 발행. quick put-back은 Agent 없이 deterministic ack를 발행 |
+| `CHAT_MESSAGE_CREATED` | `/topic/tablets/{tabletId}`, `/topic/tablets/{tabletId}/sessions/{sessionId}` | O | O | O | USER/AI chat message 저장 후 발행. quick put-back은 USER `PUT_BACK {ITEM_CODE}` 저장 후 발행 |
 | `CONFIRMATION_REQUIRED` | `/topic/tablets/{tabletId}`, `/topic/tablets/{tabletId}/sessions/{sessionId}` | O | O | O | Agent 재질문/확인 필요 시 발행 |
 | `MISSION_CREATED` | `/topic/tablets/{tabletId}` | O | O | O | request mission 저장 이후 발행 |
 | `MISSION_PROGRESS` | `/topic/tablets/{tabletId}`, `/topic/missions/{missionId}` | O | O | 미연결 | Control PC stream 수신 루프 후 연결 |

@@ -139,7 +139,7 @@ Domain Status
 현재 구현된 의미 분리:
 
 - `CHAT_MESSAGE_CREATED`: 채팅 목록 append용. USER/AI 메시지를 `speaker`, `text`로 전달한다.
-- `AI_RESPONSE`: Agent 응답 생성 완료 상태 이벤트. 메시지 본문은 `message`로 전달한다.
+- `AI_RESPONSE`: Agent 응답 생성 완료 상태 이벤트. 메시지 본문은 `message`로 전달한다. Agent를 거치지 않는 quick put-back은 deterministic ack를 같은 event type으로 발행한다.
 - `CONFIRMATION_REQUIRED`: 재질문 필요 상태. `missionStatus=WAITING_CONFIRMATION`은 사용하지 않는다.
 - `NURSE_CALL_STATUS_CHANGED`: terminal 상태(`RESOLVED`, `CANCELED`)에서는 Backend runtime에서 활성 간호사 호출을 해제한다.
 
@@ -391,6 +391,16 @@ Domain Status
 
 - `missionStatus = IN_PROGRESS`
 - `type = MISSION_PROGRESS`
+
+## Quick Put-Back
+
+- API: `POST /api/v1/tablets/{tabletId}/quick-actions/put-back`
+- Request: `{ "itemCode": "CELL_PHONE", "reason": "quick button" }`
+- Supported itemCode values: `CELL_PHONE`, `REMOTE_CONTROL`, `CUP`, `TISSUE`, `COMB`, `DRINKS`, `BOTTLES`, `ORANGES`
+- This is a direct Spring -> Control PC flow and does not call Agent/actionPlan.
+- Realtime events: `REQUEST_RECEIVED`, USER `CHAT_MESSAGE_CREATED` on tablet/session topics, deterministic `AI_RESPONSE`, then `MISSION_CREATED`.
+- FE should distinguish the created mission by `MISSION_CREATED.intent=RETURN_OBJECT_TO_ORIGIN`.
+- Later mission progress/completed/failed events reuse the existing mission event payloads.
 
 ## Change Rule
 
