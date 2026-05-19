@@ -1,4 +1,4 @@
-import type { RoundMemo } from '../../types/roundMemo';
+﻿import type { RoundMemo } from '../../types/roundMemo';
 import MemoList from './MemoList';
 import MemoDetail from './MemoDetail';
 
@@ -11,12 +11,11 @@ interface Props {
 }
 
 export default function RoundMemoPage({ memos, selectedId, onSelect, onCheck, onSaveNote }: Props) {
-  const selectedMemo = memos.find(m => m.id === selectedId) ?? null;
+  const selectedMemo = memos.find((memo) => memo.id === selectedId) ?? null;
 
   return (
-    <div className="flex flex-1 min-h-0">
-      {/* Left: memo list */}
-      <div className="w-[56%] flex flex-col border-r border-slate-200 min-h-0">
+    <div className="flex min-h-0 flex-1">
+      <div className="flex min-h-0 w-[56%] flex-col border-r border-[var(--armi-border-subtle)]">
         <MemoList
           memos={memos}
           selectedId={selectedId}
@@ -24,8 +23,7 @@ export default function RoundMemoPage({ memos, selectedId, onSelect, onCheck, on
         />
       </div>
 
-      {/* Right: memo detail */}
-      <div className="w-[44%] flex flex-col min-h-0 overflow-hidden">
+      <div className="flex min-h-0 w-[44%] flex-col overflow-hidden">
         <MemoDetail
           memo={selectedMemo}
           onCheck={onCheck}
