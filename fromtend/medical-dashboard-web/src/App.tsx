@@ -192,6 +192,15 @@ function canCancelRequest(request: RequestItem): boolean {
   return request.status === 'PENDING' || request.status === 'IN_PROGRESS';
 }
 
+function dispatchAuthFailureIfNeeded(error: unknown): boolean {
+  if (error instanceof ApiError && error.status === 401) {
+    window.dispatchEvent(new CustomEvent('armi-unauthorized'));
+    return true;
+  }
+
+  return false;
+}
+
 export default function App() {
   const [isAuthenticated, setIsAuthenticated] = useState(() =>
     Boolean(getStoredAccessToken()),
@@ -296,18 +305,17 @@ export default function App() {
         return;
       }
 
+      if (dispatchAuthFailureIfNeeded(error)) {
+        return;
+      }
+
       console.warn(
         '[STAFF API] nurse-calls failed, using mock fallback',
         error,
       );
       setAllNurseCalls(MOCK_REQUESTS);
       setNurseCallsLoadState('fallback');
-
-      if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
-        setRequestLoadError('인증 오류로 mock 데이터를 표시 중입니다.');
-      } else {
-        setRequestLoadError('호출 목록 API 실패로 mock 데이터를 표시 중입니다.');
-      }
+      setRequestLoadError('호출 목록 API 실패로 mock 데이터를 표시 중입니다.');
     }
   }, [isAuthenticated]);
 
@@ -335,7 +343,9 @@ export default function App() {
       setPatientsLoadState('loading');
 
       try {
-        const data = await getAdmittedPatients(debouncedPatientSearch);
+        const data = await getAdmittedPatients(debouncedPatientSearch, {
+          signal: controller.signal,
+        });
 
         if (ignore) {
           return;
@@ -344,7 +354,15 @@ export default function App() {
         setPatients(data);
         setPatientsLoadState('success');
       } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') {
+          return;
+        }
+
         if (ignore) {
+          return;
+        }
+
+        if (dispatchAuthFailureIfNeeded(error)) {
           return;
         }
 
@@ -420,18 +438,17 @@ export default function App() {
           return;
         }
 
+        if (dispatchAuthFailureIfNeeded(error)) {
+          return;
+        }
+
         console.warn(
           '[STAFF API] inquiries failed, using mock fallback',
           error,
         );
         setMemos(MOCK_ROUND_MEMOS);
         setInquiriesLoadState('fallback');
-
-        if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
-          setMemoLoadError('인증 오류로 문의 mock 데이터를 표시 중입니다.');
-        } else {
-          setMemoLoadError('문의 목록 API 실패로 mock 데이터를 표시 중입니다.');
-        }
+        setMemoLoadError('문의 목록 API 실패로 mock 데이터를 표시 중입니다.');
       }
     }
 
@@ -487,13 +504,23 @@ export default function App() {
     setIsAuthenticated(true);
   };
 
-  const handleLogout = () => {
+  const handleLogout = useCallback(() => {
     clearStoredAccessToken();
     clearStoredRefreshToken();
     clearStoredStaffUser();
     resetDashboardState();
     setIsAuthenticated(false);
-  };
+  }, []);
+
+  useEffect(() => {
+    const onUnauthorized = () => {
+      console.warn('[AUTH] Unauthorized event received. Logging out...');
+      handleLogout();
+    };
+
+    window.addEventListener('armi-unauthorized', onUnauthorized);
+    return () => window.removeEventListener('armi-unauthorized', onUnauthorized);
+  }, [handleLogout]);
 
   const handleUpdateRequestStatus = async (
     id: string,
@@ -563,6 +590,10 @@ export default function App() {
       await loadNurseCalls({ silent: true });
     } catch (error) {
       console.warn('[ARMI Medical Web] Failed to update nurse call status.', error);
+      if (dispatchAuthFailureIfNeeded(error)) {
+        return;
+      }
+
       if (error instanceof ApiError) {
         if (error.status === 400) {
           window.alert('잘못된 상태 변경입니다.');
@@ -598,6 +629,7 @@ export default function App() {
       console.info('[ARMI Medical Web] Robot emergency stop requested.', robotId);
     } catch (error) {
       console.warn('[ARMI Medical Web] Failed to stop robot.', error);
+      dispatchAuthFailureIfNeeded(error);
     }
   };
 
@@ -645,6 +677,7 @@ export default function App() {
       await loadNurseCalls({ silent: true });
     } catch (error) {
       console.warn('[MISSION CANCEL] failed', error);
+      dispatchAuthFailureIfNeeded(error);
     } finally {
       setCancelingRequestIds((prev) => {
         const next = new Set(prev);
@@ -687,6 +720,7 @@ export default function App() {
       );
     } catch (error) {
       console.warn('[ARMI Medical Web] Failed to update inquiry status.', error);
+      dispatchAuthFailureIfNeeded(error);
     }
   };
 

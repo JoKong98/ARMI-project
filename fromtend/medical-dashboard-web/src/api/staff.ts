@@ -390,6 +390,9 @@ export async function getStaffNurseCalls(params?: {
 
 export async function getAdmittedPatients(
   name?: string,
+  options?: {
+    signal?: AbortSignal;
+  },
 ): Promise<PatientItem[]> {
   const query = new URLSearchParams();
 
@@ -401,7 +404,9 @@ export async function getAdmittedPatients(
     ? `/api/v1/staff/patients?${query.toString()}`
     : '/api/v1/staff/patients';
 
-  const data = await apiClient.get<StaffPatientListResponse>(path);
+  const data = await apiClient.get<StaffPatientListResponse>(path, {
+    signal: options?.signal,
+  });
   const payload =
     data && typeof data === 'object' && !Array.isArray(data)
       ? (data.data ?? data)
