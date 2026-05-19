@@ -1,6 +1,6 @@
 import type { FilterType, RequestItem } from '../../types/request';
 import type { PatientItem } from '../../types/patient';
-import type { RoundMemo } from '../../types/roundMemo';
+import type { RoomFilter } from './roomFilter';
 import RequestList from './RequestList';
 import RequestDetail from './RequestDetail';
 
@@ -18,20 +18,18 @@ interface Props {
   selectedId: string | null;
   sortMode: 'latest' | 'oldest' | 'priority';
   patients: PatientItem[];
-  memos: RoundMemo[];
   patientSearch: string;
   selectedPatientId: number | null;
+  roomFilter: RoomFilter;
+  roomCounts: Record<RoomFilter, number>;
   isPatientsLoading: boolean;
   onFilterChange: (f: FilterType) => void;
   onSortModeChange: (mode: 'latest' | 'oldest' | 'priority') => void;
   onPatientSearchChange: (value: string) => void;
   onPatientChange: (patientId: number | null) => void;
+  onRoomFilterChange: (room: RoomFilter) => void;
   onSelect: (id: string) => void;
-  onRespond: (id: string) => void;
   onComplete: (id: string, notes: string) => void;
-  onEmergencyStopRobot: (robotId?: string) => void;
-  onCancelMission: (requestId: RequestItem['id']) => void | Promise<void>;
-  cancelingRequestIds: Set<RequestItem['id']>;
   updatingRequestIds: Set<RequestItem['id']>;
 }
 
@@ -43,34 +41,23 @@ export default function RequestQueuePage({
   selectedId,
   sortMode,
   patients,
-  memos,
   patientSearch,
   selectedPatientId,
+  roomFilter,
+  roomCounts,
   isPatientsLoading,
   onFilterChange,
   onSortModeChange,
   onPatientSearchChange,
   onPatientChange,
+  onRoomFilterChange,
   onSelect,
-  onRespond,
   onComplete,
-  onEmergencyStopRobot,
-  onCancelMission,
-  cancelingRequestIds,
   updatingRequestIds,
 }: Props) {
-  const relatedMemos = selectedRequest?.patientId
-    ? memos
-        .filter((memo) => memo.patientId === selectedRequest.patientId)
-        .sort(
-          (a, b) =>
-            new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-        )
-    : [];
-
   return (
-    <div className="flex flex-1 min-h-0">
-      <div className="flex min-h-0 w-[56%] flex-col border-r border-slate-200">
+    <div className="flex flex-1 min-h-0 armi-shell">
+      <div className="flex min-h-0 w-[58%] flex-col border-r border-[var(--armi-border-subtle)]">
         <RequestList
           requests={requests}
           counts={counts}
@@ -80,27 +67,23 @@ export default function RequestQueuePage({
           patients={patients}
           patientSearch={patientSearch}
           selectedPatientId={selectedPatientId}
+          roomFilter={roomFilter}
+          roomCounts={roomCounts}
           isPatientsLoading={isPatientsLoading}
           onFilterChange={onFilterChange}
           onSortModeChange={onSortModeChange}
           onPatientSearchChange={onPatientSearchChange}
           onPatientChange={onPatientChange}
+          onRoomFilterChange={onRoomFilterChange}
           onSelect={onSelect}
-          onRespond={onRespond}
+          onComplete={onComplete}
         />
       </div>
 
-      <div className="flex min-h-0 w-[44%] flex-col overflow-hidden">
+      <div className="flex min-h-0 w-[42%] flex-col overflow-hidden">
         <RequestDetail
           item={selectedRequest}
-          relatedMemos={relatedMemos}
-          onRespond={onRespond}
           onComplete={onComplete}
-          onEmergencyStopRobot={onEmergencyStopRobot}
-          onCancelMission={onCancelMission}
-          isCancelingMission={
-            selectedRequest ? cancelingRequestIds.has(selectedRequest.id) : false
-          }
           isUpdatingStatus={
             selectedRequest ? updatingRequestIds.has(selectedRequest.id) : false
           }
