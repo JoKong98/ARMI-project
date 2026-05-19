@@ -44,6 +44,7 @@ export default function FilterTabs({ active, counts, onChange }: Props) {
           const isActive = active === key;
           const activeColor = urgent && count > 0 ? 'var(--armi-emergency)' : 'var(--armi-text-primary)';
           const inactiveColor = urgent && count > 0 ? 'var(--armi-emergency)' : 'var(--armi-text-secondary)';
+          const borderColor = urgent && count > 0 ? 'var(--armi-emergency-border)' : 'var(--armi-color-ink-28)';
 
           return (
             <button
@@ -54,13 +55,13 @@ export default function FilterTabs({ active, counts, onChange }: Props) {
               style={
                 isActive
                   ? {
-                      background: urgent ? 'var(--armi-emergency-bg)' : 'var(--armi-color-ink-07)',
-                      borderColor: urgent ? 'var(--armi-emergency-border)' : 'var(--armi-color-ink-42)',
+                      background: urgent ? 'var(--armi-emergency-bg)' : 'var(--armi-color-ink-09)',
+                      borderColor,
                       color: activeColor,
                     }
                   : {
                       background: 'var(--armi-color-white)',
-                      borderColor: urgent && count > 0 ? 'var(--armi-color-emergency-35)' : 'var(--armi-color-ink-16)',
+                      borderColor,
                       color: inactiveColor,
                     }
               }

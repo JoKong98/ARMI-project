@@ -133,15 +133,15 @@ export default function RequestList({
                 style={
                   active
                     ? {
-                        background: 'var(--armi-filter-active-bg)',
-                        borderColor: 'var(--armi-filter-active-border)',
+                        background: 'var(--armi-color-ink-05)',
+                        borderColor: 'var(--armi-color-ink-28)',
                         color: 'var(--armi-text-primary)',
                         fontSize: 'var(--armi-text-body-small-size)',
                       }
                     : {
-                        background: 'var(--armi-filter-bg)',
-                        borderColor: 'var(--armi-filter-border)',
-                        color: 'var(--armi-text-tertiary)',
+                        background: 'var(--armi-color-white)',
+                        borderColor: 'var(--armi-color-ink-28)',
+                        color: 'var(--armi-text-secondary)',
                         fontSize: 'var(--armi-text-body-small-size)',
                       }
                 }

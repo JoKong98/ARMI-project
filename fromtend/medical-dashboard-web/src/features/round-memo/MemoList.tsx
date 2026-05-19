@@ -60,8 +60,8 @@ export default function MemoList({ memos, selectedId, onSelect }: Props) {
                 onClick={() => setFilter(key)}
                 className={`armi-filter-chip inline-flex items-center gap-1.5 rounded-[var(--armi-radius-pill)] border px-3 py-1.5 font-semibold ${
                   active
-                    ? 'border-[var(--armi-filter-active-border)] bg-[var(--armi-filter-active-bg)] text-[var(--armi-text-primary)] shadow-[var(--armi-shadow-card)]'
-                    : 'border-[var(--armi-filter-border)] bg-[var(--armi-filter-bg)] text-[var(--armi-text-tertiary)] hover:border-[var(--armi-color-ink-16)] hover:text-[var(--armi-text-primary)]'
+                    ? 'border-[var(--armi-color-ink-28)] bg-[var(--armi-color-ink-09)] text-[var(--armi-text-primary)] shadow-[var(--armi-shadow-card)]'
+                    : 'border-[var(--armi-color-ink-28)] bg-[var(--armi-color-white)] text-[var(--armi-text-secondary)] hover:text-[var(--armi-text-primary)]'
                 }`}
                 style={{ fontSize: 'var(--armi-text-body-small-size)' }}
               >

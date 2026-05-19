@@ -223,7 +223,12 @@ export default function App() {
   const nurseCallCounts = useMemo(
     () => ({
       all: allNurseCalls.length,
-      emergency: allNurseCalls.filter((item) => item.priority === 'EMERGENCY').length,
+      emergency: allNurseCalls.filter(
+        (item) =>
+          item.priority === 'EMERGENCY' &&
+          item.status !== 'RESOLVED' &&
+          item.status !== 'CANCELED',
+      ).length,
       pending: allNurseCalls.filter((item) => item.status === 'PENDING').length,
       inProgress: allNurseCalls.filter((item) => item.status === 'IN_PROGRESS').length,
       resolved: allNurseCalls.filter((item) => item.status === 'RESOLVED').length,
