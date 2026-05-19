@@ -14,6 +14,7 @@ _PERSONAL_MEMORY_RECALL_RE = re.compile(
     r"|내가\s*(너한테|전에|예전에|옛날에)\s*얘기"
     r"|내가\s+뭐라고\s+했"
     r"|내가\s+뭘?\s*좋아한다고\s*했"
+    r"|(?:아빠|엄마|부모님|형|언니|오빠|동생|할머니|할아버지|친구|남편|아내|와이프)(?:랑|와|과|하고)\s+(?:\S+\s+){0,4}(갔던|했던|먹었던|봤던|다녀온|다녔던|자주\s+갔던|함께\s+갔던)"
 )
 
 
@@ -610,9 +611,11 @@ def is_emergency_stop_text(text: str) -> bool:
 
 def is_nurse_call_text(text: str) -> bool:
     normalized = normalize_text(text)
-    return any(keyword in normalized for keyword in NURSE_CALL_KEYWORDS) or is_urgent_symptom_text(
-        normalized
-    )
+    if any(keyword in normalized for keyword in NURSE_CALL_KEYWORDS) or is_urgent_symptom_text(normalized):
+        return True
+    if _PHYSICAL_HELP_RE.search(normalized) and not any(kw in normalized for kw in DELIVERY_KEYWORDS):
+        return True
+    return False
 
 
 def is_staff_message_text(text: str) -> bool:
@@ -622,6 +625,13 @@ def is_staff_message_text(text: str) -> bool:
     if not any(keyword in normalized for keyword in STAFF_MESSAGE_KEYWORDS):
         return False
     return bool(extract_staff_message_content(normalized))
+
+
+_INFO_VERB_ENDING_RE = re.compile(
+    r"(?:^|\s)(?:알려|설명해|검색해)\s*(?:줘|주세요|달라|달라고)?\s*$"
+)
+_INFO_VERB_FILLER_TOKENS = frozenset({"알려", "설명해", "검색해", "줘", "주세요", "달라", "달라고", "좀", "제발", "그냥"})
+_PHYSICAL_HELP_RE = re.compile(r"도와\s*(?:줘|주세요|달라|달라고|주길|주면)")
 
 
 def is_info_request_text(text: str) -> bool:
@@ -638,6 +648,10 @@ def is_info_request_text(text: str) -> bool:
         return True
     if is_current_web_info_request(normalized):
         return True
+    if _INFO_VERB_ENDING_RE.search(normalized):
+        topic_tokens = [t for t in normalized.split() if t not in _INFO_VERB_FILLER_TOKENS]
+        if len(topic_tokens) >= 2:
+            return True
     if not any(keyword in normalized for keyword in INFO_KEYWORDS):
         return _looks_like_targeted_knowledge_question(normalized)
     if any(keyword in normalized for keyword in INFO_REQUEST_KEYWORDS):

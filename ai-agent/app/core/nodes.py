@@ -1728,7 +1728,12 @@ class GraphNodes:
             return None
         if decision is None:
             return None
-        if decision.task_type in {TaskType.SYSTEM_CONTROL.value, TaskType.ROBOT_ACTION.value}:
+        if decision.task_type in {
+            TaskType.SYSTEM_CONTROL.value,
+            TaskType.ROBOT_ACTION.value,
+            TaskType.NURSE_CALL.value,
+            TaskType.STAFF_MESSAGE.value,
+        }:
             return self._route_decision_router_update(
                 state,
                 decision,
@@ -3611,11 +3616,11 @@ class GraphNodes:
         payload: dict[str, Any],
     ) -> dict[str, Any]:
         enriched = dict(search_results)
-        enriched.pop("directAnswer", None)
-        enriched.pop("direct_answer", None)
         for source_key, target_key in (
             ("grounded_summary", "groundedSummary"),
             ("groundedSummary", "groundedSummary"),
+            ("direct_answer", "directAnswer"),
+            ("directAnswer", "directAnswer"),
             ("expected_answer_type", "expectedAnswerType"),
             ("expectedAnswerType", "expectedAnswerType"),
         ):
@@ -5626,9 +5631,17 @@ class GraphNodes:
             country=inferred_country,
             topic=tavily_topic,
         )
+        _schedule_result_types = {"schedule", "result"}
+        _open_domain_categories = {"esports", "sports", "weather"}
+        _initial_tier = (
+            3
+            if inferred_domain_category in _open_domain_categories
+            and inferred_expected_answer_type not in _schedule_result_types
+            else 1
+        )
         source_policy_request = source_policy_payload(
             source_policy,
-            tier=1,
+            tier=_initial_tier,
             expected_answer_type=inferred_expected_answer_type,
         )
         include_domains = self._dedupe_strings(
@@ -7292,11 +7305,16 @@ class GraphNodes:
                 )
             )
         )
+        search_validation = state.get("search_validation") or {}
         direct_answer = self._coerce_optional_string(
-            search_results.get("directAnswer") or search_results.get("direct_answer")
+            search_results.get("directAnswer")
+            or search_results.get("direct_answer")
+            or (search_validation.get("direct_answer") if isinstance(search_validation, dict) else None)
         )
         grounded_summary = self._coerce_optional_string(
-            search_results.get("groundedSummary") or search_results.get("grounded_summary")
+            search_results.get("groundedSummary")
+            or search_results.get("grounded_summary")
+            or (search_validation.get("grounded_summary") if isinstance(search_validation, dict) else None)
         )
         deterministic_draft = build_info_answer_draft(
             state.get("search_results"),
@@ -7399,6 +7417,7 @@ class GraphNodes:
             "deterministicAnswerDraft": response_text,
             "fallbackResponseText": response_text,
             "expectedAnswerType": expected_answer_type,
+            "directAnswer": direct_answer,
             "groundedSummary": grounded_summary,
             "bestEvidenceText": grounded_summary or deterministic_draft,
         }

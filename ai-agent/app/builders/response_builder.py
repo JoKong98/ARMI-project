@@ -156,6 +156,7 @@ ANSWER_TYPE_TERMS: dict[str, dict[str, tuple[str, ...]]] = {
 }
 
 SCORE_PATTERN_RE = re.compile(r"\b\d+\s*[:\-]\s*\d+\b")
+CLOCK_TIME_PATTERN_RE = re.compile(r"\s*(?:[01]?\d|2[0-3])\s*:\s*[0-5]\d\s*")
 
 
 def build_response_text(state: dict[str, Any]) -> str:
@@ -282,12 +283,12 @@ def validate_polish_preserves_draft_facts(
     draft_facts = _extract_polish_guard_facts(draft_text)
     polished_facts = _extract_polish_guard_facts(polished_text)
 
-    missing_dates = draft_facts["dates"] - polished_facts["dates"]
+    missing_dates = _missing_full_dates(draft_facts["dates"], polished_facts["dates"])
     if missing_dates:
         return False, f"missing_draft_date:{sorted(missing_dates)[0]}"
 
-    extra_dates = polished_facts["dates"] - draft_facts["dates"]
-    if extra_dates and draft_facts["dates"]:
+    extra_dates = _missing_full_dates(polished_facts["dates"], draft_facts["dates"])
+    if extra_dates and _has_full_date(draft_facts["dates"]):
         return False, f"new_polished_date:{sorted(extra_dates)[0]}"
 
     missing_numbers = draft_facts["numbers"] - polished_facts["numbers"]
@@ -357,15 +358,59 @@ def _extract_polish_guard_facts(text: str) -> dict[str, set[str]]:
     }
 
 
+def _date_key(value: str) -> str | None:
+    text = re.sub(r"\s+", "", str(value or ""))
+    match = re.fullmatch(r"\d{4}[./-](\d{1,2})[./-](\d{1,2})", text)
+    if match:
+        return f"{int(match.group(1)):02d}{int(match.group(2)):02d}"
+    match = re.fullmatch(r"(\d{1,2})월(\d{1,2})일", text)
+    if match:
+        return f"{int(match.group(1)):02d}{int(match.group(2)):02d}"
+    return None
+
+
+def _has_full_date(dates: set[str]) -> bool:
+    return any(_date_key(date) for date in dates)
+
+
+def _missing_full_dates(source_dates: set[str], reference_dates: set[str]) -> set[str]:
+    reference_keys = {key for date in reference_dates if (key := _date_key(date))}
+    missing: set[str] = set()
+    for date in source_dates:
+        if date in reference_dates:
+            continue
+        key = _date_key(date)
+        if key is None:
+            continue
+        if key in reference_keys:
+            continue
+        missing.add(date)
+    return missing
+
+
 def _normalize_fact_guard_text(text: str) -> str:
     return re.sub(r"\s+", " ", str(text or "")).strip()
 
 
 def _extract_guard_numbers(text: str) -> set[str]:
+    masked = _mask_date_and_time_tokens(text)
     tokens = set()
-    for match in re.finditer(r"(?<![\d.])\d+(?:,\d{3})*(?:\.\d+)?(?![\d.])", text):
+    for match in re.finditer(r"(?<![\d.])\d+(?:,\d{3})*(?:\.\d+)?(?![\d.])", masked):
         tokens.add(match.group(0).replace(",", ""))
     return tokens
+
+
+def _mask_date_and_time_tokens(text: str) -> str:
+    masked = re.sub(r"\d{4}[./-]\d{1,2}[./-]\d{1,2}", " ", text)
+    masked = re.sub(r"\d{1,2}\s*월\s*\d{1,2}\s*일", " ", masked)
+    masked = re.sub(r"\d{1,2}\s*월(?!\d)", " ", masked)
+    masked = re.sub(r"\d{1,2}\s*일(?!\d)", " ", masked)
+    masked = re.sub(r"\d{1,2}\s*시\s*\d{1,2}\s*분", " ", masked)
+    masked = re.sub(r"\d{1,2}\s*시(?!\d)", " ", masked)
+    masked = re.sub(r"\d{1,2}\s*분(?!\d)", " ", masked)
+    masked = re.sub(r"\b\d{1,2}:\d{2}\b", " ", masked)
+    masked = re.sub(r"\b\d{4}\s*년", " ", masked)
+    return masked
 
 
 def _extract_guard_dates(text: str) -> set[str]:
@@ -402,6 +447,13 @@ def _search_answer(
     query = _search_query(search_results)
     candidates: list[tuple[str, str]] = []
 
+    direct_answer = _normalize_search_text(
+        search_results.get("directAnswer") or search_results.get("direct_answer"),
+        query=query,
+    )
+    if direct_answer:
+        candidates.append(("direct", direct_answer))
+
     grounded_summary = _normalize_search_text(search_results.get("groundedSummary"), query=query)
     if grounded_summary:
         candidates.append(("grounded", grounded_summary))
@@ -433,7 +485,7 @@ def _search_answer(
         ),
     )
     del best_source
-    return _limit_info_answer(best_text)
+    return _limit_info_answer(best_text, query=query)
 
 
 def safe_response_text(response_text: Any, fallback_response_text: str) -> str:
@@ -683,7 +735,7 @@ def _normalize_search_text(value: Any, *, query: str) -> str | None:
 
 
 def _split_search_fragments(text: str) -> list[str]:
-    fragments = re.split(r"(?<=[.!?])\s+|\s*[|·•]\s*|\n+", text)
+    fragments = re.split(r"(?<=[.!?])\s+|\s*[|•]\s*|\n+", text)
     return [fragment.strip() for fragment in fragments if fragment.strip()]
 
 
@@ -749,6 +801,8 @@ def _search_answer_score(
 ) -> int:
     score = min(len(text), 240)
     answer_type = normalize_expected_answer_type(expected_answer_type)
+    if source == "direct":
+        score += 600
     if source == "grounded":
         score += 500
     if source == "answer":
@@ -786,22 +840,56 @@ def normalize_expected_answer_type(value: str | None) -> str | None:
 
 
 def _looks_like_result_text(text: str) -> bool:
-    return (
-        "경기 결과" in text
-        or "스코어" in text
-        or "몇 대 몇" in text
-        or bool(SCORE_PATTERN_RE.search(text))
-    )
+    if "경기 결과" in text or "스코어" in text or "몇 대 몇" in text:
+        return True
+    for match in SCORE_PATTERN_RE.finditer(text):
+        if not CLOCK_TIME_PATTERN_RE.fullmatch(match.group(0)):
+            return True
+    return False
 
 
 def _looks_like_schedule_text(text: str) -> bool:
     return any(term in text for term in ("다음 경기", "예정", "일정", "방송 예정"))
 
 
-def _limit_info_answer(text: str) -> str:
-    sentences = re.split(r"(?<=[.!?])\s+", text.strip())
-    trimmed = " ".join(sentence.strip() for sentence in sentences[:2] if sentence.strip())
-    return trimmed or text.strip()
+def _limit_info_answer(text: str, *, query: str = "") -> str:
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", text.strip()) if s.strip()]
+    if not sentences:
+        return text.strip()
+    if len(sentences) <= 2:
+        return " ".join(sentences)
+
+    date_anchors = _info_answer_date_anchors(query)
+    if date_anchors:
+        for idx, sentence in enumerate(sentences):
+            normalized = _normalize_for_anchor_match(sentence)
+            if any(anchor and anchor in normalized for anchor in date_anchors):
+                window_end = min(len(sentences), idx + 3)
+                return " ".join(sentences[idx:window_end])
+
+    return " ".join(sentences[:2])
+
+
+def _info_answer_date_anchors(query: str) -> list[str]:
+    if not isinstance(query, str) or not query.strip():
+        return []
+    normalized_query = re.sub(r"\s+", " ", query.strip())
+    anchors: set[str] = set()
+    for match in re.finditer(r"(\d{4})[./-](\d{1,2})[./-](\d{1,2})", normalized_query):
+        year, month, day = match.group(1), int(match.group(2)), int(match.group(3))
+        anchors.add(f"{year}-{month:02d}-{day:02d}")
+        anchors.add(f"{month}월{day}일")
+    for match in re.finditer(r"(\d{1,2})\s*월\s*(\d{1,2})\s*일", normalized_query):
+        month, day = int(match.group(1)), int(match.group(2))
+        anchors.add(f"{month}월{day}일")
+    return sorted(anchors)
+
+
+def _normalize_for_anchor_match(text: str) -> str:
+    if not isinstance(text, str):
+        return ""
+    normalized = text.replace(".", "-").replace("/", "-")
+    return re.sub(r"\s+", "", normalized)
 
 
 def info_answer_needs_polish(text: str | None) -> bool:

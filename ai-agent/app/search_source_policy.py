@@ -84,6 +84,23 @@ SOURCE_POLICIES: dict[str, SourcePolicy] = {
             "sports.news.naver.com",
             "m.sports.naver.com",
         ),
+        trusted_domains=(
+            "tigers.co.kr",
+            "samsunglions.com",
+            "doosanbears.com",
+            "ssglanders.com",
+            "ktwiz.co.kr",
+            "lgtwins.com",
+            "ncdinos.com",
+            "hanwhaeagles.co.kr",
+            "heroesbaseball.co.kr",
+            "giantsclub.com",
+            "kleague.com",
+            "kfa.or.kr",
+            "kbl.or.kr",
+            "wkbl.or.kr",
+            "kovo.co.kr",
+        ),
     ),
     "esports": SourcePolicy(
         name="esports_flashscore",
@@ -195,10 +212,10 @@ def select_source_policy(
     del expected_answer_type
     normalized_topic = _normalize_text(topic)
 
-    if normalized_topic == "news":
-        return SOURCE_POLICIES["news"]
     if category in {"sports", "esports", "finance", "weather"}:
         return SOURCE_POLICIES[category]
+    if normalized_topic == "news":
+        return SOURCE_POLICIES["news"]
     if category in {"public_policy", "law"}:
         return SOURCE_POLICIES["public_policy"]
     if category == "politics":
