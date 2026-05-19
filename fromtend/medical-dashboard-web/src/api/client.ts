@@ -179,6 +179,18 @@ function extractData<T>(parsed: unknown): T {
   return parsed as T;
 }
 
+let isRefreshing = false;
+let refreshSubscribers: ((token: string) => void)[] = [];
+
+function onTokenRefreshed(token: string) {
+  refreshSubscribers.forEach((callback) => callback(token));
+  refreshSubscribers = [];
+}
+
+function addRefreshSubscriber(callback: (token: string) => void) {
+  refreshSubscribers.push(callback);
+}
+
 export async function apiRequest<T>(
   path: string,
   options: ApiRequestOptions = {},
@@ -214,6 +226,75 @@ export async function apiRequest<T>(
 
   if (!response.ok) {
     const failure = asFailureResponse(parsed);
+
+    // 401 Unauthorized 처리 (Silent Refresh 시도)
+    if (
+      response.status === 401 &&
+      !path.includes('/auth/login') &&
+      !path.includes('/auth/refresh')
+    ) {
+      const refreshToken = getStoredRefreshToken();
+
+      if (refreshToken) {
+        if (!isRefreshing) {
+          isRefreshing = true;
+          try {
+            console.info('[STAFF API] Attempting silent refresh...');
+            // fetch를 직접 사용하여 재귀 호출 방지
+            const refreshResponse = await fetch(buildUrl('/api/v1/staff/auth/refresh'), {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json; charset=UTF-8',
+                Accept: 'application/json',
+              },
+              body: JSON.stringify({ refreshToken }),
+            });
+
+            if (refreshResponse.ok) {
+              const refreshData = (await refreshResponse.json()) as {
+                success: boolean;
+                data: { accessToken: string; refreshToken?: string };
+              };
+              const newToken = refreshData.data.accessToken;
+              const newRefreshToken = refreshData.data.refreshToken;
+
+              console.info('[STAFF API] Token refreshed successfully.');
+              setStoredAccessToken(newToken);
+              if (newRefreshToken) {
+                setStoredRefreshToken(newRefreshToken);
+              }
+
+              isRefreshing = false;
+              onTokenRefreshed(newToken);
+
+              // 새로운 토큰으로 원래 요청 재시도
+              return apiRequest<T>(path, { ...options, token: newToken });
+            } else {
+              console.warn('[STAFF API] Silent refresh failed.');
+              isRefreshing = false;
+              // 리프레시 실패 시 로그아웃을 위해 이벤트를 알리거나 에러를 던짐
+              window.dispatchEvent(new CustomEvent('armi-unauthorized'));
+            }
+          } catch (refreshError) {
+            console.error('[STAFF API] Error during silent refresh:', refreshError);
+            isRefreshing = false;
+            window.dispatchEvent(new CustomEvent('armi-unauthorized'));
+          }
+        } else {
+          // 이미 리프레시 중인 경우 대기열에 추가
+          return new Promise<T>((resolve, reject) => {
+            addRefreshSubscriber((newToken) => {
+              apiRequest<T>(path, { ...options, token: newToken })
+                .then(resolve)
+                .catch(reject);
+            });
+          });
+        }
+      } else {
+        // 리프레시 토큰이 없는 경우 강제 로그아웃 알림
+        window.dispatchEvent(new CustomEvent('armi-unauthorized'));
+      }
+    }
 
     throw new ApiError({
       status: failure?.status ?? response.status,

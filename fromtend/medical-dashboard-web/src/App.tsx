@@ -487,13 +487,23 @@ export default function App() {
     setIsAuthenticated(true);
   };
 
-  const handleLogout = () => {
+  const handleLogout = useCallback(() => {
     clearStoredAccessToken();
     clearStoredRefreshToken();
     clearStoredStaffUser();
     resetDashboardState();
     setIsAuthenticated(false);
-  };
+  }, []);
+
+  useEffect(() => {
+    const onUnauthorized = () => {
+      console.warn('[AUTH] Unauthorized event received. Logging out...');
+      handleLogout();
+    };
+
+    window.addEventListener('armi-unauthorized', onUnauthorized);
+    return () => window.removeEventListener('armi-unauthorized', onUnauthorized);
+  }, [handleLogout]);
 
   const handleUpdateRequestStatus = async (
     id: string,
