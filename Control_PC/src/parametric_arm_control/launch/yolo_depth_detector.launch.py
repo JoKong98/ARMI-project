@@ -136,6 +136,41 @@ def generate_launch_description():
         default_value="0.35",
         description="Alpha for segmentation mask overlay on the annotated image.",
     )
+    object_size_use_depth_points_arg = DeclareLaunchArgument(
+        "object_size_use_depth_points",
+        default_value="true",
+        description="Estimate object_size from mask/bbox depth points instead of only YOLO bbox pixels.",
+    )
+    object_size_min_points_arg = DeclareLaunchArgument(
+        "object_size_min_points",
+        default_value="40",
+        description="Minimum valid depth points required for depth-point object size estimation.",
+    )
+    object_size_max_points_arg = DeclareLaunchArgument(
+        "object_size_max_points",
+        default_value="2500",
+        description="Maximum valid depth points sampled for object size estimation.",
+    )
+    object_size_depth_tolerance_arg = DeclareLaunchArgument(
+        "object_size_depth_tolerance",
+        default_value="0.12",
+        description="Depth window around the median object depth used for size estimation.",
+    )
+    object_yaw_min_aspect_ratio_arg = DeclareLaunchArgument(
+        "object_yaw_min_aspect_ratio",
+        default_value="1.20",
+        description="Minimum xy PCA aspect ratio before publishing object yaw.",
+    )
+    min_object_height_arg = DeclareLaunchArgument(
+        "min_object_height",
+        default_value="0.010",
+        description="Minimum reported object_size.z for collision geometry.",
+    )
+    max_object_height_arg = DeclareLaunchArgument(
+        "max_object_height",
+        default_value="0.250",
+        description="Maximum reported object_size.z for collision geometry.",
+    )
     publish_grasp_candidates_arg = DeclareLaunchArgument(
         "publish_grasp_candidates",
         default_value="true",
@@ -212,6 +247,13 @@ def generate_launch_description():
             *_ros_param("mask_erode_pixels"),
             *_ros_param("mask_fallback_to_box"),
             *_ros_param("mask_overlay_alpha"),
+            *_ros_param("object_size_use_depth_points"),
+            *_ros_param("object_size_min_points"),
+            *_ros_param("object_size_max_points"),
+            *_ros_param("object_size_depth_tolerance"),
+            *_ros_param("object_yaw_min_aspect_ratio"),
+            *_ros_param("min_object_height"),
+            *_ros_param("max_object_height"),
             *_ros_param("publish_grasp_candidates"),
             *_ros_param("max_grasp_candidates_per_object"),
             *_ros_param("pre_grasp_distance"),
@@ -252,6 +294,13 @@ def generate_launch_description():
             mask_erode_pixels_arg,
             mask_fallback_to_box_arg,
             mask_overlay_alpha_arg,
+            object_size_use_depth_points_arg,
+            object_size_min_points_arg,
+            object_size_max_points_arg,
+            object_size_depth_tolerance_arg,
+            object_yaw_min_aspect_ratio_arg,
+            min_object_height_arg,
+            max_object_height_arg,
             publish_grasp_candidates_arg,
             max_grasp_candidates_per_object_arg,
             pre_grasp_distance_arg,

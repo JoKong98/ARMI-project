@@ -31,16 +31,25 @@ parametric_pick_place_task:
     # after the real gripper geometry and release retreat are modeled.
     forbid_gripper_object_collision_after_place: false
     allow_placeholder_support_surface_collisions: false
+    # Top-down grasps for thin objects may lightly drag the finger tips across
+    # the floor/table while closing. Allow only gripper/finger contact during
+    # that pick phase, then restore the floor collision after lift.
+    allow_top_down_support_surface_scrape: true
     support_surface_name: sample_table
     support_surface_collision_links: [
       left_finger_link, left_finger_tip_link, right_finger_link, right_finger_tip_link, gripper_tcp_link,
       d435if_mount_link, d435if_camera_link, camera_link
     ]
+    top_down_support_surface_collision_links: [
+      left_finger_link, left_finger_tip_link, right_finger_link, right_finger_tip_link, gripper_tcp_link
+    ]
 
     world_frame: base_link
     object_name: sample_object
+    object_shape: cylinder
     object_height: 0.070
     object_radius: 0.018
+    object_dimensions: [0.036, 0.036, 0.070]
     # Object/place poses are object-center poses. With workspace_table_z=-0.021
     # and thickness 0.040, the tabletop is about z=-0.001, so 0.035 gives the
     # 70 mm tall sample cylinder about 1 mm of clearance above the tabletop.
@@ -76,7 +85,10 @@ parametric_pick_place_task:
     # reuse angle_delta.
     front_angle_delta: 0.523599
     max_ik_solutions: 4
-    ignore_grasp_ik_collisions: false
+    return_approximate_ik_solutions: true
+    approximate_ik_position_tolerance: 0.010
+    approximate_ik_orientation_tolerance: 0.0872665
+    ignore_grasp_ik_collisions: true
     ignore_place_ik_collisions: false
     # Used by non-exact grasps, or by exact grasps only when
     # use_pre_grasp_approach is true.

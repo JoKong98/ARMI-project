@@ -79,6 +79,21 @@ def generate_launch_description():
             "Set <= 0 to reuse angle_delta from the config."
         ),
     )
+    return_approximate_ik_solutions_arg = DeclareLaunchArgument(
+        "return_approximate_ik_solutions",
+        default_value="true",
+        description="Allow bounded approximate IK solutions for MTC ComputeIK stages.",
+    )
+    approximate_ik_position_tolerance_arg = DeclareLaunchArgument(
+        "approximate_ik_position_tolerance",
+        default_value="0.010",
+        description="Maximum accepted approximate IK position error in meters.",
+    )
+    approximate_ik_orientation_tolerance_arg = DeclareLaunchArgument(
+        "approximate_ik_orientation_tolerance",
+        default_value="0.0872665",
+        description="Maximum accepted approximate IK orientation error in radians.",
+    )
     upper_arm_length_arg = DeclareLaunchArgument(
         "upper_arm_length",
         default_value="0.280",
@@ -144,12 +159,12 @@ def generate_launch_description():
     )
     gripper_opening_arg = DeclareLaunchArgument(
         "gripper_opening",
-        default_value="-0.785398",
+        default_value="-0.392699",
         description="Default open command for the actuated gripper finger joint, in radians.",
     )
     gripper_pregrasp_arg = DeclareLaunchArgument(
         "gripper_pregrasp",
-        default_value="-0.523599",
+        default_value="-0.392699",
         description="Default pregrasp opening for the gripper, in radians.",
     )
     gripper_tcp_x_arg = DeclareLaunchArgument(
@@ -374,6 +389,21 @@ def generate_launch_description():
                     LaunchConfiguration("front_angle_delta"), value_type=float
                 )
             },
+            {
+                "return_approximate_ik_solutions": ParameterValue(
+                    LaunchConfiguration("return_approximate_ik_solutions"), value_type=bool
+                )
+            },
+            {
+                "approximate_ik_position_tolerance": ParameterValue(
+                    LaunchConfiguration("approximate_ik_position_tolerance"), value_type=float
+                )
+            },
+            {
+                "approximate_ik_orientation_tolerance": ParameterValue(
+                    LaunchConfiguration("approximate_ik_orientation_tolerance"), value_type=float
+                )
+            },
             moveit_config.to_dict(),
         ],
     )
@@ -394,6 +424,9 @@ def generate_launch_description():
             grasp_mode_arg,
             angle_delta_arg,
             front_angle_delta_arg,
+            return_approximate_ik_solutions_arg,
+            approximate_ik_position_tolerance_arg,
+            approximate_ik_orientation_tolerance_arg,
             upper_arm_length_arg,
             forearm_to_ee_length_arg,
             base_yaw_joint_x_arg,

@@ -36,9 +36,19 @@ control_task_manager:
     active_view_detection_timeout: 3.0
     active_view_fail_on_motion_error: false
     active_view_rotate_on_retry: false
+    # For top-down-preferred objects, first get a broad observation, then
+    # re-observe from this top view only when the target xy radius is likely
+    # visible from above. If the top view cannot see the object, the previous
+    # observation remains valid.
+    top_down_refine_with_top_view: true
+    top_down_refine_view_pose_name: top
+    top_down_refine_min_xy_distance: 0.08
+    top_down_refine_max_xy_distance: 0.75
+    return_object_view_pose_name: return_object_view
     home_pose_name: home
     home_pose_duration: 8.0
     return_home_after_failure: true
+    return_home_before_pick_retry: true
     detection_timeout: 3.0
     min_score: 0.40
     fail_on_ambiguous_target: false
@@ -64,14 +74,31 @@ control_task_manager:
     grasp_candidate_timeout: 0.5
     min_grasp_quality: 0.0
     max_grasp_position_distance: 0.18
+    # Label-specific grasp ranking. Use this to prefer top-down for flat/thin
+    # objects and front/side grasping for cup-like or bottle-like objects.
+    label_grasp_preferences: "cell_phone|cell phone|phone|mobile phone|remote_control|remote|remote control|tissue|comb|book|orange|oranges:top_down,front,side;cup|bottles|bottle|water bottle|drinks|mug|can:front,side,top_down"
+    # Use YOLO/depth object_size to make the MoveIt collision object match the
+    # detected item better than a fixed sample cylinder. Exact segment contours
+    # can be added later once masks/pointcloud clusters are carried in messages.
+    object_box_labels: "cell_phone|cell phone|phone|mobile phone|remote_control|remote|remote control|tissue|comb|book|orange|oranges"
+    object_cylinder_labels: "cup|bottles|bottle|water bottle|drinks|mug|can"
+    object_collision_padding: 0.006
+    object_box_aspect_ratio_threshold: 1.35
+    min_collision_object_size: 0.010
+    max_collision_object_size: 0.220
     angle_delta: 0.523599
+    top_down_angle_delta: 0.523599
+    top_down_fine_angle_delta: 0.261799
+    top_down_use_sampled_yaw: true
     max_solutions: 1
+    top_down_max_solutions: 4
     publish_solution: true
     execute_delay: 0.0
     event_log_enabled: true
     event_log_dir: /home/ascroid/robot_ws/task_logs
     grasp_dataset_log_enabled: true
     grasp_dataset_dir: /home/ascroid/robot_ws/task_logs/grasp_dataset
+    object_memory_path: /home/ascroid/robot_ws/task_logs/object_memory.json
     snapshot_enabled: true
     snapshot_image_topic: /recognized_objects/annotated_image
     snapshot_dir: /home/ascroid/robot_ws/task_logs/snapshots
@@ -81,5 +108,5 @@ control_task_manager:
     default_delivery_z: 0.035
 
     pick_object_offset_x: 0.0
-    pick_object_offset_y: -0.065
+    pick_object_offset_y: 0.0
     pick_object_offset_z: 0.0

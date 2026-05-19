@@ -23,6 +23,7 @@ ros2 run parametric_arm_control arm_agent_client pose --x 0.32 --y 0.0 --z 0.18 
 ros2 run parametric_arm_control arm_agent_client pick-place --x 0.32 --y 0.30 --z -0.001
 ros2 run parametric_arm_control arm_agent_client pick-detected bottle --x 0.32 --y 0.30 --z -0.001 --plan-only
 ros2 run parametric_arm_control arm_agent_client task PICK_AND_DELIVER --target-item bottle --delivery-zone patient_hand_zone --plan-only
+ros2 run parametric_arm_control arm_agent_client task RETURN_OBJECT_TO_ORIGIN --target-item bottle
 ros2 run parametric_arm_control arm_agent_client task RETURN_HOME
 ros2 run parametric_arm_control arm_agent_client task EMERGENCY_STOP
 ros2 run parametric_arm_control arm_agent_client stop

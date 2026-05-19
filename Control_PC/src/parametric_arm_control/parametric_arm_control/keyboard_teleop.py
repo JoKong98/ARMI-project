@@ -28,7 +28,7 @@ JOINT_NAMES = [
 ]
 
 JOINT_LIMITS = {
-    "base_yaw_joint": (-math.pi, math.pi),
+    "base_yaw_joint": (math.radians(-160.0), math.radians(160.0)),
     "shoulder_pitch_joint": (0.0, math.pi),
     "upper_arm_roll_joint": (-math.pi, math.pi),
     "elbow_pitch_joint": (0.0, math.pi),

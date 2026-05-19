@@ -91,6 +91,18 @@ def generate_launch_description():
         default_value="0.8",
         description="Minimum seconds to observe detections before early selection.",
     )
+    label_grasp_preferences_arg = DeclareLaunchArgument(
+        "label_grasp_preferences",
+        default_value=(
+            "cell_phone|cell phone|phone|mobile phone|remote_control|remote|"
+            "remote control|tissue|comb|book|orange|oranges:top_down,front,side;"
+            "cup|bottles|bottle|water bottle|drinks|mug|can:front,side,top_down"
+        ),
+        description=(
+            "Semicolon-separated label grasp preference rules. "
+            "Example: cell_phone|comb:top_down,front;cup|bottles:front,side,top_down"
+        ),
+    )
     grasp_dataset_log_enabled_arg = DeclareLaunchArgument(
         "grasp_dataset_log_enabled",
         default_value="true",
@@ -173,6 +185,7 @@ def generate_launch_description():
                     LaunchConfiguration("detection_settle_time"), value_type=float
                 )
             },
+            {"label_grasp_preferences": LaunchConfiguration("label_grasp_preferences")},
             {
                 "grasp_dataset_log_enabled": ParameterValue(
                     LaunchConfiguration("grasp_dataset_log_enabled"), value_type=bool
@@ -201,6 +214,7 @@ def generate_launch_description():
             grasp_candidate_timeout_arg,
             min_detection_hits_arg,
             detection_settle_time_arg,
+            label_grasp_preferences_arg,
             grasp_dataset_log_enabled_arg,
             grasp_dataset_dir_arg,
             node,

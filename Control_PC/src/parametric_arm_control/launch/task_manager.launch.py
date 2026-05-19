@@ -127,6 +127,11 @@ def generate_launch_description():
         default_value="false",
         description="Start active perception from the next named view pose on each task retry.",
     )
+    return_object_view_pose_name_arg = DeclareLaunchArgument(
+        "return_object_view_pose_name",
+        default_value="return_object_view",
+        description="Named pose to observe from first during RETURN_OBJECT_TO_ORIGIN tasks.",
+    )
     enable_grasp_fallback_arg = DeclareLaunchArgument(
         "enable_grasp_fallback",
         default_value="true",
@@ -167,6 +172,18 @@ def generate_launch_description():
         default_value="0.8",
         description="Minimum seconds to observe detections before early selection.",
     )
+    label_grasp_preferences_arg = DeclareLaunchArgument(
+        "label_grasp_preferences",
+        default_value=(
+            "cell_phone|cell phone|phone|mobile phone|remote_control|remote|"
+            "remote control|tissue|comb|book|orange|oranges:top_down,front,side;"
+            "cup|bottles|bottle|water bottle|drinks|mug|can:front,side,top_down"
+        ),
+        description=(
+            "Semicolon-separated label grasp preference rules. "
+            "Example: cell_phone|comb:top_down,front;cup|bottles:front,side,top_down"
+        ),
+    )
     snapshot_image_topic_arg = DeclareLaunchArgument(
         "snapshot_image_topic",
         default_value="/recognized_objects/annotated_image",
@@ -186,6 +203,11 @@ def generate_launch_description():
         "grasp_dataset_dir",
         default_value="/home/ascroid/robot_ws/task_logs/grasp_dataset",
         description="Directory where grasp learning JSONL samples are stored.",
+    )
+    object_memory_path_arg = DeclareLaunchArgument(
+        "object_memory_path",
+        default_value="/home/ascroid/robot_ws/task_logs/object_memory.json",
+        description="JSON file used to remember object origin poses for RETURN_OBJECT_TO_ORIGIN.",
     )
 
     node = Node(
@@ -253,6 +275,7 @@ def generate_launch_description():
                 "active_view_rotate_on_retry": ParameterValue(
                     LaunchConfiguration("active_view_rotate_on_retry"), value_type=bool
                 ),
+                "return_object_view_pose_name": LaunchConfiguration("return_object_view_pose_name"),
                 "enable_grasp_fallback": ParameterValue(
                     LaunchConfiguration("enable_grasp_fallback"), value_type=bool
                 ),
@@ -275,12 +298,14 @@ def generate_launch_description():
                 "detection_settle_time": ParameterValue(
                     LaunchConfiguration("detection_settle_time"), value_type=float
                 ),
+                "label_grasp_preferences": LaunchConfiguration("label_grasp_preferences"),
                 "snapshot_image_topic": LaunchConfiguration("snapshot_image_topic"),
                 "snapshot_dir": LaunchConfiguration("snapshot_dir"),
                 "grasp_dataset_log_enabled": ParameterValue(
                     LaunchConfiguration("grasp_dataset_log_enabled"), value_type=bool
                 ),
                 "grasp_dataset_dir": LaunchConfiguration("grasp_dataset_dir"),
+                "object_memory_path": LaunchConfiguration("object_memory_path"),
             },
         ],
     )
@@ -310,6 +335,7 @@ def generate_launch_description():
             detection_timeout_arg,
             active_view_fail_on_motion_error_arg,
             active_view_rotate_on_retry_arg,
+            return_object_view_pose_name_arg,
             enable_grasp_fallback_arg,
             fallback_grasp_modes_arg,
             fallback_to_sampled_grasps_arg,
@@ -318,10 +344,12 @@ def generate_launch_description():
             angle_delta_arg,
             min_detection_hits_arg,
             detection_settle_time_arg,
+            label_grasp_preferences_arg,
             snapshot_image_topic_arg,
             snapshot_dir_arg,
             grasp_dataset_log_enabled_arg,
             grasp_dataset_dir_arg,
+            object_memory_path_arg,
             node,
         ]
     )

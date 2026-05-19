@@ -212,6 +212,33 @@ class YoloDepthDetector(Node):
         self.mask_overlay_alpha = float(
             self.declare_parameter("mask_overlay_alpha", 0.35).value
         )
+        self.object_size_use_depth_points = parse_bool(
+            self.declare_parameter("object_size_use_depth_points", True).value
+        )
+        self.object_size_min_points = int(
+            self.declare_parameter("object_size_min_points", 40).value
+        )
+        self.object_size_max_points = int(
+            self.declare_parameter("object_size_max_points", 2500).value
+        )
+        self.object_size_depth_tolerance = float(
+            self.declare_parameter("object_size_depth_tolerance", 0.12).value
+        )
+        self.object_size_percentile_low = float(
+            self.declare_parameter("object_size_percentile_low", 5.0).value
+        )
+        self.object_size_percentile_high = float(
+            self.declare_parameter("object_size_percentile_high", 95.0).value
+        )
+        self.object_yaw_min_aspect_ratio = float(
+            self.declare_parameter("object_yaw_min_aspect_ratio", 1.20).value
+        )
+        self.min_object_height = float(
+            self.declare_parameter("min_object_height", 0.010).value
+        )
+        self.max_object_height = float(
+            self.declare_parameter("max_object_height", 0.250).value
+        )
         self.publish_grasp_candidates = parse_bool(
             self.declare_parameter("publish_grasp_candidates", True).value
         )
@@ -361,7 +388,7 @@ class YoloDepthDetector(Node):
         grasp_markers = MarkerArray()
         grasp_marker_id = 0
         for index, detection_info in enumerate(self._detections_from_result(result, depth_image)):
-            detection, source, object_size = detection_info
+            detection, source, object_size, object_yaw = detection_info
             pose = self._pose_from_detection(detection)
             if pose is None:
                 continue
@@ -369,7 +396,9 @@ class YoloDepthDetector(Node):
             detections.objects.append(detection)
             markers.markers.append(self._make_marker(detection, index, color.header.stamp))
             if self.publish_grasp_candidates:
-                candidates = self._make_grasp_candidates(detection, object_size, source)
+                candidates = self._make_grasp_candidates(
+                    detection, object_size, object_yaw, source
+                )
                 grasp_candidates.candidates.extend(candidates)
                 for candidate in candidates:
                     grasp_markers.markers.append(
@@ -497,8 +526,15 @@ class YoloDepthDetector(Node):
             detection.bbox_center_y = float(center_y)
             detection.bbox_width = float(max(0.0, x2 - x1))
             detection.bbox_height = float(max(0.0, y2 - y1))
-            object_size = self._estimate_object_size(detection, depth)
-            detections.append((detection, source, object_size))
+            object_size, object_yaw = self._estimate_object_geometry(
+                detection,
+                depth,
+                depth_image=depth_image,
+                xyxy=xyxy,
+                mask=mask,
+                source=source,
+            )
+            detections.append((detection, source, object_size, object_yaw))
         return detections
 
     def _make_annotated_image(self, image: np.ndarray, result, depth_image: Optional[np.ndarray], source: Image) -> Image:
@@ -708,7 +744,31 @@ class YoloDepthDetector(Node):
         depths = depth_image[valid_mask]
         return float(np.median(depths)), float(np.median(xs)), float(np.median(ys))
 
-    def _estimate_object_size(self, detection: DetectedObject, depth_m: float) -> Vector3:
+    def _estimate_object_geometry(
+        self,
+        detection: DetectedObject,
+        depth_m: float,
+        depth_image: Optional[np.ndarray] = None,
+        xyxy: Optional[np.ndarray] = None,
+        mask: Optional[np.ndarray] = None,
+        source: str = "",
+    ) -> tuple[Vector3, Optional[float]]:
+        if self.object_size_use_depth_points and depth_image is not None and xyxy is not None:
+            geometry = self._estimate_object_geometry_from_depth_points(
+                detection,
+                depth_m,
+                depth_image,
+                xyxy,
+                mask,
+                source,
+            )
+            if geometry is not None:
+                return geometry
+        return self._estimate_object_size_from_bbox(detection, depth_m), None
+
+    def _estimate_object_size_from_bbox(
+        self, detection: DetectedObject, depth_m: float
+    ) -> Vector3:
         camera_info = self.latest_camera_info
         size = Vector3()
         if camera_info is None:
@@ -719,16 +779,177 @@ class YoloDepthDetector(Node):
             return size
         size.x = float(max(0.0, detection.bbox_width) * depth_m / fx)
         size.y = float(max(0.0, detection.bbox_height) * depth_m / fy)
-        size.z = float(max(self.min_side_grasp_height, min(size.x, size.y, 0.12)))
+        size.z = float(
+            max(
+                self.min_object_height,
+                min(max(self.min_side_grasp_height, min(size.x, size.y, 0.12)), self.max_object_height),
+            )
+        )
         return size
 
+    def _estimate_object_geometry_from_depth_points(
+        self,
+        detection: DetectedObject,
+        depth_m: float,
+        depth_image: np.ndarray,
+        xyxy: np.ndarray,
+        mask: Optional[np.ndarray],
+        source: str,
+    ) -> Optional[tuple[Vector3, Optional[float]]]:
+        camera_info = self.latest_camera_info
+        if camera_info is None:
+            return None
+        fx = float(camera_info.k[0])
+        fy = float(camera_info.k[4])
+        cx = float(camera_info.k[2])
+        cy = float(camera_info.k[5])
+        if fx == 0.0 or fy == 0.0:
+            return None
+
+        valid_mask = self._object_size_pixel_mask(depth_image, xyxy, mask, depth_m, source)
+        if int(np.count_nonzero(valid_mask)) < max(1, self.object_size_min_points):
+            return None
+
+        ys, xs = np.nonzero(valid_mask)
+        if xs.size > self.object_size_max_points > 0:
+            step = max(1, xs.size // self.object_size_max_points)
+            xs = xs[::step]
+            ys = ys[::step]
+
+        depths = depth_image[ys, xs].astype(np.float64, copy=False)
+        camera_points = np.column_stack(
+            (
+                (xs.astype(np.float64) - cx) * depths / fx,
+                (ys.astype(np.float64) - cy) * depths / fy,
+                depths,
+            )
+        )
+        points = self._transform_points_for_size(camera_points, detection.pose.header.frame_id)
+        if points.shape[0] < max(1, self.object_size_min_points):
+            return None
+
+        object_yaw = self._object_yaw_from_points(points)
+        measurement_points = points
+        if object_yaw is not None:
+            measurement_points = points.copy()
+            cos_yaw = math.cos(-object_yaw)
+            sin_yaw = math.sin(-object_yaw)
+            x = points[:, 0] * cos_yaw - points[:, 1] * sin_yaw
+            y = points[:, 0] * sin_yaw + points[:, 1] * cos_yaw
+            measurement_points[:, 0] = x
+            measurement_points[:, 1] = y
+
+        low = min(max(self.object_size_percentile_low, 0.0), 49.0)
+        high = max(min(self.object_size_percentile_high, 100.0), 51.0)
+        lower = np.percentile(measurement_points, low, axis=0)
+        upper = np.percentile(measurement_points, high, axis=0)
+        extents = np.maximum(upper - lower, 0.0)
+
+        size = Vector3()
+        size.x = float(extents[0])
+        size.y = float(extents[1])
+        size.z = float(min(max(extents[2], self.min_object_height), self.max_object_height))
+        if size.x <= 0.0 or size.y <= 0.0 or size.z <= 0.0:
+            return None
+        return size, object_yaw
+
+    def _object_yaw_from_points(self, points: np.ndarray) -> Optional[float]:
+        if points.shape[0] < max(2, self.object_size_min_points):
+            return None
+        xy = points[:, :2]
+        centered = xy - np.mean(xy, axis=0)
+        covariance = centered.T @ centered / max(1, centered.shape[0] - 1)
+        eigenvalues, eigenvectors = np.linalg.eigh(covariance)
+        order = np.argsort(eigenvalues)
+        major_value = float(eigenvalues[order[-1]])
+        minor_value = float(eigenvalues[order[0]])
+        if major_value <= 1e-12:
+            return None
+        aspect = math.sqrt(max(major_value, 0.0) / max(minor_value, 1e-12))
+        if aspect < max(1.0, self.object_yaw_min_aspect_ratio):
+            return None
+        axis = eigenvectors[:, order[-1]]
+        yaw = math.atan2(float(axis[1]), float(axis[0]))
+        while yaw > math.pi * 0.5:
+            yaw -= math.pi
+        while yaw <= -math.pi * 0.5:
+            yaw += math.pi
+        return yaw
+
+    def _object_size_pixel_mask(
+        self,
+        depth_image: np.ndarray,
+        xyxy: np.ndarray,
+        mask: Optional[np.ndarray],
+        median_depth_m: float,
+        source: str,
+    ) -> np.ndarray:
+        height, width = depth_image.shape[:2]
+        if source == "segment_mask" and mask is not None:
+            pixel_mask = mask.astype(bool, copy=False)
+            if self.mask_erode_pixels > 0:
+                import cv2
+
+                kernel_size = self.mask_erode_pixels * 2 + 1
+                kernel = np.ones((kernel_size, kernel_size), dtype=np.uint8)
+                pixel_mask = cv2.erode(pixel_mask.astype(np.uint8), kernel, iterations=1).astype(bool)
+        else:
+            x1, y1, x2, y2 = xyxy
+            x_min = int(max(0, np.floor(x1)))
+            x_max = int(min(width, np.ceil(x2)))
+            y_min = int(max(0, np.floor(y1)))
+            y_max = int(min(height, np.ceil(y2)))
+            pixel_mask = np.zeros(depth_image.shape[:2], dtype=bool)
+            if x_min < x_max and y_min < y_max:
+                pixel_mask[y_min:y_max, x_min:x_max] = True
+
+        valid_mask = (
+            pixel_mask
+            & np.isfinite(depth_image)
+            & (depth_image >= self.min_depth_m)
+            & (depth_image <= self.max_depth_m)
+        )
+        if self.object_size_depth_tolerance > 0.0 and median_depth_m > 0.0:
+            valid_mask &= np.abs(depth_image - median_depth_m) <= self.object_size_depth_tolerance
+        return valid_mask
+
+    def _transform_points_for_size(self, points: np.ndarray, source_frame: str) -> np.ndarray:
+        if not self.target_frame or not source_frame or source_frame == self.target_frame:
+            return points
+        try:
+            transform = self.tf_buffer.lookup_transform(
+                self.target_frame, source_frame, Time(), timeout=Duration(seconds=0.05)
+            )
+        except TransformException:
+            return points
+
+        translation = np.array(
+            [
+                transform.transform.translation.x,
+                transform.transform.translation.y,
+                transform.transform.translation.z,
+            ],
+            dtype=np.float64,
+        )
+        rotation = quaternion_to_matrix(
+            transform.transform.rotation.x,
+            transform.transform.rotation.y,
+            transform.transform.rotation.z,
+            transform.transform.rotation.w,
+        )
+        return points @ rotation.T + translation
+
     def _make_grasp_candidates(
-        self, detection: DetectedObject, object_size: Vector3, source: str
+        self,
+        detection: DetectedObject,
+        object_size: Vector3,
+        object_yaw: Optional[float],
+        source: str,
     ) -> list[GraspCandidate]:
         candidates = [
-            self._make_top_down_grasp(detection, object_size, source),
-            self._make_side_grasp(detection, object_size, source, "front", 1.0, 0.0),
-            self._make_side_grasp(detection, object_size, source, "side", 0.0, -1.0),
+            self._make_top_down_grasp(detection, object_size, object_yaw, source),
+            self._make_side_grasp(detection, object_size, object_yaw, source, "front", 1.0, 0.0),
+            self._make_side_grasp(detection, object_size, object_yaw, source, "side", 0.0, -1.0),
         ]
         candidates = [candidate for candidate in candidates if candidate is not None]
         candidates.sort(key=lambda candidate: candidate.quality, reverse=True)
@@ -736,9 +957,13 @@ class YoloDepthDetector(Node):
         return candidates[:limit]
 
     def _make_top_down_grasp(
-        self, detection: DetectedObject, object_size: Vector3, source: str
+        self,
+        detection: DetectedObject,
+        object_size: Vector3,
+        object_yaw: Optional[float],
+        source: str,
     ) -> GraspCandidate:
-        grasp = self._candidate_base(detection, object_size, "top_down", source)
+        grasp = self._candidate_base(detection, object_size, object_yaw, "top_down", source)
         grasp.approach_vector.x = 0.0
         grasp.approach_vector.y = 0.0
         grasp.approach_vector.z = -1.0
@@ -763,12 +988,13 @@ class YoloDepthDetector(Node):
         self,
         detection: DetectedObject,
         object_size: Vector3,
+        object_yaw: Optional[float],
         source: str,
         grasp_type: str,
         approach_x: float,
         approach_y: float,
     ) -> GraspCandidate:
-        grasp = self._candidate_base(detection, object_size, grasp_type, source)
+        grasp = self._candidate_base(detection, object_size, object_yaw, grasp_type, source)
         grasp.approach_vector.x = float(approach_x)
         grasp.approach_vector.y = float(approach_y)
         grasp.approach_vector.z = 0.0
@@ -804,6 +1030,7 @@ class YoloDepthDetector(Node):
         self,
         detection: DetectedObject,
         object_size: Vector3,
+        object_yaw: Optional[float],
         grasp_type: str,
         source: str,
     ) -> GraspCandidate:
@@ -815,6 +1042,8 @@ class YoloDepthDetector(Node):
         candidate.grasp_pose = self._copy_pose_stamped(detection.pose)
         candidate.pre_grasp_pose = self._copy_pose_stamped(detection.pose)
         candidate.object_size = object_size
+        candidate.has_object_yaw = object_yaw is not None
+        candidate.object_yaw = float(object_yaw if object_yaw is not None else 0.0)
         candidate.source = source
         return candidate
 
@@ -844,9 +1073,22 @@ class YoloDepthDetector(Node):
     @staticmethod
     def _label_grasp_weight(label: str, grasp_type: str) -> float:
         normalized = canonical_label(label).casefold().replace("_", " ")
-        if normalized in {"cup", "bottles", "water bottle", "drinks", "mug", "can"}:
+        if normalized in {"cup", "bottles", "bottle", "water bottle", "drinks", "mug", "can"}:
             return 1.0 if grasp_type in {"front", "side"} else 0.88
-        if normalized in {"remote", "cell phone", "phone", "book"}:
+        if normalized in {
+            "remote",
+            "remote_control",
+            "remote control",
+            "cell_phone",
+            "cell phone",
+            "phone",
+            "mobile phone",
+            "tissue",
+            "book",
+            "comb",
+            "orange",
+            "oranges",
+        }:
             return 1.0 if grasp_type == "top_down" else 0.80
         return 0.95 if grasp_type == "top_down" else 0.85
 

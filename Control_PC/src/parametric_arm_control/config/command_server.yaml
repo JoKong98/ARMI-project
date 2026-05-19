@@ -1,6 +1,7 @@
 parametric_arm_command_server:
   ros__parameters:
     controller_action: /arm_controller/follow_joint_trajectory
+    gripper_controller_action: /gripper_controller/follow_joint_trajectory
     move_group_action: /move_action
     planning_group: arm
     end_effector_link: gripper_tcp_link
@@ -30,4 +31,15 @@ parametric_arm_command_server:
       - wrist_pitch_joint
       - wrist_yaw_joint
       - tool_roll_joint
+      - gripper_finger_joint
+    arm_joint_names:
+      - base_yaw_joint
+      - shoulder_pitch_joint
+      - upper_arm_roll_joint
+      - elbow_pitch_joint
+      - forearm_roll_joint
+      - wrist_pitch_joint
+      - wrist_yaw_joint
+      - tool_roll_joint
+    gripper_joint_names:
       - gripper_finger_joint

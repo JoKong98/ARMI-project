@@ -1,5 +1,6 @@
 #include <chrono>
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <memory>
 #include <mutex>
@@ -112,16 +113,26 @@ struct TaskParams
   };
   bool forbid_gripper_object_collision_after_place = false;
   bool allow_placeholder_support_surface_collisions = false;
+  bool allow_top_down_support_surface_scrape = true;
   std::string support_surface_name = "work_surface";
   std::vector<std::string> support_surface_collision_links = {
     "gripper_palm_link", "left_finger_link", "right_finger_link", "gripper_tcp_link",
     "d435if_mount_link", "d435if_camera_link", "camera_link"
   };
+  std::vector<std::string> top_down_support_surface_collision_links = {
+    "left_finger_link",
+    "left_finger_tip_link",
+    "right_finger_link",
+    "right_finger_tip_link",
+    "gripper_tcp_link"
+  };
 
   std::string world_frame = "base_link";
   std::string object_name = "sample_object";
+  std::string object_shape = "cylinder";
   double object_height = 0.070;
   double object_radius = 0.018;
+  std::vector<double> object_dimensions = { 0.036, 0.036, 0.070 };
   std::vector<double> object_pose = { 0.300, 0.160, 0.035, 0.0, 0.0, 0.0 };
 
   bool spawn_table = true;
@@ -143,6 +154,9 @@ struct TaskParams
   double angle_delta = 6.283185;
   double front_angle_delta = 0.0;
   int max_ik_solutions = 2;
+  bool return_approximate_ik_solutions = true;
+  double approximate_ik_position_tolerance = 0.010;
+  double approximate_ik_orientation_tolerance = 0.0872665;
   bool ignore_grasp_ik_collisions = true;
   bool ignore_place_ik_collisions = true;
   double approach_object_min_dist = 0.025;
@@ -367,13 +381,21 @@ TaskParams loadParams(const rclcpp::Node::SharedPtr& node)
   params.allow_placeholder_support_surface_collisions =
     declareAndGet(node, "allow_placeholder_support_surface_collisions",
                   params.allow_placeholder_support_surface_collisions);
+  params.allow_top_down_support_surface_scrape =
+    declareAndGet(node, "allow_top_down_support_surface_scrape",
+                  params.allow_top_down_support_surface_scrape);
   params.support_surface_name = declareAndGet(node, "support_surface_name", params.support_surface_name);
   params.support_surface_collision_links =
     declareAndGet(node, "support_surface_collision_links", params.support_surface_collision_links);
+  params.top_down_support_surface_collision_links =
+    declareAndGet(node, "top_down_support_surface_collision_links",
+                  params.top_down_support_surface_collision_links);
   params.world_frame = declareAndGet(node, "world_frame", params.world_frame);
   params.object_name = declareAndGet(node, "object_name", params.object_name);
+  params.object_shape = declareAndGet(node, "object_shape", params.object_shape);
   params.object_height = declareAndGet(node, "object_height", params.object_height);
   params.object_radius = declareAndGet(node, "object_radius", params.object_radius);
+  params.object_dimensions = declareAndGet(node, "object_dimensions", params.object_dimensions);
   params.object_pose = declareAndGet(node, "object_pose", params.object_pose);
   params.spawn_table = declareAndGet(node, "spawn_table", params.spawn_table);
   params.table_name = declareAndGet(node, "table_name", params.table_name);
@@ -391,6 +413,12 @@ TaskParams loadParams(const rclcpp::Node::SharedPtr& node)
   params.angle_delta = declareAndGet(node, "angle_delta", params.angle_delta);
   params.front_angle_delta = declareAndGet(node, "front_angle_delta", params.front_angle_delta);
   params.max_ik_solutions = declareAndGet(node, "max_ik_solutions", params.max_ik_solutions);
+  params.return_approximate_ik_solutions =
+    declareAndGet(node, "return_approximate_ik_solutions", params.return_approximate_ik_solutions);
+  params.approximate_ik_position_tolerance =
+    declareAndGet(node, "approximate_ik_position_tolerance", params.approximate_ik_position_tolerance);
+  params.approximate_ik_orientation_tolerance =
+    declareAndGet(node, "approximate_ik_orientation_tolerance", params.approximate_ik_orientation_tolerance);
   params.ignore_grasp_ik_collisions =
     declareAndGet(node, "ignore_grasp_ik_collisions", params.ignore_grasp_ik_collisions);
   params.ignore_place_ik_collisions =
@@ -423,6 +451,30 @@ std::vector<double> resolveGraspFrameTransform(const TaskParams& params)
     return params.grasp_frame_transform;
   }
   throw std::runtime_error("grasp_mode must be one of: top_down, front, custom");
+}
+
+void applyApproximateIKSettings(mtc::stages::ComputeIK& wrapper, const TaskParams& params)
+{
+  wrapper.setReturnApproximateSolutions(params.return_approximate_ik_solutions);
+  wrapper.setApproximateSolutionPositionTolerance(params.approximate_ik_position_tolerance);
+  wrapper.setApproximateSolutionOrientationTolerance(params.approximate_ik_orientation_tolerance);
+}
+
+std::string normalizeObjectShape(const std::string& shape)
+{
+  std::string normalized = shape;
+  std::transform(normalized.begin(), normalized.end(), normalized.begin(), [](unsigned char c) {
+    return static_cast<char>(std::tolower(c));
+  });
+  if (normalized == "box" || normalized == "cube")
+  {
+    return "box";
+  }
+  if (normalized == "cylinder" || normalized == "cyl")
+  {
+    return "cylinder";
+  }
+  return "cylinder";
 }
 
 double resolveGraspAngleDelta(const TaskParams& params)
@@ -481,8 +533,25 @@ moveit_msgs::msg::CollisionObject makeObject(const TaskParams& params)
   object.header.frame_id = params.world_frame;
   object.operation = moveit_msgs::msg::CollisionObject::ADD;
   object.primitives.resize(1);
-  object.primitives[0].type = shape_msgs::msg::SolidPrimitive::CYLINDER;
-  object.primitives[0].dimensions = { params.object_height, params.object_radius };
+  const std::string object_shape = normalizeObjectShape(params.object_shape);
+  if (object_shape == "box")
+  {
+    if (params.object_dimensions.size() != 3)
+    {
+      throw std::runtime_error("object_dimensions must contain [x, y, z]");
+    }
+    object.primitives[0].type = shape_msgs::msg::SolidPrimitive::BOX;
+    object.primitives[0].dimensions = {
+      std::max(params.object_dimensions[0], 0.005),
+      std::max(params.object_dimensions[1], 0.005),
+      std::max(params.object_dimensions[2], 0.005)
+    };
+  }
+  else
+  {
+    object.primitives[0].type = shape_msgs::msg::SolidPrimitive::CYLINDER;
+    object.primitives[0].dimensions = { params.object_height, params.object_radius };
+  }
   object.primitive_poses.push_back(vectorToPose(params.object_pose));
   return object;
 }
@@ -723,11 +792,22 @@ mtc::Task createPickPlaceTask(const rclcpp::Node::SharedPtr& node, const TaskPar
     task.properties().exposeTo(pick->properties(), { "eef", "hand", "group", "ik_frame" });
     pick->properties().configureInitFrom(mtc::Stage::PARENT, { "eef", "hand", "group", "ik_frame" });
 
-    if (params.allow_placeholder_support_surface_collisions && !params.support_surface_name.empty())
+    const bool allow_top_down_scrape =
+      params.allow_top_down_support_surface_scrape && params.grasp_mode == "top_down";
+    const bool allow_support_surface_collisions =
+      (params.allow_placeholder_support_surface_collisions || allow_top_down_scrape) &&
+      !params.support_surface_name.empty();
+    const auto& support_surface_collision_links =
+      params.allow_placeholder_support_surface_collisions
+        ? params.support_surface_collision_links
+        : params.top_down_support_surface_collision_links;
+
+    if (allow_support_surface_collisions)
     {
       auto stage = std::make_unique<mtc::stages::ModifyPlanningScene>(
-        "allow placeholder/support surface collision");
-      stage->allowCollisions(params.support_surface_name, params.support_surface_collision_links, true);
+        allow_top_down_scrape ? "allow top-down gripper/floor scrape" :
+                                "allow placeholder/support surface collision");
+      stage->allowCollisions(params.support_surface_name, support_surface_collision_links, true);
       pick->insert(std::move(stage));
     }
 
@@ -749,6 +829,7 @@ mtc::Task createPickPlaceTask(const rclcpp::Node::SharedPtr& node, const TaskPar
       wrapper->setTimeout(params.ik_timeout);
       wrapper->setIgnoreCollisions(params.ignore_grasp_ik_collisions);
       wrapper->setMinSolutionDistance(0.10);
+      applyApproximateIKSettings(*wrapper, params);
       wrapper->setIKFrame(Eigen::Isometry3d::Identity(), params.hand_frame);
       wrapper->properties().configureInitFrom(mtc::Stage::PARENT, { "eef", "group" });
       wrapper->properties().configureInitFrom(mtc::Stage::INTERFACE, { "target_pose" });
@@ -770,6 +851,7 @@ mtc::Task createPickPlaceTask(const rclcpp::Node::SharedPtr& node, const TaskPar
       wrapper->setTimeout(params.ik_timeout);
       wrapper->setIgnoreCollisions(params.ignore_grasp_ik_collisions);
       wrapper->setMinSolutionDistance(0.10);
+      applyApproximateIKSettings(*wrapper, params);
       wrapper->setIKFrame(grasp_frame_transform, params.hand_frame);
       wrapper->properties().configureInitFrom(mtc::Stage::PARENT, { "eef", "group" });
       wrapper->properties().configureInitFrom(mtc::Stage::INTERFACE, { "target_pose" });
@@ -847,6 +929,15 @@ mtc::Task createPickPlaceTask(const rclcpp::Node::SharedPtr& node, const TaskPar
       pick->insert(std::move(stage));
     }
 
+    if (allow_support_surface_collisions && !params.allow_placeholder_support_surface_collisions &&
+        params.lift_object_max_dist > 0.0)
+    {
+      auto stage = std::make_unique<mtc::stages::ModifyPlanningScene>(
+        "forbid top-down gripper/floor scrape after lift");
+      stage->allowCollisions(params.support_surface_name, support_surface_collision_links, false);
+      pick->insert(std::move(stage));
+    }
+
     pick_stage_ptr = pick.get();
     task.add(std::move(pick));
   }
@@ -901,6 +992,7 @@ mtc::Task createPickPlaceTask(const rclcpp::Node::SharedPtr& node, const TaskPar
       wrapper->setMaxIKSolutions(4);
       wrapper->setTimeout(params.ik_timeout);
       wrapper->setIgnoreCollisions(params.ignore_place_ik_collisions);
+      applyApproximateIKSettings(*wrapper, params);
       wrapper->setIKFrame(grasp_frame_transform, params.hand_frame);
       wrapper->properties().configureInitFrom(mtc::Stage::PARENT, { "eef", "group" });
       wrapper->properties().configureInitFrom(mtc::Stage::INTERFACE, { "target_pose" });
@@ -972,6 +1064,10 @@ TaskRunResult runPickPlaceTask(const rclcpp::Node::SharedPtr& node, const TaskPa
 
   mtc::Task task = createPickPlaceTask(node, params);
   RCLCPP_INFO(kLogger, "Searching for up to %d MTC solution(s)", params.max_solutions);
+  RCLCPP_INFO(kLogger, "Approximate IK: enabled=%s, position_tolerance=%.3f m, orientation_tolerance=%.3f rad",
+              params.return_approximate_ik_solutions ? "true" : "false",
+              params.approximate_ik_position_tolerance,
+              params.approximate_ik_orientation_tolerance);
   if (!task.plan(static_cast<std::size_t>(params.max_solutions)))
   {
     RCLCPP_ERROR(kLogger, "MTC pick/place planning failed");
@@ -1042,9 +1138,35 @@ TaskParams paramsFromRequest(const TaskParams& defaults,
     params.place_pose[5]
   );
 
+  if (!request.object_shape.empty())
+  {
+    params.object_shape = normalizeObjectShape(request.object_shape);
+  }
+  if (
+    request.object_size.x > 0.0 &&
+    request.object_size.y > 0.0 &&
+    request.object_size.z > 0.0)
+  {
+    params.object_dimensions = {
+      request.object_size.x,
+      request.object_size.y,
+      request.object_size.z
+    };
+    params.object_height = request.object_size.z;
+    params.object_radius = 0.5 * std::max(request.object_size.x, request.object_size.y);
+  }
+
   if (request.override_object_position)
   {
     setPosePosition(params.object_pose, request.object_position, request.object_z_is_surface, params);
+  }
+  if (request.override_object_yaw)
+  {
+    if (params.object_pose.size() != 6)
+    {
+      throw std::runtime_error("Expected object_pose vector [x, y, z, roll, pitch, yaw]");
+    }
+    params.object_pose[5] = request.object_yaw;
   }
   params.execute = request.execute;
   params.execute_delay = request.execute_delay >= 0.0 ? request.execute_delay : defaults.execute_delay;

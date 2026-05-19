@@ -8,6 +8,7 @@ from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 
 
 def optional_realsense_launch(context, *args, **kwargs):
@@ -144,6 +145,11 @@ def generate_launch_description():
         default_value="false",
         description="Start active perception from the next named view pose on each task retry.",
     )
+    return_object_view_pose_name_arg = DeclareLaunchArgument(
+        "return_object_view_pose_name",
+        default_value="return_object_view",
+        description="Named pose to observe from first during RETURN_OBJECT_TO_ORIGIN tasks.",
+    )
     retry_on_perception_errors_arg = DeclareLaunchArgument(
         "retry_on_perception_errors",
         default_value="false",
@@ -184,6 +190,18 @@ def generate_launch_description():
         default_value="0.8",
         description="Minimum seconds to observe detections before early pick target selection.",
     )
+    label_grasp_preferences_arg = DeclareLaunchArgument(
+        "label_grasp_preferences",
+        default_value=(
+            "cell_phone|cell phone|phone|mobile phone|remote_control|remote|"
+            "remote control|tissue|comb|book|orange|oranges:top_down,front,side;"
+            "cup|bottles|bottle|water bottle|drinks|mug|can:front,side,top_down"
+        ),
+        description=(
+            "Semicolon-separated label grasp preference rules. "
+            "Example: cell_phone|comb:top_down,front;cup|bottles:front,side,top_down"
+        ),
+    )
     grasp_dataset_log_enabled_arg = DeclareLaunchArgument(
         "grasp_dataset_log_enabled",
         default_value="true",
@@ -193,6 +211,11 @@ def generate_launch_description():
         "grasp_dataset_dir",
         default_value="/home/ascroid/robot_ws/task_logs/grasp_dataset",
         description="Directory where grasp learning samples are stored.",
+    )
+    object_memory_path_arg = DeclareLaunchArgument(
+        "object_memory_path",
+        default_value="/home/ascroid/robot_ws/task_logs/object_memory.json",
+        description="JSON file used to remember object origin poses for RETURN_OBJECT_TO_ORIGIN.",
     )
     confidence_threshold_arg = DeclareLaunchArgument(
         "confidence_threshold",
@@ -234,6 +257,26 @@ def generate_launch_description():
         default_value="3.00",
         description="Maximum valid object depth in meters.",
     )
+    object_size_use_depth_points_arg = DeclareLaunchArgument(
+        "object_size_use_depth_points",
+        default_value="true",
+        description="Estimate YOLO object_size from segmentation/depth points.",
+    )
+    object_size_depth_tolerance_arg = DeclareLaunchArgument(
+        "object_size_depth_tolerance",
+        default_value="0.12",
+        description="Depth window around median object depth for object_size estimation.",
+    )
+    object_yaw_min_aspect_ratio_arg = DeclareLaunchArgument(
+        "object_yaw_min_aspect_ratio",
+        default_value="1.20",
+        description="Minimum xy PCA aspect ratio before using object yaw.",
+    )
+    min_object_height_arg = DeclareLaunchArgument(
+        "min_object_height",
+        default_value="0.010",
+        description="Minimum reported object height for collision geometry.",
+    )
     use_realsense_arg = DeclareLaunchArgument(
         "use_realsense",
         default_value="false",
@@ -268,6 +311,31 @@ def generate_launch_description():
         "realsense_log_level",
         default_value="info",
         description="RealSense ROS wrapper log level.",
+    )
+    realsense_apply_white_balance_arg = DeclareLaunchArgument(
+        "realsense_apply_white_balance",
+        default_value="false",
+        description="Apply fixed RealSense RGB white balance after the camera node starts.",
+    )
+    realsense_camera_node_name_arg = DeclareLaunchArgument(
+        "realsense_camera_node_name",
+        default_value="/camera/camera",
+        description="RealSense node name whose parameter service receives camera options.",
+    )
+    realsense_enable_auto_white_balance_arg = DeclareLaunchArgument(
+        "realsense_enable_auto_white_balance",
+        default_value="false",
+        description="Set RealSense rgb_camera.enable_auto_white_balance.",
+    )
+    realsense_white_balance_arg = DeclareLaunchArgument(
+        "realsense_white_balance",
+        default_value="4600",
+        description="Fixed RealSense rgb_camera.white_balance value in Kelvin-like raw units.",
+    )
+    realsense_option_timeout_sec_arg = DeclareLaunchArgument(
+        "realsense_option_timeout_sec",
+        default_value="20.0",
+        description="Seconds to wait for RealSense parameter service before giving up.",
     )
     use_image_viewer_arg = DeclareLaunchArgument(
         "use_image_viewer",
@@ -368,6 +436,10 @@ def generate_launch_description():
             "detection_enabled": LaunchConfiguration("yolo_detection_enabled"),
             "enable_service_name": LaunchConfiguration("yolo_detection_enable_service"),
             "max_depth_m": LaunchConfiguration("max_depth_m"),
+            "object_size_use_depth_points": LaunchConfiguration("object_size_use_depth_points"),
+            "object_size_depth_tolerance": LaunchConfiguration("object_size_depth_tolerance"),
+            "object_yaw_min_aspect_ratio": LaunchConfiguration("object_yaw_min_aspect_ratio"),
+            "min_object_height": LaunchConfiguration("min_object_height"),
         }.items(),
     )
     bridge = IncludeLaunchDescription(
@@ -390,6 +462,7 @@ def generate_launch_description():
             "angle_delta": LaunchConfiguration("angle_delta"),
             "min_detection_hits": LaunchConfiguration("min_detection_hits"),
             "detection_settle_time": LaunchConfiguration("detection_settle_time"),
+            "label_grasp_preferences": LaunchConfiguration("label_grasp_preferences"),
             "grasp_dataset_log_enabled": LaunchConfiguration("grasp_dataset_log_enabled"),
             "grasp_dataset_dir": LaunchConfiguration("grasp_dataset_dir"),
         }.items(),
@@ -415,6 +488,7 @@ def generate_launch_description():
             "active_view_detection_timeout": LaunchConfiguration("active_view_detection_timeout"),
             "active_view_fail_on_motion_error": LaunchConfiguration("active_view_fail_on_motion_error"),
             "active_view_rotate_on_retry": LaunchConfiguration("active_view_rotate_on_retry"),
+            "return_object_view_pose_name": LaunchConfiguration("return_object_view_pose_name"),
             "retry_on_perception_errors": LaunchConfiguration("retry_on_perception_errors"),
             "enable_grasp_fallback": LaunchConfiguration("enable_grasp_fallback"),
             "fallback_grasp_modes": LaunchConfiguration("fallback_grasp_modes"),
@@ -422,8 +496,10 @@ def generate_launch_description():
             "max_grasp_attempts": LaunchConfiguration("max_grasp_attempts"),
             "min_detection_hits": LaunchConfiguration("min_detection_hits"),
             "detection_settle_time": LaunchConfiguration("detection_settle_time"),
+            "label_grasp_preferences": LaunchConfiguration("label_grasp_preferences"),
             "grasp_dataset_log_enabled": LaunchConfiguration("grasp_dataset_log_enabled"),
             "grasp_dataset_dir": LaunchConfiguration("grasp_dataset_dir"),
+            "object_memory_path": LaunchConfiguration("object_memory_path"),
         }.items(),
         condition=IfCondition(LaunchConfiguration("use_task_manager")),
     )
@@ -474,6 +550,29 @@ def generate_launch_description():
         }.items(),
         condition=IfCondition(LaunchConfiguration("use_pipeline_obstacle_monitor")),
     )
+    realsense_option_setter = Node(
+        package="parametric_arm_control",
+        executable="realsense_option_setter",
+        name="realsense_option_setter",
+        output="screen",
+        parameters=[
+            {
+                "camera_node_name": LaunchConfiguration("realsense_camera_node_name"),
+                "apply_white_balance": True,
+                "enable_auto_white_balance": ParameterValue(
+                    LaunchConfiguration("realsense_enable_auto_white_balance"),
+                    value_type=bool,
+                ),
+                "white_balance": ParameterValue(
+                    LaunchConfiguration("realsense_white_balance"), value_type=int
+                ),
+                "timeout_sec": ParameterValue(
+                    LaunchConfiguration("realsense_option_timeout_sec"), value_type=float
+                ),
+            }
+        ],
+        condition=IfCondition(LaunchConfiguration("realsense_apply_white_balance")),
+    )
     robot_health_monitor_node = Node(
         package="parametric_arm_control",
         executable="robot_health_monitor",
@@ -518,6 +617,7 @@ def generate_launch_description():
             active_view_detection_timeout_arg,
             active_view_fail_on_motion_error_arg,
             active_view_rotate_on_retry_arg,
+            return_object_view_pose_name_arg,
             retry_on_perception_errors_arg,
             enable_grasp_fallback_arg,
             fallback_grasp_modes_arg,
@@ -526,8 +626,10 @@ def generate_launch_description():
             angle_delta_arg,
             min_detection_hits_arg,
             detection_settle_time_arg,
+            label_grasp_preferences_arg,
             grasp_dataset_log_enabled_arg,
             grasp_dataset_dir_arg,
+            object_memory_path_arg,
             confidence_threshold_arg,
             publish_rate_hz_arg,
             yolo_detection_enabled_arg,
@@ -536,6 +638,10 @@ def generate_launch_description():
             manage_yolo_target_labels_arg,
             yolo_target_parameter_service_arg,
             max_depth_m_arg,
+            object_size_use_depth_points_arg,
+            object_size_depth_tolerance_arg,
+            object_yaw_min_aspect_ratio_arg,
+            min_object_height_arg,
             use_realsense_arg,
             realsense_color_profile_arg,
             realsense_depth_profile_arg,
@@ -543,6 +649,11 @@ def generate_launch_description():
             realsense_pointcloud_arg,
             realsense_ordered_pointcloud_arg,
             realsense_log_level_arg,
+            realsense_apply_white_balance_arg,
+            realsense_camera_node_name_arg,
+            realsense_enable_auto_white_balance_arg,
+            realsense_white_balance_arg,
+            realsense_option_timeout_sec_arg,
             use_image_viewer_arg,
             use_tf_monitor_arg,
             use_pipeline_obstacle_monitor_arg,
@@ -572,6 +683,7 @@ def generate_launch_description():
             monitor,
             viewer,
             obstacle_monitor,
+            realsense_option_setter,
             robot_health_monitor_node,
         ]
     )
