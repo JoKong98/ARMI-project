@@ -25,6 +25,11 @@ type StoredStaffUser = {
   department?: string | null;
 };
 
+type RefreshTokenResponse = {
+  accessToken: string;
+  refreshToken: string;
+};
+
 function normalizeStoredToken(token: string | null): string | null {
   if (!token) {
     return null;
@@ -179,16 +184,103 @@ function extractData<T>(parsed: unknown): T {
   return parsed as T;
 }
 
-let isRefreshing = false;
-let refreshSubscribers: ((token: string) => void)[] = [];
+let refreshPromise: Promise<string> | null = null;
 
-function onTokenRefreshed(token: string) {
-  refreshSubscribers.forEach((callback) => callback(token));
-  refreshSubscribers = [];
+function dispatchUnauthorized(): void {
+  clearStoredAccessToken();
+  clearStoredRefreshToken();
+  clearStoredStaffUser();
+  window.dispatchEvent(new CustomEvent('armi-unauthorized'));
 }
 
-function addRefreshSubscriber(callback: (token: string) => void) {
-  refreshSubscribers.push(callback);
+function isRefreshableUnauthorized(
+  path: string,
+  options: ApiRequestOptions,
+  status: number,
+): boolean {
+  return (
+    status === 401 &&
+    !options.skipAuthRefresh &&
+    options.token !== null &&
+    !path.includes('/auth/login') &&
+    !path.includes('/auth/refresh')
+  );
+}
+
+function isValidRefreshData(value: unknown): value is RefreshTokenResponse {
+  return (
+    !!value &&
+    typeof value === 'object' &&
+    typeof (value as RefreshTokenResponse).accessToken === 'string' &&
+    (value as RefreshTokenResponse).accessToken.trim().length > 0 &&
+    typeof (value as RefreshTokenResponse).refreshToken === 'string' &&
+    (value as RefreshTokenResponse).refreshToken.trim().length > 0
+  );
+}
+
+async function refreshAccessToken(): Promise<string> {
+  const refreshToken = getStoredRefreshToken();
+
+  if (!refreshToken) {
+    throw new ApiError({
+      status: 401,
+      message: 'Refresh token is missing.',
+    });
+  }
+
+  console.info('[STAFF API] Attempting silent refresh...');
+
+  const response = await fetch(buildUrl('/api/v1/staff/auth/refresh'), {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json; charset=UTF-8',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify({ refreshToken }),
+  });
+
+  const responseText = await response.text();
+  const parsed = parseJsonSafely(responseText);
+
+  if (!response.ok) {
+    const failure = asFailureResponse(parsed);
+
+    throw new ApiError({
+      status: failure?.status ?? response.status,
+      code: failure?.code,
+      path: failure?.path,
+      message:
+        failure?.message ?? (response.statusText || 'Token refresh failed.'),
+      raw: parsed,
+    });
+  }
+
+  const data = extractData<unknown>(parsed);
+
+  if (!isValidRefreshData(data)) {
+    throw new ApiError({
+      status: 401,
+      message: 'Token refresh response is invalid.',
+      raw: parsed,
+    });
+  }
+
+  const newAccessToken = data.accessToken.trim();
+  setStoredAccessToken(newAccessToken);
+  setStoredRefreshToken(data.refreshToken.trim());
+
+  console.info('[STAFF API] Token refreshed successfully.');
+  return newAccessToken;
+}
+
+function getRefreshPromise(): Promise<string> {
+  if (!refreshPromise) {
+    refreshPromise = refreshAccessToken().finally(() => {
+      refreshPromise = null;
+    });
+  }
+
+  return refreshPromise;
 }
 
 export async function apiRequest<T>(
@@ -227,73 +319,28 @@ export async function apiRequest<T>(
   if (!response.ok) {
     const failure = asFailureResponse(parsed);
 
-    // 401 Unauthorized 처리 (Silent Refresh 시도)
+    if (isRefreshableUnauthorized(path, options, response.status)) {
+      try {
+        const newAccessToken = await getRefreshPromise();
+
+        return apiRequest<T>(path, {
+          ...options,
+          token: newAccessToken,
+          skipAuthRefresh: true,
+        });
+      } catch (refreshError) {
+        console.warn('[STAFF API] Silent refresh failed.', refreshError);
+        dispatchUnauthorized();
+      }
+    }
+
     if (
       response.status === 401 &&
+      options.skipAuthRefresh &&
       !path.includes('/auth/login') &&
       !path.includes('/auth/refresh')
     ) {
-      const refreshToken = getStoredRefreshToken();
-
-      if (refreshToken) {
-        if (!isRefreshing) {
-          isRefreshing = true;
-          try {
-            console.info('[STAFF API] Attempting silent refresh...');
-            // fetch를 직접 사용하여 재귀 호출 방지
-            const refreshResponse = await fetch(buildUrl('/api/v1/staff/auth/refresh'), {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json; charset=UTF-8',
-                Accept: 'application/json',
-              },
-              body: JSON.stringify({ refreshToken }),
-            });
-
-            if (refreshResponse.ok) {
-              const refreshData = (await refreshResponse.json()) as {
-                success: boolean;
-                data: { accessToken: string; refreshToken?: string };
-              };
-              const newToken = refreshData.data.accessToken;
-              const newRefreshToken = refreshData.data.refreshToken;
-
-              console.info('[STAFF API] Token refreshed successfully.');
-              setStoredAccessToken(newToken);
-              if (newRefreshToken) {
-                setStoredRefreshToken(newRefreshToken);
-              }
-
-              isRefreshing = false;
-              onTokenRefreshed(newToken);
-
-              // 새로운 토큰으로 원래 요청 재시도
-              return apiRequest<T>(path, { ...options, token: newToken });
-            } else {
-              console.warn('[STAFF API] Silent refresh failed.');
-              isRefreshing = false;
-              // 리프레시 실패 시 로그아웃을 위해 이벤트를 알리거나 에러를 던짐
-              window.dispatchEvent(new CustomEvent('armi-unauthorized'));
-            }
-          } catch (refreshError) {
-            console.error('[STAFF API] Error during silent refresh:', refreshError);
-            isRefreshing = false;
-            window.dispatchEvent(new CustomEvent('armi-unauthorized'));
-          }
-        } else {
-          // 이미 리프레시 중인 경우 대기열에 추가
-          return new Promise<T>((resolve, reject) => {
-            addRefreshSubscriber((newToken) => {
-              apiRequest<T>(path, { ...options, token: newToken })
-                .then(resolve)
-                .catch(reject);
-            });
-          });
-        }
-      } else {
-        // 리프레시 토큰이 없는 경우 강제 로그아웃 알림
-        window.dispatchEvent(new CustomEvent('armi-unauthorized'));
-      }
+      dispatchUnauthorized();
     }
 
     throw new ApiError({
