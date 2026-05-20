@@ -69,6 +69,7 @@ class PatientInquiryServiceImplTest {
 			"501",
 			"A",
 			"오른쪽 어깨 통증",
+			null,
 			InquiryCategory.SYMPTOM_REPORT,
 			InquiryStatus.PENDING,
 			null,
