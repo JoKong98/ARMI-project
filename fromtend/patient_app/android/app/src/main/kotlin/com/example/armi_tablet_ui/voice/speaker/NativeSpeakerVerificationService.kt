@@ -28,7 +28,7 @@ internal class NativeSpeakerVerificationService(private val context: Context) {
         private const val MIN_RMS = 0.005f
 
         // ── 임베딩 검증 임계값 ────────────────────────────────────────
-        private const val THRESHOLD = 0.50
+        private const val THRESHOLD = 0.40
 
         /**
          * 사용 가능한 extractor를 선택하여 반환한다.

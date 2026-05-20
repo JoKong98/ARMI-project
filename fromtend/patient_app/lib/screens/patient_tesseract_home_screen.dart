@@ -1454,6 +1454,7 @@ class _PatientTesseractHomeScreenState
   }
 
   Future<void> _handleVoiceRequestPressed() async {
+    _userClosedConversation = false;
     _shouldKeepListeningInConversation = true;
     await _enterConversationMode();
 
