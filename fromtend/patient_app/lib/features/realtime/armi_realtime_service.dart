@@ -469,7 +469,7 @@ class ArmiRealtimeService {
       callback: _dispatch,
     );
     _activeSubs[topic] = unsub;
-    debugPrint('[WS ✓ SUBSCRIBED] $topic');
+    debugPrint('[WS SUBSCRIBED] $topic');
   }
 
   void _cancelSub(String topic) {

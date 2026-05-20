@@ -64,10 +64,14 @@ enum _EnrollmentStep {
 /// 4. 검증 테스트 — 추가 발화 후 본인 확인
 /// 5. 성공 시 서버에 voiceRegistered 전송 → 다음 화면
 class ArmiSpeakerEnrollmentScreen extends StatefulWidget {
-  const ArmiSpeakerEnrollmentScreen({super.key, this.name});
+  const ArmiSpeakerEnrollmentScreen({super.key, this.name, this.fromHome = false});
 
   /// 직전 단계에서 인식한 환자 이름. 결과 화면에 표시된다.
   final String? name;
+
+  /// true = 홈 화면에서 진입 (음성 학습 메뉴).
+  /// 완료 시 pushReplacement/pushAndRemoveUntil 대신 Navigator.pop()으로 복귀.
+  final bool fromHome;
 
   @override
   State<ArmiSpeakerEnrollmentScreen> createState() =>
@@ -517,7 +521,7 @@ class _ArmiSpeakerEnrollmentScreenState
     );
     final passed = verifyResult.accepted;
     debugPrint(
-        '[SpeakerEnroll] ${passed ? "✅" : "❌"} '
+        '[SpeakerEnroll] ${passed ? "PASS" : "FAIL"} '
         'score=${verifyResult.score.toStringAsFixed(4)} '
         'threshold=${verifyResult.threshold.toStringAsFixed(2)} '
         'accepted=$passed '
@@ -532,6 +536,43 @@ class _ArmiSpeakerEnrollmentScreenState
   }
 
   // ── 다음 단계 이동 ────────────────────────────────────────────────────────
+
+  /// 홈에서 진입하여 추가 학습 완료 시: API 호출 후 pop.
+  /// pushReplacement(LoadingScreen → ResultScreen) → new Home 경로를 타지 않아
+  /// AudioCaptureService가 mic을 점유한 채로 새 홈이 wakeword를 잡으려는 충돌을 방지한다.
+  Future<void> _finishFromHome() async {
+    setState(() => _step = _EnrollmentStep.processing);
+
+    final tabletId = ArmiTabletSessionStore.tabletId;
+    final token = ArmiTabletSessionStore.accessToken;
+
+    if (tabletId == null || tabletId.isEmpty || token == null || token.isEmpty) {
+      if (mounted) Navigator.of(context).pop();
+      return;
+    }
+
+    try {
+      await SpringArmiApiRepository().completeVoiceRegistration(
+        tabletId: tabletId,
+        request: const VoiceRegistrationCompleteReqDto(voiceRegistered: true),
+      );
+    } on ArmiApiException catch (e) {
+      final upperCode = (e.code ?? '').toUpperCase();
+      final upperMessage = e.message.toUpperCase();
+      final isAlreadyRegistered = e.statusCode == 409 &&
+          (upperCode.contains('ALREADY_REGISTERED') ||
+              upperMessage.contains('ALREADY_REGISTERED') ||
+              upperMessage.contains('ALREADY REGISTERED'));
+      if (!isAlreadyRegistered) {
+        debugPrint('[SpeakerEnroll] 서버 등록 오류(무시): ${e.message}');
+      }
+    } catch (e) {
+      debugPrint('[SpeakerEnroll] 서버 등록 오류(무시): $e');
+    }
+
+    if (!mounted) return;
+    Navigator.of(context).pop();
+  }
 
   Future<void> _proceedToNext() async {
     setState(() => _step = _EnrollmentStep.processing);
@@ -688,7 +729,17 @@ void _onMicTap() {
       unawaited(_stopVerificationRecording());
 
     case _EnrollmentStep.success:
-      unawaited(_proceedToNext());
+      if (widget.fromHome) {
+        if (_isExistingProfile) {
+          // 기존 프로필 확인만 → 그냥 pop
+          Navigator.of(context).pop();
+        } else {
+          // 추가 학습 완료 → API 호출 후 pop (새 홈 생성 없이)
+          unawaited(_finishFromHome());
+        }
+      } else {
+        unawaited(_proceedToNext());
+      }
 
     default:
       break;
@@ -702,10 +753,15 @@ void _onMicTap() {
     _cancelVad();
     unawaited(_audioCaptureService.stopRecording());
     if (!mounted) return;
-    Navigator.of(context).pushAndRemoveUntil(
-      TossPageRoute(page: const PatientTesseractHomeScreen()),
-      (_) => false,
-    );
+    if (widget.fromHome) {
+      // 홈에서 진입한 경우 → 그냥 pop (홈의 _navigateToVoiceTraining이 wakeword 재시작 처리)
+      Navigator.of(context).pop();
+    } else {
+      Navigator.of(context).pushAndRemoveUntil(
+        TossPageRoute(page: const PatientTesseractHomeScreen()),
+        (_) => false,
+      );
+    }
   }
 
   void _cancelVad() {
