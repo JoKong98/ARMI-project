@@ -28,7 +28,7 @@ import '../widgets/armi_hud_background.dart';
 // Enums & data models
 // ────────────────────────────────────────────────────────────────────────────
 
-enum _PanelMode { actions, voice, quickConfirm, directInput, emergency }
+enum _PanelMode { actions, voice, quickConfirm, directInput, emergency, putBack }
 
 enum _ConversationPanelState { collapsed, expanded }
 
@@ -242,11 +242,17 @@ class _PatientTesseractHomeScreenState
   bool _isRobotMissionFlowActive = false;
   bool _isNurseCallFlowActive = false;
   bool _isNightMode = false;
+  /// 사용자가 X를 눌러 대화창을 닫은 뒤, 새 상호작용(웨이크워드·퀵버튼·직접입력)이
+  /// 발생하기 전까지 테서렉트 TTS·아바타 반응을 억제한다.
+  bool _userClosedConversation = false;
   bool _isSendingEmergencyStop = false;
   bool _isRobotStopped = false;
   int? _activeNurseCallId;
   bool _isReturnHomeFlowActive = false;
   bool _isSendingReturnHome = false;
+  bool _isQuickPutBackFlowActive = false;
+  bool _isSendingQuickPutBack = false;
+  String? _selectedPutBackItemLabel;
 
   // ── Realtime (WebSocket/STOMP) ─────────────────────────────────────────────
   final ArmiRealtimeService _realtimeService = ArmiRealtimeService();
@@ -266,6 +272,7 @@ class _PatientTesseractHomeScreenState
       duration: const Duration(seconds: 18),
     )..repeat();
     unawaited(_initializeWakeWord());
+    unawaited(_voiceEngine.initialize());
     unawaited(_loadNightMode());
     _initializeRealtimeIfPossible();
   }
@@ -383,6 +390,8 @@ class _PatientTesseractHomeScreenState
     _PanelMode? panelMode,
   }) async {
     if (!mounted) return;
+    // 사용자가 X를 눌러 대화창을 닫은 이후에는 테서렉트 상태 변화를 억제한다.
+    if (_userClosedConversation) return;
     final nextPanelMode = panelMode ?? _panelMode;
     final shouldRebuild = _statusTitle != title ||
         _statusSubtitle != subtitle ||
@@ -706,6 +715,59 @@ class _PatientTesseractHomeScreenState
       return;
     }
 
+    // Quick Put-Back 플로우는 별도 처리
+    if (_isQuickPutBackFlowActive) {
+      if (_isCompletedStatus(missionStatus) || _isCompletedStatus(taskStatus)) {
+        final label = _selectedPutBackItemLabel ?? '물건';
+        if (mounted) {
+          setState(() {
+            _isQuickPutBackFlowActive = false;
+            _isSendingQuickPutBack = false;
+            _selectedPutBackItemLabel = null;
+            _clearActiveMission();
+          });
+        } else {
+          _isQuickPutBackFlowActive = false;
+          _isSendingQuickPutBack = false;
+          _selectedPutBackItemLabel = null;
+          _clearActiveMission();
+        }
+        _realtimeService.unsubscribeMission();
+        _subscribedMissionId = null;
+        unawaited(_switchState(
+          avatarState: ArmiAvatarState.confirm,
+          title: '$label 반납이 완료됐어요.',
+          subtitle: '필요한 게 있으면 이어서 말씀해 주세요.',
+          panelMode: _PanelMode.actions,
+        ));
+        return;
+      }
+      if (_isFailedStatus(missionStatus) || _isFailedStatus(taskStatus)) {
+        if (mounted) {
+          setState(() {
+            _isQuickPutBackFlowActive = false;
+            _isSendingQuickPutBack = false;
+            _selectedPutBackItemLabel = null;
+          });
+        } else {
+          _isQuickPutBackFlowActive = false;
+          _isSendingQuickPutBack = false;
+          _selectedPutBackItemLabel = null;
+        }
+        _realtimeService.unsubscribeMission();
+        _subscribedMissionId = null;
+        unawaited(_switchState(
+          avatarState: ArmiAvatarState.confused,
+          title: '반납 요청을 처리하지 못했어요.',
+          subtitle: '다시 시도하거나 관리자에게 문의하세요.',
+          panelMode: _PanelMode.actions,
+        ));
+        return;
+      }
+      // 진행 중: moving 상태 유지
+      return;
+    }
+
     if (_isCompletedStatus(missionStatus) || _isCompletedStatus(taskStatus) ||
         event.eventType == 'MISSION_COMPLETED') {
       if (mounted) {
@@ -899,21 +961,39 @@ class _PatientTesseractHomeScreenState
     final merged = List<ArmiConversationMessage>.from(_conversationMessages);
 
     for (final message in incoming) {
-      final hasDuplicate = merged.any((existing) {
-        // id + isUser 둘 다 같아야 동일 메시지로 판단한다.
-        // chatMessageId를 USER/AI가 공유하는 경우 id만 비교하면 오dedupe된다.
-        if (existing.id == message.id && existing.isUser == message.isUser) {
-          return true;
-        }
+      // 서버에서 온 메시지인지 확인 (id가 'server-'로 시작)
+      final isServerMessage = message.id.startsWith('server-');
 
-        return existing.isUser == message.isUser &&
+      int? duplicateIndex;
+      for (var i = 0; i < merged.length; i++) {
+        final existing = merged[i];
+        if (existing.id == message.id && existing.isUser == message.isUser) {
+          duplicateIndex = i;
+          break;
+        }
+        if (existing.isUser == message.isUser &&
             existing.text == message.text &&
             existing.createdAt.difference(message.createdAt).inSeconds.abs() <
-                5;
-      });
+                30) {
+          duplicateIndex = i;
+          break;
+        }
+      }
 
-      if (!hasDuplicate) {
+      if (duplicateIndex == null) {
         merged.add(message);
+      } else if (isServerMessage) {
+        // 서버 타임스탬프가 더 신뢰할 수 있으므로 기존 로컬 메시지의 createdAt을 교체한다.
+        // (로컬 메시지는 DateTime.now()로 추가되어 실제 발화 시각보다 늦을 수 있다.)
+        final existing = merged[duplicateIndex];
+        if (existing.createdAt != message.createdAt) {
+          merged[duplicateIndex] = ArmiConversationMessage(
+            id: message.id,
+            text: existing.text,
+            isUser: existing.isUser,
+            createdAt: message.createdAt,
+          );
+        }
       }
     }
 
@@ -1106,6 +1186,9 @@ class _PatientTesseractHomeScreenState
     _isNurseCallFlowActive = false;
     _isReturnHomeFlowActive = false;
     _isSendingReturnHome = false;
+    _isQuickPutBackFlowActive = false;
+    _isSendingQuickPutBack = false;
+    _selectedPutBackItemLabel = null;
     _isDirectInputModeActive = false;
     _selectedAction = null;
     _activeNurseCallId = null;
@@ -1348,6 +1431,9 @@ class _PatientTesseractHomeScreenState
     _isWakeWordHandling = false;
     _conversationVoiceRestartTimer?.cancel();
     await _exitConversationMode();
+    // _exitConversationMode의 _forceResetHome/_switchState가 완료된 뒤에
+    // 플래그를 세워야 초기 리셋이 막히지 않는다.
+    _userClosedConversation = true;
   }
 
   Future<void> _collapseConversationSheet() async {
@@ -1457,31 +1543,21 @@ class _PatientTesseractHomeScreenState
   }
 
   /// requestStatus COMPLETED 후 session messages가 아직 비어 있을 경우를 위한 fallback.
-  /// latestUserText / latestResponseText 를 대화창에 직접 추가한다.
+  /// AI 응답(latestResponseText)만 대화창에 추가한다.
+  /// 사용자 발화는 _handleRequestFlow 진입 전에 이미 추가되었으므로 여기서는 생략한다.
   void _appendLatestMessageFallbackFromStatus(dynamic status) {
     try {
-      final userText = (status.latestUserText as String?)?.trim() ?? '';
       final aiText = (status.latestResponseText as String?)?.trim();
-      // requestId가 있으면 고정 id 사용 → 같은 요청의 fallback이 두 번 불려도 dedupe된다.
       final requestId = status.requestId as int?;
 
-      debugPrint('[SESSION MESSAGES] fallback userText="$userText" aiText="$aiText" requestId=$requestId');
+      debugPrint('[SESSION MESSAGES] fallback aiText="$aiText" requestId=$requestId');
 
-      final fallbackNow = DateTime.now();
-      if (userText.isNotEmpty) {
-        _appendConversationMessage(
-          isUser: true,
-          text: userText,
-          id: requestId != null ? 'request_${requestId}_user' : null,
-          createdAt: fallbackNow,
-        );
-      }
       if (aiText != null && aiText.isNotEmpty && !_isSystemStatusText(aiText)) {
         _appendConversationMessage(
           isUser: false,
           text: aiText,
           id: requestId != null ? 'request_${requestId}_ai' : null,
-          createdAt: fallbackNow.add(const Duration(milliseconds: 1)),
+          createdAt: DateTime.now(),
         );
       }
     } catch (error) {
@@ -1516,25 +1592,24 @@ class _PatientTesseractHomeScreenState
   }
 
   Future<void> _navigateToVoiceTraining() async {
-    final wasListening = _wakeWordEngine.isListening;
-    if (wasListening) await _wakeWordEngine.stopListening();
+    // 학습 화면 진입 전 웨이크워드 중지
+    if (_wakeWordEngine.isListening) await _wakeWordEngine.stopListening();
 
     if (!mounted) return;
     await Navigator.push<void>(
       context,
-      TossPageRoute(page: const ArmiSpeakerEnrollmentScreen()),
+      TossPageRoute(page: const ArmiSpeakerEnrollmentScreen(fromHome: true)),
     );
 
-    if (mounted && wasListening) {
-      // 등록 화면은 record 패키지(네이티브 AudioRecord)로 마이크를 점유한다.
-      // 화면 dispose 시 _recorder.dispose()가 비동기(fire-and-forget)로 마이크를
-      // 해제하므로, 즉시 SpeechRecognizer(웨이크워드)를 재시작하면 마이크를
-      // 잡지 못해 무음으로 실패한다(= 추가 학습 후 웨이크워드 먹통의 원인).
-      // 네이티브 오디오 자원이 완전히 해제되도록 대기한 뒤 재시작한다.
-      await Future<void>.delayed(const Duration(milliseconds: 1000));
-      if (!mounted) return;
-      unawaited(_startWakeWordListening());
-    }
+    if (!mounted) return;
+    // 등록 화면은 record 패키지(네이티브 AudioRecord)로 마이크를 점유한다.
+    // 화면 dispose 시 _recorder.dispose()가 비동기(fire-and-forget)로 마이크를
+    // 해제하므로, 즉시 SpeechRecognizer(웨이크워드)를 재시작하면 마이크를
+    // 잡지 못해 무음으로 실패한다(= 추가 학습 후 웨이크워드 먹통의 원인).
+    // 네이티브 오디오 자원이 완전히 해제되도록 대기한 뒤 재시작한다.
+    await Future<void>.delayed(const Duration(milliseconds: 1000));
+    if (!mounted) return;
+    unawaited(_startWakeWordListening());
   }
 
   String? _consumeWakeWordCommandText() {
@@ -1558,6 +1633,7 @@ class _PatientTesseractHomeScreenState
       return;
     }
 
+    _userClosedConversation = false;
     _isWakeWordHandling = true;
     // "아미야" 는 순수 웨이크워드로만 사용한다.
     // 함께 인식된 commandText / 웨이크워드 오디오는 버퍼만 비우고 사용하지 않는다.
@@ -1687,10 +1763,16 @@ class _PatientTesseractHomeScreenState
       if (!speakerVerified) {
         sttFailed = true;
         _consecutiveSttFailures++;
-        debugPrint('[SPEAKER VERIFY] ❌ rejected → abort');
+        debugPrint('[SPEAKER VERIFY] REJECTED → abort');
         const rejMsg = '목소리를 확인하지 못했어요. 다시 말씀해 주세요.';
         _appendConversationMessage(isUser: false, text: rejMsg);
-        await _speakAssistantMessage(rejMsg);
+        // "목소리 인식 실패"는 말하는 중(speaking)이 아닌 이해안됨(confused)으로 읽는다.
+        if (mounted && _isConversationMode) {
+          try {
+            await _setAvatarState(ArmiAvatarState.confused);
+            await _voiceEngine.speak(rejMsg);
+          } catch (_) {}
+        }
         await _switchState(
           avatarState: ArmiAvatarState.confused,
           title: '목소리를\n확인하지 못했어요.',
@@ -1728,7 +1810,7 @@ class _PatientTesseractHomeScreenState
 
       // ── 5. 성공 → 요청 처리 ─────────────────────────────────────────
       _consecutiveSttFailures = 0;
-      debugPrint('[VOICE FLOW] ✅ transcript="$transcript"');
+      debugPrint('[VOICE FLOW] OK transcript="$transcript"');
       _appendConversationMessage(isUser: true, text: transcript.trim());
       await _handleRequestFlow(
         inputType: 'VOICE',
@@ -1774,7 +1856,7 @@ class _PatientTesseractHomeScreenState
       final result =
           await _nativeSpeakerVerClient.verifyCapturedVoiceProfile(patientId);
       debugPrint(
-        '[SPEAKER VERIFY] ${result.accepted ? "✅ ACCEPTED" : "❌ REJECTED"} '
+        '[SPEAKER VERIFY] ${result.accepted ? "ACCEPTED" : "REJECTED"} '
         'score=${result.score.toStringAsFixed(4)} '
         'threshold=${result.threshold.toStringAsFixed(2)} '
         'reason=${result.reason}',
@@ -1810,6 +1892,8 @@ class _PatientTesseractHomeScreenState
   /// - STT 재시작 없음 → 대화창이 갑자기 열리는 부작용 없음
   Future<void> _speakSystemOrMissionMessage(String text) async {
     if (!mounted) return;
+    // 사용자가 X를 눌러 대화창을 닫은 이후에는 테서렉트가 반응하지 않는다.
+    if (_userClosedConversation) return;
     try {
       await _setAvatarState(ArmiAvatarState.speaking);
       await _voiceEngine.speak(text);
@@ -1959,8 +2043,10 @@ class _PatientTesseractHomeScreenState
     final action = _selectedAction;
     if (action == null) return;
     _isBusy = true;
+    _userClosedConversation = false;
 
     // 웨이크워드 루프를 일시 정지 — 요청 처리 중 오감지 방지
+    final shouldResumeWakeWord = _wakeWordEngine.isListening;
     if (_wakeWordEngine.isListening) await _wakeWordEngine.stopListening();
 
     final isToilet = action.apiCode == 'TOILET';
@@ -1980,6 +2066,9 @@ class _PatientTesseractHomeScreenState
       );
     } finally {
       _isBusy = false;
+      if (mounted && shouldResumeWakeWord && !_wakeWordEngine.isListening) {
+        unawaited(_startWakeWordListening());
+      }
     }
   }
 
@@ -2012,6 +2101,7 @@ class _PatientTesseractHomeScreenState
     final isSearch =
         text.contains('날씨') || text.contains('뉴스') || text.contains('정보');
     _isBusy = true;
+    _userClosedConversation = false;
     // 입력창을 즉시 비워 연속 입력 UX를 제공한다.
     _textController.clear();
     try {
@@ -2207,6 +2297,100 @@ class _PatientTesseractHomeScreenState
             return '연결된 로봇이 없습니다.';
           default:
             return '로봇팔 복귀 요청에 실패했습니다.';
+        }
+    }
+  }
+
+  // ── Quick Put-Back ─────────────────────────────────────────────────────────
+
+  Future<void> _triggerQuickPutBack(String itemCode, String itemLabel) async {
+    if (_isSendingQuickPutBack || _isQuickPutBackFlowActive) return;
+    if (_isBusy) return;
+    if (!_hasTabletSession()) return;
+
+    _isSendingQuickPutBack = true;
+    _selectedPutBackItemLabel = itemLabel;
+    debugPrint('[QuickPutBack] itemCode=$itemCode label=$itemLabel');
+
+    await _switchState(
+      avatarState: ArmiAvatarState.moving,
+      title: '$itemLabel 반납 중',
+      subtitle: '로봇팔이 물건을 원래 위치로 가져다드리고 있어요.',
+      panelMode: _PanelMode.voice,
+    );
+
+    try {
+      if (!_hasTabletSession()) {
+        await _switchState(
+          avatarState: ArmiAvatarState.confused,
+          title: '기기 연결이 필요해요.',
+          subtitle: '태블릿 연결 상태를 먼저 확인해 주세요.',
+          panelMode: _PanelMode.actions,
+        );
+        return;
+      }
+
+      final res = await _repository.quickPutBack(
+        tabletId: ArmiTabletSessionStore.tabletId!,
+        itemCode: itemCode,
+      );
+
+      debugPrint('[QuickPutBack] missionId=${res.missionId}');
+
+      if (mounted) {
+        setState(() {
+          _isQuickPutBackFlowActive = true;
+          _activeMissionId = res.missionId;
+        });
+      } else {
+        _isQuickPutBackFlowActive = true;
+        _activeMissionId = res.missionId;
+      }
+
+      _subscribeMissionIfNeeded(res.missionId);
+    } on ArmiApiException catch (e) {
+      debugPrint('[QuickPutBack] API error ${e.statusCode} ${e.code}: ${e.message}');
+      _selectedPutBackItemLabel = null;
+      final message = _quickPutBackErrorMessage(e);
+      await _switchState(
+        avatarState: ArmiAvatarState.confused,
+        title: message,
+        subtitle: '잠시 후 다시 시도해 주세요.',
+        panelMode: _PanelMode.actions,
+      );
+    } catch (error, stackTrace) {
+      debugPrint('[QuickPutBack] failed: $error');
+      debugPrintStack(stackTrace: stackTrace);
+      _selectedPutBackItemLabel = null;
+      await _switchState(
+        avatarState: ArmiAvatarState.confused,
+        title: '반납 요청에 실패했습니다.',
+        subtitle: '네트워크 상태를 확인하거나 다시 시도해 주세요.',
+        panelMode: _PanelMode.actions,
+      );
+    } finally {
+      _isSendingQuickPutBack = false;
+    }
+  }
+
+  String _quickPutBackErrorMessage(ArmiApiException e) {
+    switch (e.code) {
+      case 'ROBOT_BUSY':
+        return '현재 로봇이 다른 작업을 수행 중입니다.';
+      case 'ITEM_NOT_FOUND':
+        return '해당 물건을 찾을 수 없습니다.';
+      default:
+        switch (e.statusCode) {
+          case 401:
+            return '인증이 만료되었습니다. 다시 로그인해 주세요.';
+          case 403:
+            return '해당 태블릿에서 사용할 수 없는 기능입니다.';
+          case 503:
+            return '로봇 제어 PC가 연결되어 있지 않습니다.';
+          case 404:
+            return '연결된 로봇이 없습니다.';
+          default:
+            return '반납 요청에 실패했습니다.';
         }
     }
   }
@@ -2856,6 +3040,15 @@ class _PatientTesseractHomeScreenState
           buttonHeight: buttonHeight,
           accent: accent,
         );
+      case _PanelMode.putBack:
+        return _putBackPanel(
+          titleSize: titleSize,
+          bodySize: bodySize,
+          labelSize: labelSize,
+          buttonTextSize: buttonTextSize,
+          buttonHeight: buttonHeight,
+          accent: accent,
+        );
     }
   }
 
@@ -2932,6 +3125,38 @@ class _PatientTesseractHomeScreenState
           ),
           const SizedBox(height: 10),
           SizedBox(
+            height: buttonHeight,
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: _isBusy
+                  ? null
+                  : () => setState(() => _panelMode = _PanelMode.putBack),
+              icon: Icon(Icons.replay_rounded, size: buttonTextSize + 2),
+              label: Text(
+                '물건 반납하기',
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: buttonTextSize,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFF44B08F),
+                side: BorderSide(
+                  color: const Color(0xFF44B08F).withValues(alpha: 0.50),
+                  width: 1.4,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(22),
+                ),
+                backgroundColor: const Color(0xFF44B08F).withValues(alpha: 0.06),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
             height: buttonHeight * 0.70,
             width: double.infinity,
             child: TextButton.icon(
@@ -2958,6 +3183,104 @@ class _PatientTesseractHomeScreenState
                   borderRadius: BorderRadius.circular(18),
                 ),
               ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ── Panel: put-back ───────────────────────────────────────────────────────
+
+  static const List<(String, String, IconData)> _putBackItems = [
+    ('CELL_PHONE', '핸드폰', Icons.smartphone_rounded),
+    ('REMOTE_CONTROL', '리모컨', Icons.settings_remote_rounded),
+    ('CUP', '컵', Icons.local_cafe_rounded),
+    ('TISSUE', '휴지', Icons.inventory_2_rounded),
+    ('COMB', '빗', Icons.face_retouching_natural_rounded),
+    ('DRINKS', '음료', Icons.local_drink_rounded),
+    ('BOTTLES', '병', Icons.water_drop_rounded),
+    ('ORANGES', '귤', Icons.circle_rounded),
+  ];
+
+  Widget _putBackPanel({
+    required double titleSize,
+    required double bodySize,
+    required double labelSize,
+    required double buttonTextSize,
+    required double buttonHeight,
+    required Color accent,
+  }) {
+    const putBackGreen = Color(0xFF44B08F);
+    return _whiteSurface(
+      radius: 30,
+      padding: const EdgeInsets.fromLTRB(28, 26, 28, 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(child: _panelLabel('물건 반납하기', labelSize)),
+              GestureDetector(
+                onTap: _isBusy
+                    ? null
+                    : () => setState(() => _panelMode = _PanelMode.actions),
+                child: Icon(
+                  Icons.close_rounded,
+                  size: labelSize + 4,
+                  color: _secondaryTextColor,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '반납할 물건을 선택하세요.',
+            style: TextStyle(
+              fontSize: bodySize,
+              fontWeight: FontWeight.w600,
+              height: 1.4,
+              color: _secondaryTextColor,
+            ),
+          ),
+          const SizedBox(height: 14),
+          Expanded(
+            child: GridView.count(
+              crossAxisCount: 2,
+              mainAxisSpacing: 10,
+              crossAxisSpacing: 10,
+              childAspectRatio: 2.2,
+              physics: const NeverScrollableScrollPhysics(),
+              children: _putBackItems.map((item) {
+                final (code, label, icon) = item;
+                return OutlinedButton.icon(
+                  onPressed: (_isBusy || _isSendingQuickPutBack)
+                      ? null
+                      : () => _triggerQuickPutBack(code, label),
+                  icon: Icon(icon, size: buttonTextSize + 1),
+                  label: Text(
+                    label,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: buttonTextSize * 0.88,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: putBackGreen,
+                    side: BorderSide(
+                      color: putBackGreen.withValues(alpha: 0.45),
+                      width: 1.2,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    backgroundColor: putBackGreen.withValues(alpha: 0.05),
+                  ),
+                );
+              }).toList(),
             ),
           ),
         ],
