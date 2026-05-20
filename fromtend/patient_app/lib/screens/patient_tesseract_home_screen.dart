@@ -1922,16 +1922,33 @@ class _PatientTesseractHomeScreenState
 
   /// TTS 완료 후 STT 재시작을 예약한다.
   ///
+  /// - TTS 재생 전: 진행 중인 STT 타이머를 취소하고 음성 엔진을 중단해 마이크를 닫는다.
+  /// - TTS 완료 후: 즉시 listening 상태로 전환(목소리 듣는 모션)하고 STT 재시작을 예약한다.
   /// 직접입력 모드이거나, 루프 플래그가 꺼져 있거나, 대화 모드를 벗어나면 재시작하지 않는다.
   Future<void> _speakThenRestartConversationListening(
     String message, {
     Duration restartDelay = const Duration(milliseconds: 700),
   }) async {
     if (!mounted || !_isConversationMode) return;
+
+    // TTS 시작 전: 진행 중인 STT 재시작 타이머 취소 + 마이크 중단
+    _conversationVoiceRestartTimer?.cancel();
+    await _voiceEngine.stop();
+
     await _speakAssistantMessage(message);
+
     if (!mounted || !_isConversationMode) return;
     if (!_shouldKeepListeningInConversation) return;
     if (_isDirectInputModeActive) return;
+
+    // TTS 완료 즉시 듣기 모션 표시 (restartDelay 대기 없이 즉시)
+    await _switchState(
+      avatarState: ArmiAvatarState.listening,
+      title: '듣고 있어요',
+      subtitle: '천천히 말씀해 주세요.',
+      panelMode: _PanelMode.voice,
+    );
+
     _scheduleConversationVoiceRestart(delay: restartDelay);
   }
 
