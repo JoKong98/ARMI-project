@@ -1,4 +1,4 @@
-import type { RequestStatus } from '../types/request';
+﻿import type { RequestStatus } from '../types/request';
 
 interface Props {
   status: RequestStatus;
@@ -11,37 +11,34 @@ const CONFIG: Record<
 > = {
   PENDING: {
     label: '미응답',
-    dotColor: 'bg-amber-500',
-    className: 'text-amber-700 bg-amber-50 border border-amber-200',
+    dotColor: 'bg-[var(--armi-status-pending-dot)]',
+    className: 'text-[var(--armi-status-pending-text)] bg-[var(--armi-status-pending-bg)] border-[var(--armi-status-pending-border)]',
   },
   IN_PROGRESS: {
     label: '응답 중',
-    dotColor: 'bg-blue-500',
-    className: 'text-blue-700 bg-blue-50 border border-blue-200',
+    dotColor: 'bg-[var(--armi-status-in-progress-dot)]',
+    className: 'text-[var(--armi-status-in-progress-text)] bg-[var(--armi-status-in-progress-bg)] border-[var(--armi-status-in-progress-border)]',
   },
   RESOLVED: {
     label: '완료',
-    dotColor: 'bg-emerald-500',
-    className: 'text-emerald-700 bg-emerald-50 border border-emerald-200',
+    dotColor: 'bg-[var(--armi-status-resolved-dot)]',
+    className: 'text-[var(--armi-status-resolved-text)] bg-[var(--armi-status-resolved-bg)] border-[var(--armi-status-resolved-border)]',
   },
   CANCELED: {
     label: '취소',
-    dotColor: 'bg-slate-400',
-    className: 'text-slate-600 bg-slate-50 border border-slate-200',
+    dotColor: 'bg-[var(--armi-status-canceled-dot)]',
+    className: 'text-[var(--armi-status-canceled-text)] bg-[var(--armi-status-canceled-bg)] border-[var(--armi-status-canceled-border)]',
   },
 };
 
 export default function StatusBadge({ status, size = 'sm' }: Props) {
   const { label, dotColor, className } = CONFIG[status];
-  const sizeClass =
-    size === 'md'
-      ? 'px-3 py-1.5 text-base gap-2'
-      : 'px-2.5 py-1 text-sm gap-1.5';
-  const dotSize = size === 'md' ? 'w-2.5 h-2.5' : 'w-2 h-2';
+  const sizeClass = size === 'md' ? 'armi-badge-md gap-2' : 'armi-badge-sm gap-1.5';
+  const dotSize = size === 'md' ? 'h-2.5 w-2.5' : 'h-2 w-2';
 
   return (
-    <span className={`inline-flex items-center rounded-full font-medium ${sizeClass} ${className}`}>
-      <span className={`rounded-full flex-shrink-0 ${dotSize} ${dotColor}`} />
+    <span className={`armi-badge ${sizeClass} ${className}`}>
+      <span className={`flex-shrink-0 rounded-[var(--armi-radius-pill)] ${dotSize} ${dotColor}`} />
       {label}
     </span>
   );
