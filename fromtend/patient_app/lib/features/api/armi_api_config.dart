@@ -41,4 +41,7 @@ class ArmiApiConfig {
 
   static String returnHomePath(String tabletId) =>
       '/api/v1/tablets/$tabletId/return-home';
+
+  static String quickPutBackPath(String tabletId) =>
+      '/api/v1/tablets/$tabletId/quick-actions/put-back';
 }

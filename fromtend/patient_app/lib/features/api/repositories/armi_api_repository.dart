@@ -51,4 +51,9 @@ abstract class ArmiApiRepository {
     required String tabletId,
     String? reason,
   });
+
+  Future<QuickPutBackResDto> quickPutBack({
+    required String tabletId,
+    required String itemCode,
+  });
 }

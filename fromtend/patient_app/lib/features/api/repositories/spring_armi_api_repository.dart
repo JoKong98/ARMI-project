@@ -511,4 +511,16 @@ class SpringArmiApiRepository implements ArmiApiRepository {
     );
     return ReturnHomeResDto.fromJson(data);
   }
+
+  @override
+  Future<QuickPutBackResDto> quickPutBack({
+    required String tabletId,
+    required String itemCode,
+  }) async {
+    final data = await _postData(
+      ArmiApiConfig.quickPutBackPath(tabletId),
+      QuickPutBackReqDto(itemCode: itemCode).toJson(),
+    );
+    return QuickPutBackResDto.fromJson(data);
+  }
 }
