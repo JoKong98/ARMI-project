@@ -662,7 +662,6 @@ export default function App() {
         activeTab={activeTab}
         onTabChange={setActiveTab}
         onLogout={handleLogout}
-        onResetAuth={handleLogout}
         nurseCallsLoadState={nurseCallsLoadState}
         inquiriesLoadState={inquiriesLoadState}
         requestLoadError={requestLoadError}
