@@ -1490,6 +1490,7 @@ class _PatientTesseractHomeScreenState
   Future<void> _handleRailAction(_QuickAction action) async {
     // 백그라운드 처리 중이어도 즉시 중단하고 퀵 화면으로 이동한다.
     _isBusy = false;
+    _userClosedConversation = false;
     _isConversationVoiceLoopActive = false;
     if (_isConversationMode) {
       await _exitConversationMode(animated: false);
@@ -2146,6 +2147,7 @@ class _PatientTesseractHomeScreenState
     }
 
     _isBusy = true;
+    _userClosedConversation = false;
     debugPrint('[EmergencyActionUI] emergency call pressed');
     debugPrint('[UI FLOW] nurse call started');
     try {
