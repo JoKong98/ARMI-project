@@ -42,21 +42,21 @@ function cardTone(isResolved: boolean, isChecked: boolean): {
 } {
   if (isResolved) {
     return {
-      borderColor: 'var(--armi-color-ink-10)',
-      glowColor: 'var(--armi-color-ink-05)',
+      borderColor: 'var(--armi-color-ink-65)',
+      glowColor: 'var(--armi-color-ink-28)',
     };
   }
 
   if (isChecked) {
     return {
-      borderColor: 'var(--armi-border-card)',
-      glowColor: 'var(--armi-color-ink-09)',
+      borderColor: 'var(--armi-color-ink-65)',
+      glowColor: 'var(--armi-color-ink-28)',
     };
   }
 
   return {
-    borderColor: 'var(--armi-border-card)',
-    glowColor: 'var(--armi-color-ink-12)',
+    borderColor: 'var(--armi-color-ink-65)',
+    glowColor: 'var(--armi-color-ink-28)',
   };
 }
 
@@ -65,7 +65,7 @@ export default function MemoCard({ memo, isSelected, onSelect }: Props) {
   const isResolved = memo.inquiryStatus === 'RESOLVED';
   const isDone = isChecked || isResolved;
   const tone = cardTone(isResolved, isChecked);
-  const selectedBorder = isResolved ? 'var(--armi-color-ink-34)' : 'var(--armi-color-ink-80)';
+  const selectedBorder = 'var(--armi-color-ink-80)';
   const cardStyle = {
     '--armi-card-accent-border': isSelected ? selectedBorder : tone.borderColor,
     '--armi-card-accent-glow': tone.glowColor,
@@ -76,7 +76,7 @@ export default function MemoCard({ memo, isSelected, onSelect }: Props) {
     <article
       onClick={onSelect}
       className={`armi-glass-card armi-card-motion relative flex min-h-[252px] cursor-pointer flex-col overflow-hidden rounded-[var(--armi-radius-card)] ${
-        isDone ? 'opacity-[0.72]' : ''
+        isDone ? 'opacity-[0.58]' : ''
       } ${isSelected ? 'armi-card-selected' : ''}`}
       style={cardStyle}
     >
@@ -84,7 +84,7 @@ export default function MemoCard({ memo, isSelected, onSelect }: Props) {
         <div className="mb-3 flex items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="mb-2 flex flex-wrap items-center gap-1.5">
-              <span className="armi-chip armi-chip-sm border-[var(--armi-color-ink-16)] bg-[var(--armi-color-ink-07)] text-[13px] font-bold text-[var(--armi-text-primary)]">
+              <span className="armi-chip armi-chip-sm border-[var(--armi-color-ink-16)] bg-transparent text-[13px] font-bold text-[var(--armi-text-primary)]">
                 {memo.roomCode}호
               </span>
               {memo.bedNumber && (

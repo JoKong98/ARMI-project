@@ -42,14 +42,14 @@ function cardTone(item: RequestItem): {
 } {
   if (isEmergencyCard(item)) {
     return {
-      borderColor: 'var(--armi-emergency-border)',
+      borderColor: 'var(--armi-emergency)',
       glowColor: 'var(--armi-color-emergency-28)',
       accentWidth: '1.5px',
     };
   }
 
   return {
-    borderColor: 'var(--armi-color-ink-48)',
+    borderColor: 'var(--armi-color-ink-65)',
     glowColor: 'var(--armi-color-ink-28)',
     accentWidth: '1px',
   };
@@ -95,7 +95,7 @@ export default function RequestCard({
       <div className="flex items-start justify-between gap-3 p-[var(--armi-card-padding)] pb-0">
         <div className="min-w-0">
           <div className="mb-3 flex flex-wrap items-center gap-1.5">
-            <span className="armi-chip armi-chip-sm border-[var(--armi-color-ink-16)] bg-[var(--armi-color-ink-07)] text-[13px] font-bold text-[var(--armi-text-primary)]">
+            <span className="armi-chip armi-chip-sm border-[var(--armi-color-ink-16)] bg-transparent text-[13px] font-bold text-[var(--armi-text-primary)]">
               {item.roomCode}호
             </span>
             {item.bedNumber && (
