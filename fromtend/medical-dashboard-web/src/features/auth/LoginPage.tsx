@@ -1,4 +1,4 @@
-import { useState } from 'react';
+﻿import { useState } from 'react';
 import { ApiError, loginStaff, type StaffInfo } from '../../api';
 
 type LoginPageProps = {
@@ -57,24 +57,17 @@ export default function LoginPage({ onLoginSuccess }: LoginPageProps) {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex items-center justify-center px-6">
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
+    <div className="armi-shell flex min-h-screen items-center justify-center px-6">
+      <div className="armi-glass-card w-full max-w-md rounded-[var(--armi-radius-xl)] p-8">
         <div className="mb-6">
-          <p className="text-sm font-semibold text-sky-600">ARMI</p>
-          <h1 className="mt-2 text-2xl font-bold text-slate-900">
-            ARMI 의료진 대시보드
-          </h1>
-          <p className="mt-2 text-sm text-slate-500">
-            의료진 계정으로 로그인해 주세요.
-          </p>
+          <p className="armi-text-section-title text-[var(--armi-emergency)]">ARMI</p>
+          <h1 className="armi-text-page-title mt-2">ARMI 의료진 대시보드</h1>
+          <p className="armi-text-body mt-2">의료진 계정으로 로그인해 주세요.</p>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label
-              htmlFor="staff-login-id"
-              className="mb-2 block text-sm font-medium text-slate-700"
-            >
+            <label htmlFor="staff-login-id" className="armi-text-body mb-2 block font-semibold">
               아이디
             </label>
             <input
@@ -84,15 +77,12 @@ export default function LoginPage({ onLoginSuccess }: LoginPageProps) {
               onChange={(event) => setLoginId(event.target.value)}
               placeholder="아이디"
               autoComplete="username"
-              className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm text-slate-700 placeholder:text-slate-400 focus:border-sky-400 focus:outline-none focus:ring-2 focus:ring-sky-100"
+              className="armi-input"
             />
           </div>
 
           <div>
-            <label
-              htmlFor="staff-password"
-              className="mb-2 block text-sm font-medium text-slate-700"
-            >
+            <label htmlFor="staff-password" className="armi-text-body mb-2 block font-semibold">
               비밀번호
             </label>
             <input
@@ -102,12 +92,12 @@ export default function LoginPage({ onLoginSuccess }: LoginPageProps) {
               onChange={(event) => setPassword(event.target.value)}
               placeholder="비밀번호"
               autoComplete="current-password"
-              className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm text-slate-700 placeholder:text-slate-400 focus:border-sky-400 focus:outline-none focus:ring-2 focus:ring-sky-100"
+              className="armi-input"
             />
           </div>
 
           {errorMessage && (
-            <p className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-600">
+            <p className="rounded-[var(--armi-radius-lg)] border border-[var(--armi-color-emergency-28)] bg-[var(--armi-emergency-bg)] px-4 py-3 text-[var(--armi-emergency)]" style={{ fontSize: 'var(--armi-text-body-size)' }}>
               {errorMessage}
             </p>
           )}
@@ -115,16 +105,16 @@ export default function LoginPage({ onLoginSuccess }: LoginPageProps) {
           <button
             type="submit"
             disabled={isSubmitting}
-            className="w-full rounded-xl bg-sky-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-60"
+            className="armi-button armi-button-primary armi-button-md w-full disabled:cursor-not-allowed disabled:opacity-60"
           >
             {isSubmitting ? '로그인 중...' : '로그인'}
           </button>
         </form>
 
-        <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-500">
-          <p className="font-semibold text-slate-600">테스트 계정</p>
-          <p className="mt-1">nurse01 / password</p>
-          <p>admin01 / password</p>
+        <div className="mt-4 rounded-[var(--armi-radius-lg)] border border-[var(--armi-border-soft)] bg-[var(--armi-color-ink-04)] px-4 py-3">
+          <p className="armi-text-caption font-semibold text-[var(--armi-text-secondary)]">테스트 계정</p>
+          <p className="armi-text-caption mt-1">nurse01 / password</p>
+          <p className="armi-text-caption">admin01 / password</p>
         </div>
       </div>
     </div>

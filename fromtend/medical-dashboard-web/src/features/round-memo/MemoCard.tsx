@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import type { RoundMemo } from '../../types/roundMemo';
 
 interface Props {
@@ -9,7 +10,7 @@ interface Props {
 function elapsed(iso: string): string {
   const ms = Date.now() - new Date(iso).getTime();
   const m = Math.floor(ms / 60000);
-  if (m < 1)  return '방금';
+  if (m < 1) return '방금';
   if (m < 60) return `${m}분 전`;
   const h = Math.floor(m / 60);
   if (h < 24) return `${h}시간 전`;
@@ -18,89 +19,126 @@ function elapsed(iso: string): string {
 
 const CATEGORY_LABEL: Record<string, string> = {
   SYMPTOM_REPORT: '증상 보고',
-  CARE_REQUEST:   '케어 요청',
-  QUESTION:       '질문',
-  COMPLAINT:      '불편사항',
+  CARE_REQUEST: '케어 요청',
+  QUESTION: '질문',
+  COMPLAINT: '불편사항',
 };
+
+function statusClass(isResolved: boolean, isChecked: boolean): string {
+  if (isResolved) {
+    return 'border-[var(--armi-status-canceled-border)] bg-[var(--armi-status-canceled-bg)] text-[var(--armi-status-canceled-text)]';
+  }
+
+  if (isChecked) {
+    return 'border-[var(--armi-status-resolved-border)] bg-[var(--armi-status-resolved-bg)] text-[var(--armi-status-resolved-text)]';
+  }
+
+  return 'border-[var(--armi-status-pending-border)] bg-[var(--armi-status-pending-bg)] text-[var(--armi-status-pending-text)]';
+}
+
+function cardTone(isResolved: boolean, isChecked: boolean): {
+  borderColor: string;
+  glowColor: string;
+} {
+  if (isResolved) {
+    return {
+      borderColor: 'var(--armi-color-ink-10)',
+      glowColor: 'var(--armi-color-ink-05)',
+    };
+  }
+
+  if (isChecked) {
+    return {
+      borderColor: 'var(--armi-border-card)',
+      glowColor: 'var(--armi-color-ink-09)',
+    };
+  }
+
+  return {
+    borderColor: 'var(--armi-border-card)',
+    glowColor: 'var(--armi-color-ink-12)',
+  };
+}
 
 export default function MemoCard({ memo, isSelected, onSelect }: Props) {
   const isChecked = memo.inquiryStatus === 'CHECKED';
   const isResolved = memo.inquiryStatus === 'RESOLVED';
   const isDone = isChecked || isResolved;
+  const tone = cardTone(isResolved, isChecked);
+  const selectedBorder = isResolved ? 'var(--armi-color-ink-34)' : 'var(--armi-color-ink-80)';
+  const cardStyle = {
+    '--armi-card-accent-border': isSelected ? selectedBorder : tone.borderColor,
+    '--armi-card-accent-glow': tone.glowColor,
+    borderColor: isSelected ? selectedBorder : tone.borderColor,
+  } as CSSProperties;
 
   return (
-    <div
+    <article
       onClick={onSelect}
-      className={`mx-4 mb-2 bg-white rounded-xl shadow-sm cursor-pointer transition-all overflow-hidden border
-        ${isDone ? 'border-slate-200 opacity-70' : 'border-slate-200'}
-        ${isSelected ? 'ring-2 ring-emerald-500 ring-offset-1' : 'hover:shadow-md'}
-      `}
+      className={`armi-glass-card armi-card-motion relative flex min-h-[252px] cursor-pointer flex-col overflow-hidden rounded-[var(--armi-radius-card)] ${
+        isDone ? 'opacity-[0.72]' : ''
+      } ${isSelected ? 'armi-card-selected' : ''}`}
+      style={cardStyle}
     >
-      {/* Top bar: status indicator */}
-      <div className={`h-1.5 w-full ${isResolved ? 'bg-slate-400' : isChecked ? 'bg-emerald-400' : 'bg-amber-400'}`} />
-
-      <div className="px-4 py-3">
-        {/* Row 1: room + name + status */}
-        <div className="flex items-center justify-between mb-1.5">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-base font-bold text-slate-800">{memo.roomCode}호</span>
-            {memo.bedNumber && (
-              <span className="text-sm font-medium text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">{memo.bedNumber}침상</span>
-            )}
-            <span className="text-base text-slate-700">{memo.patientName}</span>
+      <div className="flex flex-1 flex-col px-[var(--armi-card-padding)] pt-4 pb-3">
+        <div className="mb-3 flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="mb-2 flex flex-wrap items-center gap-1.5">
+              <span className="armi-chip armi-chip-sm border-[var(--armi-color-ink-16)] bg-[var(--armi-color-ink-07)] text-[13px] font-bold text-[var(--armi-text-primary)]">
+                {memo.roomCode}호
+              </span>
+              {memo.bedNumber && (
+                <span className="armi-chip armi-chip-sm border-[var(--armi-color-ink-09)] bg-transparent text-[11px] font-medium text-[var(--armi-text-tertiary)]">
+                  {memo.bedNumber}침상
+                </span>
+              )}
+            </div>
+            <h3 className="armi-text-card-title truncate">{memo.patientName}</h3>
             {(memo.gender || memo.age || memo.admissionDay) && (
-              <span className="text-sm text-slate-400">
+              <p className="armi-text-caption mt-1 truncate">
                 {[
                   memo.gender,
                   memo.age != null ? `${memo.age}세` : null,
                   memo.admissionDay != null ? `입원 ${memo.admissionDay}일차` : null,
                 ].filter(Boolean).join(' · ')}
-              </span>
+              </p>
             )}
           </div>
-          <span
-            className={`text-xs font-semibold px-2 py-0.5 rounded-full ${
-              isResolved
-                ? 'bg-slate-100 text-slate-500 border border-slate-200'
-                : isChecked
-                ? 'bg-emerald-100 text-emerald-700 border border-emerald-200'
-                : 'bg-amber-100 text-amber-700 border border-amber-200'
-            }`}
-          >
+          <span className={`armi-badge armi-badge-sm flex-shrink-0 ${statusClass(isResolved, isChecked)}`}>
             {isResolved ? '처리 완료' : isChecked ? '확인됨' : '미확인'}
           </span>
         </div>
 
-        {/* Category */}
+        <div className="mb-3 h-px bg-[var(--armi-border-subtle)]" />
+
         {memo.category && (
-          <p className="text-xs text-slate-400 mb-1">{CATEGORY_LABEL[memo.category] ?? memo.category}</p>
+          <p className="armi-text-label mb-2">{CATEGORY_LABEL[memo.category] ?? memo.category}</p>
         )}
 
-        {/* Content (symptom summary) */}
-        <p className="text-base text-slate-700 line-clamp-1 mb-1">{memo.content}</p>
+        <div className="min-h-[74px] rounded-[var(--armi-radius-lg)] border border-[var(--armi-border-soft)] bg-[var(--armi-surface-control)] px-3.5 py-3">
+          <p className="armi-text-body-strong line-clamp-3 text-[var(--armi-text-primary)]">{memo.content}</p>
+        </div>
 
-        {/* Question preview */}
         {memo.question && (
-          <p className="text-sm text-slate-400 line-clamp-1 italic">&ldquo;{memo.question}&rdquo;</p>
+          <p className="armi-text-caption mt-2 line-clamp-1 rounded-[var(--armi-radius-md)] border border-[var(--armi-status-in-progress-border)] bg-[var(--armi-status-in-progress-bg)] px-3 py-2 italic text-[var(--armi-status-in-progress-text)]">
+            &ldquo;{memo.question}&rdquo;
+          </p>
         )}
 
-        {/* Bottom: pain + time */}
-        <div className="flex items-center justify-between mt-2">
-          <div className="flex gap-1.5 flex-wrap">
+        <div className="mt-auto flex items-center justify-between gap-3 pt-3">
+          <div className="flex flex-wrap gap-1.5">
             {memo.painScore !== undefined && (
-              <span className="text-xs px-2 py-0.5 rounded bg-red-50 text-red-600 border border-red-200 font-medium">
+              <span className="armi-badge armi-badge-sm border-[var(--armi-color-emergency-28)] bg-[var(--armi-emergency-bg)] text-[var(--armi-emergency)]">
                 통증 {memo.painScore}/10
               </span>
             )}
             {memo.duration && (
-              <span className="text-xs px-2 py-0.5 rounded bg-slate-50 text-slate-500 border border-slate-200">
-                {memo.duration}
-              </span>
+              <span className="armi-badge armi-badge-sm">{memo.duration}</span>
             )}
           </div>
-          <span className="text-sm text-slate-400">{elapsed(memo.createdAt)}</span>
+          <span className="armi-text-caption whitespace-nowrap">{elapsed(memo.createdAt)}</span>
         </div>
       </div>
-    </div>
+    </article>
   );
 }
