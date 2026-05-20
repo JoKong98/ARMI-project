@@ -57,7 +57,7 @@ export default function RequestQueuePage({
 }: Props) {
   return (
     <div className="flex flex-1 min-h-0 armi-shell">
-      <div className="flex min-h-0 w-[58%] flex-col border-r border-[var(--armi-border-subtle)]">
+      <div className="flex min-h-0 w-[58%] flex-col border-r border-[var(--armi-border-strong)]">
         <RequestList
           requests={requests}
           counts={counts}

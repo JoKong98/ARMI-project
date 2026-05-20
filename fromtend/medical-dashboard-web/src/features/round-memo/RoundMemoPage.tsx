@@ -6,8 +6,8 @@ interface Props {
   memos: RoundMemo[];
   selectedId: string | null;
   onSelect: (id: string) => void;
-  onCheck: (id: string) => void;
-  onSaveNote: (id: string, note: string) => void;
+  onCheck: (id: string, note?: string) => void | Promise<void>;
+  onSaveNote: (id: string, note: string) => void | Promise<void>;
 }
 
 export default function RoundMemoPage({ memos, selectedId, onSelect, onCheck, onSaveNote }: Props) {

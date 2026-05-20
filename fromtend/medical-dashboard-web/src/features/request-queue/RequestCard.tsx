@@ -31,61 +31,33 @@ function isInactive(item: RequestItem) {
   return item.status === 'RESOLVED' || item.status === 'CANCELED';
 }
 
+function isEmergencyCard(item: RequestItem) {
+  return item.priority === 'EMERGENCY' && item.status !== 'RESOLVED';
+}
+
 function cardTone(item: RequestItem): {
   borderColor: string;
   glowColor: string;
   accentWidth: string;
 } {
-  if (item.status === 'RESOLVED') {
+  if (isEmergencyCard(item)) {
     return {
-      borderColor: 'var(--armi-color-ink-10)',
-      glowColor: 'var(--armi-color-ink-05)',
-      accentWidth: '1px',
-    };
-  }
-
-  if (item.status === 'CANCELED') {
-    return {
-      borderColor: 'var(--armi-color-ink-48)',
-      glowColor: 'var(--armi-color-ink-09)',
-      accentWidth: '1px',
-    };
-  }
-
-  if (item.priority === 'EMERGENCY') {
-    return {
-      borderColor: 'var(--armi-emergency-border)',
+      borderColor: 'var(--armi-emergency)',
       glowColor: 'var(--armi-color-emergency-28)',
       accentWidth: '1.5px',
     };
   }
 
-  if (item.priority === 'HIGH') {
-    return {
-      borderColor: 'var(--armi-color-ink-48)',
-      glowColor: 'var(--armi-color-warning-bg)',
-      accentWidth: '1.5px',
-    };
-  }
-
   return {
-    borderColor: 'var(--armi-color-ink-48)',
-    glowColor: 'rgba(255, 255, 255, 0.72)',
+    borderColor: 'var(--armi-color-ink-65)',
+    glowColor: 'var(--armi-color-ink-28)',
     accentWidth: '1px',
   };
 }
 
 function selectedBorderColor(item: RequestItem, baseBorderColor: string): string {
-  if (item.priority === 'EMERGENCY' && item.status !== 'RESOLVED') {
+  if (isEmergencyCard(item)) {
     return baseBorderColor;
-  }
-
-  if (item.status === 'RESOLVED') {
-    return 'var(--armi-color-ink-34)';
-  }
-
-  if (item.status === 'CANCELED') {
-    return 'var(--armi-color-ink-80)';
   }
 
   return 'var(--armi-color-ink-80)';
@@ -95,7 +67,7 @@ export default function RequestCard({
   item,
   isSelected,
   onSelect,
-  onComplete,
+  // onComplete,
 }: Props) {
   const resolved = isResolved(item);
   const inactive = isInactive(item);
@@ -123,12 +95,12 @@ export default function RequestCard({
       <div className="flex items-start justify-between gap-3 p-[var(--armi-card-padding)] pb-0">
         <div className="min-w-0">
           <div className="mb-3 flex flex-wrap items-center gap-1.5">
-            <span className="armi-chip armi-chip-sm border-[var(--armi-color-ink-16)] bg-[var(--armi-color-ink-07)] text-[13px] font-bold text-[var(--armi-text-primary)]">
-              {item.roomCode}
+            <span className="armi-chip armi-chip-sm border-[var(--armi-color-ink-16)] bg-transparent text-[13px] font-bold text-[var(--armi-text-primary)]">
+              {item.roomCode}호
             </span>
             {item.bedNumber && (
               <span className="armi-chip armi-chip-sm border-[var(--armi-color-ink-09)] bg-transparent text-[11px] font-medium text-[var(--armi-text-tertiary)]">
-                {item.bedNumber}
+                {item.bedNumber}침상
               </span>
             )}
           </div>
@@ -163,7 +135,7 @@ export default function RequestCard({
           {elapsed(item.createdAt)}
         </span>
 
-        {item.status === 'PENDING' ? (
+        {/* {item.status === 'PENDING' ? (
           <button
             type="button"
             onClick={(event) => {
@@ -176,7 +148,8 @@ export default function RequestCard({
           </button>
         ) : (
           <span className="armi-text-micro">선택하면 상세 내용을 확인합니다</span>
-        )}
+        )} */}
+        <span className="armi-text-micro">선택하면 상세 내용을 확인합니다</span>
       </div>
     </article>
   );

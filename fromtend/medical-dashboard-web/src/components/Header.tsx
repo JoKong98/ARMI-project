@@ -7,7 +7,6 @@ interface Props {
   activeTab: 'queue' | 'memo';
   onTabChange: (tab: 'queue' | 'memo') => void;
   onLogout: () => void;
-  onResetAuth: () => void;
   nurseCallsLoadState: ApiLoadState;
   inquiriesLoadState: ApiLoadState;
   requestLoadError: string | null;
@@ -35,7 +34,7 @@ function buildApiStatusLabel(params: {
   inquiriesLoadState: ApiLoadState;
   requestLoadError: string | null;
   memoLoadError: string | null;
-}): { label: string; className: string } {
+}): { label: string; className: string } | null {
   const {
     nurseCallsLoadState,
     inquiriesLoadState,
@@ -64,10 +63,7 @@ function buildApiStatusLabel(params: {
     nurseCallsLoadState === 'success' ||
     inquiriesLoadState === 'success'
   ) {
-    return {
-      label: 'API 연결됨',
-      className: 'border-[var(--armi-status-resolved-border)] bg-[var(--armi-status-resolved-bg)] text-[var(--armi-status-resolved-text)]',
-    };
+    return null;
   }
 
   return {
@@ -80,7 +76,6 @@ export default function Header({
   activeTab,
   onTabChange,
   onLogout,
-  onResetAuth,
   nurseCallsLoadState,
   inquiriesLoadState,
   requestLoadError,
@@ -133,9 +128,11 @@ export default function Header({
         </nav>
 
         <div className="flex items-center gap-4">
-          <div className={`max-w-[220px] truncate rounded-[var(--armi-radius-md)] border px-2.5 py-1 font-semibold ${apiStatus.className}`} style={{ fontSize: 'var(--armi-text-caption-size)' }}>
-            {apiStatus.label}
-          </div>
+          {apiStatus && (
+            <div className={`max-w-[220px] truncate rounded-[var(--armi-radius-md)] border px-2.5 py-1 font-semibold ${apiStatus.className}`} style={{ fontSize: 'var(--armi-text-caption-size)' }}>
+              {apiStatus.label}
+            </div>
+          )}
 
           {staffUser && (
             <div className="rounded-[var(--armi-radius-md)] border border-[var(--armi-border-soft)] bg-[var(--armi-color-ink-05)] px-2.5 py-1 text-right">
@@ -155,13 +152,6 @@ export default function Header({
           </div>
 
           <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={onResetAuth}
-              className="armi-button armi-button-muted armi-button-sm"
-            >
-              인증 초기화
-            </button>
             <button
               type="button"
               onClick={onLogout}

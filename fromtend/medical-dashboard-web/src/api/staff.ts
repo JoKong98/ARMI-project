@@ -114,7 +114,7 @@ export type StaffInquiryDto = {
   resolvedAt?: string;
 };
 
-export type StaffInquiryStatus = 'CHECKED';
+export type StaffInquiryStatus = 'CHECKED' | 'RESOLVED';
 
 type StaffInquiryListResponse =
   | StaffInquiryDto[]
@@ -501,6 +501,16 @@ export async function updateStaffInquiryStatus(
   return apiClient.patch<StaffInquiryDto | null>(
     `/api/v1/staff/inquiries/${patientInquiryId}/status`,
     { inquiryStatus },
+  );
+}
+
+export async function updateStaffInquiryMemo(
+  patientInquiryId: number,
+  memoText: string,
+): Promise<StaffInquiryDto | null> {
+  return apiClient.patch<StaffInquiryDto | null>(
+    `/api/v1/staff/inquiries/${patientInquiryId}/memo`,
+    { memoText },
   );
 }
 

@@ -70,11 +70,11 @@ export default function RequestDetail({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="armi-chip armi-chip-md text-[var(--armi-text-primary)]" style={{ fontSize: 'var(--armi-text-display-size)', lineHeight: 'var(--armi-text-display-line)' }}>
-                {item.roomCode}
+                {item.roomCode}호
               </span>
               {item.bedNumber && (
                 <span className="armi-chip armi-chip-md bg-[var(--armi-color-ink-05)] text-[var(--armi-text-tertiary)]">
-                  {item.bedNumber}
+                  {item.bedNumber}침상
                 </span>
               )}
             </div>
@@ -146,7 +146,7 @@ export default function RequestDetail({
             disabled={isUpdatingStatus}
             className="armi-button armi-button-primary armi-button-md w-full disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {isUpdatingStatus ? '처리 중...' : '응답 완료'}
+            {isUpdatingStatus ? '처리 중...' : '요청 완료'}
           </button>
         )}
 

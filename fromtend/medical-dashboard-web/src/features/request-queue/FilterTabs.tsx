@@ -55,7 +55,7 @@ export default function FilterTabs({ active, counts, onChange }: Props) {
               style={
                 isActive
                   ? {
-                      background: urgent ? 'var(--armi-emergency-bg)' : 'var(--armi-color-ink-09)',
+                      background: urgent ? 'var(--armi-emergency-bg)' : 'var(--armi-color-ink-05)',
                       borderColor,
                       color: activeColor,
                     }

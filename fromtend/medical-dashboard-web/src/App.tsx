@@ -30,6 +30,7 @@ import {
   type NurseCallStatus,
   type StaffInfo,
   type StaffInquiryStatus,
+  updateStaffInquiryMemo,
   updateStaffInquiryStatus,
   updateStaffNurseCallStatus,
 } from './api';
@@ -160,6 +161,10 @@ function mapRoundMemoStatusToStaffInquiryStatus(
 ): StaffInquiryStatus | null {
   if (status === 'CHECKED') {
     return 'CHECKED';
+  }
+
+  if (status === 'RESOLVED') {
+    return 'RESOLVED';
   }
 
   return null;
@@ -609,7 +614,7 @@ export default function App() {
     setSelectedRequestId((current) => (current === id ? null : id));
   }, []);
 
-  const handleMemoCheck = async (id: string) => {
+  const handleMemoCheck = async (id: string, note?: string) => {
     const patientInquiryId = Number(id);
 
     if (!Number.isFinite(patientInquiryId)) {
@@ -617,16 +622,20 @@ export default function App() {
       return;
     }
 
-    const nextStatus = mapRoundMemoStatusToStaffInquiryStatus('CHECKED');
+    const nextStatus = mapRoundMemoStatusToStaffInquiryStatus('RESOLVED');
     if (nextStatus == null) {
       console.warn(
         '[ARMI Medical Web] Unsupported inquiry status update.',
-        'CHECKED',
+        'RESOLVED',
       );
       return;
     }
 
     try {
+      if (note !== undefined) {
+        await updateStaffInquiryMemo(patientInquiryId, note);
+      }
+
       await updateStaffInquiryStatus(patientInquiryId, nextStatus);
 
       setMemos((prev) =>
@@ -634,7 +643,8 @@ export default function App() {
           memo.id === id
             ? {
                 ...memo,
-                inquiryStatus: 'CHECKED',
+                memoText: note ?? memo.memoText,
+                inquiryStatus: 'RESOLVED',
                 resolvedAt: memo.resolvedAt ?? new Date().toISOString(),
               }
             : memo,
@@ -643,13 +653,44 @@ export default function App() {
     } catch (error) {
       console.warn('[ARMI Medical Web] Failed to update inquiry status.', error);
       dispatchAuthFailureIfNeeded(error);
+      throw error;
     }
   };
 
-  const handleMemoSaveNote = (id: string, note: string) => {
-    setMemos((prev) =>
-      prev.map((memo) => (memo.id === id ? { ...memo, memoText: note } : memo)),
-    );
+  const handleMemoSaveNote = async (id: string, note: string) => {
+    const patientInquiryId = Number(id);
+
+    if (!Number.isFinite(patientInquiryId)) {
+      console.warn('[ARMI Medical Web] Invalid patientInquiryId.', id);
+      return;
+    }
+
+    const current = memos.find((memo) => memo.id === id);
+    const shouldMarkChecked = current?.inquiryStatus === 'PENDING';
+
+    try {
+      await updateStaffInquiryMemo(patientInquiryId, note);
+
+      if (shouldMarkChecked) {
+        await updateStaffInquiryStatus(patientInquiryId, 'CHECKED');
+      }
+
+      setMemos((prev) =>
+        prev.map((memo) =>
+          memo.id === id
+            ? {
+                ...memo,
+                memoText: note,
+                inquiryStatus: shouldMarkChecked ? 'CHECKED' : memo.inquiryStatus,
+              }
+            : memo,
+        ),
+      );
+    } catch (error) {
+      console.warn('[ARMI Medical Web] Failed to save inquiry memo.', error);
+      dispatchAuthFailureIfNeeded(error);
+      throw error;
+    }
   };
 
   if (!isAuthenticated) {
@@ -662,7 +703,6 @@ export default function App() {
         activeTab={activeTab}
         onTabChange={setActiveTab}
         onLogout={handleLogout}
-        onResetAuth={handleLogout}
         nurseCallsLoadState={nurseCallsLoadState}
         inquiriesLoadState={inquiriesLoadState}
         requestLoadError={requestLoadError}

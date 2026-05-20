@@ -10,6 +10,7 @@
     --armi-color-ink-92: rgba(61, 48, 40, 0.92);
     --armi-color-ink-80: rgba(61, 48, 40, 0.80);
     --armi-color-ink-65: rgba(61, 48, 40, 0.65);
+    --armi-color-ink-48: rgba(61, 48, 40, 0.48);
     --armi-color-ink-42: rgba(61, 48, 40, 0.42);
     --armi-color-ink-34: rgba(61, 48, 40, 0.34);
     --armi-color-ink-28: rgba(61, 48, 40, 0.28);
@@ -58,9 +59,9 @@
     --armi-surface-overlay: rgba(255, 255, 255, 0.30);
     --armi-surface-overlay-strong: rgba(255, 255, 255, 0.45);
     --armi-surface-control-hover: var(--armi-color-white);
-    --armi-border-subtle: var(--armi-color-ink-07);
-    --armi-border-soft: var(--armi-color-ink-12);
-    --armi-border-card: var(--armi-color-ink-14);
+    --armi-border-subtle: var(--armi-color-ink-12);
+    --armi-border-soft: var(--armi-color-ink-16);
+    --armi-border-card: var(--armi-color-ink-28);
     --armi-border-strong: rgba(61, 48, 40, 0.30);
     --armi-focus-ring: rgba(61, 48, 40, 0.24);
     --armi-emergency: var(--armi-color-emergency);
@@ -367,7 +368,7 @@
 
   .armi-input {
     width: 100%;
-    border: 1px solid var(--armi-border-soft);
+    border: 1px solid var(--armi-border-card);
     border-radius: var(--armi-radius-input);
     background: var(--armi-surface-control);
     padding: 10px 16px;

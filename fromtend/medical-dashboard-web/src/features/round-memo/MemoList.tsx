@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { RoundMemo, InquiryStatus } from '../../types/roundMemo';
 import MemoCard from './MemoCard';
 
@@ -17,10 +17,30 @@ const FILTER_OPTIONS: { key: MemoFilter; label: string }[] = [
   { key: 'RESOLVED', label: '처리 완료' },
 ];
 
+const STATUS_SORT_RANK: Record<InquiryStatus, number> = {
+  PENDING: 0,
+  CHECKED: 1,
+  RESOLVED: 2,
+};
+
+function sortMemosForDisplay(memos: RoundMemo[]): RoundMemo[] {
+  return [...memos].sort((a, b) => {
+    const statusDiff =
+      STATUS_SORT_RANK[a.inquiryStatus] - STATUS_SORT_RANK[b.inquiryStatus];
+
+    if (statusDiff !== 0) {
+      return statusDiff;
+    }
+
+    return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+  });
+}
+
 export default function MemoList({ memos, selectedId, onSelect }: Props) {
   const [filter, setFilter] = useState<MemoFilter>('all');
+  const sortedMemos = useMemo(() => sortMemosForDisplay(memos), [memos]);
 
-  const filtered = memos.filter((memo) => {
+  const filtered = sortedMemos.filter((memo) => {
     if (filter === 'all') return true;
     return memo.inquiryStatus === filter;
   });
@@ -60,7 +80,7 @@ export default function MemoList({ memos, selectedId, onSelect }: Props) {
                 onClick={() => setFilter(key)}
                 className={`armi-filter-chip inline-flex items-center gap-1.5 rounded-[var(--armi-radius-pill)] border px-3 py-1.5 font-semibold ${
                   active
-                    ? 'border-[var(--armi-color-ink-28)] bg-[var(--armi-color-ink-09)] text-[var(--armi-text-primary)] shadow-[var(--armi-shadow-card)]'
+                    ? 'border-[var(--armi-color-ink-28)] bg-[var(--armi-color-ink-05)] text-[var(--armi-text-primary)] shadow-[var(--armi-shadow-card)]'
                     : 'border-[var(--armi-color-ink-28)] bg-[var(--armi-color-white)] text-[var(--armi-text-secondary)] hover:text-[var(--armi-text-primary)]'
                 }`}
                 style={{ fontSize: 'var(--armi-text-body-small-size)' }}

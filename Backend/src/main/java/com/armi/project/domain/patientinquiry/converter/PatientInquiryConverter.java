@@ -34,6 +34,7 @@ public class PatientInquiryConverter {
 			context.roomCode(),
 			context.bedNumber(),
 			context.content(),
+			context.memoText(),
 			context.category().name(),
 			context.inquiryStatus().name(),
 			context.createdAt(),

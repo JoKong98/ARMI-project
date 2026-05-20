@@ -3,8 +3,8 @@ import type { RoundMemo } from '../../types/roundMemo';
 
 interface Props {
   memo: RoundMemo | null;
-  onCheck: (id: string) => void;
-  onSaveNote: (id: string, note: string) => void;
+  onCheck: (id: string, note?: string) => void | Promise<void>;
+  onSaveNote: (id: string, note: string) => void | Promise<void>;
 }
 
 function formatTime(iso: string) {
@@ -54,18 +54,30 @@ function MemoDetailContent({
   onSaveNote,
 }: {
   memo: RoundMemo;
-  onCheck: (id: string) => void;
-  onSaveNote: (id: string, note: string) => void;
+  onCheck: (id: string, note?: string) => void | Promise<void>;
+  onSaveNote: (id: string, note: string) => void | Promise<void>;
 }) {
   const [noteInput, setNoteInput] = useState(memo.memoText ?? '');
   const [saved, setSaved] = useState(false);
   const isChecked = memo.inquiryStatus === 'CHECKED';
   const isResolved = memo.inquiryStatus === 'RESOLVED';
 
-  const handleSave = () => {
-    onSaveNote(memo.id, noteInput);
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
+  const handleSave = async () => {
+    try {
+      await onSaveNote(memo.id, noteInput);
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2000);
+    } catch {
+      setSaved(false);
+    }
+  };
+
+  const handleCheck = async () => {
+    try {
+      await onCheck(memo.id, noteInput);
+    } catch {
+      setSaved(false);
+    }
   };
 
   return (
@@ -169,10 +181,10 @@ function MemoDetailContent({
         >
           {saved ? '저장됨' : '메모 저장'}
         </button>
-        {!isChecked && (
+        {!isResolved && (
           <button
             type="button"
-            onClick={() => onCheck(memo.id)}
+            onClick={handleCheck}
             className="armi-button armi-button-primary armi-button-md flex-1"
           >
             확인 완료
