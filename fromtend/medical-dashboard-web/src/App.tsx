@@ -614,7 +614,7 @@ export default function App() {
     setSelectedRequestId((current) => (current === id ? null : id));
   }, []);
 
-  const handleMemoCheck = async (id: string) => {
+  const handleMemoCheck = async (id: string, note?: string) => {
     const patientInquiryId = Number(id);
 
     if (!Number.isFinite(patientInquiryId)) {
@@ -632,6 +632,10 @@ export default function App() {
     }
 
     try {
+      if (note !== undefined) {
+        await updateStaffInquiryMemo(patientInquiryId, note);
+      }
+
       await updateStaffInquiryStatus(patientInquiryId, nextStatus);
 
       setMemos((prev) =>
@@ -639,6 +643,7 @@ export default function App() {
           memo.id === id
             ? {
                 ...memo,
+                memoText: note ?? memo.memoText,
                 inquiryStatus: 'RESOLVED',
                 resolvedAt: memo.resolvedAt ?? new Date().toISOString(),
               }
@@ -648,6 +653,7 @@ export default function App() {
     } catch (error) {
       console.warn('[ARMI Medical Web] Failed to update inquiry status.', error);
       dispatchAuthFailureIfNeeded(error);
+      throw error;
     }
   };
 

@@ -6,7 +6,7 @@ interface Props {
   memos: RoundMemo[];
   selectedId: string | null;
   onSelect: (id: string) => void;
-  onCheck: (id: string) => void;
+  onCheck: (id: string, note?: string) => void | Promise<void>;
   onSaveNote: (id: string, note: string) => void | Promise<void>;
 }
 
