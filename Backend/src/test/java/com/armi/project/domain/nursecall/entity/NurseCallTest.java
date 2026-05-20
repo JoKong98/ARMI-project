@@ -48,14 +48,15 @@ class NurseCallTest {
 	}
 
 	@Test
-	@DisplayName("PENDING 상태 호출은 RESOLVED 상태로 바로 변경할 수 없다")
-	void changeStatus_invalidTransition() {
+	@DisplayName("PENDING 상태 호출은 RESOLVED 상태로 바로 변경할 수 있다")
+	void changeStatus_pendingToResolved() {
 		NurseCall nurseCall = createNurseCall(NurseCallStatus.PENDING);
 
-		assertThatThrownBy(() -> nurseCall.changeStatus(NurseCallStatus.RESOLVED, 1L))
-			.isInstanceOf(BusinessException.class)
-			.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
-				.isEqualTo(NurseCallErrorCode.INVALID_STATUS_TRANSITION));
+		nurseCall.changeStatus(NurseCallStatus.RESOLVED, 1L);
+
+		assertThat(nurseCall.getNurseCallStatus()).isEqualTo(NurseCallStatus.RESOLVED);
+		assertThat(nurseCall.getResolvedBy()).isEqualTo(1L);
+		assertThat(nurseCall.getResolvedAt()).isNotNull();
 	}
 
 	private NurseCall createNurseCall(NurseCallStatus status) {
