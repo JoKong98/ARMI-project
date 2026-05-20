@@ -263,6 +263,24 @@ export default function App() {
     [allNurseCalls, selectedRequestId],
   );
 
+  const selectedRequestMemos = useMemo(() => {
+    if (!selectedRequest) {
+      return [];
+    }
+
+    return memos
+      .filter((memo) =>
+        selectedRequest.patientId != null
+          ? memo.patientId === selectedRequest.patientId
+          : memo.patientName === selectedRequest.patientName &&
+            memo.roomCode === selectedRequest.roomCode,
+      )
+      .sort(
+        (a, b) =>
+          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+      );
+  }, [memos, selectedRequest]);
+
   const loadNurseCalls = useCallback(async (options?: {
     signal?: AbortSignal;
     silent?: boolean;
@@ -714,6 +732,7 @@ export default function App() {
           <RequestQueuePage
             requests={displayedNurseCalls}
             selectedRequest={selectedRequest}
+            selectedRequestMemos={selectedRequestMemos}
             counts={nurseCallCounts}
             activeFilter={activeFilter}
             selectedId={selectedRequestId}

@@ -86,16 +86,16 @@ function MemoDetailContent({
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
             <div className="mb-3 flex flex-wrap items-center gap-2">
-              <span className="armi-chip armi-chip-md text-[var(--armi-text-primary)]" style={{ fontSize: 'var(--armi-text-page-title-size)', lineHeight: 'var(--armi-text-page-title-line)' }}>
+              <span className="armi-chip armi-chip-md bg-transparent text-[var(--armi-text-primary)]" style={{ fontSize: 'var(--armi-text-page-title-size)', lineHeight: 'var(--armi-text-page-title-line)' }}>
                 {memo.roomCode}호
               </span>
               {memo.bedNumber && (
-                <span className="armi-chip armi-chip-md bg-[var(--armi-color-ink-05)] text-[var(--armi-text-tertiary)]">
+                <span className="armi-chip armi-chip-md bg-transparent text-[var(--armi-text-tertiary)]">
                   {memo.bedNumber}침상
                 </span>
               )}
             </div>
-            <span className="armi-text-card-title">{memo.patientName}</span>
+            <span className="armi-text-card-title" style={{ fontSize: 'var(--armi-text-display-size)'}} >{memo.patientName}</span>
             <p className="armi-text-body mt-2">
               {[
                 memo.gender,
@@ -123,7 +123,7 @@ function MemoDetailContent({
         <section className="armi-glass-card rounded-[var(--armi-radius-panel)] px-[var(--armi-panel-padding)] py-4">
           <p className="armi-text-label mb-2">증상</p>
           <div className="rounded-[var(--armi-radius-lg)] border border-[var(--armi-border-soft)] bg-[var(--armi-surface-control)] px-4 py-4">
-            <p className="armi-text-body-strong text-[var(--armi-text-primary)]">{memo.content}</p>
+            <p className="armi-text-body-strong text-[var(--armi-text-primary)]"  style={{ fontSize: 'var(--armi-text-section-title-size)'}}>{memo.content}</p>
           </div>
         </section>
 
