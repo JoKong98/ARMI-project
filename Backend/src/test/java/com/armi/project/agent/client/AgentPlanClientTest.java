@@ -26,6 +26,7 @@ import com.armi.project.agent.dto.request.AgentPlanRequest;
 import com.armi.project.agent.dto.response.AgentPlanResponse;
 import com.armi.project.agent.dto.response.AgentPlanResponse.ActionType;
 import com.armi.project.agent.dto.response.AgentPlanResponse.AgentState;
+import com.armi.project.agent.dto.response.AgentPlanResponse.Urgency;
 import com.armi.project.agent.exception.AgentClientException;
 import com.armi.project.agent.exception.AgentClientFailureType;
 import com.armi.project.agent.logging.AgentAuditLogger;
@@ -158,6 +159,129 @@ class AgentPlanClientTest {
 		assertThat(response.data().actionPlan()).hasSize(1);
 		assertThat(response.data().actionPlan().get(0).actionType()).isEqualTo(ActionType.SAVE_REQUEST_MISSION);
 		assertThat(response.data().payload().requestRecordPayload().normalizedTargetObject()).isEqualTo("주스");
+		server.verify();
+	}
+
+	@Test
+	@DisplayName("Agent Plan urgency LOW response is handled as NORMAL")
+	void call_lowUrgencyMapsToNormal() {
+		server.expect(once(), requestTo("http://agent.test/internal/api/v1/agent/plan"))
+			.andRespond(withSuccess("""
+				{
+				  "success": true,
+				  "data": {
+				    "requestId": 7001,
+				    "sessionId": 3001,
+				    "patientId": 101,
+				    "agentState": "SUCCESS",
+				    "taskType": "ROBOT_ACTION",
+				    "intent": "DELIVER_OBJECT",
+				    "intentConfidence": 0.94,
+				    "urgency": "LOW",
+				    "problemDefinition": "환자가 주스를 요청했다.",
+				    "replaceActiveRobotMission": false,
+				    "requiresConfirmation": false,
+				    "confirmationQuestion": null,
+				    "responseText": "주스를 가져다드릴게요.",
+				    "actionPlan": [
+				      {
+				        "actionId": "ACT-001",
+				        "actionType": "SAVE_REQUEST_MISSION",
+				        "actionCategory": "SAVE",
+				        "executionMode": "SYNC",
+				        "payloadRef": "requestRecordPayload",
+				        "required": true,
+				        "timeoutMs": 3000,
+				        "retryPolicy": {
+				          "retryable": true,
+				          "maxRetry": 1
+				        },
+				        "idempotencyKey": "7001:SAVE_REQUEST_MISSION",
+				        "auditLogRequired": true
+				      }
+				    ],
+				    "payload": {
+				      "robotTaskPayload": null,
+				      "requestRecordPayload": {
+				        "taskType": "ROBOT_ACTION",
+				        "intent": "DELIVER_OBJECT",
+				        "missionType": "DELIVER_OBJECT",
+				        "originalUtterance": "주스",
+				        "normalizedTargetObject": "주스",
+				        "urgency": "LOW",
+				        "patientId": 101,
+				        "sessionId": 3001,
+				        "requestId": 7001,
+				        "metadata": {}
+				      },
+				      "staffPayload": null,
+				      "nurseCallPayload": null,
+				      "systemControlPayload": null
+				    },
+				    "loopMeta": {
+				      "loopCount": 1,
+				      "usedTools": [],
+				      "finalReason": "SUCCESS",
+				      "elapsedMs": 100
+				    },
+				    "error": null
+				  },
+				  "error": null
+				}
+				""", MediaType.APPLICATION_JSON));
+
+		AgentPlanResponse response = agentPlanClient.call(createRequest());
+
+		assertThat(response.data().urgency()).isEqualTo(Urgency.NORMAL);
+		assertThat(response.data().payload().requestRecordPayload().urgency()).isEqualTo(Urgency.NORMAL);
+		server.verify();
+	}
+
+	@Test
+	@DisplayName("Unknown urgency except LOW remains INVALID_RESPONSE")
+	void call_unknownUrgencyRemainsInvalidResponse() {
+		server.expect(once(), requestTo("http://agent.test/internal/api/v1/agent/plan"))
+			.andRespond(withSuccess("""
+				{
+				  "success": true,
+				  "data": {
+				    "requestId": 7001,
+				    "sessionId": 3001,
+				    "patientId": 101,
+				    "agentState": "SUCCESS",
+				    "taskType": "ROBOT_ACTION",
+				    "intent": "DELIVER_OBJECT",
+				    "intentConfidence": 0.94,
+				    "urgency": "URGENT",
+				    "problemDefinition": "환자가 주스를 요청했다.",
+				    "replaceActiveRobotMission": false,
+				    "requiresConfirmation": false,
+				    "confirmationQuestion": null,
+				    "responseText": "주스를 가져다드릴게요.",
+				    "actionPlan": [],
+				    "payload": {
+				      "robotTaskPayload": null,
+				      "requestRecordPayload": null,
+				      "staffPayload": null,
+				      "nurseCallPayload": null,
+				      "systemControlPayload": null
+				    },
+				    "loopMeta": {
+				      "loopCount": 1,
+				      "usedTools": [],
+				      "finalReason": "SUCCESS",
+				      "elapsedMs": 100
+				    },
+				    "error": null
+				  },
+				  "error": null
+				}
+				""", MediaType.APPLICATION_JSON));
+
+		assertThatThrownBy(() -> agentPlanClient.call(createRequest()))
+			.isInstanceOf(AgentClientException.class)
+			.satisfies(ex -> assertThat(((AgentClientException)ex).getFailureType())
+				.isEqualTo(AgentClientFailureType.INVALID_RESPONSE));
 		server.verify();
 	}
 

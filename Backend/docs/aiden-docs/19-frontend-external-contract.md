@@ -284,6 +284,8 @@ Domain Status
 | `RESOLVED` | 처리 완료 | N | Y |
 | `CANCELED` | 호출 취소 | N | Y |
 
+Transition note: staff completion can change a nurse call directly from `PENDING` to `RESOLVED`; `IN_PROGRESS` is not required before completion.
+
 ### Public Inquiry Status
 
 | Public Status | 의미 | 최종 상태 여부 |

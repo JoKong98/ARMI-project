@@ -108,7 +108,9 @@ public class NurseCall {
 			throw new BusinessException(NurseCallErrorCode.INVALID_STATUS_TRANSITION);
 		}
 		if (this.nurseCallStatus == NurseCallStatus.PENDING
-			&& (newStatus == NurseCallStatus.IN_PROGRESS || newStatus == NurseCallStatus.CANCELED)) {
+			&& (newStatus == NurseCallStatus.IN_PROGRESS
+				|| newStatus == NurseCallStatus.RESOLVED
+				|| newStatus == NurseCallStatus.CANCELED)) {
 			return;
 		}
 		if (this.nurseCallStatus == NurseCallStatus.IN_PROGRESS

@@ -45,7 +45,7 @@ Backend에서 사용하는 enum의 목적, 저장 위치, 실제 서비스 연�
 | `ControlTaskType` | `controlpc.dto` | Spring -> Control PC `submit_task.task_type` | Control PC |
 | `WebSocketEventType` | `common.websocket.enums` | STOMP event type | WS |
 | `AgentPlanResponse.AgentState` | `agent.dto.response` | Agent response | Agent + Service |
-| `AgentPlanResponse.Urgency` | `agent.dto.response` | Agent payload urgency | Agent + Service |
+| `AgentPlanResponse.Urgency` | `agent.dto.response` | Agent payload urgency. Public contract values are `NORMAL`, `HIGH`, `EMERGENCY`; Backend accepts inbound `LOW` as `NORMAL` for Agent compatibility. | Agent + Service |
 | `AgentPlanResponse.ActionType` | `agent.dto.response` | Agent action routing | Agent + Service |
 | `AgentPlanResponse.ActionCategory` | `agent.dto.response` | Agent response metadata | Partial |
 | `AgentPlanResponse.ExecutionMode` | `agent.dto.response` | Agent response metadata | Partial |
