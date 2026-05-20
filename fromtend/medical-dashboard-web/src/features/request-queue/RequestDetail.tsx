@@ -1,11 +1,12 @@
-﻿import type { ReactNode } from 'react';
-import type { RequestItem } from '../../types/request';
+﻿import type { RequestItem } from '../../types/request';
+import type { RoundMemo } from '../../types/roundMemo';
 import PriorityBadge from '../../components/PriorityBadge';
 import StatusBadge from '../../components/StatusBadge';
 import { hasVisibleRequestText } from './requestText';
 
 interface Props {
   item: RequestItem | null;
+  relatedMemos: RoundMemo[];
   onComplete: (id: string, notes: string) => void;
   isUpdatingStatus: boolean;
 }
@@ -27,17 +28,10 @@ function elapsed(iso: string): string {
   return `${h}시간 ${m % 60}분 경과`;
 }
 
-function InfoRow({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex gap-4 border-b border-[var(--armi-border-subtle)] py-3 last:border-b-0">
-      <span className="armi-text-label w-24 flex-shrink-0">{label}</span>
-      <span className="armi-text-body flex-1">{children}</span>
-    </div>
-  );
-}
 
 export default function RequestDetail({
   item,
+  relatedMemos,
   onComplete,
   isUpdatingStatus,
 }: Props) {
@@ -68,17 +62,29 @@ export default function RequestDetail({
       <div className="armi-glass-panel border-b px-[var(--armi-page-padding-x)] pt-5 pb-4">
         <div className="mb-4 flex items-start justify-between gap-4">
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="armi-chip armi-chip-md text-[var(--armi-text-primary)]" style={{ fontSize: 'var(--armi-text-display-size)', lineHeight: 'var(--armi-text-display-line)' }}>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <span className="armi-chip armi-chip-sm bg-transparent text-[var(--armi-text-primary)]" style={{ fontSize: 'var(--armi-text-page-title-size)', lineHeight: 'var(--armi-text-page-title-line)' }}>
                 {item.roomCode}호
               </span>
               {item.bedNumber && (
-                <span className="armi-chip armi-chip-md bg-[var(--armi-color-ink-05)] text-[var(--armi-text-tertiary)]">
+                <span className="armi-chip armi-chip-sm bg-transparent text-[var(--armi-text-tertiary)]">
                   {item.bedNumber}침상
                 </span>
               )}
             </div>
-            <h2 className="armi-text-page-title mt-3 truncate">{item.patientName}</h2>
+            <div className="mt-3 flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+              <h2 className="truncate font-extrabold tracking-[var(--armi-letter-body-tight)] text-[var(--armi-text-primary)]" style={{ fontSize: 'var(--armi-text-display-size)', lineHeight: 'var(--armi-text-display-line)' }}>
+                {item.patientName}
+              </h2>
+              <div className="flex items-baseline gap-1.5 whitespace-nowrap">
+                <span className="armi-font-num text-[14px] font-medium text-[var(--armi-text-tertiary)]">
+                  {formatTime(item.createdAt)}
+                </span>
+                <span className="text-[13px] font-medium text-[var(--armi-text-muted)]">
+                  ({elapsed(item.createdAt)})
+                </span>
+              </div>
+            </div>
           </div>
 
           <div className="flex flex-shrink-0 flex-col items-end gap-2">
@@ -121,7 +127,7 @@ export default function RequestDetail({
           )}
         </section>
 
-        <section className="armi-glass-card rounded-[var(--armi-radius-panel)] px-[var(--armi-panel-padding)] py-4">
+        {/* <section className="armi-glass-card rounded-[var(--armi-radius-panel)] px-[var(--armi-panel-padding)] py-4">
           <p className="armi-text-label mb-2">현재 처리 상태</p>
           <div className="rounded-[var(--armi-radius-lg)] border border-[var(--armi-border-subtle)] bg-[var(--armi-surface-overlay-strong)] px-4">
             <InfoRow label="요청 시각">
@@ -135,6 +141,47 @@ export default function RequestDetail({
             )}
             {item.robotId && <InfoRow label="로봇">{item.robotId}</InfoRow>}
           </div>
+        </section> */}
+
+        <section className="armi-glass-card rounded-[var(--armi-radius-panel)] px-[var(--armi-panel-padding)] py-4">
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <p className="armi-text-label">해당 환자 회진 메모</p>
+            <span className="armi-text-caption text-[var(--armi-text-muted)]">
+              {relatedMemos.length}건
+            </span>
+          </div>
+
+          {relatedMemos.length > 0 ? (
+            <div className="space-y-2.5">
+              {relatedMemos.map((memo) => (
+                <article
+                  key={memo.id}
+                  className="rounded-[var(--armi-radius-lg)] border border-[var(--armi-border-soft)] bg-[var(--armi-surface-control)] px-4 py-3"
+                >
+                  <div className="mb-2 flex items-center justify-between gap-3">
+                    <span className="armi-text-label text-[var(--armi-text-secondary)]">
+                      {memo.category ?? 'MEMO'}
+                    </span>
+                    <span className="armi-text-caption whitespace-nowrap text-[var(--armi-text-muted)]">
+                      {formatTime(memo.createdAt)}
+                    </span>
+                  </div>
+                  <p className="armi-text-body-strong text-[var(--armi-text-primary)]">
+                    {memo.content}
+                  </p>
+                  {memo.memoText && (
+                    <p className="armi-text-caption mt-2 rounded-[var(--armi-radius-md)] border border-[var(--armi-border-subtle)] bg-[var(--armi-surface-overlay-strong)] px-3 py-2 text-[var(--armi-text-secondary)]">
+                      {memo.memoText}
+                    </p>
+                  )}
+                </article>
+              ))}
+            </div>
+          ) : (
+            <p className="armi-text-body rounded-[var(--armi-radius-lg)] border border-[var(--armi-border-soft)] bg-[var(--armi-surface-control)] px-4 py-4 text-[var(--armi-text-muted)]">
+              이 환자에게 연결된 회진 메모가 없습니다.
+            </p>
+          )}
         </section>
       </div>
 

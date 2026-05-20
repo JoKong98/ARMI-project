@@ -1,5 +1,6 @@
 import type { FilterType, RequestItem } from '../../types/request';
 import type { PatientItem } from '../../types/patient';
+import type { RoundMemo } from '../../types/roundMemo';
 import type { RoomFilter } from './roomFilter';
 import RequestList from './RequestList';
 import RequestDetail from './RequestDetail';
@@ -7,6 +8,7 @@ import RequestDetail from './RequestDetail';
 interface Props {
   requests: RequestItem[];
   selectedRequest: RequestItem | null;
+  selectedRequestMemos: RoundMemo[];
   counts: {
     all: number;
     emergency: number;
@@ -36,6 +38,7 @@ interface Props {
 export default function RequestQueuePage({
   requests,
   selectedRequest,
+  selectedRequestMemos,
   counts,
   activeFilter,
   selectedId,
@@ -83,6 +86,7 @@ export default function RequestQueuePage({
       <div className="flex min-h-0 w-[42%] flex-col overflow-hidden">
         <RequestDetail
           item={selectedRequest}
+          relatedMemos={selectedRequestMemos}
           onComplete={onComplete}
           isUpdatingStatus={
             selectedRequest ? updatingRequestIds.has(selectedRequest.id) : false
