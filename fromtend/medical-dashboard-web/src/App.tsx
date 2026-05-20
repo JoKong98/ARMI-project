@@ -30,6 +30,7 @@ import {
   type NurseCallStatus,
   type StaffInfo,
   type StaffInquiryStatus,
+  updateStaffInquiryMemo,
   updateStaffInquiryStatus,
   updateStaffNurseCallStatus,
 } from './api';
@@ -160,6 +161,10 @@ function mapRoundMemoStatusToStaffInquiryStatus(
 ): StaffInquiryStatus | null {
   if (status === 'CHECKED') {
     return 'CHECKED';
+  }
+
+  if (status === 'RESOLVED') {
+    return 'RESOLVED';
   }
 
   return null;
@@ -617,11 +622,11 @@ export default function App() {
       return;
     }
 
-    const nextStatus = mapRoundMemoStatusToStaffInquiryStatus('CHECKED');
+    const nextStatus = mapRoundMemoStatusToStaffInquiryStatus('RESOLVED');
     if (nextStatus == null) {
       console.warn(
         '[ARMI Medical Web] Unsupported inquiry status update.',
-        'CHECKED',
+        'RESOLVED',
       );
       return;
     }
@@ -634,7 +639,7 @@ export default function App() {
           memo.id === id
             ? {
                 ...memo,
-                inquiryStatus: 'CHECKED',
+                inquiryStatus: 'RESOLVED',
                 resolvedAt: memo.resolvedAt ?? new Date().toISOString(),
               }
             : memo,
@@ -646,10 +651,40 @@ export default function App() {
     }
   };
 
-  const handleMemoSaveNote = (id: string, note: string) => {
-    setMemos((prev) =>
-      prev.map((memo) => (memo.id === id ? { ...memo, memoText: note } : memo)),
-    );
+  const handleMemoSaveNote = async (id: string, note: string) => {
+    const patientInquiryId = Number(id);
+
+    if (!Number.isFinite(patientInquiryId)) {
+      console.warn('[ARMI Medical Web] Invalid patientInquiryId.', id);
+      return;
+    }
+
+    const current = memos.find((memo) => memo.id === id);
+    const shouldMarkChecked = current?.inquiryStatus === 'PENDING';
+
+    try {
+      await updateStaffInquiryMemo(patientInquiryId, note);
+
+      if (shouldMarkChecked) {
+        await updateStaffInquiryStatus(patientInquiryId, 'CHECKED');
+      }
+
+      setMemos((prev) =>
+        prev.map((memo) =>
+          memo.id === id
+            ? {
+                ...memo,
+                memoText: note,
+                inquiryStatus: shouldMarkChecked ? 'CHECKED' : memo.inquiryStatus,
+              }
+            : memo,
+        ),
+      );
+    } catch (error) {
+      console.warn('[ARMI Medical Web] Failed to save inquiry memo.', error);
+      dispatchAuthFailureIfNeeded(error);
+      throw error;
+    }
   };
 
   if (!isAuthenticated) {
