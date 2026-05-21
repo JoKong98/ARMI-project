@@ -7,6 +7,23 @@ from typing import Any
 from app.schemas.enums import Intent, TaskType
 
 
+_PERSONAL_MEMORY_RECALL_RE = re.compile(
+    r"내가\s+(?:\S+\s+){0,4}(갔던|했던|였던|먹었던|봤던|살았던|다녔던|다니던|다녀온|좋아했던|싫어했던|말했던|얘기했던|해봤던|가봤던|즐기던|경험했던)"
+    r"|제가\s+(?:\S+\s+){0,4}(갔던|했던|였던|먹었던|봤던|살았던|다녔던|다니던|다녀온|좋아했던|싫어했던|말했던|얘기했던|해봤던|가봤던|즐기던|경험했던)"
+    r"|너한테\s*(옛날에|예전에|전에)?\s*얘기했"
+    r"|내가\s*(너한테|전에|예전에|옛날에)\s*얘기"
+    r"|내가\s+뭐라고\s+했"
+    r"|내가\s+뭘?\s*좋아한다고\s*했"
+    r"|(?:아빠|엄마|부모님|형|언니|오빠|동생|할머니|할아버지|친구|남편|아내|와이프)(?:랑|와|과|하고)\s+(?:\S+\s+){0,4}(갔던|했던|먹었던|봤던|다녀온|다녔던|자주\s+갔던|함께\s+갔던)"
+)
+
+
+def is_personal_memory_recall(text: str) -> bool:
+    normalized = text.lower().strip()
+    normalized = " ".join(normalized.split())
+    return bool(_PERSONAL_MEMORY_RECALL_RE.search(normalized))
+
+
 @dataclass(frozen=True)
 class RouteDecision:
     task_type: str
@@ -84,9 +101,45 @@ INFO_REQUEST_KEYWORDS = (
     "궁금",
     "보여줘",
     "찾아줘",
+    "찾아 줘",
+    "찾아봐",
+    "찾아 봐",
+    "찾아달",
+    "찾아 달",
     "누구",
     "누구랑",
     "누구와",
+)
+INFO_SEARCH_FOLLOW_UP_KEYWORDS = (
+    "다시 찾아",
+    "다시 검색",
+    "재검색",
+    "검색해",
+    "검색 해",
+    "찾아봐",
+    "찾아 봐",
+    "찾아달",
+    "찾아 달",
+    "네가 찾아",
+    "니가 찾아",
+    "너가 찾아",
+    "너보고 찾아",
+    "찾으라고",
+    "찾아달라고",
+    "찾아 달라고",
+)
+INFO_CONTEXT_FAILURE_KEYWORDS = (
+    "검색",
+    "찾아",
+    "정보",
+    "결과",
+    "확인하지 못",
+    "확인 못",
+    "충분히 확인",
+    "다시 찾아",
+    "다시 검색",
+    "키워드",
+    "구체적으로",
 )
 EXTERNAL_KNOWLEDGE_KEYWORDS = (
     "오늘",
@@ -277,6 +330,16 @@ DELIVERY_KEYWORDS = (
     "건네 줘",
 )
 GENERIC_DELIVERY_SUFFIXES = ("줘", "주세요")
+RETURN_HOME_KEYWORDS = (
+    "제자리",
+    "제 자리",
+    "복귀",
+    "원위치",
+    "돌아가줘",
+    "돌아와줘",
+    "돌아가 줘",
+    "돌아와 줘",
+)
 DELIVERY_REMOVE_TOKENS = (
     "가져다줘",
     "가져다 줘",
@@ -361,6 +424,16 @@ def route_override_for_text(
             reason="keyword:staff_message",
         )
 
+    if is_return_home_text(normalized):
+        return RouteDecision(
+            task_type=TaskType.ROBOT_ACTION.value,
+            intent=Intent.RETURN_HOME.value,
+            entities=base_entities,
+            problem_definition="환자가 로봇 복귀를 요청했다.",
+            required_outcome="Spring이 로봇 복귀 mission을 실행할 수 있는 payload 생성",
+            reason="keyword:return_home",
+        )
+
     if is_object_delivery_text(normalized):
         target_object = extract_target_object(normalized)
         if target_object:
@@ -425,6 +498,48 @@ def route_override_for_text(
     return None
 
 
+def is_info_search_follow_up_text(text: str) -> bool:
+    normalized = normalize_text(text)
+    return any(keyword in normalized for keyword in INFO_SEARCH_FOLLOW_UP_KEYWORDS)
+
+
+def recent_context_indicates_info_search(context: Any) -> bool:
+    if not isinstance(context, list):
+        return False
+    for item in reversed(context[-8:]):
+        if not isinstance(item, dict):
+            continue
+        text = normalize_text(str(item.get("text") or ""))
+        if not text:
+            continue
+        if is_info_request_text(text):
+            return True
+        if any(keyword in text for keyword in INFO_CONTEXT_FAILURE_KEYWORDS):
+            return True
+    return False
+
+
+def info_search_follow_up_decision(
+    text: str,
+    context: Any,
+    entities: dict[str, Any] | None = None,
+) -> RouteDecision | None:
+    normalized = normalize_text(text)
+    if not is_info_search_follow_up_text(normalized):
+        return None
+    if not recent_context_indicates_info_search(context):
+        return None
+    base_entities = entities or {}
+    return RouteDecision(
+        task_type=TaskType.INFO_REQUEST.value,
+        intent=Intent.INFO_REQUEST.value,
+        entities={**base_entities, "query": text, "needs_recent_context": True},
+        problem_definition="환자가 직전 정보 검색 흐름에 대한 재검색 또는 정정을 요청했다.",
+        required_outcome="최근 대화 문맥을 반영해 정보 검색을 다시 수행하고 응답 생성",
+        reason="context:info_search_follow_up",
+    )
+
+
 def is_object_delivery_text(text: str) -> bool:
     normalized = normalize_text(text)
     # 다른 의도와 겹치는지 먼저 확인하여 오탐을 방지합니다.
@@ -478,6 +593,11 @@ def _strip_trailing_particle(token: str) -> str:
     return token
 
 
+def is_return_home_text(text: str) -> bool:
+    normalized = normalize_text(text)
+    return any(keyword in normalized for keyword in RETURN_HOME_KEYWORDS)
+
+
 def is_emergency_stop_text(text: str) -> bool:
     normalized = normalize_text(text)
     if normalized in STOP_KEYWORDS:
@@ -491,9 +611,11 @@ def is_emergency_stop_text(text: str) -> bool:
 
 def is_nurse_call_text(text: str) -> bool:
     normalized = normalize_text(text)
-    return any(keyword in normalized for keyword in NURSE_CALL_KEYWORDS) or is_urgent_symptom_text(
-        normalized
-    )
+    if any(keyword in normalized for keyword in NURSE_CALL_KEYWORDS) or is_urgent_symptom_text(normalized):
+        return True
+    if _PHYSICAL_HELP_RE.search(normalized) and not any(kw in normalized for kw in DELIVERY_KEYWORDS):
+        return True
+    return False
 
 
 def is_staff_message_text(text: str) -> bool:
@@ -503,6 +625,13 @@ def is_staff_message_text(text: str) -> bool:
     if not any(keyword in normalized for keyword in STAFF_MESSAGE_KEYWORDS):
         return False
     return bool(extract_staff_message_content(normalized))
+
+
+_INFO_VERB_ENDING_RE = re.compile(
+    r"(?:^|\s)(?:알려|설명해|검색해)\s*(?:줘|주세요|달라|달라고)?\s*$"
+)
+_INFO_VERB_FILLER_TOKENS = frozenset({"알려", "설명해", "검색해", "줘", "주세요", "달라", "달라고", "좀", "제발", "그냥"})
+_PHYSICAL_HELP_RE = re.compile(r"도와\s*(?:줘|주세요|달라|달라고|주길|주면)")
 
 
 def is_info_request_text(text: str) -> bool:
@@ -519,6 +648,10 @@ def is_info_request_text(text: str) -> bool:
         return True
     if is_current_web_info_request(normalized):
         return True
+    if _INFO_VERB_ENDING_RE.search(normalized):
+        topic_tokens = [t for t in normalized.split() if t not in _INFO_VERB_FILLER_TOKENS]
+        if len(topic_tokens) >= 2:
+            return True
     if not any(keyword in normalized for keyword in INFO_KEYWORDS):
         return _looks_like_targeted_knowledge_question(normalized)
     if any(keyword in normalized for keyword in INFO_REQUEST_KEYWORDS):

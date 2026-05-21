@@ -56,6 +56,12 @@ class Settings:
     vertex_vector_index_name: str | None = field(
         default_factory=lambda: _env_value("VERTEX_VECTOR_INDEX_NAME")
     )
+    vertex_vector_index_endpoint_name: str | None = field(
+        default_factory=lambda: _env_value("VERTEX_VECTOR_INDEX_ENDPOINT_NAME")
+    )
+    vertex_vector_deployed_index_id: str | None = field(
+        default_factory=lambda: _env_value("VERTEX_VECTOR_DEPLOYED_INDEX_ID")
+    )
     spring_be_base_url: str | None = field(
         default_factory=lambda: _env_value("SPRING_BE_BASE_URL")
     )

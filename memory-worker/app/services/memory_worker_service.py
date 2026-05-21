@@ -7,7 +7,7 @@ from app.clients.embedding_client import EmbeddingClient, build_embedding_client
 from app.clients.spring_be_client import SpringBeClient, build_spring_be_client
 from app.clients.vector_search_client import VectorSearchClient, build_vector_search_client
 from app.config import Settings
-from app.schemas.memory import SessionMemoryMessage, SessionMemoryRequest, StoredMemory
+from app.schemas.memory import MemoryQueryRequest, SessionMemoryMessage, SessionMemoryRequest, StoredMemory
 from app.services.memory_extractor import MemoryExtractor, build_memory_extractor
 from app.services.metadata_store import (
     InMemoryMetadataStore,
@@ -70,6 +70,31 @@ class MemoryWorkerService:
                     )
             stored_memories.append(stored)
         return stored_memories
+
+
+    def query_memories(self, request: MemoryQueryRequest) -> list[dict]:
+        embedding = self.embedding_client.embed(
+            request.query_text, task_type="RETRIEVAL_QUERY"
+        )
+        datapoint_ids = self.vector_search_client.find_nearest(
+            embedding=embedding,
+            patient_id=request.patient_id,
+            top_k=request.top_k,
+        )
+        if not datapoint_ids:
+            return []
+        if self.spring_be_client is None:
+            logger.warning("Spring BE client not configured; cannot fetch memory details.")
+            return []
+        try:
+            return self.spring_be_client.get_memories(datapoint_ids)
+        except Exception:
+            logger.exception(
+                "Failed to fetch memory details from Spring BE: patientId=%s datapointCount=%d",
+                request.patient_id,
+                len(datapoint_ids),
+            )
+            return []
 
 
 def build_transcript(messages: list[SessionMemoryMessage]) -> str:

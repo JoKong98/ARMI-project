@@ -3,8 +3,10 @@ from __future__ import annotations
 import json
 import logging
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
+from typing import Any
 
 from app.schemas.memory import SessionMemoryRequest, StoredMemory
 
@@ -61,6 +63,33 @@ class SpringBeClient:
             raise
         except Exception as e:
             logger.error("Failed to save memory to Spring BE: %s", e)
+            raise
+
+    def get_memories(self, datapoint_ids: list[str]) -> list[dict[str, Any]]:
+        if not datapoint_ids:
+            return []
+        query_string = urllib.parse.urlencode(
+            [("datapointIds", did) for did in datapoint_ids]
+        )
+        url = f"{self.base_url}/internal/api/v1/agent/memories?{query_string}"
+        req = urllib.request.Request(
+            url,
+            headers={
+                "Accept": "application/json",
+                self.header_name: self.token,
+            },
+            method="GET",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as response:
+                body = json.loads(response.read().decode("utf-8"))
+                return body.get("data", [])
+        except urllib.error.HTTPError as e:
+            body = e.read().decode("utf-8")
+            logger.error("Failed to get memories from Spring BE: status=%s body=%s", e.code, body)
+            raise
+        except Exception as e:
+            logger.error("Failed to get memories from Spring BE: %s", e)
             raise
 
 

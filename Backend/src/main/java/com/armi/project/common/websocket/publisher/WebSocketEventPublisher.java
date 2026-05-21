@@ -2,6 +2,11 @@ package com.armi.project.common.websocket.publisher;
 
 import com.armi.project.common.websocket.destination.WebSocketDestinations;
 import com.armi.project.common.websocket.dto.WebSocketEvent;
+import com.armi.project.common.websocket.dto.payload.MissionCanceledEventPayload;
+import com.armi.project.common.websocket.dto.payload.MissionCompletedEventPayload;
+import com.armi.project.common.websocket.dto.payload.MissionFailedEventPayload;
+import com.armi.project.common.websocket.dto.payload.MissionProgressEventPayload;
+import com.armi.project.common.websocket.dto.payload.SafetyStopEventPayload;
 import com.armi.project.common.websocket.enums.WebSocketEventType;
 import java.time.Instant;
 import java.util.Map;
@@ -33,10 +38,17 @@ public class WebSocketEventPublisher {
 		try {
 			Map<String, Object> flatPayload = webSocketPayloadFlattener.flatten(event);
 			messagingTemplate.convertAndSend(destination, flatPayload);
+			log.debug(
+				"WebSocket 이벤트 발행 완료. destination={}, eventType={}, eventId={}",
+				destination,
+				extractEventType(event),
+				extractEventId(event)
+			);
+			logMissionPayloadSummary(destination, extractEventType(event), event.payload());
 			return true;
 		} catch (RuntimeException e) {
 			log.warn(
-				"Failed to publish WebSocket event. destination={}, eventType={}, eventId={}",
+				"WebSocket 이벤트 발행 실패. destination={}, eventType={}, eventId={}",
 				destination,
 				extractEventType(event),
 				extractEventId(event),
@@ -44,6 +56,36 @@ public class WebSocketEventPublisher {
 			);
 			return false;
 		}
+	}
+
+	private void logMissionPayloadSummary(String destination, WebSocketEventType eventType, Object payload) {
+		if (payload == null) {
+			return;
+		}
+
+		if (payload instanceof MissionProgressEventPayload p) {
+			log.debug("WebSocket mission payload. destination={}, eventType={}, missionId={}, controlRequestId={}, robotId={}, missionStatus={}, taskType={}, taskStatus={}, currentStep={}, progressPercent={}, message={}, errorCode={}, result={}, selectedLabel={}, selectedScore={}, timestampUnixMs={}, selectedPosition={}",
+				destination, eventType, p.missionId(), p.controlRequestId(), p.robotId(), p.missionStatus(), p.taskType(), p.taskStatus(), p.currentStep(), p.progressPercent(), p.message(), p.errorCode(), p.result(), p.selectedLabel(), p.selectedScore(), p.timestampUnixMs(), formatPosition(p.selectedPosition()));
+		} else if (payload instanceof MissionCompletedEventPayload p) {
+			log.debug("WebSocket mission payload. destination={}, eventType={}, missionId={}, controlRequestId={}, robotId={}, missionStatus={}, taskType={}, taskStatus={}, currentStep={}, progressPercent={}, message={}, errorCode={}, result={}, selectedLabel={}, selectedScore={}, timestampUnixMs={}, selectedPosition={}",
+				destination, eventType, p.missionId(), p.controlRequestId(), p.robotId(), p.missionStatus(), p.taskType(), p.taskStatus(), p.currentStep(), p.progressPercent(), p.message(), p.errorCode(), p.result(), p.selectedLabel(), p.selectedScore(), p.timestampUnixMs(), formatPosition(p.selectedPosition()));
+		} else if (payload instanceof MissionFailedEventPayload p) {
+			log.debug("WebSocket mission payload. destination={}, eventType={}, missionId={}, controlRequestId={}, robotId={}, missionStatus={}, taskType={}, taskStatus={}, currentStep={}, progressPercent={}, message={}, errorCode={}, result={}, selectedLabel={}, selectedScore={}, timestampUnixMs={}, selectedPosition={}",
+				destination, eventType, p.missionId(), p.controlRequestId(), p.robotId(), p.missionStatus(), p.taskType(), p.taskStatus(), p.currentStep(), p.progressPercent(), p.message(), p.errorCode(), p.result(), p.selectedLabel(), p.selectedScore(), p.timestampUnixMs(), formatPosition(p.selectedPosition()));
+		} else if (payload instanceof MissionCanceledEventPayload p) {
+			log.debug("WebSocket mission payload. destination={}, eventType={}, missionId={}, controlRequestId={}, robotId={}, missionStatus={}, taskType={}, taskStatus={}, currentStep={}, progressPercent={}, message={}, errorCode={}, result={}, selectedLabel={}, selectedScore={}, timestampUnixMs={}, selectedPosition={}",
+				destination, eventType, p.missionId(), p.controlRequestId(), p.robotId(), p.missionStatus(), p.taskType(), p.taskStatus(), p.currentStep(), p.progressPercent(), p.message(), p.errorCode(), p.result(), p.selectedLabel(), p.selectedScore(), p.timestampUnixMs(), formatPosition(p.selectedPosition()));
+		} else if (payload instanceof SafetyStopEventPayload p) {
+			log.debug("WebSocket mission payload. destination={}, eventType={}, missionId={}, controlRequestId={}, robotId={}, missionStatus={}, taskType={}, taskStatus={}, currentStep={}, progressPercent={}, message={}, errorCode={}, result={}, selectedLabel={}, selectedScore={}, timestampUnixMs={}, selectedPosition={}",
+				destination, eventType, p.missionId(), p.controlRequestId(), p.robotId(), p.missionStatus(), p.taskType(), p.taskStatus(), p.currentStep(), p.progressPercent(), p.message(), p.errorCode(), p.result(), p.selectedLabel(), p.selectedScore(), p.timestampUnixMs(), formatPosition(p.selectedPosition()));
+		}
+	}
+
+	private String formatPosition(com.armi.project.controlpc.dto.PointCommand pos) {
+		if (pos == null) {
+			return "null";
+		}
+		return String.format("{x=%s, y=%s, z=%s}", pos.x(), pos.y(), pos.z());
 	}
 
 	public boolean publishFlat(String destination, WebSocketEventType type, Object payload) {
@@ -56,12 +98,20 @@ public class WebSocketEventPublisher {
 		try {
 			Map<String, Object> flatPayload = webSocketPayloadFlattener.flatten(event);
 			messagingTemplate.convertAndSend(destination, flatPayload);
+			log.debug(
+				"WebSocket 이벤트 발행 완료. destination={}, eventType={}, eventId={}",
+				destination,
+				type,
+				event.eventId()
+			);
+			logMissionPayloadSummary(destination, type, payload);
 			return true;
 		} catch (RuntimeException e) {
 			log.warn(
-				"Failed to publish flat WebSocket event. destination={}, eventType={}",
+				"WebSocket flat 이벤트 발행 실패. destination={}, eventType={}, eventId={}",
 				destination,
 				type,
+				event.eventId(),
 				e
 			);
 			return false;
@@ -90,6 +140,14 @@ public class WebSocketEventPublisher {
 
 	public boolean publishToStaffInquiries(WebSocketEventType type, Object payload) {
 		return publishFlat(WebSocketDestinations.staffInquiries(), type, payload);
+	}
+
+	public boolean publishToStaffRobots(WebSocketEvent<?> event) {
+		return publish(WebSocketDestinations.staffRobots(), event);
+	}
+
+	public boolean publishToStaffRobots(WebSocketEventType type, Object payload) {
+		return publishFlat(WebSocketDestinations.staffRobots(), type, payload);
 	}
 
 	private WebSocketEventType extractEventType(WebSocketEvent<?> event) {

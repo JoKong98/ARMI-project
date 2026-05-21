@@ -70,7 +70,19 @@ Rules:
 - If the user asks a schedule/opponent/time/place question, use `schedule` and do
   not validate old scores or results as the answer. If the user asks a result/score
   question, use `result` and do not validate future schedule snippets as the answer.
-- When the result clearly contains the short answer, fill `directAnswer`.
+- When `isAnswerable` is true you MUST fill `directAnswer` with one short
+  Korean sentence (single sentence, at most ~120 characters) that answers
+  the user's question using only the entities, numbers, dates, and proper
+  nouns that actually appear in the search results.
+- Quote those entities verbatim from the results. If you cannot ground every
+  fact in `directAnswer` to the visible results, set `isAnswerable` to false
+  and leave `directAnswer` as null instead of guessing.
+- For roster, list, or member-name questions, join the names with commas
+  in `directAnswer` (for example: "...최종 명단은 제우스, 캐니언, 페이커,
+  제카, 구마유시, 케리아입니다.").
+- `directAnswer` must not contain URLs, markdown (`**`, `##`, `[[`),
+  source attributions ("뉴스", "기자"), hedging ("아마", "추정"),
+  or ellipses.
 - When the result clearly supports a one-sentence answer, fill `groundedSummary`.
 - Do not answer the question itself. Only judge answerability and retrieval quality.
 """

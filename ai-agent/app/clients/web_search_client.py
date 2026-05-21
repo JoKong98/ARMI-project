@@ -113,13 +113,27 @@ TAVILY_COUNTRY_ALIASES = {
     "south korea": "south korea",
     "한국": "south korea",
     "대한민국": "south korea",
-    "대한민국": "south korea",
-    "한국": "south korea",
     "us": "united states",
     "usa": "united states",
     "u.s.": "united states",
     "u.s.a.": "united states",
     "united states": "united states",
+    "미국": "united states",
+    "일본": "japan",
+    "jp": "japan",
+    "중국": "china",
+    "cn": "china",
+    "영국": "united kingdom",
+    "uk": "united kingdom",
+    "gb": "united kingdom",
+    "독일": "germany",
+    "프랑스": "france",
+    "글로벌": None,
+    "전세계": None,
+    "전 세계": None,
+    "worldwide": None,
+    "global": None,
+    "international": None,
 }
 
 logger = logging.getLogger(__name__)
@@ -715,7 +729,14 @@ def _normalize_tavily_country(value: Any) -> str | None:
     text = _clean_text(value)
     if not text:
         return None
-    return TAVILY_COUNTRY_ALIASES.get(text.lower(), text.lower())
+    lowered = text.lower()
+    if lowered in TAVILY_COUNTRY_ALIASES:
+        return TAVILY_COUNTRY_ALIASES[lowered]
+    try:
+        lowered.encode("ascii")
+    except UnicodeEncodeError:
+        return None
+    return lowered
 
 
 def _clean_string_list(value: Any) -> list[str]:

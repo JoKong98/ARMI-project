@@ -17,9 +17,11 @@ import com.armi.project.domain.request.entity.RequestStatus;
 import com.armi.project.domain.request.service.RequestService;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 @Component
 @RequiredArgsConstructor
+@Slf4j
 public class SaveRequestMissionActionExecutor implements AgentPlanActionExecutor {
 
 	private final RequestService requestService;
@@ -64,6 +66,13 @@ public class SaveRequestMissionActionExecutor implements AgentPlanActionExecutor
 			context.inputType()
 		);
 		missionService.markReady(mission.getMissionId());
+		log.info(
+			"Agent action으로 Mission 생성 완료. requestId={}, missionId={}, taskType={}, intent={}",
+			payload.requestId(),
+			mission.getMissionId(),
+			payload.taskType(),
+			payload.intent()
+		);
 		requestService.changeStatus(context.request(), RequestStatus.PARSED);
 		requestService.changeStatus(context.request(), RequestStatus.ACTION_PLANNED);
 

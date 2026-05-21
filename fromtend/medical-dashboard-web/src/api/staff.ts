@@ -132,7 +132,14 @@ type StaffPatientListResponse =
   | {
       content?: PatientItem[];
       patients?: PatientItem[];
-      data?: PatientItem[];
+      items?: PatientItem[];
+      data?:
+        | PatientItem[]
+        | {
+            content?: PatientItem[];
+            patients?: PatientItem[];
+            items?: PatientItem[];
+          };
     };
 
 function buildEmptySummary(): NurseCallSummary {
@@ -395,15 +402,19 @@ export async function getAdmittedPatients(
     : '/api/v1/staff/patients';
 
   const data = await apiClient.get<StaffPatientListResponse>(path);
+  const payload =
+    data && typeof data === 'object' && !Array.isArray(data)
+      ? (data.data ?? data)
+      : data;
 
-  const items = Array.isArray(data)
-    ? data
-    : Array.isArray(data.content)
-      ? data.content
-      : Array.isArray(data.patients)
-        ? data.patients
-        : Array.isArray(data.data)
-          ? data.data
+  const items = Array.isArray(payload)
+    ? payload
+    : Array.isArray(payload.items)
+      ? payload.items
+      : Array.isArray(payload.content)
+        ? payload.content
+        : Array.isArray(payload.patients)
+          ? payload.patients
           : [];
 
   return items.filter((item) => item.patientStatus === 'ADMITTED');

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -59,6 +60,22 @@ class ExtractedMemory(BaseModel):
     source_chat_message_ids: list[int] = Field(alias="sourceChatMessageIds")
     importance: int
     confidence: float
+
+
+class MemoryQueryRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    query_text: str = Field(alias="queryText")
+    patient_id: int = Field(alias="patientId")
+    top_k: int = Field(default=5, alias="topK")
+
+
+class MemoryQueryResponse(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    success: bool
+    data: list[dict[str, Any]]
+    error: dict | None = None
 
 
 class StoredMemory(BaseModel):

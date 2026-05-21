@@ -80,6 +80,7 @@ from app.search_source_policy import (
 from app.schemas.enums import (
     ActionType,
     AgentStateStatus,
+    Channel,
     FinalReason,
     Intent,
     NextAction,
@@ -102,6 +103,7 @@ from app.validators.route_guard import (
     extract_staff_target_role,
     extract_target_object,
     has_context_reference,
+    info_search_follow_up_decision,
     infer_body_part,
     infer_symptom_message_type,
     infer_symptom_urgency,
@@ -112,11 +114,13 @@ from app.validators.route_guard import (
     is_finance_quote_request,
     is_info_request_text,
     is_object_delivery_text,
+    is_personal_memory_recall,
     is_service_complaint_text,
     is_small_talk_text,
     is_symptom_report_text,
     needs_recent_context,
     requires_staff_message_routing,
+    RouteDecision,
     route_override_for_text,
     should_repair_nurse_call_to_staff_message,
 )
@@ -654,6 +658,18 @@ class GraphNodes:
                 "problemDefinitionLlmMs",
                 node_start,
             )
+        quick_update = self._quick_button_router_update(state)
+        if quick_update is not None:
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    **quick_update,
+                    "latency": {"problemDefinitionLlmMs": 0},
+                },
+                "problemDefinitionLlmMs",
+                node_start,
+            )
         deterministic_update = self._deterministic_router_update(state)
         if deterministic_update is not None:
             return self._with_latency(
@@ -678,7 +694,7 @@ class GraphNodes:
             schema_name="router",
             client=self._reasoning_client(),
             messages=router_messages,
-            timeout_seconds=self.dependencies.settings.llm_timeout_seconds,
+            timeout_seconds=self.dependencies.settings.router_llm_timeout_seconds,
         )
         llm_trace_update = self._llm_trace_update(state, trace_entry)
         llm_latency = int(trace_entry.get("elapsedMs", 0) or 0)
@@ -1104,6 +1120,38 @@ class GraphNodes:
                 node_start,
             )
 
+    def get_long_term_memory(self, state: dict[str, Any]) -> dict[str, Any]:
+        node_start = time.perf_counter()
+        update = self._trace_update(state, "get_long_term_memory")
+        if RuntimeTool.GET_LONG_TERM_MEMORY.value in state.get("used_tools", []):
+            return self._with_latency(
+                state,
+                {**update, "long_term_memories": state.get("long_term_memories", [])},
+                "longTermMemoryMs",
+                node_start,
+            )
+        memories: list[dict] = []
+        try:
+            memories = self._call_async(
+                self.dependencies.memory_client.query,
+                query_text=state.get("utterance", ""),
+                patient_id=int(state["patient_id"]),
+            )
+        except Exception:
+            logger.exception(
+                "Long-term memory query failed: patientId=%s", state.get("patient_id")
+            )
+        return self._with_latency(
+            state,
+            {
+                **update,
+                **self._used_tool_update(state, RuntimeTool.GET_LONG_TERM_MEMORY.value),
+                "long_term_memories": memories,
+            },
+            "longTermMemoryMs",
+            node_start,
+        )
+
     def reference_resolution(self, state: dict[str, Any]) -> dict[str, Any]:
         node_start = time.perf_counter()
         update = {
@@ -1117,8 +1165,40 @@ class GraphNodes:
         }:
             return self._with_latency(state, update, "resolveReferenceLlmMs", node_start)
 
-        if state.get("intent") != Intent.DELIVER_OBJECT.value:
+        utterance_text = str(state.get("normalized_text") or state.get("utterance") or "")
+        is_delivery_recovery = (
+            state.get("intent") == Intent.UNKNOWN.value
+            and is_context_reference_delivery_text(utterance_text)
+        )
+        if state.get("intent") != Intent.DELIVER_OBJECT.value and not is_delivery_recovery:
             return self._with_latency(state, update, "resolveReferenceLlmMs", node_start)
+
+        follow_up_decision = info_search_follow_up_decision(
+            utterance_text,
+            state.get("recent_context", []),
+            state.get("entities") if isinstance(state.get("entities"), dict) else {},
+        )
+        if follow_up_decision is not None:
+            reroute_update = self._route_decision_router_update(
+                state,
+                follow_up_decision,
+                route_override_reason=follow_up_decision.reason,
+            )
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    **reroute_update,
+                    "reference_resolution_mode": "CONTEXT_ROUTE_REPAIR",
+                    "latency": {"resolveReferenceLlmMs": 0},
+                },
+                "resolveReferenceLlmMs",
+                node_start,
+            )
+        if is_delivery_recovery:
+            update["intent"] = Intent.DELIVER_OBJECT.value
+            update["task_type"] = TaskType.ROBOT_ACTION.value
+            update["intent_confidence"] = 0.8
 
         entities = state.get("entities", {})
         if isinstance(entities, dict) and entities.get("target_object"):
@@ -1344,8 +1424,9 @@ class GraphNodes:
         raw_result: dict[str, Any],
     ) -> RouterOutput:
         data = dict(raw_result)
-        if "requiredTools" not in data and "required_tools" not in data:
-            data["requiredTools"] = self._required_tools_for_router_result(state, data)
+        inferred_tools = self._required_tools_for_router_result(state, data)
+        existing_tools = list(data.get("requiredTools") or data.get("required_tools") or [])
+        data["requiredTools"] = list(set(existing_tools) | set(inferred_tools))
         if "requiredActions" not in data and "required_actions" not in data:
             data["requiredActions"] = self._required_actions_for_intent(
                 data.get("intent") or Intent.UNKNOWN.value
@@ -1372,7 +1453,11 @@ class GraphNodes:
         if "intentConfidence" not in data and "intent_confidence" not in data:
             data["intentConfidence"] = 0.0 if intent == Intent.UNKNOWN.value else 0.5
         data.setdefault("entities", {})
-        data.setdefault("requiredTools", [])
+        inferred_tools = self._required_tools_for_router_result(state, data)
+        existing_tools = list(data.get("requiredTools") or data.get("required_tools") or [])
+        if self._coerce_bool(data.pop("needsLongTermMemory", None), False):
+            existing_tools.append(RuntimeTool.GET_LONG_TERM_MEMORY.value)
+        data["requiredTools"] = list(set(existing_tools) | set(inferred_tools))
         data.setdefault("requiredActions", [])
         data.setdefault("requiresSpringAction", False)
         data.setdefault("urgency", self._urgency_for_router_result(data))
@@ -1553,7 +1638,11 @@ class GraphNodes:
         required_tools = [
             tool
             for tool in required_tools
-            if tool in {RuntimeTool.GET_RECENT_CONTEXT.value, RuntimeTool.SYSTEM_TIME.value}
+            if tool in {
+                RuntimeTool.GET_RECENT_CONTEXT.value,
+                RuntimeTool.SYSTEM_TIME.value,
+                RuntimeTool.GET_LONG_TERM_MEMORY.value,
+            }
         ]
 
         update: dict[str, Any] = {
@@ -1592,10 +1681,44 @@ class GraphNodes:
             }
         return update
 
+    _QUICK_BUTTON_CODE_MAP: dict[str, tuple[str, str]] = {
+        "CALL_NURSE": (TaskType.NURSE_CALL.value, Intent.CALL_NURSE.value),
+        "EMERGENCY_STOP": (TaskType.SYSTEM_CONTROL.value, Intent.EMERGENCY_STOP.value),
+    }
+
+    def _quick_button_router_update(self, state: dict[str, Any]) -> dict[str, Any] | None:
+        if state.get("input_type") != Channel.QUICK_BUTTON.value:
+            return None
+        code = str(state.get("quick_action_code") or "").upper().strip()
+        mapped = self._QUICK_BUTTON_CODE_MAP.get(code)
+        if mapped is None:
+            return None
+        task_type, intent = mapped
+        entities: dict[str, Any] = {}
+        if intent == Intent.CALL_NURSE.value:
+            entities = {"call_reason": f"퀵 버튼 요청: {code}"}
+        elif intent == Intent.EMERGENCY_STOP.value:
+            entities = {"system_command": "EMERGENCY_STOP"}
+        decision = RouteDecision(
+            task_type=task_type,
+            intent=intent,
+            entities=entities,
+            problem_definition=self._problem_definition_for_intent(intent),
+            required_outcome="퀵 버튼 요청에 맞는 payload 생성",
+            reason=f"quick_button:{code}",
+        )
+        return self._route_decision_router_update(
+            state,
+            decision,
+            route_override_reason=f"quick_button:{code}",
+        )
+
     def _deterministic_router_update(self, state: dict[str, Any]) -> dict[str, Any] | None:
         if not self._route_override_enabled():
             return None
         normalized_text = str(state.get("normalized_text") or state.get("utterance") or "")
+        if is_personal_memory_recall(normalized_text):
+            return None
         decision = route_override_for_text(normalized_text, state.get("entities", {}))
         if self._should_defer_for_context_reference(
             normalized_text,
@@ -1605,6 +1728,17 @@ class GraphNodes:
             return None
         if decision is None:
             return None
+        if decision.task_type in {
+            TaskType.SYSTEM_CONTROL.value,
+            TaskType.ROBOT_ACTION.value,
+            TaskType.NURSE_CALL.value,
+            TaskType.STAFF_MESSAGE.value,
+        }:
+            return self._route_decision_router_update(
+                state,
+                decision,
+                route_override_reason=decision.reason,
+            )
         if decision.task_type != TaskType.INFO_REQUEST.value:
             return None
         if not self._should_use_rule_based_info_router(normalized_text, state):
@@ -1669,7 +1803,11 @@ class GraphNodes:
         required_tools = [
             tool
             for tool in required_tools
-            if tool in {RuntimeTool.GET_RECENT_CONTEXT.value, RuntimeTool.SYSTEM_TIME.value}
+            if tool in {
+                RuntimeTool.GET_RECENT_CONTEXT.value,
+                RuntimeTool.SYSTEM_TIME.value,
+                RuntimeTool.GET_LONG_TERM_MEMORY.value,
+            }
         ]
         dialogue_act = self._dialogue_act_for_router_result(
             state,
@@ -3478,11 +3616,11 @@ class GraphNodes:
         payload: dict[str, Any],
     ) -> dict[str, Any]:
         enriched = dict(search_results)
-        enriched.pop("directAnswer", None)
-        enriched.pop("direct_answer", None)
         for source_key, target_key in (
             ("grounded_summary", "groundedSummary"),
             ("groundedSummary", "groundedSummary"),
+            ("direct_answer", "directAnswer"),
+            ("directAnswer", "directAnswer"),
             ("expected_answer_type", "expectedAnswerType"),
             ("expectedAnswerType", "expectedAnswerType"),
         ):
@@ -5234,15 +5372,22 @@ class GraphNodes:
         normalized_query = str(query or "").strip()
         if not normalized_query:
             return ""
+        absolute_hint = self._absolute_calendar_date_query_hint(
+            state,
+            text=" ".join(
+                part for part in (reference_text, normalized_query) if part
+            ),
+        )
         hint = self._relative_date_query_hint(
             state,
             text=" ".join(
                 part for part in (reference_text, normalized_query) if part
             ),
         )
+        hint = absolute_hint or hint
         if not hint or hint.lower() in normalized_query.lower():
             return normalized_query
-        if self._extract_explicit_dates(
+        if not absolute_hint and self._extract_explicit_dates(
             normalized_query,
             reference_year=self._requested_datetime(state).year,
             reference_month=self._requested_datetime(state).month,
@@ -5284,6 +5429,58 @@ class GraphNodes:
         if any(token in normalized for token in ("recent", "latest", "최근", "최신")):
             return f"as of {reference.isoformat()}"
         return None
+
+    @staticmethod
+    def _absolute_calendar_date_query_hint(state: dict[str, Any], *, text: str) -> str | None:
+        normalized = str(text or "").lower()
+        if not normalized:
+            return None
+        if re.search(r"\b20\d{2}[-./년]\s*\d{1,2}[-./월]\s*\d{1,2}", normalized):
+            return None
+        match = re.search(r"(?<!\d)(\d{1,2})\s*월\s*(\d{1,2})\s*일", normalized)
+        if not match:
+            return None
+        reference = GraphNodes._requested_datetime(state).date()
+        try:
+            month = int(match.group(1))
+            day = int(match.group(2))
+            candidates = [
+                datetime(reference.year + offset, month, day).date()
+                for offset in (-1, 0, 1)
+            ]
+        except ValueError:
+            return None
+
+        past_markers = (
+            "있었",
+            "했어",
+            "했던",
+            "결과",
+            "기준",
+            "어제",
+            "지난",
+            "끝난",
+            "누가 잘",
+            "제일 잘",
+        )
+        future_markers = (
+            "있어?",
+            "있나",
+            "예정",
+            "일정",
+            "언제",
+            "다음",
+            "앞으로",
+        )
+        if any(marker in normalized for marker in past_markers):
+            past_candidates = [candidate for candidate in candidates if candidate <= reference]
+            if past_candidates:
+                return max(past_candidates).isoformat()
+        if any(marker in normalized for marker in future_markers):
+            future_candidates = [candidate for candidate in candidates if candidate >= reference]
+            if future_candidates:
+                return min(future_candidates).isoformat()
+        return min(candidates, key=lambda candidate: abs((candidate - reference).days)).isoformat()
 
     @staticmethod
     def _normalize_korean_attached_particles(text: str) -> str:
@@ -5434,9 +5631,17 @@ class GraphNodes:
             country=inferred_country,
             topic=tavily_topic,
         )
+        _schedule_result_types = {"schedule", "result"}
+        _open_domain_categories = {"esports", "sports", "weather"}
+        _initial_tier = (
+            3
+            if inferred_domain_category in _open_domain_categories
+            and inferred_expected_answer_type not in _schedule_result_types
+            else 1
+        )
         source_policy_request = source_policy_payload(
             source_policy,
-            tier=1,
+            tier=_initial_tier,
             expected_answer_type=inferred_expected_answer_type,
         )
         include_domains = self._dedupe_strings(
@@ -7100,11 +7305,16 @@ class GraphNodes:
                 )
             )
         )
+        search_validation = state.get("search_validation") or {}
         direct_answer = self._coerce_optional_string(
-            search_results.get("directAnswer") or search_results.get("direct_answer")
+            search_results.get("directAnswer")
+            or search_results.get("direct_answer")
+            or (search_validation.get("direct_answer") if isinstance(search_validation, dict) else None)
         )
         grounded_summary = self._coerce_optional_string(
-            search_results.get("groundedSummary") or search_results.get("grounded_summary")
+            search_results.get("groundedSummary")
+            or search_results.get("grounded_summary")
+            or (search_validation.get("grounded_summary") if isinstance(search_validation, dict) else None)
         )
         deterministic_draft = build_info_answer_draft(
             state.get("search_results"),
@@ -7207,6 +7417,7 @@ class GraphNodes:
             "deterministicAnswerDraft": response_text,
             "fallbackResponseText": response_text,
             "expectedAnswerType": expected_answer_type,
+            "directAnswer": direct_answer,
             "groundedSummary": grounded_summary,
             "bestEvidenceText": grounded_summary or deterministic_draft,
         }

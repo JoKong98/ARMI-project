@@ -30,8 +30,11 @@ class ControlPcMissionWebSocketMapperTest {
 		assertThat(payload.taskStatus()).isEqualTo("EXECUTING");
 		assertThat(payload.currentStep()).isEqualTo("grasp");
 		assertThat(payload.progressPercent()).isEqualTo(45);
-		assertThat(payload.statusMessage()).isEqualTo("message");
+		assertThat(payload.message()).isEqualTo("message");
 		assertThat(payload.retryCount()).isEqualTo(2);
+		assertThat(payload.missionStatus().name()).isEqualTo("IN_PROGRESS");
+		assertThat(payload.controlRequestId()).isEqualTo("ctrl-1");
+		assertThat(payload.robotId()).isEqualTo("ROBOT-01");
 	}
 
 	@Test
@@ -47,7 +50,9 @@ class ControlPcMissionWebSocketMapperTest {
 		assertThat(payload.missionId()).isEqualTo(1L);
 		assertThat(payload.taskStatus()).isEqualTo("COMPLETED");
 		assertThat(payload.result()).isEqualTo("SUCCESS");
-		assertThat(payload.statusMessage()).isEqualTo("message");
+		assertThat(payload.message()).isEqualTo("message");
+		assertThat(payload.progressPercent()).isEqualTo(45);
+		assertThat(payload.missionStatus().name()).isEqualTo("COMPLETED");
 	}
 
 	@Test
@@ -64,8 +69,10 @@ class ControlPcMissionWebSocketMapperTest {
 		assertThat(payload.taskStatus()).isEqualTo("FAILED");
 		assertThat(payload.errorCode()).isEqualTo("CONTROL_TIMEOUT");
 		assertThat(payload.failReason()).isEqualTo("timeout");
-		assertThat(payload.statusMessage()).isEqualTo("message");
+		assertThat(payload.message()).isEqualTo("message");
 		assertThat(payload.retryCount()).isEqualTo(2);
+		assertThat(payload.progressPercent()).isEqualTo(45);
+		assertThat(payload.missionStatus().name()).isEqualTo("FAILED");
 	}
 
 	@Test
@@ -93,8 +100,10 @@ class ControlPcMissionWebSocketMapperTest {
 		assertThat(payload.missionId()).isEqualTo(1L);
 		assertThat(payload.robotId()).isEqualTo("ROBOT-01");
 		assertThat(payload.taskStatus()).isEqualTo("SAFETY_STOP");
-		assertThat(payload.statusMessage()).isEqualTo("message");
+		assertThat(payload.message()).isEqualTo("message");
 		assertThat(payload.errorCode()).isEqualTo("CONTROL_TIMEOUT");
+		assertThat(payload.progressPercent()).isEqualTo(45);
+		assertThat(payload.missionStatus().name()).isEqualTo("CANCELED");
 	}
 
 	@Test
@@ -122,12 +131,12 @@ class ControlPcMissionWebSocketMapperTest {
 			"timeout",
 			"SUCCESS",
 			2,
+			1760000000000L,
 			null,
 			null,
 			null,
 			null,
-			null,
-			null,
+			"ctrl-1",
 			null,
 			null,
 			null,

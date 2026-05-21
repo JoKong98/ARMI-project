@@ -3,7 +3,7 @@ package com.armi.project.common.runtime.redis;
 import java.time.OffsetDateTime;
 import java.util.Optional;
 
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
+import org.springframework.context.annotation.Profile;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
@@ -13,7 +13,7 @@ import com.armi.project.common.runtime.store.TabletRuntimeStateStore;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 @Component
-@ConditionalOnBean(StringRedisTemplate.class)
+@Profile("!test")
 public class RedisTabletRuntimeStateStore extends RedisRuntimeStateStoreSupport implements TabletRuntimeStateStore {
 
 	private static final String KEY_PREFIX = "tablet_runtime:";

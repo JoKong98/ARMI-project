@@ -148,6 +148,10 @@ def _route_after_planning_state(state: dict[str, Any]) -> str:
     return "final_answer"
 
 
+def route_after_long_term_memory(state: dict[str, Any]) -> str:
+    return _route_after_post_classification(state)
+
+
 def _route_after_post_classification(state: dict[str, Any]) -> str:
     if state.get("agent_state") == AgentStateStatus.POLICY_BLOCKED.value:
         return "finalization"
@@ -156,6 +160,10 @@ def _route_after_post_classification(state: dict[str, Any]) -> str:
         AgentStateStatus.ERROR.value,
     }:
         return "reflection"
+    required = set(state.get("required_tools", []))
+    used = set(state.get("used_tools", []))
+    if RuntimeTool.GET_LONG_TERM_MEMORY.value in required and RuntimeTool.GET_LONG_TERM_MEMORY.value not in used:
+        return "get_long_term_memory"
     if state.get("planning_required"):
         return "planning"
     return "action_selection"

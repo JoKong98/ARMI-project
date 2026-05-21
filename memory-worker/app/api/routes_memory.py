@@ -9,7 +9,7 @@ logger = logging.getLogger(__name__)
 
 from app.config import Settings
 from app.security import internal_response_headers, verify_internal_token
-from app.schemas.memory import MemoryAcceptedResponse, SessionMemoryRequest
+from app.schemas.memory import MemoryAcceptedResponse, MemoryQueryRequest, MemoryQueryResponse, SessionMemoryRequest
 from app.services.memory_worker_service import MemoryWorkerService
 
 router = APIRouter()
@@ -59,6 +59,28 @@ def accept_session_memory(
             "error": None,
         }
     )
+
+
+@router.post(
+    "/internal/api/v1/agent/memory/query",
+    response_model=MemoryQueryResponse,
+    response_model_by_alias=True,
+)
+def query_memories(
+    request_body: MemoryQueryRequest,
+    request: Request,
+) -> MemoryQueryResponse:
+    settings = Settings()
+    verify_internal_token(request.headers, settings)
+    service = _memory_worker_service(request)
+    memories = service.query_memories(request_body)
+    logger.info(
+        "Memory query completed: patientId=%s topK=%s resultCount=%d",
+        request_body.patient_id,
+        request_body.top_k,
+        len(memories),
+    )
+    return MemoryQueryResponse(success=True, data=memories)
 
 
 def _run_process_session_memory(service: MemoryWorkerService, request_body: SessionMemoryRequest) -> None:
