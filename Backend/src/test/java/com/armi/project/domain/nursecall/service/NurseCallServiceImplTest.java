@@ -52,6 +52,7 @@ class NurseCallServiceImplTest {
 			"A",
 			NurseCallPriority.EMERGENCY,
 			NurseCallStatus.PENDING,
+			"간호사 호출 요청",
 			null,
 			null
 		);
@@ -95,6 +96,21 @@ class NurseCallServiceImplTest {
 		NurseCall result = nurseCallService.updateNurseCallStatus(9001L, NurseCallStatus.IN_PROGRESS, 1L);
 
 		assertThat(result.getNurseCallStatus()).isEqualTo(NurseCallStatus.IN_PROGRESS);
+	}
+
+	@Test
+	@DisplayName("PENDING nurse call can be resolved directly")
+	void updateNurseCallStatus_pendingToResolved() {
+		NurseCall nurseCall = NurseCall.create(5008L, 101L, NurseCallPriority.EMERGENCY);
+		setField(nurseCall, "nurseCallId", 9001L);
+
+		when(nurseCallRepository.findById(9001L)).thenReturn(Optional.of(nurseCall));
+
+		NurseCall result = nurseCallService.updateNurseCallStatus(9001L, NurseCallStatus.RESOLVED, 1L);
+
+		assertThat(result.getNurseCallStatus()).isEqualTo(NurseCallStatus.RESOLVED);
+		assertThat(result.getResolvedBy()).isEqualTo(1L);
+		assertThat(result.getResolvedAt()).isNotNull();
 	}
 
 	@Test

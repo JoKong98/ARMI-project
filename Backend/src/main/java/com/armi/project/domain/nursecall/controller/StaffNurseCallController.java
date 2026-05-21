@@ -65,6 +65,7 @@ public class StaffNurseCallController {
 					        "bedNumber": "A",
 					        "priority": "EMERGENCY",
 					        "nurseCallStatus": "PENDING",
+					        "requestText": "수액이 다 들어간 것 같아요, 와주세요.",
 					        "createdAt": "2026-04-27T10:30:00+09:00",
 					        "resolvedAt": null
 					      }

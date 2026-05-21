@@ -156,7 +156,6 @@ class StaffNurseCallFacadeTest {
 		StaffNurseCallFacade facade = createFacade();
 		NurseCall nurseCall = NurseCall.create(5008L, 101L, NurseCallPriority.EMERGENCY);
 		setField(nurseCall, "nurseCallId", 9001L);
-		nurseCall.changeStatus(NurseCallStatus.IN_PROGRESS, 1L);
 		nurseCall.changeStatus(NurseCallStatus.RESOLVED, 1L);
 		Mission mission = Mission.create(7003L, 3001L, TaskType.NURSE_CALL, Intent.CALL_NURSE, InputType.TOUCH);
 		setField(mission, "missionId", 5008L);
@@ -287,6 +286,7 @@ class StaffNurseCallFacadeTest {
 			"A",
 			NurseCallPriority.EMERGENCY,
 			NurseCallStatus.PENDING,
+			"수액이 다 들어간 것 같아요, 와주세요.",
 			OffsetDateTime.parse("2026-04-27T10:30:00+09:00"),
 			null
 		);

@@ -47,6 +47,11 @@ public class NurseCallConverter {
 	}
 
 	private NurseCallItemResponse toItemResponse(NurseCallListItemContext context) {
+		String fallbackText = "간호사 호출 요청";
+		String text = context.requestText() != null && !context.requestText().isBlank() 
+			? context.requestText() 
+			: fallbackText;
+
 		return new NurseCallItemResponse(
 			context.nurseCallId(),
 			context.missionId(),
@@ -59,6 +64,7 @@ public class NurseCallConverter {
 			context.bedNumber(),
 			context.priority().name(),
 			context.nurseCallStatus().name(),
+			text,
 			context.createdAt(),
 			context.resolvedAt()
 		);

@@ -63,7 +63,8 @@
       "Bash(PYTHONUTF8=1 python -m pytest tests/test_search_source_policy.py tests/test_search_plan_schema.py tests/test_task_intent_validator.py tests/test_route_guard.py tests/test_web_search_client.py tests/test_conversation_memory.py -q)",
       "Bash(PYTHONUTF8=1 python -m pytest tests/test_search_source_policy.py tests/test_route_guard.py tests/test_web_search_client.py tests/test_task_intent_validator.py tests/test_search_plan_schema.py -q)",
       "Bash(PYTHONUTF8=1 PYTHONIOENCODING=utf-8 python tests/_temp_smoke_direct_answer.py)",
-      "Bash(PYTHONUTF8=1 PYTHONIOENCODING=utf-8 python tests/_temp_smoke_middle_dot.py)"
+      "Bash(PYTHONUTF8=1 PYTHONIOENCODING=utf-8 python tests/_temp_smoke_middle_dot.py)",
+      "Bash(psql *)"
     ]
   }
 }

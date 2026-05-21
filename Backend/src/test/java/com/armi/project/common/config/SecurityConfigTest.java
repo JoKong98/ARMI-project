@@ -6,14 +6,17 @@ import com.armi.project.common.security.jwt.JwtProvider;
 import com.armi.project.common.security.refresh.StaffRefreshTokenStore;
 import com.armi.project.domain.bedstation.repository.BedStationRepository;
 import com.armi.project.domain.mission.repository.MissionRepository;
+import com.armi.project.domain.nursecall.repository.NurseCallReadRepository;
 import com.armi.project.domain.nursecall.repository.NurseCallRepository;
 import com.armi.project.domain.patient.repository.PatientRepository;
 import com.armi.project.domain.patientinquiry.repository.PatientInquiryRepository;
 import com.armi.project.domain.prohibiteditem.repository.ProhibitedItemRepository;
 import com.armi.project.domain.request.repository.RequestRepository;
 import com.armi.project.domain.robot.repository.RobotRepository;
+import com.armi.project.domain.robotactionlog.repository.RobotActionLogRepository;
 import com.armi.project.domain.session.repository.SessionRepository;
 import com.armi.project.domain.patientmemory.repository.PatientMemoryRepository;
+import com.armi.project.domain.staff.repository.StaffDeviceTokenRepository;
 import com.armi.project.domain.staff.repository.StaffRepository;
 import com.armi.project.domain.tablet.repository.TabletRepository;
 import org.junit.jupiter.api.DisplayName;
@@ -54,10 +57,16 @@ class SecurityConfigTest {
 	NurseCallRepository nurseCallRepository;
 
 	@MockitoBean
+	NurseCallReadRepository nurseCallReadRepository;
+
+	@MockitoBean
 	PatientRepository patientRepository;
 
 	@MockitoBean
 	RobotRepository robotRepository;
+
+	@MockitoBean
+	RobotActionLogRepository robotActionLogRepository;
 
 	@MockitoBean
 	SessionRepository sessionRepository;
@@ -76,6 +85,9 @@ class SecurityConfigTest {
 
 	@MockitoBean
 	StaffRepository staffRepository;
+
+	@MockitoBean
+	StaffDeviceTokenRepository staffDeviceTokenRepository;
 
 	@MockitoBean
 	PatientMemoryRepository patientMemoryRepository;
@@ -180,6 +192,15 @@ class SecurityConfigTest {
 				.header("Authorization", "Bearer " + token))
 			.andExpect(status().isOk())
 			.andExpect(content().string("tablet"));
+	}
+
+	@Test
+	@DisplayName("Return Home 태블릿 경로는 토큰 없이 호출하면 401 JSON 응답을 반환한다")
+	void returnHome_unauthenticated_returns401() throws Exception {
+		mockMvc.perform(post("/api/v1/tablets/TAB-001/return-home"))
+			.andExpect(status().isUnauthorized())
+			.andExpect(jsonPath("$.status").value(401))
+			.andExpect(jsonPath("$.code").value("AUTH_001"));
 	}
 
 	@Test

@@ -1,10 +1,12 @@
 package com.armi.project.agent.dto.response;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import com.armi.project.domain.mission.entity.Intent;
 import com.armi.project.domain.mission.entity.TaskType;
+import com.fasterxml.jackson.annotation.JsonCreator;
 
 public record AgentPlanResponse(
 	boolean success,
@@ -171,7 +173,18 @@ public record AgentPlanResponse(
 	public enum Urgency {
 		NORMAL,
 		HIGH,
-		EMERGENCY
+		EMERGENCY;
+
+		@JsonCreator
+		public static Urgency fromJson(String value) {
+			if (value == null) {
+				return null;
+			}
+			if ("LOW".equalsIgnoreCase(value)) {
+				return NORMAL;
+			}
+			return Urgency.valueOf(value.toUpperCase(Locale.ROOT));
+		}
 	}
 
 	public enum ActionType {

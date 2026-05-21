@@ -60,8 +60,8 @@ ControlSubmitResult emergencyStop(EmergencyStopCommand command);
 - proto 파일, generated stub, real gRPC client가 존재한다.
 - Gradle protobuf/gRPC plugin과 dependency가 추가되어 있다.
 - 일반 로봇 작업은 `controlPcClient.submitTask(ControlTaskCommand)`로 호출한다.
-- 현재 `submitTask(ControlTaskCommand)` 경로에서 처리하는 task type은 `PICK_AND_DELIVER`, `RETURN_HOME`이다.
-- 현재 `ControlTaskType`에는 `EMERGENCY_STOP`이 없다.
+- 현재 `submitTask(ControlTaskCommand)` 경로에서 처리하는 task type은 `PICK_AND_DELIVER`, `RETURN_OBJECT_TO_ORIGIN`, `RETURN_HOME`이다.
+- 현재 `ControlTaskType`에는 `PICK_AND_DELIVER`, `RETURN_OBJECT_TO_ORIGIN`, `RETURN_HOME`, `EMERGENCY_STOP`이 있다.
 - Spring 내부에서는 Emergency Stop을 `controlPcClient.emergencyStop(EmergencyStopCommand)`로 분리해 호출한다.
 - real gRPC adapter는 별도 RPC가 아니라 `SubmitTask.task_type=EMERGENCY_STOP`으로 전송한다.
 - `StreamTaskEvents` 수신 루프가 구현되어 있고, 수신 이벤트는 Spring이 Mission runtime/WebSocket/DB 상태로 반영한다.
@@ -111,13 +111,32 @@ Spring -> Control PC
 | 이름 | 타입 | 필수 여부 | 용도 | 가능한 값 / 예시 |
 | --- | --- | --- | --- | --- |
 | `mission_id` | string | Y | 작업 요청 식별자 | UUID, `req-20260422-001` |
-| `task_type` | string | Y | 작업 유형 | `PICK_AND_DELIVER`, `RETURN_HOME`, `EMERGENCY_STOP` |
+| `task_type` | string | Y | 작업 유형 | `PICK_AND_DELIVER`, `RETURN_OBJECT_TO_ORIGIN`, `RETURN_HOME`, `EMERGENCY_STOP` |
 | `target_item` | string | N* | 요청 물품명 | `물컵`, `휴대폰`, `리모컨`, `bottle` |
 | `delivery_zone` | string | N* | 전달 목표 영역 이름 | `patient_hand_zone`, `bed_left_side` |
 | `delivery_position` | Point | N | 전달 목표 좌표 | `{x, y, z}` |
 | `delivery_z_is_surface` | bool | N | z값 해석 기준 | `true`: 표면 높이, `false`: 정확한 목표점 높이 |
 | `max_retries` | int32 | N | 재시도 허용 횟수 | `0`, `1`, `2` |
 | `execute` | bool | N | 실제 실행 여부 | `false`: planning-only 검증 요청 |
+
+현재 proto 기준 실제 `SubmitTaskRequest` 필드는 아래를 추가로 포함한다.
+
+- `mission_id: int64`
+- `request_id: int64`
+- `session_id: int64`
+- `tablet_id: string`
+- `patient_id: int64`
+- `bed_station_id: int64`
+- `robot_id: string`
+- `timeout_sec: int32`
+- `plan_only: bool`
+- `plan_mode: string`
+
+주의:
+
+- 위 표의 `execute`는 현재 proto 필드명이 아니다. 구현은 `plan_only=false`, `plan_mode="execute"` 조합을 사용한다.
+- 버튼 기반 Return Home dispatch는 `task_type=RETURN_HOME`, `timeout_sec=60`, `max_retries=0`, `plan_only=false`, `plan_mode=execute`로 고정 전송한다.
+- Quick put-back dispatch는 Control PC `server.send_task("RETURN_OBJECT_TO_ORIGIN", target_item=..., timeout_sec=..., max_retries=..., plan_only=..., selected_robot_id=...)` 형태를 매핑한다. Spring proto에는 `selected_robot_id`가 없으므로 `robot_id`를 사용하며, `delivery_zone`과 `plan_mode`는 보내지 않는다.
 
 ### Point 타입
 
@@ -175,7 +194,7 @@ Control PC -> Spring
 | --- | --- | --- | --- |
 | `timestamp_unix_ms` | int64 | 이벤트 발생 시각(ms) | Unix epoch milliseconds |
 | `mission_id` | string | 요청 식별자 | 요청 ID 문자열 |
-| `task_type` | string | 작업 유형 | `PICK_AND_DELIVER`, `RETURN_HOME`, `EMERGENCY_STOP` |
+| `task_type` | string | 작업 유형 | `PICK_AND_DELIVER`, `RETURN_OBJECT_TO_ORIGIN`, `RETURN_HOME`, `EMERGENCY_STOP` |
 | `task_status` | string | 현재 작업 상태 | 아래 상태값 표 참고 |
 | `current_step` | string | 현재 세부 단계 | `pregrasp`, `grasp`, `lift`, `release`, `return_home` 등 |
 | `progress_percent` | float | 진행률 | `0.0 ~ 100.0` 권장 |
@@ -211,6 +230,8 @@ Control PC -> Spring
 | `WAITING_CONFIRMATION` | 사용자 확인 필요 | 상위 시스템에서 추가 확인 필요 |
 
 현재 코드상 `task_status`는 string 자유값이므로, Spring/제어 PC 양쪽에서 **공통 enum 또는 상수 목록**으로 맞추는 것을 권장한다.
+
+`mission_id`와 `control_request_id`가 모두 비어 있는 `HW_ERROR` event는 예외적으로 `robot_id` 기준 활성 로봇 작동 미션을 찾는다. 대상은 `ROBOT_ACTION` + `DELIVER_OBJECT`/`RETURN_OBJECT_TO_ORIGIN`/`RETURN_HOME` + `READY`/`IN_PROGRESS` 미션으로 제한하며, 찾은 미션은 `FAILED` 처리 후 `MISSION_FAILED`와 `ROBOT_STATUS_CHANGED`를 발행한다. Redis robot runtime은 `robotStatus=ERROR`, `lastTaskStatus=HW_ERROR`로 저장한다.
 
 ## 9. 권장 오류 코드 체계
 

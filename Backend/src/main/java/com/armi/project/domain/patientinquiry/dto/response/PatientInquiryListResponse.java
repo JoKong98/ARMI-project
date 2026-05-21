@@ -18,6 +18,7 @@ public record PatientInquiryListResponse(
 		String roomCode,
 		String bedNumber,
 		String content,
+		String memoText,
 		String category,
 		String inquiryStatus,
 		OffsetDateTime createdAt,

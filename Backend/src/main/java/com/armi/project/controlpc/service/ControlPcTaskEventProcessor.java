@@ -79,6 +79,8 @@ public class ControlPcTaskEventProcessor {
 	private final MissionWebSocketPublishGate missionWebSocketPublishGate;
 	private final ControlPcMissionContextResolver contextResolver;
 	private final ControlPcRuntimeUpdater runtimeUpdater;
+	private final RobotMissionFailureCoordinator robotMissionFailureCoordinator;
+	private final RobotMissionFailureLogGate robotMissionFailureLogGate;
 	private final ConcurrentMap<String, GlobalRobotStatusPublishSnapshot> lastGlobalRobotStatusPublishedSnapshotByRobotId =
 		new ConcurrentHashMap<>();
 
@@ -87,8 +89,18 @@ public class ControlPcTaskEventProcessor {
 		OffsetDateTime now = OffsetDateTime.now();
 		metricsRecorder.recordTaskEvent(event);
 		ControlPcMissionResolutionResult context = contextResolver.resolve(event);
-		ControlPcLogDecision resolutionLogDecision =
-			eventLogGate.logMissionResolution(event, context.sourceLogValue(), context.missionId());
+		ControlPcLogDecision resolutionLogDecision = isMissionlessHwError(event)
+			? ControlPcLogDecision.suppressed(
+				LogScope.MISSION_RESOLUTION_FAILED,
+				new ControlPcLogThrottleKey(
+					LogScope.MISSION_RESOLUTION_FAILED,
+					event.robotId(),
+					event.controlRequestId(),
+					event.missionId(),
+					normalizeTaskStatus(event)
+				)
+			)
+			: eventLogGate.logMissionResolution(event, context.sourceLogValue(), context.missionId());
 		if (!context.missionResolved()) {
 			handleNoMissionEvent(event, resolutionLogDecision, now);
 			return;
@@ -105,6 +117,21 @@ public class ControlPcTaskEventProcessor {
 		ControlPcLogDecision resolutionLogDecision,
 		OffsetDateTime now
 	) {
+		if (isMissionlessHwError(event)) {
+			long nowMs = System.currentTimeMillis();
+			if (robotMissionFailureLogGate.shouldLogMissionlessHwError(event.robotId(), event.errorCode(), nowMs)) {
+				log.warn(
+					"MISSIONLESS_HW_ERROR_DETECTED. robotId={}, errorCode={}, currentStep={}, timestampUnixMs={}",
+					event.robotId(),
+					event.errorCode(),
+					event.currentStep(),
+					event.timestampUnixMs()
+				);
+			}
+			robotMissionFailureCoordinator.failActiveRobotMissionByHwError(event.robotId(), event);
+			eventLogGate.logMissingMissionContext(event, resolutionLogDecision.warningHandled());
+			return;
+		}
 		updateRobotRuntimeState(event, null, null, now);
 		publishGlobalRobotStatusIfNeeded(event, now);
 		log.debug(
@@ -163,6 +190,19 @@ public class ControlPcTaskEventProcessor {
 				event.taskStatus()
 			);
 			return;
+		}
+		if ("RETURN_HOME".equalsIgnoreCase(event.taskType())) {
+			log.info(
+				"RETURN_HOME_TERMINAL_PROCESSED. missionId={}, controlRequestId={}, robotId={}, taskStatus={}, result={}, errorCode={}, retryCount={}, executionTimeMs={}",
+				missionId,
+				event.controlRequestId(),
+				context.robotId(),
+				event.taskStatus(),
+				event.result(),
+				event.errorCode(),
+				event.retryCount(),
+				event.executionTimeMs()
+			);
 		}
 		TerminalRuntimeUpdatePlan terminalPlan = runtimeUpdater.planTerminal(event, context, now);
 		registerTerminalAfterCommitPublish(event, context, terminalPlan, now);
@@ -928,6 +968,13 @@ public class ControlPcTaskEventProcessor {
 
 	private boolean isSafetyStopEvent(ControlPcTaskEvent event) {
 		return SAFETY_STOP_STATUSES.contains(normalizeTaskStatus(event));
+	}
+
+	private boolean isMissionlessHwError(ControlPcTaskEvent event) {
+		return "HW_ERROR".equals(normalizeTaskStatus(event))
+			&& event.missionId() == null
+			&& !StringUtils.hasText(event.controlRequestId())
+			&& StringUtils.hasText(event.robotId());
 	}
 
 	private boolean isGlobalRobotStatusEvent(ControlPcTaskEvent event) {

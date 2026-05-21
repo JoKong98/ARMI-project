@@ -32,6 +32,7 @@ app:
     setup-password: ${TABLET_SETUP_PASSWORD}
   agent:
     base-url: ${AGENT_BASE_URL}
+    memory-base-url: ${MEMORY_WORKER_BASE_URL:${AGENT_BASE_URL}}
     outbound-token: ${AGENT_OUTBOUND_TOKEN}
     inbound-token: ${AGENT_INBOUND_TOKEN}
     connect-timeout: ${AGENT_CONNECT_TIMEOUT:2s}
@@ -40,6 +41,7 @@ app:
     address: ${CONTROL_PC_ADDRESS}
     connect-timeout: ${CONTROL_PC_CONNECT_TIMEOUT:3s}
     robot-id: ${CONTROL_PC_ROBOT_ID}
+    mission-timeout-ms: ${CONTROL_PC_MISSION_TIMEOUT_MS:120000}
     grpc:
       timestamp-correction-ms: ${CONTROL_PC_TIMESTAMP_CORRECTION_MS:0}
       auth:

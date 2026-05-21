@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+﻿import { useMemo, useState } from 'react';
 import {
   clearStoredAccessToken,
   getStoredAccessToken,
@@ -39,33 +39,25 @@ export default function DevTokenPanel() {
   };
 
   return (
-    <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+    <div className="flex items-center gap-2 rounded-[var(--armi-radius-lg)] border border-[var(--armi-border-soft)] bg-[var(--armi-color-ink-04)] px-3 py-2">
       <div className="min-w-0">
-        <p className="text-[11px] font-semibold text-slate-500">DEV TOKEN</p>
-        <p className="text-[11px] text-slate-400 truncate">{statusLabel}</p>
+        <p className="armi-text-caption font-semibold">DEV TOKEN</p>
+        <p className="armi-text-caption truncate text-[var(--armi-text-muted)]">{statusLabel}</p>
       </div>
       <input
         type="password"
         value={tokenInput}
-        onChange={e => setTokenInput(e.target.value)}
+        onChange={(event) => setTokenInput(event.target.value)}
         placeholder="staff accessToken 입력"
-        className="w-44 rounded-md border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-700 placeholder:text-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-300"
+        className="armi-input w-44 px-2 py-1.5"
       />
-      <button
-        onClick={handleSave}
-        className="rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"
-      >
+      <button onClick={handleSave} className="armi-button armi-button-primary armi-button-sm">
         토큰 저장
       </button>
-      <button
-        onClick={handleClear}
-        className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100"
-      >
-        삭제
+      <button onClick={handleClear} className="armi-button armi-button-muted armi-button-sm">
+        제거
       </button>
-      <span className="text-[11px] text-slate-400 whitespace-nowrap">
-        저장 후 새로고침
-      </span>
+      <span className="armi-text-caption whitespace-nowrap">저장 후 새로고침</span>
     </div>
   );
 }

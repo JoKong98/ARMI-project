@@ -60,6 +60,7 @@ public class StaffPatientInquiryController {
 					        "roomCode": "501",
 					        "bedNumber": "A",
 					        "content": "오른쪽 어깨 통증",
+					        "memoText": "회진 시 확인 필요",
 					        "category": "SYMPTOM_REPORT",
 					        "inquiryStatus": "PENDING",
 					        "createdAt": "2026-04-27T10:20:00+09:00",

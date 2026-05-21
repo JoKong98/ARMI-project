@@ -13,8 +13,12 @@ import com.armi.project.common.response.ApiResponse;
 import com.armi.project.common.response.ErrorResponse;
 import com.armi.project.common.security.jwt.JwtAuthenticationPrincipal;
 import com.armi.project.domain.tablet.dto.request.PatientRequestCreateRequest;
+import com.armi.project.domain.tablet.dto.request.QuickPutBackRequest;
+import com.armi.project.domain.tablet.dto.request.ReturnHomeRequest;
 import com.armi.project.domain.tablet.dto.response.EmergencyStopResponse;
 import com.armi.project.domain.tablet.dto.response.PatientRequestCreateResponse;
+import com.armi.project.domain.tablet.dto.response.QuickPutBackResponse;
+import com.armi.project.domain.tablet.dto.response.ReturnHomeResponse;
 import com.armi.project.domain.tablet.facade.TabletRequestFacade;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -141,6 +145,79 @@ public class TabletRequestController {
 		@AuthenticationPrincipal JwtAuthenticationPrincipal principal
 	) {
 		EmergencyStopResponse response = tabletRequestFacade.emergencyStop(tabletId, principal);
+		return ResponseEntity.ok(ApiResponse.success(response));
+	}
+
+	@PostMapping("/{tabletId}/return-home")
+	@Operation(summary = "로봇 Return Home 버튼 명령")
+	public ResponseEntity<ApiResponse<ReturnHomeResponse>> returnHome(
+		@PathVariable String tabletId,
+		@AuthenticationPrincipal JwtAuthenticationPrincipal principal,
+		@RequestBody(required = false) ReturnHomeRequest request
+	) {
+		ReturnHomeResponse response = tabletRequestFacade.returnHome(tabletId, request, principal);
+		return ResponseEntity.ok(ApiResponse.success(response));
+	}
+
+	@PostMapping("/{tabletId}/quick-actions/put-back")
+	@Operation(summary = "Quick button item put-back command")
+	@ApiResponses({
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(
+			responseCode = "200",
+			description = "Quick put-back command accepted",
+			content = @Content(
+				mediaType = "application/json",
+				examples = @ExampleObject(value = """
+					{
+					  "success": true,
+					  "data": {
+					    "missionId": 5011,
+					    "requestId": 7011,
+					    "chatMessageId": 11011,
+					    "robotId": "ROBOT-01",
+					    "itemCode": "CELL_PHONE",
+					    "targetItem": "cell_phone",
+					    "missionStatus": "IN_PROGRESS",
+					    "taskStatus": "RECEIVED",
+					    "controlRequestId": "ctrl-put-back",
+					    "acceptedAt": "2026-05-18T21:30:00+09:00"
+					  }
+					}
+					""")
+			)
+		),
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(
+			responseCode = "400",
+			description = "Invalid itemCode or request body",
+			content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))
+		),
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(
+			responseCode = "403",
+			description = "Tablet token does not match requested tablet",
+			content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))
+		),
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(
+			responseCode = "404",
+			description = "Tablet, patient mapping, or robot ID not found",
+			content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))
+		),
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(
+			responseCode = "409",
+			description = "Robot is not IDLE for quick put-back",
+			content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))
+		),
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(
+			responseCode = "503",
+			description = "Control PC unavailable or disconnected",
+			content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))
+		)
+	})
+	public ResponseEntity<ApiResponse<QuickPutBackResponse>> putBackQuickItem(
+		@PathVariable String tabletId,
+		@AuthenticationPrincipal JwtAuthenticationPrincipal principal,
+		@Valid @RequestBody QuickPutBackRequest request
+	) {
+		QuickPutBackResponse response = tabletRequestFacade.putBackQuickItem(tabletId, request, principal);
 		return ResponseEntity.ok(ApiResponse.success(response));
 	}
 }

@@ -87,6 +87,18 @@ class MissionWebSocketPublishGateTest {
 	}
 
 	@Test
+	@DisplayName("RETURN_HOME duplicate progress event is skipped")
+	void returnHomeDuplicateProgress_isSkipped() {
+		ControlPcTaskEvent event = returnHomeProgressEvent("EXECUTING", "return_home", 40, null, 0);
+		gate.markPublished(MISSION_ID, event, NOW);
+
+		MissionPublishDecision decision = gate.decide(event, MISSION_ID, NOW.plusSeconds(2));
+
+		assertThat(decision.publish()).isFalse();
+		assertThat(decision.reason()).isEqualTo(PublishDecisionReason.DUPLICATE_SKIPPED);
+	}
+
+	@Test
 	@DisplayName("terminal event publishes once per missionId")
 	void decide_terminalPublishesOncePerMissionId() {
 		ControlPcTaskEvent event = progressEvent("COMPLETED", "completed", 100, null, 0);
@@ -184,6 +196,39 @@ class MissionWebSocketPublishGateTest {
 			null,
 			null,
 			null,
+			null,
+			null
+		);
+	}
+
+	private ControlPcTaskEvent returnHomeProgressEvent(
+		String taskStatus,
+		String currentStep,
+		Integer progressPercent,
+		String errorCode,
+		Integer retryCount
+	) {
+		return new ControlPcTaskEvent(
+			MISSION_ID,
+			"ROBOT-01",
+			"RETURN_HOME",
+			taskStatus,
+			currentStep,
+			progressPercent,
+			"message",
+			errorCode,
+			null,
+			"SUCCESS",
+			retryCount,
+			null,
+			null,
+			null,
+			null,
+			null,
+			"ctrl-home",
+			null,
+			null,
+			"execute",
 			null,
 			null
 		);

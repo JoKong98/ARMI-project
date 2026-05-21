@@ -177,6 +177,7 @@ src/main/java/com/armi/project
 
 - `TabletRequestFacade`는 요청 생성 시 `tablet_runtime:{tablet_id}`의 `session_id`, `has_active_session`을 갱신한다.
 - `TabletRequestFacade`는 `MISSION_CREATED` 시 `tablet_runtime:{tablet_id}`와 `mission_state:{mission_id}`를 갱신한다.
+- `TabletRequestFacade.returnHome(...)`는 request/mission 생성, `mission_state:{mission_id}` 초기화, `tablet_runtime:{tablet_id}` 활성 미션 갱신 후 Control PC `RETURN_HOME` dispatch를 수행한다.
 - `MissionCancelFacade`는 `MISSION_CANCELED` 시 `mission_state:{mission_id}`와 `tablet_runtime:{tablet_id}`를 갱신하고, 가능한 경우 `robot_status:{robot_id}`도 갱신한다.
 - `NurseCallFacade`는 `NURSE_CALL_CREATED` 시 `nurse_call_state:{nurse_call_id}`와 `tablet_runtime:{tablet_id}`를 갱신한다.
 - `StaffNurseCallFacade`는 `NURSE_CALL_STATUS_CHANGED` 시 `nurse_call_state:{nurse_call_id}`와 `tablet_runtime:{tablet_id}`를 갱신한다.
@@ -344,8 +345,9 @@ Agent DTO:
 | Repository | `TabletRepository` |
 | Entity/Enum | `Tablet`, `TabletStatus`, `VoiceState` |
 | Converter | `TabletAuthConverter`, `TabletHomeConverter`, `TabletVoiceRegistrationConverter`, `TabletRequestConverter` |
-| Request DTO | `TabletSetupRequest`, `VoiceRegistrationCompleteRequest`, `PatientRequestCreateRequest` |
-| Response DTO | `TabletSetupResponse`, `TabletHomeResponse`, `VoiceRegistrationCompleteResponse`, `PatientRequestCreateResponse` |
+| Request DTO | `TabletSetupRequest`, `VoiceRegistrationCompleteRequest`, `PatientRequestCreateRequest`, `QuickPutBackRequest` |
+| Response DTO | `TabletSetupResponse`, `TabletHomeResponse`, `VoiceRegistrationCompleteResponse`, `PatientRequestCreateResponse`, `QuickPutBackResponse` |
+| Quick action | `QuickPutBackItemSpec` itemCode -> target_item mapper, `QuickPutBackPolicy` user text/realtime ack/timeout/maxRetry policy |
 
 현재 흐름:
 
@@ -360,8 +362,9 @@ Agent DTO:
 - 환자 요청 생성 흐름의 일부 WebSocket 발행은 이미 연결되어 있다.
 - `TabletRequestFacade` 이벤트 연결 확장과 Redis runtime 갱신은 현재 구현되어 있다.
 - `INVOKE_CONTROL_PC` action은 `ControlPcClient` contract로 연결되며, local/dev/test에서는 `FakeControlPcClient`를 사용한다.
-- `DELIVER_OBJECT`, `RETURN_HOME`은 `SAVE_REQUEST_MISSION` 결과 missionId를 사용하고,
+- Agent actionPlan 경로의 `DELIVER_OBJECT`, `RETURN_HOME`은 `SAVE_REQUEST_MISSION` 결과 missionId를 사용하고,
   `EMERGENCY_STOP`은 active missionId를 조회해 Control PC를 호출하는 정책이다.
+- 버튼 기반 `POST /api/v1/tablets/{tabletId}/return-home`은 예외적으로 `TabletRequestFacade`가 직접 missionId를 만든 뒤 같은 dispatch/service 계층을 재사용한다.
 
 ## Control PC Detail Map
 
@@ -373,11 +376,11 @@ Agent DTO:
 | `controlpc/config/ControlPcConfig`, `ControlPcProperties` | fake/gRPC client bean 및 Control PC 설정 |
 | `controlpc/config/GrpcServerConfig` | dev/prod profile용 gRPC server/service 등록 |
 | `controlpc/config/ControlPcGrpcAuthServerInterceptor` | gRPC stream token 인증 |
-| `controlpc/dto/ControlTaskCommand` | `PICK_AND_DELIVER`, `RETURN_HOME` 명령 DTO |
+| `controlpc/dto/ControlTaskCommand` | `PICK_AND_DELIVER`, `RETURN_OBJECT_TO_ORIGIN`, `RETURN_HOME` 명령 DTO |
 | `controlpc/dto/EmergencyStopCommand` | active mission 긴급 정지 명령 DTO |
 | `controlpc/dto/ControlSubmitResult` | Control PC 작업 접수/결과 응답 DTO |
 | `controlpc/dto/ControlHealthResult` | Control PC readiness 응답 DTO |
-| `controlpc/dto/ControlTaskType` | Control PC 작업 유형. 현재 `PICK_AND_DELIVER`, `RETURN_HOME` |
+| `controlpc/dto/ControlTaskType` | Control PC 작업 유형. 현재 `PICK_AND_DELIVER`, `RETURN_OBJECT_TO_ORIGIN`, `RETURN_HOME` |
 | `controlpc/dto/PointCommand` | Control PC 좌표 전달 DTO |
 | `controlpc/dto/RobotTaskDispatchCommand` | 내부 로봇 작업 dispatch command |
 | `controlpc/dto/EmergencyStopDispatchCommand` | 내부 긴급정지 dispatch command |
@@ -386,6 +389,10 @@ Agent DTO:
 | `controlpc/service/RobotControlDispatchService` | Control PC 호출, Mission 전이, RobotActionLog 저장, optional runtime 갱신 |
 | `controlpc/service/ControlPcTaskEventProcessor` | Control PC stream event 처리. metric 기록, runtime/WebSocket throttle 판단, terminal DB mission 상태 전이, RobotActionLog 갱신 |
 | `controlpc/store/ControlRequestMapStore`, `RedisControlRequestMapStore` | Control PC event의 controlRequestId를 backend context로 복원하기 위한 Redis map |
+
+- `RobotControlDispatchResult`는 Return Home API 응답 추적을 위해 `controlRequestId`를 포함한다.
+- `RobotControlDispatchService`는 Return Home dispatch에서 `timeoutSec=60`, `maxRetries=0`, `planOnly=false`, `planMode=execute`를 고정 적용한다.
+- `RobotControlDispatchService`는 quick put-back dispatch에서 `task_type=RETURN_OBJECT_TO_ORIGIN`, `target_item=<item mapping>`, `planOnly=false`를 적용하고 `deliveryZone`/`planMode`는 비운다. `robot_id`는 Control PC의 selected robot id 역할을 한다. timeout/maxRetry 정책값은 `QuickPutBackPolicy`에서 command로 전달한다.
 | `controlpc/stream/GrpcControlBridgeService` | Control PC openControlChannel stream 수신/전송, 연결 상태와 disconnect 처리 |
 | `controlpc/controller/DevGrpcSubmitTaskController` | dev profile 테스트용 `/internal/dev/grpc/submit-task` endpoint |
 | `controlpc/policy/RobotAvailabilityPolicy` | 로봇 가용성 검증 정책 (작업/복귀 가능 여부 판단) |
@@ -742,6 +749,8 @@ MissionCancelFacade
 | `PATCH` | `/api/v1/tablets/{tabletId}/voice-registration` | `TabletVoiceRegistrationController` | 구현됨 |
 | `POST` | `/api/v1/tablets/{tabletId}/requests` | `TabletRequestController` | 구현됨. Agent plan/action, ChatMessage AI 응답 저장, runtime/WebSocket 발행 연결됨 |
 | `POST` | `/api/v1/tablets/{tabletId}/emergency-stop` | `TabletRequestController` | 구현됨 |
+| `POST` | `/api/v1/tablets/{tabletId}/return-home` | `TabletRequestController` | 구현됨. Agent/actionPlan 없이 request/mission 생성 후 Control PC `RETURN_HOME` dispatch |
+| `POST` | `/api/v1/tablets/{tabletId}/quick-actions/put-back` | `TabletRequestController` | 구현됨. Agent/actionPlan 없이 request/chatMessage/mission 생성, 기존 tablet realtime 이벤트 발행 후 Control PC `RETURN_OBJECT_TO_ORIGIN` dispatch |
 | `POST` | `/api/v1/tablets/{tabletId}/nurse-calls` | `NurseCallController` | 구현됨 |
 | `GET` | `/api/v1/sessions/{sessionId}/messages` | `SessionMessagesController` | 구현됨 |
 | `GET` | `/api/v1/missions/{missionId}/state` | `MissionStateController` | 구현됨. Redis runtime store 구현체 추가됨 |
@@ -846,8 +855,10 @@ AgentPlanActionService
 
 후속 action은 `AgentPlanActionExecutionContext`에 저장된 이전 성공 결과를 참조한다. 현재 `SAVE_STAFF_MESSAGE`,
 `TRIGGER_NURSE_CALL`은 `SAVE_REQUEST_MISSION`의 resultRefId를 missionId로 사용한다. `INVOKE_CONTROL_PC`도
-`DELIVER_OBJECT`, `RETURN_HOME`에서는 같은 방식으로 missionId를 참조하고, `EMERGENCY_STOP`에서는 runtime/DB 기준
+Agent actionPlan 경로의 `DELIVER_OBJECT`, `RETURN_HOME`에서는 같은 방식으로 missionId를 참조하고, `EMERGENCY_STOP`에서는 runtime/DB 기준
 active missionId를 조회해야 한다.
+
+버튼 기반 `POST /api/v1/tablets/{tabletId}/return-home`은 이 규칙의 예외로, Agent action result 대신 Spring이 직접 생성한 missionId를 사용한다.
 
 ### Agent context tool
 

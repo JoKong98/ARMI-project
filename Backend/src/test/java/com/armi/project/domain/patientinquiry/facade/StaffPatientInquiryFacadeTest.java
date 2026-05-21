@@ -204,6 +204,7 @@ class StaffPatientInquiryFacadeTest {
 			"501",
 			"A",
 			"오른쪽 어깨 통증",
+			null,
 			InquiryCategory.SYMPTOM_REPORT,
 			InquiryStatus.PENDING,
 			OffsetDateTime.parse("2026-04-27T10:20:00+09:00"),

@@ -45,7 +45,7 @@ Backend에서 사용하는 enum의 목적, 저장 위치, 실제 서비스 연�
 | `ControlTaskType` | `controlpc.dto` | Spring -> Control PC `submit_task.task_type` | Control PC |
 | `WebSocketEventType` | `common.websocket.enums` | STOMP event type | WS |
 | `AgentPlanResponse.AgentState` | `agent.dto.response` | Agent response | Agent + Service |
-| `AgentPlanResponse.Urgency` | `agent.dto.response` | Agent payload urgency | Agent + Service |
+| `AgentPlanResponse.Urgency` | `agent.dto.response` | Agent payload urgency. Public contract values are `NORMAL`, `HIGH`, `EMERGENCY`; Backend accepts inbound `LOW` as `NORMAL` for Agent compatibility. | Agent + Service |
 | `AgentPlanResponse.ActionType` | `agent.dto.response` | Agent action routing | Agent + Service |
 | `AgentPlanResponse.ActionCategory` | `agent.dto.response` | Agent response metadata | Partial |
 | `AgentPlanResponse.ExecutionMode` | `agent.dto.response` | Agent response metadata | Partial |
@@ -173,6 +173,7 @@ DB/API:
 값:
 
 - `DELIVER_OBJECT`
+- `RETURN_OBJECT_TO_ORIGIN`
 - `RETURN_HOME`
 - `EMERGENCY_STOP`
 - `CALL_NURSE`
@@ -188,6 +189,7 @@ DB/API:
 연결 상태:
 
 - `DELIVER_OBJECT`: Control PC `PICK_AND_DELIVER`, robot action log `PICK_AND_PLACE`
+- `RETURN_OBJECT_TO_ORIGIN`: Control PC `RETURN_OBJECT_TO_ORIGIN`, robot action log `PICK_AND_PLACE`
 - `RETURN_HOME`: Control PC `RETURN_HOME`, robot action log `HOME`
 - `EMERGENCY_STOP`: 별도 mission 생성보다 active mission cancel/stop 흐름에서 사용
 - `CALL_NURSE`: nurse call 생성
@@ -252,6 +254,7 @@ DB/Redis:
 현재 실제 생성:
 
 - `DELIVER_OBJECT -> PICK_AND_PLACE`
+- `RETURN_OBJECT_TO_ORIGIN -> PICK_AND_PLACE`
 - `RETURN_HOME -> HOME`
 - emergency stop -> `STOP`
 
@@ -378,6 +381,7 @@ Terminal task status:
 값:
 
 - `PICK_AND_DELIVER`
+- `RETURN_OBJECT_TO_ORIGIN`
 - `RETURN_HOME`
 - `EMERGENCY_STOP`
 
@@ -388,6 +392,7 @@ Terminal task status:
 현재 실제 생성:
 
 - `DELIVER_OBJECT -> PICK_AND_DELIVER`
+- `RETURN_OBJECT_TO_ORIGIN -> RETURN_OBJECT_TO_ORIGIN`
 - `RETURN_HOME -> RETURN_HOME`
 - emergency stop flow -> `EMERGENCY_STOP`
 
@@ -443,6 +448,7 @@ Terminal task status:
 | intent | task type |
 | --- | --- |
 | `DELIVER_OBJECT` | `ROBOT_ACTION` |
+| `RETURN_OBJECT_TO_ORIGIN` | `ROBOT_ACTION` |
 | `RETURN_HOME` | `ROBOT_ACTION` |
 | `EMERGENCY_STOP` | `SYSTEM_CONTROL` |
 | `CALL_NURSE` | `NURSE_CALL` |
@@ -456,6 +462,7 @@ Terminal task status:
 | intent/flow | `ControlTaskType` | `RobotActionType` |
 | --- | --- | --- |
 | `DELIVER_OBJECT` | `PICK_AND_DELIVER` | `PICK_AND_PLACE` |
+| `RETURN_OBJECT_TO_ORIGIN` | `RETURN_OBJECT_TO_ORIGIN` | `PICK_AND_PLACE` |
 | `RETURN_HOME` | `RETURN_HOME` | `HOME` |
 | emergency stop flow | `EMERGENCY_STOP` | `STOP` |
 

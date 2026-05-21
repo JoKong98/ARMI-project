@@ -50,10 +50,14 @@ app:
     max-age: 3600
   agent:
     base-url: http://localhost:8000
+    memory-base-url: http://localhost:8001
     outbound-token: test-outbound-token
     inbound-token: test-inbound-token
     connect-timeout: 1s
     read-timeout: 1s
+  fcm:
+    enabled: false
+    credentials-path:
 
 management:
   endpoints:

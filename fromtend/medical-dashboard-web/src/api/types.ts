@@ -43,4 +43,5 @@ export type ApiRequestOptions = {
   body?: unknown;
   token?: string | null;
   signal?: AbortSignal;
+  skipAuthRefresh?: boolean;
 };

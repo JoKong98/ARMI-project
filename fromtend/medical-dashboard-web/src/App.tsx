@@ -10,12 +10,14 @@ import RequestQueuePage from './features/request-queue/RequestQueuePage';
 import RoundMemoPage from './features/round-memo/RoundMemoPage';
 import LoginPage from './features/auth/LoginPage';
 import {
+  ROOM_FILTER_OPTIONS,
+  type RoomFilter,
+} from './features/request-queue/roomFilter';
+import {
   ApiError,
-  cancelMission,
   clearStoredAccessToken,
   clearStoredRefreshToken,
   clearStoredStaffUser,
-  emergencyStopRobot,
   getAdmittedPatients,
   getStaffInquiries,
   getStaffNurseCalls,
@@ -28,6 +30,7 @@ import {
   type NurseCallStatus,
   type StaffInfo,
   type StaffInquiryStatus,
+  updateStaffInquiryMemo,
   updateStaffInquiryStatus,
   updateStaffNurseCallStatus,
 } from './api';
@@ -44,6 +47,7 @@ function filterNurseCalls(
     activeFilter: FilterType;
     selectedPatientId: number | null;
     patientSearchKeyword: string;
+    roomFilter: RoomFilter;
   },
 ): RequestItem[] {
   const keyword = filters.patientSearchKeyword.trim().toLowerCase();
@@ -81,51 +85,44 @@ function filterNurseCalls(
       }
     }
 
+    if (filters.roomFilter !== 'ALL' && item.roomCode !== filters.roomFilter) {
+      return false;
+    }
+
     return true;
   });
-}
-
-const PRIORITY_ORDER: Record<string, number> = {
-  HIGH: 0,
-  NORMAL: 1,
-  EMERGENCY: 2,
-};
-
-function isPinnedEmergency(item: RequestItem): boolean {
-  return item.priority === 'EMERGENCY' && item.status !== 'RESOLVED';
 }
 
 function sortNurseCalls(
   items: RequestItem[],
   sortMode: SortMode,
 ): RequestItem[] {
-  const pinnedEmergencyItems = items
-    .filter(isPinnedEmergency)
-    .sort(
-      (a, b) =>
-        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-    );
+  const byCreatedAt = (a: RequestItem, b: RequestItem) => {
+    if (sortMode === 'oldest') {
+      return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+    }
 
-  const otherItems = items
-    .filter((item) => !isPinnedEmergency(item))
+    return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+  };
+
+  const unresolvedItems = items
+    .filter((item) => item.status !== 'RESOLVED')
     .sort((a, b) => {
-      if (sortMode === 'oldest') {
-        return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+      const emergencyRankA = a.priority === 'EMERGENCY' ? 0 : 1;
+      const emergencyRankB = b.priority === 'EMERGENCY' ? 0 : 1;
+
+      if (emergencyRankA !== emergencyRankB) {
+        return emergencyRankA - emergencyRankB;
       }
 
-      if (sortMode === 'priority') {
-        const rankA = PRIORITY_ORDER[a.priority] ?? 99;
-        const rankB = PRIORITY_ORDER[b.priority] ?? 99;
-
-        if (rankA !== rankB) {
-          return rankA - rankB;
-        }
-      }
-
-      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+      return byCreatedAt(a, b);
     });
 
-  return [...pinnedEmergencyItems, ...otherItems];
+  const resolvedItems = items
+    .filter((item) => item.status === 'RESOLVED')
+    .sort(byCreatedAt);
+
+  return [...unresolvedItems, ...resolvedItems];
 }
 
 function canTransitionNurseCallStatus(
@@ -133,7 +130,7 @@ function canTransitionNurseCallStatus(
   next: RequestItem['status'],
 ): boolean {
   if (current === 'PENDING') {
-    return next === 'IN_PROGRESS' || next === 'CANCELED';
+    return next === 'IN_PROGRESS' || next === 'RESOLVED' || next === 'CANCELED';
   }
 
   if (current === 'IN_PROGRESS') {
@@ -166,30 +163,20 @@ function mapRoundMemoStatusToStaffInquiryStatus(
     return 'CHECKED';
   }
 
+  if (status === 'RESOLVED') {
+    return 'RESOLVED';
+  }
+
   return null;
 }
 
-function isCancelableMissionStatus(status?: string | null): boolean {
-  const upper = status?.toUpperCase();
-
-  return (
-    upper === 'RECEIVED' ||
-    upper === 'AI_PROCESSING' ||
-    upper === 'READY' ||
-    upper === 'IN_PROGRESS'
-  );
-}
-
-function canCancelRequest(request: RequestItem): boolean {
-  if (!request.missionId) {
-    return false;
+function dispatchAuthFailureIfNeeded(error: unknown): boolean {
+  if (error instanceof ApiError && error.status === 401) {
+    window.dispatchEvent(new CustomEvent('armi-unauthorized'));
+    return true;
   }
 
-  if (request.missionStatus) {
-    return isCancelableMissionStatus(request.missionStatus);
-  }
-
-  return request.status === 'PENDING' || request.status === 'IN_PROGRESS';
+  return false;
 }
 
 export default function App() {
@@ -208,6 +195,7 @@ export default function App() {
   const [selectedPatientId, setSelectedPatientId] = useState<number | null>(null);
   const [patientsLoadState, setPatientsLoadState] = useState<ApiLoadState>('idle');
   const [sortMode, setSortMode] = useState<SortMode>('latest');
+  const [roomFilter, setRoomFilter] = useState<RoomFilter>('ALL');
 
   const [memos, setMemos] = useState<RoundMemo[]>(MOCK_ROUND_MEMOS);
   const [selectedMemoId, setSelectedMemoId] = useState<string | null>(null);
@@ -219,9 +207,6 @@ export default function App() {
     const stored = window.sessionStorage.getItem(ACTIVE_TAB_STORAGE_KEY);
     return stored === 'memo' ? 'memo' : 'queue';
   });
-  const [cancelingRequestIds, setCancelingRequestIds] = useState<Set<string>>(
-    () => new Set(),
-  );
   const [updatingRequestIds, setUpdatingRequestIds] = useState<Set<string>>(
     () => new Set(),
   );
@@ -233,20 +218,40 @@ export default function App() {
           activeFilter,
           selectedPatientId,
           patientSearchKeyword: patientSearch,
+          roomFilter,
         }),
         sortMode,
       ),
-    [activeFilter, allNurseCalls, patientSearch, selectedPatientId, sortMode],
+    [activeFilter, allNurseCalls, patientSearch, roomFilter, selectedPatientId, sortMode],
   );
 
   const nurseCallCounts = useMemo(
     () => ({
       all: allNurseCalls.length,
-      emergency: allNurseCalls.filter((item) => item.priority === 'EMERGENCY').length,
+      emergency: allNurseCalls.filter(
+        (item) =>
+          item.priority === 'EMERGENCY' &&
+          item.status !== 'RESOLVED' &&
+          item.status !== 'CANCELED',
+      ).length,
       pending: allNurseCalls.filter((item) => item.status === 'PENDING').length,
       inProgress: allNurseCalls.filter((item) => item.status === 'IN_PROGRESS').length,
       resolved: allNurseCalls.filter((item) => item.status === 'RESOLVED').length,
     }),
+    [allNurseCalls],
+  );
+
+  const roomCounts = useMemo(
+    () =>
+      ROOM_FILTER_OPTIONS.reduce<Record<RoomFilter, number>>(
+        (acc, room) => {
+          acc[room] = allNurseCalls.filter(
+            (item) => item.roomCode === room,
+          ).length;
+          return acc;
+        },
+        { ALL: allNurseCalls.length } as Record<RoomFilter, number>,
+      ),
     [allNurseCalls],
   );
 
@@ -257,6 +262,24 @@ export default function App() {
         : null,
     [allNurseCalls, selectedRequestId],
   );
+
+  const selectedRequestMemos = useMemo(() => {
+    if (!selectedRequest) {
+      return [];
+    }
+
+    return memos
+      .filter((memo) =>
+        selectedRequest.patientId != null
+          ? memo.patientId === selectedRequest.patientId
+          : memo.patientName === selectedRequest.patientName &&
+            memo.roomCode === selectedRequest.roomCode,
+      )
+      .sort(
+        (a, b) =>
+          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+      );
+  }, [memos, selectedRequest]);
 
   const loadNurseCalls = useCallback(async (options?: {
     signal?: AbortSignal;
@@ -296,18 +319,17 @@ export default function App() {
         return;
       }
 
+      if (dispatchAuthFailureIfNeeded(error)) {
+        return;
+      }
+
       console.warn(
         '[STAFF API] nurse-calls failed, using mock fallback',
         error,
       );
       setAllNurseCalls(MOCK_REQUESTS);
       setNurseCallsLoadState('fallback');
-
-      if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
-        setRequestLoadError('인증 오류로 mock 데이터를 표시 중입니다.');
-      } else {
-        setRequestLoadError('호출 목록 API 실패로 mock 데이터를 표시 중입니다.');
-      }
+      setRequestLoadError('호출 목록 API 실패로 mock 데이터를 표시 중입니다.');
     }
   }, [isAuthenticated]);
 
@@ -335,7 +357,9 @@ export default function App() {
       setPatientsLoadState('loading');
 
       try {
-        const data = await getAdmittedPatients(debouncedPatientSearch);
+        const data = await getAdmittedPatients(debouncedPatientSearch, {
+          signal: controller.signal,
+        });
 
         if (ignore) {
           return;
@@ -344,7 +368,15 @@ export default function App() {
         setPatients(data);
         setPatientsLoadState('success');
       } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') {
+          return;
+        }
+
         if (ignore) {
+          return;
+        }
+
+        if (dispatchAuthFailureIfNeeded(error)) {
           return;
         }
 
@@ -420,18 +452,17 @@ export default function App() {
           return;
         }
 
+        if (dispatchAuthFailureIfNeeded(error)) {
+          return;
+        }
+
         console.warn(
           '[STAFF API] inquiries failed, using mock fallback',
           error,
         );
         setMemos(MOCK_ROUND_MEMOS);
         setInquiriesLoadState('fallback');
-
-        if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
-          setMemoLoadError('인증 오류로 문의 mock 데이터를 표시 중입니다.');
-        } else {
-          setMemoLoadError('문의 목록 API 실패로 mock 데이터를 표시 중입니다.');
-        }
+        setMemoLoadError('문의 목록 API 실패로 mock 데이터를 표시 중입니다.');
       }
     }
 
@@ -451,6 +482,7 @@ export default function App() {
     setSelectedPatientId(null);
     setPatientsLoadState('idle');
     setSortMode('latest');
+    setRoomFilter('ALL');
     setMemos(MOCK_ROUND_MEMOS);
     setSelectedRequestId(null);
     setSelectedMemoId(null);
@@ -458,7 +490,6 @@ export default function App() {
     setMemoLoadError(null);
     setNurseCallsLoadState('idle');
     setInquiriesLoadState('idle');
-    setCancelingRequestIds(new Set());
     setUpdatingRequestIds(new Set());
     setActiveFilter('all');
     setActiveTab('queue');
@@ -487,13 +518,23 @@ export default function App() {
     setIsAuthenticated(true);
   };
 
-  const handleLogout = () => {
+  const handleLogout = useCallback(() => {
     clearStoredAccessToken();
     clearStoredRefreshToken();
     clearStoredStaffUser();
     resetDashboardState();
     setIsAuthenticated(false);
-  };
+  }, []);
+
+  useEffect(() => {
+    const onUnauthorized = () => {
+      console.warn('[AUTH] Unauthorized event received. Logging out...');
+      handleLogout();
+    };
+
+    window.addEventListener('armi-unauthorized', onUnauthorized);
+    return () => window.removeEventListener('armi-unauthorized', onUnauthorized);
+  }, [handleLogout]);
 
   const handleUpdateRequestStatus = async (
     id: string,
@@ -563,6 +604,10 @@ export default function App() {
       await loadNurseCalls({ silent: true });
     } catch (error) {
       console.warn('[ARMI Medical Web] Failed to update nurse call status.', error);
+      if (dispatchAuthFailureIfNeeded(error)) {
+        return;
+      }
+
       if (error instanceof ApiError) {
         if (error.status === 400) {
           window.alert('잘못된 상태 변경입니다.');
@@ -579,82 +624,15 @@ export default function App() {
     }
   };
 
-  const handleRespond = async (id: string) => {
-    await handleUpdateRequestStatus(id, 'IN_PROGRESS');
-  };
-
   const handleComplete = async (id: string, notes: string) => {
     await handleUpdateRequestStatus(id, 'RESOLVED', notes);
   };
 
-  const handleEmergencyStopRobot = async (robotId?: string) => {
-    if (!robotId) {
-      console.warn('[ARMI Medical Web] Cannot stop robot: robotId is missing.');
-      return;
-    }
+  const handleSelectRequest = useCallback((id: string) => {
+    setSelectedRequestId((current) => (current === id ? null : id));
+  }, []);
 
-    try {
-      await emergencyStopRobot(robotId);
-      console.info('[ARMI Medical Web] Robot emergency stop requested.', robotId);
-    } catch (error) {
-      console.warn('[ARMI Medical Web] Failed to stop robot.', error);
-    }
-  };
-
-  const handleCancelMission = async (requestId: RequestItem['id']) => {
-    if (cancelingRequestIds.has(requestId)) {
-      return;
-    }
-
-    const target = allNurseCalls.find((request) => request.id === requestId);
-
-    if (!target?.missionId) {
-      console.warn('[MISSION CANCEL] missionId is missing');
-      return;
-    }
-
-    if (!canCancelRequest(target)) {
-      console.warn('[MISSION CANCEL] request is not cancelable', target);
-      return;
-    }
-
-    setCancelingRequestIds((prev) => {
-      const next = new Set(prev);
-      next.add(requestId);
-      return next;
-    });
-
-    try {
-      const response = await cancelMission(
-        target.missionId,
-        'Staff canceled the request',
-      );
-
-      setAllNurseCalls((prev) =>
-        prev.map((request) =>
-          request.id === requestId
-            ? {
-                ...request,
-                status: 'CANCELED',
-                missionStatus: response?.missionStatus ?? 'CANCELED',
-                resolvedAt: response?.canceledAt ?? new Date().toISOString(),
-              }
-            : request,
-        ),
-      );
-      await loadNurseCalls({ silent: true });
-    } catch (error) {
-      console.warn('[MISSION CANCEL] failed', error);
-    } finally {
-      setCancelingRequestIds((prev) => {
-        const next = new Set(prev);
-        next.delete(requestId);
-        return next;
-      });
-    }
-  };
-
-  const handleMemoCheck = async (id: string) => {
+  const handleMemoCheck = async (id: string, note?: string) => {
     const patientInquiryId = Number(id);
 
     if (!Number.isFinite(patientInquiryId)) {
@@ -662,16 +640,20 @@ export default function App() {
       return;
     }
 
-    const nextStatus = mapRoundMemoStatusToStaffInquiryStatus('CHECKED');
+    const nextStatus = mapRoundMemoStatusToStaffInquiryStatus('RESOLVED');
     if (nextStatus == null) {
       console.warn(
         '[ARMI Medical Web] Unsupported inquiry status update.',
-        'CHECKED',
+        'RESOLVED',
       );
       return;
     }
 
     try {
+      if (note !== undefined) {
+        await updateStaffInquiryMemo(patientInquiryId, note);
+      }
+
       await updateStaffInquiryStatus(patientInquiryId, nextStatus);
 
       setMemos((prev) =>
@@ -679,7 +661,8 @@ export default function App() {
           memo.id === id
             ? {
                 ...memo,
-                inquiryStatus: 'CHECKED',
+                memoText: note ?? memo.memoText,
+                inquiryStatus: 'RESOLVED',
                 resolvedAt: memo.resolvedAt ?? new Date().toISOString(),
               }
             : memo,
@@ -687,13 +670,45 @@ export default function App() {
       );
     } catch (error) {
       console.warn('[ARMI Medical Web] Failed to update inquiry status.', error);
+      dispatchAuthFailureIfNeeded(error);
+      throw error;
     }
   };
 
-  const handleMemoSaveNote = (id: string, note: string) => {
-    setMemos((prev) =>
-      prev.map((memo) => (memo.id === id ? { ...memo, memoText: note } : memo)),
-    );
+  const handleMemoSaveNote = async (id: string, note: string) => {
+    const patientInquiryId = Number(id);
+
+    if (!Number.isFinite(patientInquiryId)) {
+      console.warn('[ARMI Medical Web] Invalid patientInquiryId.', id);
+      return;
+    }
+
+    const current = memos.find((memo) => memo.id === id);
+    const shouldMarkChecked = current?.inquiryStatus === 'PENDING';
+
+    try {
+      await updateStaffInquiryMemo(patientInquiryId, note);
+
+      if (shouldMarkChecked) {
+        await updateStaffInquiryStatus(patientInquiryId, 'CHECKED');
+      }
+
+      setMemos((prev) =>
+        prev.map((memo) =>
+          memo.id === id
+            ? {
+                ...memo,
+                memoText: note,
+                inquiryStatus: shouldMarkChecked ? 'CHECKED' : memo.inquiryStatus,
+              }
+            : memo,
+        ),
+      );
+    } catch (error) {
+      console.warn('[ARMI Medical Web] Failed to save inquiry memo.', error);
+      dispatchAuthFailureIfNeeded(error);
+      throw error;
+    }
   };
 
   if (!isAuthenticated) {
@@ -701,13 +716,11 @@ export default function App() {
   }
 
   return (
-    <div className="flex flex-col h-screen overflow-hidden bg-slate-50">
+    <div className="armi-shell flex h-screen flex-col overflow-hidden">
       <Header
-        requests={allNurseCalls}
         activeTab={activeTab}
         onTabChange={setActiveTab}
         onLogout={handleLogout}
-        onResetAuth={handleLogout}
         nurseCallsLoadState={nurseCallsLoadState}
         inquiriesLoadState={inquiriesLoadState}
         requestLoadError={requestLoadError}
@@ -719,25 +732,24 @@ export default function App() {
           <RequestQueuePage
             requests={displayedNurseCalls}
             selectedRequest={selectedRequest}
+            selectedRequestMemos={selectedRequestMemos}
             counts={nurseCallCounts}
             activeFilter={activeFilter}
             selectedId={selectedRequestId}
             sortMode={sortMode}
             patients={patients}
-            memos={memos}
             patientSearch={patientSearch}
             selectedPatientId={selectedPatientId}
+            roomFilter={roomFilter}
+            roomCounts={roomCounts}
             isPatientsLoading={patientsLoadState === 'loading'}
             onFilterChange={setActiveFilter}
             onSortModeChange={setSortMode}
             onPatientSearchChange={setPatientSearch}
             onPatientChange={setSelectedPatientId}
-            onSelect={setSelectedRequestId}
-            onRespond={handleRespond}
+            onRoomFilterChange={setRoomFilter}
+            onSelect={handleSelectRequest}
             onComplete={handleComplete}
-            onEmergencyStopRobot={handleEmergencyStopRobot}
-            onCancelMission={handleCancelMission}
-            cancelingRequestIds={cancelingRequestIds}
             updatingRequestIds={updatingRequestIds}
           />
         ) : (

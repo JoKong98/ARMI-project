@@ -17,6 +17,7 @@ public record PatientInquiryListItemContext(
 	String roomCode,
 	String bedNumber,
 	String content,
+	String memoText,
 	InquiryCategory category,
 	InquiryStatus inquiryStatus,
 	OffsetDateTime createdAt,

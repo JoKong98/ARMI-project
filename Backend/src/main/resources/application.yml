@@ -57,11 +57,15 @@ app:
     max-age: 3600
   agent:
     base-url: ${AGENT_BASE_URL:http://localhost:8000}
+    memory-base-url: ${MEMORY_WORKER_BASE_URL:${AGENT_BASE_URL:http://localhost:8000}}
     outbound-token: ${AGENT_OUTBOUND_TOKEN:local-outbound-token}
     inbound-token: ${AGENT_INBOUND_TOKEN:local-inbound-token}
     memory-path: ${AGENT_MEMORY_PATH:/internal/api/v1/agent/memory/session}
     connect-timeout: ${AGENT_CONNECT_TIMEOUT:2s}
     read-timeout: ${AGENT_READ_TIMEOUT:5s}
+  fcm:
+    enabled: ${FCM_ENABLED:false}
+    credentials-path: ${FIREBASE_CREDENTIALS_PATH:}
   session:
     idle-timeout: ${SESSION_IDLE_TIMEOUT:15m}
     absolute-timeout: ${SESSION_ABSOLUTE_TIMEOUT:12h}
@@ -71,6 +75,7 @@ app:
     address: ${CONTROL_PC_ADDRESS:192.168.0.25:50051}
     connect-timeout: ${CONTROL_PC_CONNECT_TIMEOUT:3s}
     robot-id: ${CONTROL_PC_ROBOT_ID:ROB-001}
+    mission-timeout-ms: ${CONTROL_PC_MISSION_TIMEOUT_MS:120000}
     grpc:
       event-log-throttle-ms: ${CONTROL_PC_GRPC_EVENT_LOG_THROTTLE_MS:3000}
       timestamp-correction-ms: ${CONTROL_PC_TIMESTAMP_CORRECTION_MS:0}

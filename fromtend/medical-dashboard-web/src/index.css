@@ -1,8 +1,172 @@
-@tailwind base;
+﻿@tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 @layer base {
+  :root {
+    /* Core palette: Manus reference warm neutral base. */
+    --armi-color-white: #ffffff;
+    --armi-color-ink: #3d3028;
+    --armi-color-ink-92: rgba(61, 48, 40, 0.92);
+    --armi-color-ink-80: rgba(61, 48, 40, 0.80);
+    --armi-color-ink-65: rgba(61, 48, 40, 0.65);
+    --armi-color-ink-48: rgba(61, 48, 40, 0.48);
+    --armi-color-ink-42: rgba(61, 48, 40, 0.42);
+    --armi-color-ink-34: rgba(61, 48, 40, 0.34);
+    --armi-color-ink-28: rgba(61, 48, 40, 0.28);
+    --armi-color-ink-16: rgba(61, 48, 40, 0.16);
+    --armi-color-ink-14: rgba(61, 48, 40, 0.14);
+    --armi-color-ink-12: rgba(61, 48, 40, 0.12);
+    --armi-color-ink-10: rgba(61, 48, 40, 0.10);
+    --armi-color-ink-09: rgba(61, 48, 40, 0.09);
+    --armi-color-ink-07: rgba(61, 48, 40, 0.07);
+    --armi-color-ink-06: rgba(61, 48, 40, 0.06);
+    --armi-color-ink-05: rgba(61, 48, 40, 0.05);
+    --armi-color-ink-04: rgba(61, 48, 40, 0.04);
+    --armi-color-emergency: #c0524a;
+    --armi-color-emergency-75: rgba(192, 82, 74, 0.75);
+    --armi-color-emergency-45: rgba(192, 82, 74, 0.45);
+    --armi-color-emergency-35: rgba(192, 82, 74, 0.35);
+    --armi-color-emergency-28: rgba(192, 82, 74, 0.28);
+    --armi-color-emergency-22: rgba(192, 82, 74, 0.22);
+    --armi-color-emergency-11: rgba(192, 82, 74, 0.11);
+    --armi-color-emergency-10: rgba(192, 82, 74, 0.10);
+    --armi-color-emergency-07: rgba(192, 82, 74, 0.07);
+    --armi-color-warning: rgba(117, 83, 24, 0.95);
+    --armi-color-warning-bg: rgba(214, 185, 108, 0.14);
+    --armi-color-warning-border: rgba(214, 185, 108, 0.45);
+    --armi-color-info: #1d4ed8;
+    --armi-color-info-bg: rgba(219, 234, 254, 0.80);
+    --armi-color-info-border: #bfdbfe;
+    --armi-color-success: #047857;
+    --armi-color-success-bg: rgba(236, 253, 245, 0.82);
+    --armi-color-success-border: #a7f3d0;
+
+    /* Semantic aliases: components should use these instead of raw color values. */
+    --armi-page-bg: var(--armi-color-white);
+    --armi-text-primary: var(--armi-color-ink);
+    --armi-text-secondary: var(--armi-color-ink-65);
+    --armi-text-tertiary: var(--armi-color-ink-42);
+    --armi-text-muted: var(--armi-color-ink-28);
+    --armi-text-inverse: var(--armi-color-white);
+    --armi-surface-header: rgba(255, 255, 255, 0.92);
+    --armi-surface-subbar: rgba(255, 255, 255, 0.85);
+    --armi-surface-card: rgba(255, 255, 255, 0.72);
+    --armi-surface-card-strong: rgba(255, 255, 255, 0.88);
+    --armi-surface-card-solid: rgba(255, 255, 255, 0.70);
+    --armi-surface-badge: var(--armi-color-ink-06);
+    --armi-surface-control: rgba(255, 255, 255, 0.70);
+    --armi-surface-overlay: rgba(255, 255, 255, 0.30);
+    --armi-surface-overlay-strong: rgba(255, 255, 255, 0.45);
+    --armi-surface-control-hover: var(--armi-color-white);
+    --armi-border-subtle: var(--armi-color-ink-12);
+    --armi-border-soft: var(--armi-color-ink-16);
+    --armi-border-card: var(--armi-color-ink-28);
+    --armi-border-strong: rgba(61, 48, 40, 0.30);
+    --armi-focus-ring: rgba(61, 48, 40, 0.24);
+    --armi-emergency: var(--armi-color-emergency);
+    --armi-emergency-border: var(--armi-color-emergency-75);
+    --armi-emergency-border-soft: var(--armi-color-emergency-22);
+    --armi-emergency-bg: var(--armi-color-emergency-07);
+    --armi-emergency-bg-hover: var(--armi-color-emergency-11);
+    --armi-emergency-glow-1: var(--armi-color-emergency-75);
+    --armi-emergency-glow-2: var(--armi-color-emergency-22);
+    --armi-emergency-glow-3: var(--armi-color-emergency-10);
+    --armi-status-pending-text: var(--armi-color-warning);
+    --armi-status-pending-bg: var(--armi-color-warning-bg);
+    --armi-status-pending-border: var(--armi-color-warning-border);
+    --armi-status-pending-dot: #f59e0b;
+    --armi-status-in-progress-text: var(--armi-color-info);
+    --armi-status-in-progress-bg: var(--armi-color-info-bg);
+    --armi-status-in-progress-border: var(--armi-color-info-border);
+    --armi-status-in-progress-dot: #3b82f6;
+    --armi-status-resolved-text: var(--armi-color-success);
+    --armi-status-resolved-bg: var(--armi-color-success-bg);
+    --armi-status-resolved-border: var(--armi-color-success-border);
+    --armi-status-resolved-dot: #10b981;
+    --armi-status-canceled-text: var(--armi-text-tertiary);
+    --armi-status-canceled-bg: var(--armi-color-ink-04);
+    --armi-status-canceled-border: var(--armi-border-soft);
+    --armi-status-canceled-dot: rgba(61, 48, 40, 0.35);
+    --armi-priority-normal-text: var(--armi-text-secondary);
+    --armi-priority-normal-bg: var(--armi-surface-badge);
+    --armi-priority-normal-border: var(--armi-border-soft);
+    --armi-priority-high-text: var(--armi-color-warning);
+    --armi-priority-high-bg: var(--armi-color-warning-bg);
+    --armi-priority-high-border: var(--armi-color-warning-border);
+    --armi-priority-emergency-text: var(--armi-emergency);
+    --armi-priority-emergency-bg: var(--armi-color-emergency-10);
+    --armi-priority-emergency-border: var(--armi-color-emergency-35);
+    --armi-filter-active-bg: var(--armi-color-ink-12);
+    --armi-filter-active-border: var(--armi-border-strong);
+    --armi-filter-bg: var(--armi-color-ink-04);
+    --armi-filter-border: var(--armi-color-ink-10);
+
+    /* Typography tokens: use role-based values instead of per-screen hardcoding. */
+    --armi-font-sans: 'Pretendard', 'Noto Sans KR', system-ui, sans-serif;
+    --armi-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --armi-text-display-size: 30px;
+    --armi-text-display-line: 1.08;
+    --armi-text-page-title-size: 24px;
+    --armi-text-page-title-line: 1.18;
+    --armi-text-section-title-size: 14px;
+    --armi-text-section-title-line: 1;
+    --armi-text-card-title-size: 22px;
+    --armi-text-card-title-line: 1.15;
+    --armi-text-body-size: 14px;
+    --armi-text-body-line: 1.55;
+    --armi-text-body-strong-size: 13px;
+    --armi-text-body-strong-line: 1.55;
+    --armi-text-body-small-size: 12px;
+    --armi-text-body-small-line: 1.45;
+    --armi-text-caption-size: 11px;
+    --armi-text-caption-line: 1.35;
+    --armi-text-micro-size: 10px;
+    --armi-text-micro-line: 1.25;
+    --armi-text-kicker-size: 9px;
+    --armi-text-kicker-line: 1.2;
+    --armi-text-filter-count-size: 18px;
+    --armi-weight-regular: 400;
+    --armi-weight-medium: 500;
+    --armi-weight-semibold: 600;
+    --armi-weight-bold: 700;
+    --armi-letter-tight: -0.02em;
+    --armi-letter-body-tight: -0.01em;
+    --armi-letter-wide: 0.03em;
+    --armi-letter-label: 0.08em;
+
+    /* Shape, spacing, elevation, and motion tokens shared by view components. */
+    --armi-radius-xs: 4px;
+    --armi-radius-sm: 6px;
+    --armi-radius-md: 8px;
+    --armi-radius-lg: 12px;
+    --armi-radius-xl: 16px;
+    --armi-radius-card: 8px;
+    --armi-radius-panel: 12px;
+    --armi-radius-button: 8px;
+    --armi-radius-input: 8px;
+    --armi-radius-badge: 9999px;
+    --armi-radius-pill: 9999px;
+    --armi-space-1: 4px;
+    --armi-space-2: 8px;
+    --armi-space-3: 12px;
+    --armi-space-4: 16px;
+    --armi-space-5: 20px;
+    --armi-space-6: 24px;
+    --armi-page-padding-x: 24px;
+    --armi-card-padding: 16px;
+    --armi-panel-padding: 20px;
+    --armi-list-gap: 16px;
+    --armi-section-gap: 16px;
+    --armi-shadow-card: 0 10px 26px rgba(61, 48, 40, 0.08);
+    --armi-shadow-card-hover: 0 16px 34px rgba(61, 48, 40, 0.12);
+    --armi-shadow-selected: 0 0 0 2px var(--armi-focus-ring);
+    --armi-blur-card: blur(16px) saturate(130%);
+    --armi-blur-header: blur(16px);
+    --armi-motion-fast: 150ms ease-out;
+    --armi-motion-card: 180ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+
   *, *::before, *::after {
     box-sizing: border-box;
   }
@@ -11,11 +175,11 @@
     margin: 0;
     padding: 0;
     height: 100%;
-    font-family: 'Pretendard', system-ui, sans-serif;
+    font-family: var(--armi-font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    background-color: #f8fafc;
-    color: #1e293b;
+    background-color: var(--armi-page-bg);
+    color: var(--armi-text-primary);
   }
 
   #root {
@@ -25,15 +189,300 @@
   }
 }
 
+@layer components {
+  .armi-shell {
+    background:
+      radial-gradient(circle at 10% 10%, rgba(192, 82, 74, 0.05), transparent 28%),
+      radial-gradient(circle at 85% 20%, rgba(61, 48, 40, 0.05), transparent 30%),
+      var(--armi-page-bg);
+  }
+
+  .armi-glass-panel {
+    border: 1px solid var(--armi-border-subtle);
+    background: var(--armi-surface-subbar);
+    backdrop-filter: var(--armi-blur-header);
+    -webkit-backdrop-filter: var(--armi-blur-header);
+  }
+
+  .armi-glass-card {
+    border: 1px solid var(--armi-border-card);
+    background: var(--armi-surface-card);
+    box-shadow: var(--armi-shadow-card);
+    backdrop-filter: var(--armi-blur-card);
+    -webkit-backdrop-filter: var(--armi-blur-card);
+  }
+
+  .armi-emergency-glow {
+    box-shadow:
+      0 0 0 1.5px var(--armi-emergency-glow-1),
+      0 0 18px var(--armi-emergency-glow-2),
+      0 0 40px var(--armi-emergency-glow-3);
+  }
+
+  .armi-card-motion {
+    --armi-card-accent-border: var(--armi-border-card);
+    --armi-card-accent-glow: var(--armi-color-ink-12);
+    --armi-card-accent-width: 1px;
+    transition:
+      transform var(--armi-motion-card),
+      box-shadow var(--armi-motion-card),
+      border-color var(--armi-motion-fast),
+      background var(--armi-motion-fast);
+  }
+
+  .armi-card-selected {
+    box-shadow:
+      0 0 20px var(--armi-card-accent-glow),
+      var(--armi-shadow-card-hover);
+  }
+
+  .armi-card-motion:hover {
+    border-color: var(--armi-card-accent-border);
+    box-shadow:
+      0 0 24px var(--armi-card-accent-glow),
+      var(--armi-shadow-card-hover);
+    transform: translateY(-3px) scale(0.985);
+  }
+
+  .armi-card-selected:hover {
+    box-shadow:
+      0 0 28px var(--armi-card-accent-glow),
+      var(--armi-shadow-card-hover);
+  }
+
+  .armi-font-num {
+    font-family: var(--armi-font-mono);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.02em;
+  }
+
+  /* Typography primitives: keep role-based type decisions centralized. */
+  .armi-text-page-title {
+    font-size: var(--armi-text-page-title-size);
+    line-height: var(--armi-text-page-title-line);
+    font-weight: var(--armi-weight-bold);
+    letter-spacing: var(--armi-letter-tight);
+    color: var(--armi-text-primary);
+  }
+
+  .armi-text-section-title {
+    font-size: var(--armi-text-section-title-size);
+    line-height: var(--armi-text-section-title-line);
+    font-weight: var(--armi-weight-bold);
+    letter-spacing: var(--armi-letter-tight);
+    color: var(--armi-text-primary);
+  }
+
+  .armi-text-card-title {
+    font-size: var(--armi-text-card-title-size);
+    line-height: var(--armi-text-card-title-line);
+    font-weight: var(--armi-weight-bold);
+    letter-spacing: var(--armi-letter-tight);
+    color: var(--armi-text-primary);
+  }
+
+  .armi-text-body {
+    font-size: var(--armi-text-body-size);
+    line-height: var(--armi-text-body-line);
+    font-weight: var(--armi-weight-medium);
+    color: var(--armi-text-secondary);
+  }
+
+  .armi-text-body-strong {
+    font-size: var(--armi-text-body-strong-size);
+    line-height: var(--armi-text-body-strong-line);
+    font-weight: var(--armi-weight-bold);
+    letter-spacing: var(--armi-letter-body-tight);
+    color: var(--armi-text-primary);
+  }
+
+  .armi-text-caption {
+    font-size: var(--armi-text-caption-size);
+    line-height: var(--armi-text-caption-line);
+    font-weight: var(--armi-weight-medium);
+    color: var(--armi-text-tertiary);
+  }
+
+  .armi-text-label {
+    font-size: var(--armi-text-caption-size);
+    line-height: var(--armi-text-caption-line);
+    font-weight: var(--armi-weight-semibold);
+    letter-spacing: var(--armi-letter-label);
+    text-transform: uppercase;
+    color: var(--armi-text-muted);
+  }
+
+  .armi-text-micro {
+    font-size: var(--armi-text-micro-size);
+    line-height: var(--armi-text-micro-line);
+    font-weight: var(--armi-weight-medium);
+    color: var(--armi-text-muted);
+  }
+
+  .armi-text-kicker {
+    font-size: var(--armi-text-kicker-size);
+    line-height: var(--armi-text-kicker-line);
+    color: var(--armi-text-tertiary);
+  }
+
+  .armi-badge {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid var(--armi-border-soft);
+    border-radius: var(--armi-radius-badge);
+    background: var(--armi-surface-badge);
+    color: var(--armi-text-secondary);
+    font-size: var(--armi-text-micro-size);
+    line-height: var(--armi-text-micro-line);
+    font-weight: var(--armi-weight-semibold);
+  }
+
+  .armi-badge-sm {
+    padding: 4px 10px;
+  }
+
+  .armi-badge-md {
+    padding: 6px 12px;
+    font-size: var(--armi-text-body-size);
+  }
+
+  .armi-chip {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid var(--armi-border-soft);
+    border-radius: var(--armi-radius-md);
+    background: var(--armi-surface-badge);
+    color: var(--armi-text-primary);
+    font-size: var(--armi-text-body-small-size);
+    line-height: var(--armi-text-body-small-line);
+    font-weight: var(--armi-weight-semibold);
+  }
+
+  .armi-chip-sm {
+    padding: 2px 8px;
+  }
+
+  .armi-chip-md {
+    padding: 4px 12px;
+  }
+
+  .armi-input {
+    width: 100%;
+    border: 1px solid var(--armi-border-card);
+    border-radius: var(--armi-radius-input);
+    background: var(--armi-surface-control);
+    padding: 10px 16px;
+    font-size: var(--armi-text-body-size);
+    line-height: var(--armi-text-body-line);
+    font-weight: var(--armi-weight-medium);
+    color: var(--armi-text-primary);
+    outline: none;
+    transition:
+      border-color var(--armi-motion-fast),
+      background var(--armi-motion-fast);
+  }
+
+  .armi-input::placeholder {
+    color: var(--armi-text-muted);
+  }
+
+  .armi-input:focus {
+    border-color: var(--armi-filter-active-border);
+    background: var(--armi-surface-control-hover);
+  }
+
+  .armi-button {
+    border: 1px solid var(--armi-border-soft);
+    border-radius: var(--armi-radius-button);
+    background: var(--armi-color-ink-12);
+    color: var(--armi-text-primary);
+    font-size: var(--armi-text-body-size);
+    line-height: var(--armi-text-body-line);
+    font-weight: var(--armi-weight-semibold);
+    transition:
+      background var(--armi-motion-fast),
+      border-color var(--armi-motion-fast),
+      color var(--armi-motion-fast),
+      opacity var(--armi-motion-fast);
+  }
+
+  .armi-button:hover {
+    background: var(--armi-color-ink-16);
+  }
+
+  .armi-button-primary {
+    border-color: var(--armi-filter-active-border);
+    background: var(--armi-text-primary);
+    color: var(--armi-text-inverse);
+  }
+
+  .armi-button-primary:hover {
+    background: #000000;
+  }
+
+  .armi-button-danger {
+    border-color: var(--armi-color-emergency-28);
+    background: var(--armi-emergency-bg);
+    color: var(--armi-emergency);
+  }
+
+  .armi-button-danger:hover {
+    background: var(--armi-emergency-bg-hover);
+  }
+
+  .armi-button-muted {
+    background: var(--armi-surface-control);
+    color: var(--armi-text-tertiary);
+  }
+
+  .armi-button-sm {
+    padding: 6px 12px;
+    font-size: var(--armi-text-body-small-size);
+  }
+
+  .armi-button-md {
+    padding: 12px 16px;
+  }
+
+  .armi-filter-chip {
+    transition:
+      background var(--armi-motion-fast),
+      border-color var(--armi-motion-fast),
+      color var(--armi-motion-fast),
+      transform var(--armi-motion-fast);
+  }
+
+  .armi-filter-chip:active {
+    transform: scale(0.97);
+  }
+}
+
 @layer utilities {
   .scrollbar-thin::-webkit-scrollbar {
     width: 4px;
+    height: 4px;
   }
   .scrollbar-thin::-webkit-scrollbar-track {
     background: transparent;
   }
   .scrollbar-thin::-webkit-scrollbar-thumb {
-    background: #cbd5e1;
-    border-radius: 9999px;
+    background: var(--armi-color-ink-16);
+    border-radius: var(--armi-radius-pill);
+  }
+  .scrollbar-thin::-webkit-scrollbar-thumb:hover {
+    background: rgba(61, 48, 40, 0.32);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .armi-card-motion,
+    .armi-filter-chip,
+    .armi-button,
+    .armi-input {
+      transition: none;
+    }
+
+    .armi-card-motion:hover {
+      transform: none;
+    }
   }
 }

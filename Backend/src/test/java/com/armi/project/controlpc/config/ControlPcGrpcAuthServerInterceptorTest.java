@@ -92,6 +92,7 @@ class ControlPcGrpcAuthServerInterceptorTest {
 			"127.0.0.1:50051",
 			Duration.ofSeconds(3),
 			"ROBOT-01",
+			120000L,
 			null
 		);
 		ControlPcGrpcAuthServerInterceptor interceptor = new ControlPcGrpcAuthServerInterceptor(properties);
@@ -108,6 +109,7 @@ class ControlPcGrpcAuthServerInterceptorTest {
 			"127.0.0.1:50051",
 			Duration.ofSeconds(3),
 			"ROBOT-01",
+			120000L,
 			new ControlPcProperties.Grpc(new ControlPcProperties.Auth(enabled, token), 0L)
 		);
 		return new ControlPcGrpcAuthServerInterceptor(properties);
