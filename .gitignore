@@ -1,0 +1,16 @@
+# IDE
+.idea/
+*.iml
+
+# Claude Code
+.claude/
+
+# OS
+.DS_Store
+.DS_Store?
+._*
+Thumbs.db
+
+
+# MCP
+.serena/

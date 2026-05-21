@@ -1,0 +1,17 @@
+apiVersion: 1
+
+policies:
+  - orgId: 1
+    receiver: ARMI Mattermost Alerts
+    group_by:
+      - grafana_folder
+      - alertname
+    routes:
+      - receiver: ARMI Mattermost Alerts
+        object_matchers:
+          - ["severity", "=", "P1"]
+        repeat_interval: 30m
+      - receiver: ARMI Mattermost Alerts
+        object_matchers:
+          - ["severity", "=", "P2"]
+        repeat_interval: 2h

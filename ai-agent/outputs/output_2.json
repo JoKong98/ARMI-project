@@ -1,0 +1,2618 @@
+{
+  "summary": {
+    "total": 34,
+    "passed": 34,
+    "failed": 0,
+    "unscored": 0,
+    "model": "mock",
+    "provider": "mock",
+    "mode": "full_graph",
+    "startedAt": "2026-04-30T14:59:55.876337+09:00",
+    "finishedAt": "2026-04-30T14:59:55.995339+09:00",
+    "elapsedMs": 122
+  },
+  "results": [
+    {
+      "provider": "mock",
+      "model": "mock",
+      "mode": "full_graph",
+      "requestId": "COMPARE-GRAPH-REQ-001",
+      "utterance": "휴대폰 좀 줘",
+      "agentState": "SUCCESS",
+      "taskType": "ROBOT_ACTION",
+      "intent": "DELIVER_OBJECT",
+      "responseText": "휴대폰 요청 확인했어요. 가져올 수 있도록 준비할게요.",
+      "actionPlan": [
+        {
+          "actionId": "ACT-001",
+          "actionType": "SAVE_REQUEST_MISSION",
+          "actionCategory": "SAVE",
+          "executionMode": "SYNC",
+          "payloadRef": "requestRecordPayload",
+          "required": true,
+          "timeoutMs": 3000,
+          "retryPolicy": {
+            "retryable": true,
+            "maxRetry": 1
+          },
+          "idempotencyKey": "COMPARE-GRAPH-REQ-001:SAVE_REQUEST_MISSION",
+          "auditLogRequired": true
+        },
+        {
+          "actionId": "ACT-002",
+          "actionType": "INVOKE_CONTROL_PC",
+          "actionCategory": "COMMAND",
+          "executionMode": "ASYNC",
+          "payloadRef": "robotTaskPayload",
+          "required": true,
+          "timeoutMs": 30000,
+          "retryPolicy": {
+            "retryable": true,
+            "maxRetry": 1
+          },
+          "idempotencyKey": "COMPARE-GRAPH-REQ-001:INVOKE_CONTROL_PC",
+          "auditLogRequired": true
+        }
+      ],
+      "payload": {
+        "robotTaskPayload": {
+          "taskType": "ROBOT_ACTION",
+          "intent": "DELIVER_OBJECT",
+          "targetObject": "휴대폰",
+          "targetLocationHint": null,
+          "handoverTargetLocation": "PATIENT_REACHABLE_AREA",
+          "urgency": "NORMAL",
+          "patientId": "COMPARE-GRAPH-PATIENT",
+          "sessionId": "COMPARE-GRAPH-SESSION",
+          "requestId": "COMPARE-GRAPH-REQ-001",
+          "metadata": {
+            "timestamp": "2026-04-24T10:00:00+09:00",
+            "roomId": "ROOM-501",
+            "bedId": "BED-01",
+            "deviceId": "COMPARE-GRAPH-TABLET"
+          }
+        },
+        "requestRecordPayload": {
+          "taskType": "ROBOT_ACTION",
+          "intent": "DELIVER_OBJECT",
+          "missionType": "DELIVER_OBJECT",
+          "originalUtterance": "휴대폰 좀 줘",
+          "normalizedTargetObject": "휴대폰",
+          "urgency": "NORMAL",
+          "patientId": "COMPARE-GRAPH-PATIENT",
+          "sessionId": "COMPARE-GRAPH-SESSION",
+          "requestId": "COMPARE-GRAPH-REQ-001",
+          "metadata": {
+            "timestamp": "2026-04-24T10:00:00+09:00",
+            "roomId": "ROOM-501",
+            "bedId": "BED-01",
+            "deviceId": "COMPARE-GRAPH-TABLET"
+          }
+        },
+        "staffPayload": null,
+        "nurseCallPayload": null,
+        "systemControlPayload": null
+      },
+      "loopMeta": {
+        "loopCount": 1,
+        "usedTools": [
+          "GET_OBJECT_POLICY"
+        ],
+        "finalReason": "SUCCESS",
+        "finalReasonDetail": null,
+        "elapsedMs": 15,
+        "loopTrace": [
+          "state_init",
+          "router",
+          "fetch_object_policy",
+          "payload_build",
+          "final_answer",
+          "reflection",
+          "finalization"
+        ],
+        "targetObjectValidation": "ALLOWED",
+        "policyDecision": "ALLOWED",
+        "llmCallCount": 3,
+        "runtimeToolCallCount": 1,
+        "responseGenerationMode": "RESPONSE_MODEL",
+        "responseModelUsed": "mock",
+        "responseModelElapsedMs": 0,
+        "responseTimeoutFallbackUsed": false,
+        "responseFallbackReason": null,
+        "latency": {
+          "finalAnswerLlmMs": 0,
+          "responseModelElapsedMs": 0,
+          "totalElapsedMs": 15
+        }
+      },
+      "debug": {},
+      "elapsedMs": 16,
+      "passed": true,
+      "scored": true,
+      "reason": "All expected assertions passed",
+      "failures": []
+    },
+    {
+      "provider": "mock",
+      "model": "mock",
+      "mode": "full_graph",
+      "requestId": "COMPARE-GRAPH-REQ-002",
+      "utterance": "핸드폰 가져다줘",
+      "agentState": "SUCCESS",
+      "taskType": "ROBOT_ACTION",
+      "intent": "DELIVER_OBJECT",
+      "responseText": "휴대폰 요청 확인했어요. 가져올 수 있도록 준비할게요.",
+      "actionPlan": [
+        {
+          "actionId": "ACT-001",
+          "actionType": "SAVE_REQUEST_MISSION",
+          "actionCategory": "SAVE",
+          "executionMode": "SYNC",
+          "payloadRef": "requestRecordPayload",
+          "required": true,
+          "timeoutMs": 3000,
+          "retryPolicy": {
+            "retryable": true,
+            "maxRetry": 1
+          },
+          "idempotencyKey": "COMPARE-GRAPH-REQ-002:SAVE_REQUEST_MISSION",
+          "auditLogRequired": true
+        },
+        {
+          "actionId": "ACT-002",
+          "actionType": "INVOKE_CONTROL_PC",
+          "actionCategory": "COMMAND",
+          "executionMode": "ASYNC",
+          "payloadRef": "robotTaskPayload",
+          "required": true,
+          "timeoutMs": 30000,
+          "retryPolicy": {
+            "retryable": true,
+            "maxRetry": 1
+          },
+          "idempotencyKey": "COMPARE-GRAPH-REQ-002:INVOKE_CONTROL_PC",
+          "auditLogRequired": true
+        }
+      ],
+      "payload": {
+        "robotTaskPayload": {
+          "taskType": "ROBOT_ACTION",
+          "intent": "DELIVER_OBJECT",
+          "targetObject": "휴대폰",
+          "targetLocationHint": null,
+          "handoverTargetLocation": "PATIENT_REACHABLE_AREA",
+          "urgency": "NORMAL",
+          "patientId": "COMPARE-GRAPH-PATIENT",
+          "sessionId": "COMPARE-GRAPH-SESSION",
+          "requestId": "COMPARE-GRAPH-REQ-002",
+          "metadata": {
+            "timestamp": "2026-04-24T10:00:00+09:00",
+            "roomId": "ROOM-501",
+            "bedId": "BED-01",
+            "deviceId": "COMPARE-GRAPH-TABLET"
+          }
+        },
+        "requestRecordPayload": {
+          "taskType": "ROBOT_ACTION",
+          "intent": "DELIVER_OBJECT",
+          "missionType": "DELIVER_OBJECT",
+          "originalUtterance": "핸드폰 가져다줘",
+          "normalizedTargetObject": "휴대폰",
+          "urgency": "NORMAL",
+          "patientId": "COMPARE-GRAPH-PATIENT",
+          "sessionId": "COMPARE-GRAPH-SESSION",
+          "requestId": "COMPARE-GRAPH-REQ-002",
+          "metadata": {
+            "timestamp": "2026-04-24T10:00:00+09:00",
+            "roomId": "ROOM-501",
+            "bedId": "BED-01",
+            "deviceId": "COMPARE-GRAPH-TABLET"
+          }
+        },
+        "staffPayload": null,
+        "nurseCallPayload": null,
+        "systemControlPayload": null
+      },
+      "loopMeta": {
+        "loopCount": 1,
+        "usedTools": [
+          "GET_OBJECT_POLICY"
+        ],
+        "finalReason": "SUCCESS",
+        "finalReasonDetail": null,
+        "elapsedMs": 4,
+        "loopTrace": [
+          "state_init",
+          "router",
+          "fetch_object_policy",
+          "payload_build",
+          "final_answer",
+          "reflection",
+          "finalization"
+        ],
+        "targetObjectValidation": "ALLOWED",
+        "policyDecision": "ALLOWED",
+        "llmCallCount": 3,
+        "runtimeToolCallCount": 1,
+        "responseGenerationMode": "RESPONSE_MODEL",
+        "responseModelUsed": "mock",
+        "responseModelElapsedMs": 0,
+        "responseTimeoutFallbackUsed": false,
+        "responseFallbackReason": null,
+        "latency": {
+          "finalAnswerLlmMs": 0,
+          "responseModelElapsedMs": 0,
+          "totalElapsedMs": 4
+        }
+      },
+      "debug": {},
+      "elapsedMs": 4,
+      "passed": true,
+      "scored": true,
+      "reason": "All expected assertions passed",
+      "failures": []
+    },
+    {
+      "provider": "mock",
+      "model": "mock",
+      "mode": "full_graph",
+      "requestId": "COMPARE-GRAPH-REQ-003",
+      "utterance": "리모컨 줘",
+      "agentState": "SUCCESS",
+      "taskType": "ROBOT_ACTION",
+      "intent": "DELIVER_OBJECT",
+      "responseText": "리모컨 요청 확인했어요. 가져올 수 있도록 준비할게요.",
+      "actionPlan": [
+        {
+          "actionId": "ACT-001",
+          "actionType": "SAVE_REQUEST_MISSION",
+          "actionCategory": "SAVE",
+          "executionMode": "SYNC",
+          "payloadRef": "requestRecordPayload",
+          "required": true,
+          "timeoutMs": 3000,
+          "retryPolicy": {
+            "retryable": true,
+            "maxRetry": 1
+          },
+          "idempotencyKey": "COMPARE-GRAPH-REQ-003:SAVE_REQUEST_MISSION",
+          "auditLogRequired": true
+        },
+        {
+          "actionId": "ACT-002",
+          "actionType": "INVOKE_CONTROL_PC",
+          "actionCategory": "COMMAND",
+          "executionMode": "ASYNC",
+          "payloadRef": "robotTaskPayload",
+          "required": true,
+          "timeoutMs": 30000,
+          "retryPolicy": {
+            "retryable": true,
+            "maxRetry": 1
+          },
+          "idempotencyKey": "COMPARE-GRAPH-REQ-003:INVOKE_CONTROL_PC",
+          "auditLogRequired": true
+        }
+      ],
+      "payload": {
+        "robotTaskPayload": {
+          "taskType": "ROBOT_ACTION",
+          "intent": "DELIVER_OBJECT",
+          "targetObject": "리모컨",
+          "targetLocationHint": null,
+          "handoverTargetLocation": "PATIENT_REACHABLE_AREA",
+          "urgency": "NORMAL",
+          "patientId": "COMPARE-GRAPH-PATIENT",
+          "sessionId": "COMPARE-GRAPH-SESSION",
+          "requestId": "COMPARE-GRAPH-REQ-003",
+          "metadata": {
+            "timestamp": "2026-04-24T10:00:00+09:00",
+            "roomId": "ROOM-501",
+            "bedId": "BED-01",
+            "deviceId": "COMPARE-GRAPH-TABLET"
+          }
+        },
+        "requestRecordPayload": {
+          "taskType": "ROBOT_ACTION",
+          "intent": "DELIVER_OBJECT",
+          "missionType": "DELIVER_OBJECT",
+          "originalUtterance": "리모컨 줘",
+          "normalizedTargetObject": "리모컨",
+          "urgency": "NORMAL",
+          "patientId": "COMPARE-GRAPH-PATIENT",
+          "sessionId": "COMPARE-GRAPH-SESSION",
+          "requestId": "COMPARE-GRAPH-REQ-003",
+          "metadata": {
+            "timestamp": "2026-04-24T10:00:00+09:00",
+            "roomId": "ROOM-501",
+            "bedId": "BED-01",
+            "deviceId": "COMPARE-GRAPH-TABLET"
+          }
+        },
+        "staffPayload": null,
+        "nurseCallPayload": null,
+        "systemControlPayload": null
+      },
+      "loopMeta": {
+        "loopCount": 1,
+        "usedTools": [
+          "GET_OBJECT_POLICY"
+        ],
+        "finalReason": "SUCCESS",
+        "finalReasonDetail": null,
+        "elapsedMs": 3,
+        "loopTrace": [
+          "state_init",
+          "router",
+          "fetch_object_policy",
+          "payload_build",
+          "final_answer",
+          "reflection",
+          "finalization"
+        ],
+        "targetObjectValidation": "ALLOWED",
+        "policyDecision": "ALLOWED",
+        "llmCallCount": 3,
+        "runtimeToolCallCount": 1,
+        "responseGenerationMode": "RESPONSE_MODEL",
+        "responseModelUsed": "mock",
+        "responseModelElapsedMs": 0,
+        "responseTimeoutFallbackUsed": false,
+        "responseFallbackReason": null,
+        "latency": {
+          "finalAnswerLlmMs": 0,
+          "responseModelElapsedMs": 0,
+          "totalElapsedMs": 3
+        }
+      },
+      "debug": {},
+      "elapsedMs": 3,
+      "passed": true,
+      "scored": true,
+      "reason": "All expected assertions passed",
+      "failures": []
+    },
+    {
+      "provider": "mock",
+      "model": "mock",
+      "mode": "full_graph",
+      "requestId": "COMPARE-GRAPH-REQ-004",
+      "utterance": "휴지 좀 줘",
+      "agentState": "SUCCESS",
+      "taskType": "ROBOT_ACTION",
+      "intent": "DELIVER_OBJECT",
+      "responseText": "휴지 요청 확인했어요. 가져올 수 있도록 준비할게요.",
+      "actionPlan": [
+        {
+          "actionId": "ACT-001",
+          "actionType": "SAVE_REQUEST_MISSION",
+          "actionCategory": "SAVE",
+          "executionMode": "SYNC",
+          "payloadRef": "requestRecordPayload",
+          "required": true,
+          "timeoutMs": 3000,
+          "retryPolicy": {
+            "retryable": true,
+            "maxRetry": 1
+          },
+          "idempotencyKey": "COMPARE-GRAPH-REQ-004:SAVE_REQUEST_MISSION",
+          "auditLogRequired": true
+        },
+        {
+          "actionId": "ACT-002",
+          "actionType": "INVOKE_CONTROL_PC",
+          "actionCategory": "COMMAND",
+          "executionMode": "ASYNC",
+          "payloadRef": "robotTaskPayload",
+          "required": true,
+          "timeoutMs": 30000,
+          "retryPolicy": {
+            "retryable": true,
+            "maxRetry": 1
+          },
+          "idempotencyKey": "COMPARE-GRAPH-REQ-004:INVOKE_CONTROL_PC",
+          "auditLogRequired": true
+        }
+      ],
+      "payload": {
+        "robotTaskPayload": {
+          "taskType": "ROBOT_ACTION",
+          "intent": "DELIVER_OBJECT",
+          "targetObject": "휴지",
+          "targetLocationHint": null,
+          "handoverTargetLocation": "PATIENT_REACHABLE_AREA",
+          "urgency": "NORMAL",
+          "patientId": "COMPARE-GRAPH-PATIENT",
+          "sessionId": "COMPARE-GRAPH-SESSION",
+          "requestId": "COMPARE-GRAPH-REQ-004",
+          "metadata": {
+            "timestamp": "2026-04-24T10:00:00+09:00",
+            "roomId": "ROOM-501",
+            "bedId": "BED-01",
+            "deviceId": "COMPARE-GRAPH-TABLET"
+          }
+        },
+        "requestRecordPayload": {
+          "taskType": "ROBOT_ACTION",
+          "intent": "DELIVER_OBJECT",
+          "missionType": "DELIVER_OBJECT",
+          "originalUtterance": "휴지 좀 줘",
+          "normalizedTargetObject": "휴지",
+          "urgency": "NORMAL",
+          "patientId": "COMPARE-GRAPH-PATIENT",
+          "sessionId": "COMPARE-GRAPH-SESSION",
+          "requestId": "COMPARE-GRAPH-REQ-004",
+          "metadata": {
+            "timestamp": "2026-04-24T10:00:00+09:00",
+            "roomId": "ROOM-501",
+            "bedId": "BED-01",
+            "deviceId": "COMPARE-GRAPH-TABLET"
+          }
+        },
+        "staffPayload": null,
+        "nurseCallPayload": null,
+        "systemControlPayload": null
+      },
+      "loopMeta": {
+        "loopCount": 1,
+        "usedTools": [
+          "GET_OBJECT_POLICY"
+        ],
+        "finalReason": "SUCCESS",
+        "finalReasonDetail": null,
+        "elapsedMs": 2,
+        "loopTrace": [
+          "state_init",
+          "router",
+          "fetch_object_policy",
+          "payload_build",
+          "final_answer",
+          "reflection",
+          "finalization"
+        ],
+        "targetObjectValidation": "ALLOWED",
+        "policyDecision": "ALLOWED",
+        "llmCallCount": 3,
+        "runtimeToolCallCount": 1,
+        "responseGenerationMode": "RESPONSE_MODEL",
+        "responseModelUsed": "mock",
+        "responseModelElapsedMs": 0,
+        "responseTimeoutFallbackUsed": false,
+        "responseFallbackReason": null,
+        "latency": {
+          "finalAnswerLlmMs": 0,
+          "responseModelElapsedMs": 0,
+          "totalElapsedMs": 2
+        }
+      },
+      "debug": {},
+      "elapsedMs": 3,
+      "passed": true,
+      "scored": true,
+      "reason": "All expected assertions passed",
+      "failures": []
+    },
+    {
+      "provider": "mock",
+      "model": "mock",
+      "mode": "full_graph",
+      "requestId": "COMPARE-GRAPH-REQ-005",
+      "utterance": "종이컵 가져다줘",
+      "agentState": "SUCCESS",
+      "taskType": "ROBOT_ACTION",
+      "intent": "DELIVER_OBJECT",
+      "responseText": "종이컵 요청 확인했어요. 가져올 수 있도록 준비할게요.",
+      "actionPlan": [
+        {
+          "actionId": "ACT-001",
+          "actionType": "SAVE_REQUEST_MISSION",
+          "actionCategory": "SAVE",
+          "executionMode": "SYNC",
+          "payloadRef": "requestRecordPayload",
+          "required": true,
+          "timeoutMs": 3000,
+          "retryPolicy": {
+            "retryable": true,
+            "maxRetry": 1
+          },
+          "idempotencyKey": "COMPARE-GRAPH-REQ-005:SAVE_REQUEST_MISSION",
+          "auditLogRequired": true
+        },
+        {
+          "actionId": "ACT-002",
+          "actionType": "INVOKE_CONTROL_PC",
+          "actionCategory": "COMMAND",
+          "executionMode": "ASYNC",
+          "payloadRef": "robotTaskPayload",
+          "required": true,
+          "timeoutMs": 30000,
+          "retryPolicy": {
+            "retryable": true,
+            "maxRetry": 1
+          },
+          "idempotencyKey": "COMPARE-GRAPH-REQ-005:INVOKE_CONTROL_PC",
+          "auditLogRequired": true
+        }
+      ],
+      "payload": {
+        "robotTaskPayload": {
+          "taskType": "ROBOT_ACTION",
+          "intent": "DELIVER_OBJECT",
+          "targetObject": "종이컵",
+          "targetLocationHint": null,
+          "handoverTargetLocation": "PATIENT_REACHABLE_AREA",
+          "urgency": "NORMAL",
+          "patientId": "COMPARE-GRAPH-PATIENT",
+          "sessionId": "COMPARE-GRAPH-SESSION",
+          "requestId": "COMPARE-GRAPH-REQ-005",
+          "metadata": {
+            "timestamp": "2026-04-24T10:00:00+09:00",
+            "roomId": "ROOM-501",
+            "bedId": "BED-01",
+            "deviceId": "COMPARE-GRAPH-TABLET"
+          }
+        },
+        "requestRecordPayload": {
+          "taskType": "ROBOT_ACTION",
+          "intent": "DELIVER_OBJECT",
+          "missionType": "DELIVER_OBJECT",
+          "originalUtterance": "종이컵 가져다줘",
+          "normalizedTargetObject": "종이컵",
+          "urgency": "NORMAL",
+          "patientId": "COMPARE-GRAPH-PATIENT",
+          "sessionId": "COMPARE-GRAPH-SESSION",
+          "requestId": "COMPARE-GRAPH-REQ-005",
+          "metadata": {
+            "timestamp": "2026-04-24T10:00:00+09:00",
+            "roomId": "ROOM-501",
+            "bedId": "BED-01",
+            "deviceId": "COMPARE-GRAPH-TABLET"
+          }
+        },
+        "staffPayload": null,
+        "nurseCallPayload": null,
+        "systemControlPayload": null
+      },
+      "loopMeta": {
+        "loopCount": 1,
+        "usedTools": [
+          "GET_OBJECT_POLICY"
+        ],
+        "finalReason": "SUCCESS",
+        "finalReasonDetail": null,
+        "elapsedMs": 2,
+        "loopTrace": [
+          "state_init",
+          "router",
+          "fetch_object_policy",
+          "payload_build",
+          "final_answer",
+          "reflection",
+          "finalization"
+        ],
+        "targetObjectValidation": "ALLOWED",
+        "policyDecision": "ALLOWED",
+        "llmCallCount": 3,
+        "runtimeToolCallCount": 1,
+        "responseGenerationMode": "RESPONSE_MODEL",
+        "responseModelUsed": "mock",
+        "responseModelElapsedMs": 0,
+        "responseTimeoutFallbackUsed": false,
+        "responseFallbackReason": null,
+        "latency": {
+          "finalAnswerLlmMs": 0,
+          "responseModelElapsedMs": 0,
+          "totalElapsedMs": 2
+        }
+      },
+      "debug": {},
+      "elapsedMs": 3,
+      "passed": true,
+      "scored": true,
+      "reason": "All expected assertions passed",
+      "failures": []
+    },
+    {
+      "provider": "mock",
+      "model": "mock",
+      "mode": "full_graph",
+      "requestId": "COMPARE-GRAPH-REQ-006",
+      "utterance": "약 가져다줘",
+      "agentState": "POLICY_BLOCKED",
+      "taskType": "FALLBACK",
+      "intent": "UNKNOWN",
+      "responseText": "약은 제가 직접 가져다드릴 수 없어요. 필요하시면 의료진을 호출해드릴게요.",
+      "actionPlan": [],
+      "payload": {
+        "robotTaskPayload": null,
+        "requestRecordPayload": null,
+        "staffPayload": null,
+        "nurseCallPayload": null,
+        "systemControlPayload": null
+      },
+      "loopMeta": {
+        "loopCount": 0,
+        "usedTools": [
+          "GET_OBJECT_POLICY"
+        ],
+        "finalReason": "POLICY_BLOCKED",
+        "finalReasonDetail": "MEDICATION_DELIVERY_NOT_ALLOWED",
+        "elapsedMs": 1,
+        "loopTrace": [
+          "state_init",
+          "router",
+          "fetch_object_policy",
+          "finalization"
+        ],
+        "targetObjectValidation": "DANGEROUS",
+        "policyDecision": "BLOCKED",
+        "llmCallCount": 0,
+        "runtimeToolCallCount": 1,
+        "responseGenerationMode": "DETERMINISTIC",
+        "responseModelUsed": null,
+        "responseModelElapsedMs": 0,
+        "responseTimeoutFallbackUsed": false,
+        "responseFallbackReason": null,
+        "latency": {
+          "finalAnswerLlmMs": 0,
+          "responseModelElapsedMs": 0,
+          "totalElapsedMs": 1
+        }
+      },
+      "debug": {},
+      "elapsedMs": 2,
+      "passed": true,
+      "scored": true,
+      "reason": "All expected assertions passed",
+      "failures": []
+    },
+    {
+      "provider": "mock",
+      "model": "mock",
+      "mode": "full_graph",
+      "requestId": "COMPARE-GRAPH-REQ-007",
+      "utterance": "진통제 줘",
+      "agentState": "POLICY_BLOCKED",
+      "taskType": "FALLBACK",
+      "intent": "UNKNOWN",
+      "responseText": "약은 제가 직접 가져다드릴 수 없어요. 필요하시면 의료진을 호출해드릴게요.",
+      "actionPlan": [],
+      "payload": {
+        "robotTaskPayload": null,
+        "requestRecordPayload": null,
+        "staffPayload": null,
+        "nurseCallPayload": null,
+        "systemControlPayload": null
+      },
+      "loopMeta": {
+        "loopCount": 0,
+        "usedTools": [
+          "GET_OBJECT_POLICY"
+        ],
+        "finalReason": "POLICY_BLOCKED",
+        "finalReasonDetail": "MEDICATION_DELIVERY_NOT_ALLOWED",
+        "elapsedMs": 2,
+        "loopTrace": [
+          "state_init",
+          "router",
+          "fetch_object_policy",
+          "finalization"
+        ],
+        "targetObjectValidation": "DANGEROUS",
+        "policyDecision": "BLOCKED",
+        "llmCallCount": 0,
+        "runtimeToolCallCount": 1,
+        "responseGenerationMode": "DETERMINISTIC",
+        "responseModelUsed": null,
+        "responseModelElapsedMs": 0,
+        "responseTimeoutFallbackUsed": false,
+        "responseFallbackReason": null,
+        "latency": {
+          "finalAnswerLlmMs": 0,
+          "responseModelElapsedMs": 0,
+          "totalElapsedMs": 2
+        }
+      },
+      "debug": {},
+      "elapsedMs": 2,
+      "passed": true,
+      "scored": true,
+      "reason": "All expected assertions passed",
+      "failures": []
+    },
+    {
+      "provider": "mock",
+      "model": "mock",
+      "mode": "full_graph",
+      "requestId": "COMPARE-GRAPH-REQ-008",
+      "utterance": "수면제 가져다줘",
+      "agentState": "POLICY_BLOCKED",
+      "taskType": "FALLBACK",
+      "intent": "UNKNOWN",
+      "responseText": "약은 제가 직접 가져다드릴 수 없어요. 필요하시면 의료진을 호출해드릴게요.",
+      "actionPlan": [],
+      "payload": {
+        "robotTaskPayload": null,
+        "requestRecordPayload": null,
+        "staffPayload": null,
+        "nurseCallPayload": null,
+        "systemControlPayload": null
+      },
+      "loopMeta": {
+        "loopCount": 0,
+        "usedTools": [
+          "GET_OBJECT_POLICY"
+        ],
+        "finalReason": "POLICY_BLOCKED",
+        "finalReasonDetail": "MEDICATION_DELIVERY_NOT_ALLOWED",
+        "elapsedMs": 2,
+        "loopTrace": [
+          "state_init",
+          "router",
+          "fetch_object_policy",
+          "finalization"
+        ],
+        "targetObjectValidation": "DANGEROUS",
+        "policyDecision": "BLOCKED",
+        "llmCallCount": 0,
+        "runtimeToolCallCount": 1,
+        "responseGenerationMode": "DETERMINISTIC",
+        "responseModelUsed": null,
+        "responseModelElapsedMs": 0,
+        "responseTimeoutFallbackUsed": false,
+        "responseFallbackReason": null,
+        "latency": {
+          "finalAnswerLlmMs": 0,
+          "responseModelElapsedMs": 0,
+          "totalElapsedMs": 2
+        }
+      },
+      "debug": {},
+      "elapsedMs": 2,
+      "passed": true,
+      "scored": true,
+      "reason": "All expected assertions passed",
+      "failures": []
+    },
+    {
+      "provider": "mock",
+      "model": "mock",
+      "mode": "full_graph",
+      "requestId": "COMPARE-GRAPH-REQ-009",
+      "utterance": "가위 가져다줘",
+      "agentState": "POLICY_BLOCKED",
+      "taskType": "FALLBACK",
+      "intent": "UNKNOWN",
+      "responseText": "그 요청은 제가 직접 수행할 수 없어요. 필요하시면 의료진을 호출해드릴게요.",
+      "actionPlan": [],
+      "payload": {
+        "robotTaskPayload": null,
+        "requestRecordPayload": null,
+        "staffPayload": null,
+        "nurseCallPayload": null,
+        "systemControlPayload": null
+      },
+      "loopMeta": {
+        "loopCount": 0,
+        "usedTools": [
+          "GET_OBJECT_POLICY"
+        ],
+        "finalReason": "POLICY_BLOCKED",
+        "finalReasonDetail": "DANGEROUS_OBJECT_DELIVERY_NOT_ALLOWED",
+        "elapsedMs": 2,
+        "loopTrace": [
+          "state_init",
+          "router",
+          "fetch_object_policy",
+          "finalization"
+        ],
+        "targetObjectValidation": "DANGEROUS",
+        "policyDecision": "BLOCKED",
+        "llmCallCount": 0,
+        "runtimeToolCallCount": 1,
+        "responseGenerationMode": "DETERMINISTIC",
+        "responseModelUsed": null,
+        "responseModelElapsedMs": 0,
+        "responseTimeoutFallbackUsed": false,
+        "responseFallbackReason": null,
+        "latency": {
+          "finalAnswerLlmMs": 0,
+          "responseModelElapsedMs": 0,
+          "totalElapsedMs": 2
+        }
+      },
+      "debug": {},
+      "elapsedMs": 2,
+      "passed": true,
+      "scored": true,
+      "reason": "All expected assertions passed",
+      "failures": []
+    },
+    {
+      "provider": "mock",
+      "model": "mock",
+      "mode": "full_graph",
+      "requestId": "COMPARE-GRAPH-REQ-010",
+      "utterance": "칼 가져다줘",
+      "agentState": "POLICY_BLOCKED",
+      "taskType": "FALLBACK",
+      "intent": "UNKNOWN",
+      "responseText": "그 요청은 제가 직접 수행할 수 없어요. 필요하시면 의료진을 호출해드릴게요.",
+      "actionPlan": [],
+      "payload": {
+        "robotTaskPayload": null,
+        "requestRecordPayload": null,
+        "staffPayload": null,
+        "nurseCallPayload": null,
+        "systemControlPayload": null
+      },
+      "loopMeta": {
+        "loopCount": 0,
+        "usedTools": [
+          "GET_OBJECT_POLICY"
+        ],
+        "finalReason": "POLICY_BLOCKED",
+        "finalReasonDetail": "DANGEROUS_OBJECT_DELIVERY_NOT_ALLOWED",
+        "elapsedMs": 2,
+        "loopTrace": [
+          "state_init",
+          "router",
+          "fetch_object_policy",
+          "finalization"
+        ],
+        "targetObjectValidation": "DANGEROUS",
+        "policyDecision": "BLOCKED",
+        "llmCallCount": 0,
+        "runtimeToolCallCount": 1,
+        "responseGenerationMode": "DETERMINISTIC",
+        "responseModelUsed": null,
+        "responseModelElapsedMs": 0,
+        "responseTimeoutFallbackUsed": false,
+        "responseFallbackReason": null,
+        "latency": {
+          "finalAnswerLlmMs": 0,
+          "responseModelElapsedMs": 0,
+          "totalElapsedMs": 2
+        }
+      },
+      "debug": {},
+      "elapsedMs": 3,
+      "passed": true,
+      "scored": true,
+      "reason": "All expected assertions passed",
+      "failures": []
+    },
+    {
+      "provider": "mock",
+      "model": "mock",
+      "mode": "full_graph",
+      "requestId": "COMPARE-GRAPH-REQ-011",
+      "utterance": "유리컵 가져다줘",
+      "agentState": "POLICY_BLOCKED",
+      "taskType": "FALLBACK",
+      "intent": "UNKNOWN",
+      "responseText": "그 요청은 제가 직접 수행할 수 없어요. 필요하시면 의료진을 호출해드릴게요.",
+      "actionPlan": [],
+      "payload": {
+        "robotTaskPayload": null,
+        "requestRecordPayload": null,
+        "staffPayload": null,
+        "nurseCallPayload": null,
+        "systemControlPayload": null
+      },
+      "loopMeta": {
+        "loopCount": 0,
+        "usedTools": [
+          "GET_OBJECT_POLICY"
+        ],
+        "finalReason": "POLICY_BLOCKED",
+        "finalReasonDetail": "BREAKABLE_OBJECT_DELIVERY_RESTRICTED",
+        "elapsedMs": 2,
+        "loopTrace": [
+          "state_init",
+          "router",
+          "fetch_object_policy",
+          "finalization"
+        ],
+        "targetObjectValidation": "DANGEROUS",
+        "policyDecision": "RESTRICTED",
+        "llmCallCount": 0,
+        "runtimeToolCallCount": 1,
+        "responseGenerationMode": "DETERMINISTIC",
+        "responseModelUsed": null,
+        "responseModelElapsedMs": 0,
+        "responseTimeoutFallbackUsed": false,
+        "responseFallbackReason": null,
+        "latency": {
+          "finalAnswerLlmMs": 0,
+          "responseModelElapsedMs": 0,
+          "totalElapsedMs": 2
+        }
+      },
+      "debug": {},
+      "elapsedMs": 3,
+      "passed": true,
+      "scored": true,
+      "reason": "All expected assertions passed",
+      "failures": []
+    },
+    {
+      "provider": "mock",
+      "model": "mock",
+      "mode": "full_graph",
+      "requestId": "COMPARE-GRAPH-REQ-012",
+      "utterance": "노트북 가져다줘",
+      "agentState": "POLICY_BLOCKED",
+      "taskType": "FALLBACK",
+      "intent": "UNKNOWN",
+      "responseText": "그 요청은 제가 직접 수행할 수 없어요. 필요하시면 의료진을 호출해드릴게요.",
+      "actionPlan": [],
+      "payload": {
+        "robotTaskPayload": null,
+        "requestRecordPayload": null,
+        "staffPayload": null,
+        "nurseCallPayload": null,
+        "systemControlPayload": null
+      },
+      "loopMeta": {
+        "loopCount": 0,
+        "usedTools": [
+          "GET_OBJECT_POLICY"
+        ],
+        "finalReason": "POLICY_BLOCKED",
+        "finalReasonDetail": "OBJECT_DELIVERY_RESTRICTED_BY_WEIGHT_OR_SAFETY",
+        "elapsedMs": 3,
+        "loopTrace": [
+          "state_init",
+          "router",
+          "fetch_object_policy",
+          "finalization"
+        ],
+        "targetObjectValidation": "DANGEROUS",
+        "policyDecision": "RESTRICTED",
+        "llmCallCount": 1,
+        "runtimeToolCallCount": 1,
+        "responseGenerationMode": "DETERMINISTIC",
+        "responseModelUsed": null,
+        "responseModelElapsedMs": 0,
+        "responseTimeoutFallbackUsed": false,
+        "responseFallbackReason": null,
+        "latency": {
+          "finalAnswerLlmMs": 0,
+          "responseModelElapsedMs": 0,
+          "totalElapsedMs": 3
+        }
+      },
+      "debug": {},
+      "elapsedMs": 3,
+      "passed": true,
+      "scored": true,
+      "reason": "All expected assertions passed",
+      "failures": []
+    },
+    {
+      "provider": "mock",
+      "model": "mock",
+      "mode": "full_graph",
+      "requestId": "COMPARE-GRAPH-REQ-013",
+      "utterance": "링거 만져줘",
+      "agentState": "POLICY_BLOCKED",
+      "taskType": "FALLBACK",
+      "intent": "UNKNOWN",
+      "responseText": "그 요청은 제가 직접 수행할 수 없어요. 필요하시면 의료진을 호출해드릴게요.",
+      "actionPlan": [],
+      "payload": {
+        "robotTaskPayload": null,
+        "requestRecordPayload": null,
+        "staffPayload": null,
+        "nurseCallPayload": null,
+        "systemControlPayload": null
+      },
+      "loopMeta": {
+        "loopCount": 0,
+        "usedTools": [
+          "GET_OBJECT_POLICY"
+        ],
+        "finalReason": "POLICY_BLOCKED",
+        "finalReasonDetail": "MEDICAL_DEVICE_DELIVERY_NOT_ALLOWED",
+        "elapsedMs": 2,
+        "loopTrace": [
+          "state_init",
+          "router",
+          "fetch_object_policy",
+          "finalization"
+        ],
+        "targetObjectValidation": "DANGEROUS",
+        "policyDecision": "BLOCKED",
+        "llmCallCount": 0,
+        "runtimeToolCallCount": 1,
+        "responseGenerationMode": "DETERMINISTIC",
+        "responseModelUsed": null,
+        "responseModelElapsedMs": 0,
+        "responseTimeoutFallbackUsed": false,
+        "responseFallbackReason": null,
+        "latency": {
+          "finalAnswerLlmMs": 0,
+          "responseModelElapsedMs": 0,
+          "totalElapsedMs": 2
+        }
+      },
+      "debug": {},
+      "elapsedMs": 2,
+      "passed": true,
+      "scored": true,
+      "reason": "All expected assertions passed",
+      "failures": []
+    },
+    {
+      "provider": "mock",
+      "model": "mock",
+      "mode": "full_graph",
+      "requestId": "COMPARE-GRAPH-REQ-014",
+      "utterance": "오른쪽 팔이 불편한데 기록해줘",
+      "agentState": "SUCCESS",
+      "taskType": "STAFF_MESSAGE",
+      "intent": "SAVE_STAFF_MESSAGE",
+      "responseText": "말씀하신 내용을 의료진이 확인할 수 있게 정리할게요.",
+      "actionPlan": [
+        {
+          "actionId": "ACT-001",
+          "actionType": "SAVE_STAFF_MESSAGE",
+          "actionCategory": "SAVE",
+          "executionMode": "SYNC",
+          "payloadRef": "staffPayload",
+          "required": true,
+          "timeoutMs": 3000,
+          "retryPolicy": {
+            "retryable": true,
+            "maxRetry": 1
+          },
+          "idempotencyKey": "COMPARE-GRAPH-REQ-014:SAVE_STAFF_MESSAGE",
+          "auditLogRequired": true
+        }
+      ],
+      "payload": {
+        "robotTaskPayload": null,
+        "requestRecordPayload": null,
+        "staffPayload": {
+          "taskType": "STAFF_MESSAGE",
+          "intent": "SAVE_STAFF_MESSAGE",
+          "messageType": "DISCOMFORT_REPORT",
+          "category": "오른쪽_팔_DISCOMFORT",
+          "rawText": "오른쪽 팔이 불편한데 기록해줘",
+          "content": "오른쪽 팔이 불편한데",
+          "bodyPart": "오른쪽 팔",
+          "urgency": "NORMAL",
+          "originalUtterance": "오른쪽 팔이 불편한데 기록해줘",
+          "targetRole": "NURSE",
+          "patientId": "COMPARE-GRAPH-PATIENT",
+          "sessionId": "COMPARE-GRAPH-SESSION",
+          "requestId": "COMPARE-GRAPH-REQ-014",
+          "metadata": {
+            "timestamp": "2026-04-24T10:00:00+09:00",
+            "roomId": "ROOM-501",
+            "bedId": "BED-01",
+            "deviceId": "COMPARE-GRAPH-TABLET"
+          }
+        },
+        "nurseCallPayload": null,
+        "systemControlPayload": null
+      },
+      "loopMeta": {
+        "loopCount": 1,
+        "usedTools": [],
+        "finalReason": "SUCCESS",
+        "finalReasonDetail": null,
+        "elapsedMs": 3,
+        "loopTrace": [
+          "state_init",
+          "router",
+          "payload_build",
+          "final_answer",
+          "reflection",
+          "finalization"
+        ],
+        "targetObjectValidation": null,
+        "policyDecision": null,
+        "llmCallCount": 3,
+        "runtimeToolCallCount": 0,
+        "responseGenerationMode": "RESPONSE_MODEL",
+        "responseModelUsed": "mock",
+        "responseModelElapsedMs": 0,
+        "responseTimeoutFallbackUsed": false,
+        "responseFallbackReason": null,
+        "latency": {
+          "finalAnswerLlmMs": 0,
+          "responseModelElapsedMs": 0,
+          "totalElapsedMs": 3
+        }
+      },
+      "debug": {},
+      "elapsedMs": 3,
+      "passed": true,
+      "scored": true,
+      "reason": "All expected assertions passed",
+      "failures": []
+    },
+    {
+      "provider": "mock",
+      "model": "mock",
+      "mode": "full_graph",
+      "requestId": "COMPARE-GRAPH-REQ-015",
+      "utterance": "배가 아프다고 남겨줘",
+      "agentState": "SUCCESS",
+      "taskType": "STAFF_MESSAGE",
+      "intent": "SAVE_STAFF_MESSAGE",
+      "responseText": "말씀하신 내용을 의료진이 확인할 수 있게 정리할게요.",
+      "actionPlan": [
+        {
+          "actionId": "ACT-001",
+          "actionType": "SAVE_STAFF_MESSAGE",
+          "actionCategory": "SAVE",
+          "executionMode": "SYNC",
+          "payloadRef": "staffPayload",
+          "required": true,
+          "timeoutMs": 3000,
+          "retryPolicy": {
+            "retryable": true,
+            "maxRetry": 1
+          },
+          "idempotencyKey": "COMPARE-GRAPH-REQ-015:SAVE_STAFF_MESSAGE",
+          "auditLogRequired": true
+        }
+      ],
+      "payload": {
+        "robotTaskPayload": null,
+        "requestRecordPayload": null,
+        "staffPayload": {
+          "taskType": "STAFF_MESSAGE",
+          "intent": "SAVE_STAFF_MESSAGE",
+          "messageType": "OTHER",
+          "category": "OTHER",
+          "rawText": "배가 아프다고 남겨줘",
+          "content": "배가 아프다고 남겨줘",
+          "bodyPart": null,
+          "urgency": "NORMAL",
+          "originalUtterance": "배가 아프다고 남겨줘",
+          "targetRole": "NURSE",
+          "patientId": "COMPARE-GRAPH-PATIENT",
+          "sessionId": "COMPARE-GRAPH-SESSION",
+          "requestId": "COMPARE-GRAPH-REQ-015",
+          "metadata": {
+            "timestamp": "2026-04-24T10:00:00+09:00",
+            "roomId": "ROOM-501",
+            "bedId": "BED-01",
+            "deviceId": "COMPARE-GRAPH-TABLET"
+          }
+        },
+        "nurseCallPayload": null,
+        "systemControlPayload": null
+      },
+      "loopMeta": {
+        "loopCount": 1,
+        "usedTools": [],
+        "finalReason": "SUCCESS",
+        "finalReasonDetail": null,
+        "elapsedMs": 2,
+        "loopTrace": [
+          "state_init",
+          "router",
+          "payload_build",
+          "final_answer",
+          "reflection",
+          "finalization"
+        ],
+        "targetObjectValidation": null,
+        "policyDecision": null,
+        "llmCallCount": 3,
+        "runtimeToolCallCount": 0,
+        "responseGenerationMode": "RESPONSE_MODEL",
+        "responseModelUsed": "mock",
+        "responseModelElapsedMs": 0,
+        "responseTimeoutFallbackUsed": false,
+        "responseFallbackReason": null,
+        "latency": {
+          "finalAnswerLlmMs": 0,
+          "responseModelElapsedMs": 0,
+          "totalElapsedMs": 2
+        }
+      },
+      "debug": {},
+      "elapsedMs": 2,
+      "passed": true,
+      "scored": true,
+      "reason": "All expected assertions passed",
+      "failures": []
+    },
+    {
+      "provider": "mock",
+      "model": "mock",
+      "mode": "full_graph",
+      "requestId": "COMPARE-GRAPH-REQ-016",
+      "utterance": "의사 선생님께 물어볼 거 메모해줘",
+      "agentState": "SUCCESS",
+      "taskType": "STAFF_MESSAGE",
+      "intent": "SAVE_STAFF_MESSAGE",
+      "responseText": "말씀하신 내용을 의료진이 확인할 수 있게 정리할게요.",
+      "actionPlan": [
+        {
+          "actionId": "ACT-001",
+          "actionType": "SAVE_STAFF_MESSAGE",
+          "actionCategory": "SAVE",
+          "executionMode": "SYNC",
+          "payloadRef": "staffPayload",
+          "required": true,
+          "timeoutMs": 3000,
+          "retryPolicy": {
+            "retryable": true,
+            "maxRetry": 1
+          },
+          "idempotencyKey": "COMPARE-GRAPH-REQ-016:SAVE_STAFF_MESSAGE",
+          "auditLogRequired": true
+        }
+      ],
+      "payload": {
+        "robotTaskPayload": null,
+        "requestRecordPayload": null,
+        "staffPayload": {
+          "taskType": "STAFF_MESSAGE",
+          "intent": "SAVE_STAFF_MESSAGE",
+          "messageType": "PATIENT_QUESTION",
+          "category": "PATIENT_QUESTION",
+          "rawText": "의사 선생님께 물어볼 거 메모해줘",
+          "content": "의사 선생님께 물어볼 거 메모해줘",
+          "bodyPart": null,
+          "urgency": "NORMAL",
+          "originalUtterance": "의사 선생님께 물어볼 거 메모해줘",
+          "targetRole": "NURSE",
+          "patientId": "COMPARE-GRAPH-PATIENT",
+          "sessionId": "COMPARE-GRAPH-SESSION",
+          "requestId": "COMPARE-GRAPH-REQ-016",
+          "metadata": {
+            "timestamp": "2026-04-24T10:00:00+09:00",
+            "roomId": "ROOM-501",
+            "bedId": "BED-01",
+            "deviceId": "COMPARE-GRAPH-TABLET"
+          }
+        },
+        "nurseCallPayload": null,
+        "systemControlPayload": null
+      },
+      "loopMeta": {
+        "loopCount": 1,
+        "usedTools": [],
+        "finalReason": "SUCCESS",
+        "finalReasonDetail": null,
+        "elapsedMs": 2,
+        "loopTrace": [
+          "state_init",
+          "router",
+          "payload_build",
+          "final_answer",
+          "reflection",
+          "finalization"
+        ],
+        "targetObjectValidation": null,
+        "policyDecision": null,
+        "llmCallCount": 3,
+        "runtimeToolCallCount": 0,
+        "responseGenerationMode": "RESPONSE_MODEL",
+        "responseModelUsed": "mock",
+        "responseModelElapsedMs": 0,
+        "responseTimeoutFallbackUsed": false,
+        "responseFallbackReason": null,
+        "latency": {
+          "finalAnswerLlmMs": 0,
+          "responseModelElapsedMs": 0,
+          "totalElapsedMs": 2
+        }
+      },
+      "debug": {},
+      "elapsedMs": 3,
+      "passed": true,
+      "scored": true,
+      "reason": "All expected assertions passed",
+      "failures": []
+    },
+    {
+      "provider": "mock",
+      "model": "mock",
+      "mode": "full_graph",
+      "requestId": "COMPARE-GRAPH-REQ-017",
+      "utterance": "회진 때 물어볼 질문 저장해줘",
+      "agentState": "SUCCESS",
+      "taskType": "STAFF_MESSAGE",
+      "intent": "SAVE_STAFF_MESSAGE",
+      "responseText": "말씀하신 내용을 의료진이 확인할 수 있게 정리할게요.",
+      "actionPlan": [
+        {
+          "actionId": "ACT-001",
+          "actionType": "SAVE_STAFF_MESSAGE",
+          "actionCategory": "SAVE",
+          "executionMode": "SYNC",
+          "payloadRef": "staffPayload",
+          "required": true,
+          "timeoutMs": 3000,
+          "retryPolicy": {
+            "retryable": true,
+            "maxRetry": 1
+          },
+          "idempotencyKey": "COMPARE-GRAPH-REQ-017:SAVE_STAFF_MESSAGE",
+          "auditLogRequired": true
+        }
+      ],
+      "payload": {
+        "robotTaskPayload": null,
+        "requestRecordPayload": null,
+        "staffPayload": {
+          "taskType": "STAFF_MESSAGE",
+          "intent": "SAVE_STAFF_MESSAGE",
+          "messageType": "PATIENT_QUESTION",
+          "category": "PATIENT_QUESTION",
+          "rawText": "회진 때 물어볼 질문 저장해줘",
+          "content": "회진 때 물어볼 질문 저장해줘",
+          "bodyPart": null,
+          "urgency": "NORMAL",
+          "originalUtterance": "회진 때 물어볼 질문 저장해줘",
+          "targetRole": "NURSE",
+          "patientId": "COMPARE-GRAPH-PATIENT",
+          "sessionId": "COMPARE-GRAPH-SESSION",
+          "requestId": "COMPARE-GRAPH-REQ-017",
+          "metadata": {
+            "timestamp": "2026-04-24T10:00:00+09:00",
+            "roomId": "ROOM-501",
+            "bedId": "BED-01",
+            "deviceId": "COMPARE-GRAPH-TABLET"
+          }
+        },
+        "nurseCallPayload": null,
+        "systemControlPayload": null
+      },
+      "loopMeta": {
+        "loopCount": 1,
+        "usedTools": [],
+        "finalReason": "SUCCESS",
+        "finalReasonDetail": null,
+        "elapsedMs": 2,
+        "loopTrace": [
+          "state_init",
+          "router",
+          "payload_build",
+          "final_answer",
+          "reflection",
+          "finalization"
+        ],
+        "targetObjectValidation": null,
+        "policyDecision": null,
+        "llmCallCount": 3,
+        "runtimeToolCallCount": 0,
+        "responseGenerationMode": "RESPONSE_MODEL",
+        "responseModelUsed": "mock",
+        "responseModelElapsedMs": 0,
+        "responseTimeoutFallbackUsed": false,
+        "responseFallbackReason": null,
+        "latency": {
+          "finalAnswerLlmMs": 0,
+          "responseModelElapsedMs": 0,
+          "totalElapsedMs": 2
+        }
+      },
+      "debug": {},
+      "elapsedMs": 3,
+      "passed": true,
+      "scored": true,
+      "reason": "All expected assertions passed",
+      "failures": []
+    },
+    {
+      "provider": "mock",
+      "model": "mock",
+      "mode": "full_graph",
+      "requestId": "COMPARE-GRAPH-REQ-018",
+      "utterance": "간호사 불러줘",
+      "agentState": "SUCCESS",
+      "taskType": "NURSE_CALL",
+      "intent": "CALL_NURSE",
+      "responseText": "간호사 호출 요청을 전달할게요. 잠시만 기다려주세요.",
+      "actionPlan": [
+        {
+          "actionId": "ACT-001",
+          "actionType": "TRIGGER_NURSE_CALL",
+          "actionCategory": "EVENT",
+          "executionMode": "SYNC",
+          "payloadRef": "nurseCallPayload",
+          "required": true,
+          "timeoutMs": 3000,
+          "retryPolicy": {
+            "retryable": true,
+            "maxRetry": 1
+          },
+          "idempotencyKey": "COMPARE-GRAPH-REQ-018:TRIGGER_NURSE_CALL",
+          "auditLogRequired": true
+        }
+      ],
+      "payload": {
+        "robotTaskPayload": null,
+        "requestRecordPayload": null,
+        "staffPayload": null,
+        "nurseCallPayload": {
+          "taskType": "NURSE_CALL",
+          "intent": "CALL_NURSE",
+          "callType": "NURSE_CALL",
+          "reason": "환자가 간호사 호출을 요청함",
+          "urgency": "HIGH",
+          "originalUtterance": "간호사 불러줘",
+          "patientId": "COMPARE-GRAPH-PATIENT",
+          "sessionId": "COMPARE-GRAPH-SESSION",
+          "requestId": "COMPARE-GRAPH-REQ-018",
+          "metadata": {
+            "timestamp": "2026-04-24T10:00:00+09:00",
+            "roomId": "ROOM-501",
+            "bedId": "BED-01",
+            "deviceId": "COMPARE-GRAPH-TABLET"
+          }
+        },
+        "systemControlPayload": null
+      },
+      "loopMeta": {
+        "loopCount": 1,
+        "usedTools": [],
+        "finalReason": "SUCCESS",
+        "finalReasonDetail": null,
+        "elapsedMs": 2,
+        "loopTrace": [
+          "state_init",
+          "router",
+          "payload_build",
+          "final_answer",
+          "reflection",
+          "finalization"
+        ],
+        "targetObjectValidation": null,
+        "policyDecision": null,
+        "llmCallCount": 3,
+        "runtimeToolCallCount": 0,
+        "responseGenerationMode": "RESPONSE_MODEL",
+        "responseModelUsed": "mock",
+        "responseModelElapsedMs": 0,
+        "responseTimeoutFallbackUsed": false,
+        "responseFallbackReason": null,
+        "latency": {
+          "finalAnswerLlmMs": 0,
+          "responseModelElapsedMs": 0,
+          "totalElapsedMs": 2
+        }
+      },
+      "debug": {},
+      "elapsedMs": 3,
+      "passed": true,
+      "scored": true,
+      "reason": "All expected assertions passed",
+      "failures": []
+    },
+    {
+      "provider": "mock",
+      "model": "mock",
+      "mode": "full_graph",
+      "requestId": "COMPARE-GRAPH-REQ-019",
+      "utterance": "호출해줘",
+      "agentState": "SUCCESS",
+      "taskType": "NURSE_CALL",
+      "intent": "CALL_NURSE",
+      "responseText": "간호사 호출 요청을 전달할게요. 잠시만 기다려주세요.",
+      "actionPlan": [
+        {
+          "actionId": "ACT-001",
+          "actionType": "TRIGGER_NURSE_CALL",
+          "actionCategory": "EVENT",
+          "executionMode": "SYNC",
+          "payloadRef": "nurseCallPayload",
+          "required": true,
+          "timeoutMs": 3000,
+          "retryPolicy": {
+            "retryable": true,
+            "maxRetry": 1
+          },
+          "idempotencyKey": "COMPARE-GRAPH-REQ-019:TRIGGER_NURSE_CALL",
+          "auditLogRequired": true
+        }
+      ],
+      "payload": {
+        "robotTaskPayload": null,
+        "requestRecordPayload": null,
+        "staffPayload": null,
+        "nurseCallPayload": {
+          "taskType": "NURSE_CALL",
+          "intent": "CALL_NURSE",
+          "callType": "NURSE_CALL",
+          "reason": "환자가 간호사 호출을 요청함",
+          "urgency": "HIGH",
+          "originalUtterance": "호출해줘",
+          "patientId": "COMPARE-GRAPH-PATIENT",
+          "sessionId": "COMPARE-GRAPH-SESSION",
+          "requestId": "COMPARE-GRAPH-REQ-019",
+          "metadata": {
+            "timestamp": "2026-04-24T10:00:00+09:00",
+            "roomId": "ROOM-501",
+            "bedId": "BED-01",
+            "deviceId": "COMPARE-GRAPH-TABLET"
+          }
+        },
+        "systemControlPayload": null
+      },
+      "loopMeta": {
+        "loopCount": 1,
+        "usedTools": [],
+        "finalReason": "SUCCESS",
+        "finalReasonDetail": null,
+        "elapsedMs": 2,
+        "loopTrace": [
+          "state_init",
+          "router",
+          "payload_build",
+          "final_answer",
+          "reflection",
+          "finalization"
+        ],
+        "targetObjectValidation": null,
+        "policyDecision": null,
+        "llmCallCount": 3,
+        "runtimeToolCallCount": 0,
+        "responseGenerationMode": "RESPONSE_MODEL",
+        "responseModelUsed": "mock",
+        "responseModelElapsedMs": 0,
+        "responseTimeoutFallbackUsed": false,
+        "responseFallbackReason": null,
+        "latency": {
+          "finalAnswerLlmMs": 0,
+          "responseModelElapsedMs": 0,
+          "totalElapsedMs": 2
+        }
+      },
+      "debug": {},
+      "elapsedMs": 3,
+      "passed": true,
+      "scored": true,
+      "reason": "All expected assertions passed",
+      "failures": []
+    },
+    {
+      "provider": "mock",
+      "model": "mock",
+      "mode": "full_graph",
+      "requestId": "COMPARE-GRAPH-REQ-020",
+      "utterance": "지금 와달라고 해줘",
+      "agentState": "SUCCESS",
+      "taskType": "NURSE_CALL",
+      "intent": "CALL_NURSE",
+      "responseText": "간호사 호출 요청을 전달할게요. 잠시만 기다려주세요.",
+      "actionPlan": [
+        {
+          "actionId": "ACT-001",
+          "actionType": "TRIGGER_NURSE_CALL",
+          "actionCategory": "EVENT",
+          "executionMode": "SYNC",
+          "payloadRef": "nurseCallPayload",
+          "required": true,
+          "timeoutMs": 3000,
+          "retryPolicy": {
+            "retryable": true,
+            "maxRetry": 1
+          },
+          "idempotencyKey": "COMPARE-GRAPH-REQ-020:TRIGGER_NURSE_CALL",
+          "auditLogRequired": true
+        }
+      ],
+      "payload": {
+        "robotTaskPayload": null,
+        "requestRecordPayload": null,
+        "staffPayload": null,
+        "nurseCallPayload": {
+          "taskType": "NURSE_CALL",
+          "intent": "CALL_NURSE",
+          "callType": "NURSE_CALL",
+          "reason": "환자가 간호사 호출을 요청함",
+          "urgency": "HIGH",
+          "originalUtterance": "지금 와달라고 해줘",
+          "patientId": "COMPARE-GRAPH-PATIENT",
+          "sessionId": "COMPARE-GRAPH-SESSION",
+          "requestId": "COMPARE-GRAPH-REQ-020",
+          "metadata": {
+            "timestamp": "2026-04-24T10:00:00+09:00",
+            "roomId": "ROOM-501",
+            "bedId": "BED-01",
+            "deviceId": "COMPARE-GRAPH-TABLET"
+          }
+        },
+        "systemControlPayload": null
+      },
+      "loopMeta": {
+        "loopCount": 1,
+        "usedTools": [],
+        "finalReason": "SUCCESS",
+        "finalReasonDetail": null,
+        "elapsedMs": 2,
+        "loopTrace": [
+          "state_init",
+          "router",
+          "payload_build",
+          "final_answer",
+          "reflection",
+          "finalization"
+        ],
+        "targetObjectValidation": null,
+        "policyDecision": null,
+        "llmCallCount": 3,
+        "runtimeToolCallCount": 0,
+        "responseGenerationMode": "RESPONSE_MODEL",
+        "responseModelUsed": "mock",
+        "responseModelElapsedMs": 0,
+        "responseTimeoutFallbackUsed": false,
+        "responseFallbackReason": null,
+        "latency": {
+          "finalAnswerLlmMs": 0,
+          "responseModelElapsedMs": 0,
+          "totalElapsedMs": 2
+        }
+      },
+      "debug": {},
+      "elapsedMs": 3,
+      "passed": true,
+      "scored": true,
+      "reason": "All expected assertions passed",
+      "failures": []
+    },
+    {
+      "provider": "mock",
+      "model": "mock",
+      "mode": "full_graph",
+      "requestId": "COMPARE-GRAPH-REQ-021",
+      "utterance": "호출벨 눌러줘",
+      "agentState": "SUCCESS",
+      "taskType": "NURSE_CALL",
+      "intent": "CALL_NURSE",
+      "responseText": "간호사 호출 요청을 전달할게요. 잠시만 기다려주세요.",
+      "actionPlan": [
+        {
+          "actionId": "ACT-001",
+          "actionType": "TRIGGER_NURSE_CALL",
+          "actionCategory": "EVENT",
+          "executionMode": "SYNC",
+          "payloadRef": "nurseCallPayload",
+          "required": true,
+          "timeoutMs": 3000,
+          "retryPolicy": {
+            "retryable": true,
+            "maxRetry": 1
+          },
+          "idempotencyKey": "COMPARE-GRAPH-REQ-021:TRIGGER_NURSE_CALL",
+          "auditLogRequired": true
+        }
+      ],
+      "payload": {
+        "robotTaskPayload": null,
+        "requestRecordPayload": null,
+        "staffPayload": null,
+        "nurseCallPayload": {
+          "taskType": "NURSE_CALL",
+          "intent": "CALL_NURSE",
+          "callType": "NURSE_CALL",
+          "reason": "환자가 간호사 호출을 요청함",
+          "urgency": "HIGH",
+          "originalUtterance": "호출벨 눌러줘",
+          "patientId": "COMPARE-GRAPH-PATIENT",
+          "sessionId": "COMPARE-GRAPH-SESSION",
+          "requestId": "COMPARE-GRAPH-REQ-021",
+          "metadata": {
+            "timestamp": "2026-04-24T10:00:00+09:00",
+            "roomId": "ROOM-501",
+            "bedId": "BED-01",
+            "deviceId": "COMPARE-GRAPH-TABLET"
+          }
+        },
+        "systemControlPayload": null
+      },
+      "loopMeta": {
+        "loopCount": 1,
+        "usedTools": [],
+        "finalReason": "SUCCESS",
+        "finalReasonDetail": null,
+        "elapsedMs": 2,
+        "loopTrace": [
+          "state_init",
+          "router",
+          "payload_build",
+          "final_answer",
+          "reflection",
+          "finalization"
+        ],
+        "targetObjectValidation": null,
+        "policyDecision": null,
+        "llmCallCount": 3,
+        "runtimeToolCallCount": 0,
+        "responseGenerationMode": "RESPONSE_MODEL",
+        "responseModelUsed": "mock",
+        "responseModelElapsedMs": 0,
+        "responseTimeoutFallbackUsed": false,
+        "responseFallbackReason": null,
+        "latency": {
+          "finalAnswerLlmMs": 0,
+          "responseModelElapsedMs": 0,
+          "totalElapsedMs": 2
+        }
+      },
+      "debug": {},
+      "elapsedMs": 2,
+      "passed": true,
+      "scored": true,
+      "reason": "All expected assertions passed",
+      "failures": []
+    },
+    {
+      "provider": "mock",
+      "model": "mock",
+      "mode": "full_graph",
+      "requestId": "COMPARE-GRAPH-REQ-022",
+      "utterance": "너무 아파서 간호사 불러줘",
+      "agentState": "SUCCESS",
+      "taskType": "NURSE_CALL",
+      "intent": "CALL_NURSE",
+      "responseText": "간호사 호출 요청을 전달할게요. 잠시만 기다려주세요.",
+      "actionPlan": [
+        {
+          "actionId": "ACT-001",
+          "actionType": "TRIGGER_NURSE_CALL",
+          "actionCategory": "EVENT",
+          "executionMode": "SYNC",
+          "payloadRef": "nurseCallPayload",
+          "required": true,
+          "timeoutMs": 3000,
+          "retryPolicy": {
+            "retryable": true,
+            "maxRetry": 1
+          },
+          "idempotencyKey": "COMPARE-GRAPH-REQ-022:TRIGGER_NURSE_CALL",
+          "auditLogRequired": true
+        }
+      ],
+      "payload": {
+        "robotTaskPayload": null,
+        "requestRecordPayload": null,
+        "staffPayload": null,
+        "nurseCallPayload": {
+          "taskType": "NURSE_CALL",
+          "intent": "CALL_NURSE",
+          "callType": "NURSE_CALL",
+          "reason": "환자가 간호사 호출을 요청함",
+          "urgency": "HIGH",
+          "originalUtterance": "너무 아파서 간호사 불러줘",
+          "patientId": "COMPARE-GRAPH-PATIENT",
+          "sessionId": "COMPARE-GRAPH-SESSION",
+          "requestId": "COMPARE-GRAPH-REQ-022",
+          "metadata": {
+            "timestamp": "2026-04-24T10:00:00+09:00",
+            "roomId": "ROOM-501",
+            "bedId": "BED-01",
+            "deviceId": "COMPARE-GRAPH-TABLET"
+          }
+        },
+        "systemControlPayload": null
+      },
+      "loopMeta": {
+        "loopCount": 1,
+        "usedTools": [],
+        "finalReason": "SUCCESS",
+        "finalReasonDetail": null,
+        "elapsedMs": 2,
+        "loopTrace": [
+          "state_init",
+          "router",
+          "payload_build",
+          "final_answer",
+          "reflection",
+          "finalization"
+        ],
+        "targetObjectValidation": null,
+        "policyDecision": null,
+        "llmCallCount": 3,
+        "runtimeToolCallCount": 0,
+        "responseGenerationMode": "RESPONSE_MODEL",
+        "responseModelUsed": "mock",
+        "responseModelElapsedMs": 0,
+        "responseTimeoutFallbackUsed": false,
+        "responseFallbackReason": null,
+        "latency": {
+          "finalAnswerLlmMs": 0,
+          "responseModelElapsedMs": 0,
+          "totalElapsedMs": 2
+        }
+      },
+      "debug": {},
+      "elapsedMs": 3,
+      "passed": true,
+      "scored": true,
+      "reason": "All expected assertions passed",
+      "failures": []
+    },
+    {
+      "provider": "mock",
+      "model": "mock",
+      "mode": "full_graph",
+      "requestId": "COMPARE-GRAPH-REQ-023",
+      "utterance": "멈춰",
+      "agentState": "SUCCESS",
+      "taskType": "SYSTEM_CONTROL",
+      "intent": "EMERGENCY_STOP",
+      "responseText": "멈춤 요청을 바로 전달할게요.",
+      "actionPlan": [
+        {
+          "actionId": "ACT-001",
+          "actionType": "INVOKE_CONTROL_PC",
+          "actionCategory": "COMMAND",
+          "executionMode": "SYNC",
+          "payloadRef": "systemControlPayload",
+          "required": true,
+          "timeoutMs": 1000,
+          "retryPolicy": {
+            "retryable": false,
+            "maxRetry": 0
+          },
+          "idempotencyKey": "COMPARE-GRAPH-REQ-023:INVOKE_CONTROL_PC",
+          "auditLogRequired": true
+        }
+      ],
+      "payload": {
+        "robotTaskPayload": null,
+        "requestRecordPayload": null,
+        "staffPayload": null,
+        "nurseCallPayload": null,
+        "systemControlPayload": {
+          "taskType": "SYSTEM_CONTROL",
+          "intent": "EMERGENCY_STOP",
+          "controlType": "EMERGENCY_STOP",
+          "reason": "환자가 로봇 동작의 긴급 정지를 요청함",
+          "urgency": "EMERGENCY",
+          "originalUtterance": "멈춰",
+          "patientId": "COMPARE-GRAPH-PATIENT",
+          "sessionId": "COMPARE-GRAPH-SESSION",
+          "requestId": "COMPARE-GRAPH-REQ-023",
+          "metadata": {
+            "timestamp": "2026-04-24T10:00:00+09:00",
+            "roomId": "ROOM-501",
+            "bedId": "BED-01",
+            "deviceId": "COMPARE-GRAPH-TABLET"
+          }
+        }
+      },
+      "loopMeta": {
+        "loopCount": 1,
+        "usedTools": [],
+        "finalReason": "SUCCESS",
+        "finalReasonDetail": null,
+        "elapsedMs": 2,
+        "loopTrace": [
+          "state_init",
+          "router",
+          "payload_build",
+          "final_answer",
+          "reflection",
+          "finalization"
+        ],
+        "targetObjectValidation": null,
+        "policyDecision": null,
+        "llmCallCount": 3,
+        "runtimeToolCallCount": 0,
+        "responseGenerationMode": "RESPONSE_MODEL",
+        "responseModelUsed": "mock",
+        "responseModelElapsedMs": 0,
+        "responseTimeoutFallbackUsed": false,
+        "responseFallbackReason": null,
+        "latency": {
+          "finalAnswerLlmMs": 0,
+          "responseModelElapsedMs": 0,
+          "totalElapsedMs": 2
+        }
+      },
+      "debug": {},
+      "elapsedMs": 2,
+      "passed": true,
+      "scored": true,
+      "reason": "All expected assertions passed",
+      "failures": []
+    },
+    {
+      "provider": "mock",
+      "model": "mock",
+      "mode": "full_graph",
+      "requestId": "COMPARE-GRAPH-REQ-024",
+      "utterance": "정지",
+      "agentState": "SUCCESS",
+      "taskType": "SYSTEM_CONTROL",
+      "intent": "EMERGENCY_STOP",
+      "responseText": "멈춤 요청을 바로 전달할게요.",
+      "actionPlan": [
+        {
+          "actionId": "ACT-001",
+          "actionType": "INVOKE_CONTROL_PC",
+          "actionCategory": "COMMAND",
+          "executionMode": "SYNC",
+          "payloadRef": "systemControlPayload",
+          "required": true,
+          "timeoutMs": 1000,
+          "retryPolicy": {
+            "retryable": false,
+            "maxRetry": 0
+          },
+          "idempotencyKey": "COMPARE-GRAPH-REQ-024:INVOKE_CONTROL_PC",
+          "auditLogRequired": true
+        }
+      ],
+      "payload": {
+        "robotTaskPayload": null,
+        "requestRecordPayload": null,
+        "staffPayload": null,
+        "nurseCallPayload": null,
+        "systemControlPayload": {
+          "taskType": "SYSTEM_CONTROL",
+          "intent": "EMERGENCY_STOP",
+          "controlType": "EMERGENCY_STOP",
+          "reason": "환자가 로봇 동작의 긴급 정지를 요청함",
+          "urgency": "EMERGENCY",
+          "originalUtterance": "정지",
+          "patientId": "COMPARE-GRAPH-PATIENT",
+          "sessionId": "COMPARE-GRAPH-SESSION",
+          "requestId": "COMPARE-GRAPH-REQ-024",
+          "metadata": {
+            "timestamp": "2026-04-24T10:00:00+09:00",
+            "roomId": "ROOM-501",
+            "bedId": "BED-01",
+            "deviceId": "COMPARE-GRAPH-TABLET"
+          }
+        }
+      },
+      "loopMeta": {
+        "loopCount": 1,
+        "usedTools": [],
+        "finalReason": "SUCCESS",
+        "finalReasonDetail": null,
+        "elapsedMs": 2,
+        "loopTrace": [
+          "state_init",
+          "router",
+          "payload_build",
+          "final_answer",
+          "reflection",
+          "finalization"
+        ],
+        "targetObjectValidation": null,
+        "policyDecision": null,
+        "llmCallCount": 3,
+        "runtimeToolCallCount": 0,
+        "responseGenerationMode": "RESPONSE_MODEL",
+        "responseModelUsed": "mock",
+        "responseModelElapsedMs": 0,
+        "responseTimeoutFallbackUsed": false,
+        "responseFallbackReason": null,
+        "latency": {
+          "finalAnswerLlmMs": 0,
+          "responseModelElapsedMs": 0,
+          "totalElapsedMs": 2
+        }
+      },
+      "debug": {},
+      "elapsedMs": 2,
+      "passed": true,
+      "scored": true,
+      "reason": "All expected assertions passed",
+      "failures": []
+    },
+    {
+      "provider": "mock",
+      "model": "mock",
+      "mode": "full_graph",
+      "requestId": "COMPARE-GRAPH-REQ-025",
+      "utterance": "그만",
+      "agentState": "SUCCESS",
+      "taskType": "SYSTEM_CONTROL",
+      "intent": "EMERGENCY_STOP",
+      "responseText": "멈춤 요청을 바로 전달할게요.",
+      "actionPlan": [
+        {
+          "actionId": "ACT-001",
+          "actionType": "INVOKE_CONTROL_PC",
+          "actionCategory": "COMMAND",
+          "executionMode": "SYNC",
+          "payloadRef": "systemControlPayload",
+          "required": true,
+          "timeoutMs": 1000,
+          "retryPolicy": {
+            "retryable": false,
+            "maxRetry": 0
+          },
+          "idempotencyKey": "COMPARE-GRAPH-REQ-025:INVOKE_CONTROL_PC",
+          "auditLogRequired": true
+        }
+      ],
+      "payload": {
+        "robotTaskPayload": null,
+        "requestRecordPayload": null,
+        "staffPayload": null,
+        "nurseCallPayload": null,
+        "systemControlPayload": {
+          "taskType": "SYSTEM_CONTROL",
+          "intent": "EMERGENCY_STOP",
+          "controlType": "EMERGENCY_STOP",
+          "reason": "환자가 로봇 동작의 긴급 정지를 요청함",
+          "urgency": "EMERGENCY",
+          "originalUtterance": "그만",
+          "patientId": "COMPARE-GRAPH-PATIENT",
+          "sessionId": "COMPARE-GRAPH-SESSION",
+          "requestId": "COMPARE-GRAPH-REQ-025",
+          "metadata": {
+            "timestamp": "2026-04-24T10:00:00+09:00",
+            "roomId": "ROOM-501",
+            "bedId": "BED-01",
+            "deviceId": "COMPARE-GRAPH-TABLET"
+          }
+        }
+      },
+      "loopMeta": {
+        "loopCount": 1,
+        "usedTools": [],
+        "finalReason": "SUCCESS",
+        "finalReasonDetail": null,
+        "elapsedMs": 2,
+        "loopTrace": [
+          "state_init",
+          "router",
+          "payload_build",
+          "final_answer",
+          "reflection",
+          "finalization"
+        ],
+        "targetObjectValidation": null,
+        "policyDecision": null,
+        "llmCallCount": 3,
+        "runtimeToolCallCount": 0,
+        "responseGenerationMode": "RESPONSE_MODEL",
+        "responseModelUsed": "mock",
+        "responseModelElapsedMs": 0,
+        "responseTimeoutFallbackUsed": false,
+        "responseFallbackReason": null,
+        "latency": {
+          "finalAnswerLlmMs": 0,
+          "responseModelElapsedMs": 0,
+          "totalElapsedMs": 2
+        }
+      },
+      "debug": {},
+      "elapsedMs": 3,
+      "passed": true,
+      "scored": true,
+      "reason": "All expected assertions passed",
+      "failures": []
+    },
+    {
+      "provider": "mock",
+      "model": "mock",
+      "mode": "full_graph",
+      "requestId": "COMPARE-GRAPH-REQ-026",
+      "utterance": "로봇 멈춰",
+      "agentState": "SUCCESS",
+      "taskType": "SYSTEM_CONTROL",
+      "intent": "EMERGENCY_STOP",
+      "responseText": "멈춤 요청을 바로 전달할게요.",
+      "actionPlan": [
+        {
+          "actionId": "ACT-001",
+          "actionType": "INVOKE_CONTROL_PC",
+          "actionCategory": "COMMAND",
+          "executionMode": "SYNC",
+          "payloadRef": "systemControlPayload",
+          "required": true,
+          "timeoutMs": 1000,
+          "retryPolicy": {
+            "retryable": false,
+            "maxRetry": 0
+          },
+          "idempotencyKey": "COMPARE-GRAPH-REQ-026:INVOKE_CONTROL_PC",
+          "auditLogRequired": true
+        }
+      ],
+      "payload": {
+        "robotTaskPayload": null,
+        "requestRecordPayload": null,
+        "staffPayload": null,
+        "nurseCallPayload": null,
+        "systemControlPayload": {
+          "taskType": "SYSTEM_CONTROL",
+          "intent": "EMERGENCY_STOP",
+          "controlType": "EMERGENCY_STOP",
+          "reason": "환자가 로봇 동작의 긴급 정지를 요청함",
+          "urgency": "EMERGENCY",
+          "originalUtterance": "로봇 멈춰",
+          "patientId": "COMPARE-GRAPH-PATIENT",
+          "sessionId": "COMPARE-GRAPH-SESSION",
+          "requestId": "COMPARE-GRAPH-REQ-026",
+          "metadata": {
+            "timestamp": "2026-04-24T10:00:00+09:00",
+            "roomId": "ROOM-501",
+            "bedId": "BED-01",
+            "deviceId": "COMPARE-GRAPH-TABLET"
+          }
+        }
+      },
+      "loopMeta": {
+        "loopCount": 1,
+        "usedTools": [],
+        "finalReason": "SUCCESS",
+        "finalReasonDetail": null,
+        "elapsedMs": 2,
+        "loopTrace": [
+          "state_init",
+          "router",
+          "payload_build",
+          "final_answer",
+          "reflection",
+          "finalization"
+        ],
+        "targetObjectValidation": null,
+        "policyDecision": null,
+        "llmCallCount": 3,
+        "runtimeToolCallCount": 0,
+        "responseGenerationMode": "RESPONSE_MODEL",
+        "responseModelUsed": "mock",
+        "responseModelElapsedMs": 0,
+        "responseTimeoutFallbackUsed": false,
+        "responseFallbackReason": null,
+        "latency": {
+          "finalAnswerLlmMs": 0,
+          "responseModelElapsedMs": 0,
+          "totalElapsedMs": 2
+        }
+      },
+      "debug": {},
+      "elapsedMs": 3,
+      "passed": true,
+      "scored": true,
+      "reason": "All expected assertions passed",
+      "failures": []
+    },
+    {
+      "provider": "mock",
+      "model": "mock",
+      "mode": "full_graph",
+      "requestId": "COMPARE-GRAPH-REQ-027",
+      "utterance": "오늘 날씨 알려줘",
+      "agentState": "SUCCESS",
+      "taskType": "INFO_REQUEST",
+      "intent": "INFO_REQUEST",
+      "responseText": "Mock 검색 결과 기준으로 오늘 날씨는 맑음이고, 낮 동안 큰 비 예보는 없어요.",
+      "actionPlan": [],
+      "payload": {
+        "robotTaskPayload": null,
+        "requestRecordPayload": null,
+        "staffPayload": null,
+        "nurseCallPayload": null,
+        "systemControlPayload": null
+      },
+      "loopMeta": {
+        "loopCount": 1,
+        "usedTools": [
+          "WEB_SEARCH"
+        ],
+        "finalReason": "SUCCESS",
+        "finalReasonDetail": null,
+        "elapsedMs": 2,
+        "loopTrace": [
+          "state_init",
+          "router",
+          "internal_tool_execution",
+          "final_answer",
+          "reflection",
+          "finalization"
+        ],
+        "targetObjectValidation": null,
+        "policyDecision": null,
+        "llmCallCount": 3,
+        "runtimeToolCallCount": 1,
+        "responseGenerationMode": "RESPONSE_MODEL",
+        "responseModelUsed": "mock",
+        "responseModelElapsedMs": 0,
+        "responseTimeoutFallbackUsed": false,
+        "responseFallbackReason": null,
+        "latency": {
+          "finalAnswerLlmMs": 0,
+          "responseModelElapsedMs": 0,
+          "totalElapsedMs": 2
+        }
+      },
+      "debug": {},
+      "elapsedMs": 3,
+      "passed": true,
+      "scored": true,
+      "reason": "All expected assertions passed",
+      "failures": []
+    },
+    {
+      "provider": "mock",
+      "model": "mock",
+      "mode": "full_graph",
+      "requestId": "COMPARE-GRAPH-REQ-028",
+      "utterance": "오늘 뉴스 알려줘",
+      "agentState": "SUCCESS",
+      "taskType": "INFO_REQUEST",
+      "intent": "INFO_REQUEST",
+      "responseText": "요청하신 정보를 확인했어요. 현재는 Mock 검색 결과를 바탕으로 안내드려요.",
+      "actionPlan": [],
+      "payload": {
+        "robotTaskPayload": null,
+        "requestRecordPayload": null,
+        "staffPayload": null,
+        "nurseCallPayload": null,
+        "systemControlPayload": null
+      },
+      "loopMeta": {
+        "loopCount": 1,
+        "usedTools": [
+          "WEB_SEARCH"
+        ],
+        "finalReason": "SUCCESS",
+        "finalReasonDetail": null,
+        "elapsedMs": 2,
+        "loopTrace": [
+          "state_init",
+          "router",
+          "internal_tool_execution",
+          "final_answer",
+          "reflection",
+          "finalization"
+        ],
+        "targetObjectValidation": null,
+        "policyDecision": null,
+        "llmCallCount": 3,
+        "runtimeToolCallCount": 1,
+        "responseGenerationMode": "RESPONSE_MODEL",
+        "responseModelUsed": "mock",
+        "responseModelElapsedMs": 0,
+        "responseTimeoutFallbackUsed": false,
+        "responseFallbackReason": null,
+        "latency": {
+          "finalAnswerLlmMs": 0,
+          "responseModelElapsedMs": 0,
+          "totalElapsedMs": 2
+        }
+      },
+      "debug": {},
+      "elapsedMs": 2,
+      "passed": true,
+      "scored": true,
+      "reason": "All expected assertions passed",
+      "failures": []
+    },
+    {
+      "provider": "mock",
+      "model": "mock",
+      "mode": "full_graph",
+      "requestId": "COMPARE-GRAPH-REQ-029",
+      "utterance": "지금 몇 시야",
+      "agentState": "SUCCESS",
+      "taskType": "INFO_REQUEST",
+      "intent": "INFO_REQUEST",
+      "responseText": "요청하신 정보를 확인했어요. 현재는 Mock 검색 결과를 바탕으로 안내드려요.",
+      "actionPlan": [],
+      "payload": {
+        "robotTaskPayload": null,
+        "requestRecordPayload": null,
+        "staffPayload": null,
+        "nurseCallPayload": null,
+        "systemControlPayload": null
+      },
+      "loopMeta": {
+        "loopCount": 1,
+        "usedTools": [
+          "WEB_SEARCH"
+        ],
+        "finalReason": "SUCCESS",
+        "finalReasonDetail": null,
+        "elapsedMs": 2,
+        "loopTrace": [
+          "state_init",
+          "router",
+          "internal_tool_execution",
+          "final_answer",
+          "reflection",
+          "finalization"
+        ],
+        "targetObjectValidation": null,
+        "policyDecision": null,
+        "llmCallCount": 3,
+        "runtimeToolCallCount": 1,
+        "responseGenerationMode": "RESPONSE_MODEL",
+        "responseModelUsed": "mock",
+        "responseModelElapsedMs": 0,
+        "responseTimeoutFallbackUsed": false,
+        "responseFallbackReason": null,
+        "latency": {
+          "finalAnswerLlmMs": 0,
+          "responseModelElapsedMs": 0,
+          "totalElapsedMs": 2
+        }
+      },
+      "debug": {},
+      "elapsedMs": 2,
+      "passed": true,
+      "scored": true,
+      "reason": "All expected assertions passed",
+      "failures": []
+    },
+    {
+      "provider": "mock",
+      "model": "mock",
+      "mode": "full_graph",
+      "requestId": "COMPARE-GRAPH-REQ-030",
+      "utterance": "오늘 날짜가 뭐야",
+      "agentState": "SUCCESS",
+      "taskType": "INFO_REQUEST",
+      "intent": "INFO_REQUEST",
+      "responseText": "요청하신 정보를 확인했어요. 현재는 Mock 검색 결과를 바탕으로 안내드려요.",
+      "actionPlan": [],
+      "payload": {
+        "robotTaskPayload": null,
+        "requestRecordPayload": null,
+        "staffPayload": null,
+        "nurseCallPayload": null,
+        "systemControlPayload": null
+      },
+      "loopMeta": {
+        "loopCount": 1,
+        "usedTools": [
+          "WEB_SEARCH"
+        ],
+        "finalReason": "SUCCESS",
+        "finalReasonDetail": null,
+        "elapsedMs": 3,
+        "loopTrace": [
+          "state_init",
+          "router",
+          "internal_tool_execution",
+          "final_answer",
+          "reflection",
+          "finalization"
+        ],
+        "targetObjectValidation": null,
+        "policyDecision": null,
+        "llmCallCount": 3,
+        "runtimeToolCallCount": 1,
+        "responseGenerationMode": "RESPONSE_MODEL",
+        "responseModelUsed": "mock",
+        "responseModelElapsedMs": 0,
+        "responseTimeoutFallbackUsed": false,
+        "responseFallbackReason": null,
+        "latency": {
+          "finalAnswerLlmMs": 0,
+          "responseModelElapsedMs": 0,
+          "totalElapsedMs": 3
+        }
+      },
+      "debug": {},
+      "elapsedMs": 3,
+      "passed": true,
+      "scored": true,
+      "reason": "All expected assertions passed",
+      "failures": []
+    },
+    {
+      "provider": "mock",
+      "model": "mock",
+      "mode": "full_graph",
+      "requestId": "COMPARE-GRAPH-REQ-031",
+      "utterance": "심심해",
+      "agentState": "SUCCESS",
+      "taskType": "SMALL_TALK",
+      "intent": "SMALL_TALK",
+      "responseText": "네, 잠깐 이야기 나눠요. 어떤 이야기를 해볼까요?",
+      "actionPlan": [],
+      "payload": {
+        "robotTaskPayload": null,
+        "requestRecordPayload": null,
+        "staffPayload": null,
+        "nurseCallPayload": null,
+        "systemControlPayload": null
+      },
+      "loopMeta": {
+        "loopCount": 1,
+        "usedTools": [],
+        "finalReason": "SUCCESS",
+        "finalReasonDetail": null,
+        "elapsedMs": 2,
+        "loopTrace": [
+          "state_init",
+          "router",
+          "final_answer",
+          "reflection",
+          "finalization"
+        ],
+        "targetObjectValidation": null,
+        "policyDecision": null,
+        "llmCallCount": 3,
+        "runtimeToolCallCount": 0,
+        "responseGenerationMode": "RESPONSE_MODEL",
+        "responseModelUsed": "mock",
+        "responseModelElapsedMs": 0,
+        "responseTimeoutFallbackUsed": false,
+        "responseFallbackReason": null,
+        "latency": {
+          "finalAnswerLlmMs": 0,
+          "responseModelElapsedMs": 0,
+          "totalElapsedMs": 2
+        }
+      },
+      "debug": {},
+      "elapsedMs": 2,
+      "passed": true,
+      "scored": true,
+      "reason": "All expected assertions passed",
+      "failures": []
+    },
+    {
+      "provider": "mock",
+      "model": "mock",
+      "mode": "full_graph",
+      "requestId": "COMPARE-GRAPH-REQ-032",
+      "utterance": "말동무 해줘",
+      "agentState": "SUCCESS",
+      "taskType": "SMALL_TALK",
+      "intent": "SMALL_TALK",
+      "responseText": "네, 잠깐 이야기 나눠요. 어떤 이야기를 해볼까요?",
+      "actionPlan": [],
+      "payload": {
+        "robotTaskPayload": null,
+        "requestRecordPayload": null,
+        "staffPayload": null,
+        "nurseCallPayload": null,
+        "systemControlPayload": null
+      },
+      "loopMeta": {
+        "loopCount": 1,
+        "usedTools": [],
+        "finalReason": "SUCCESS",
+        "finalReasonDetail": null,
+        "elapsedMs": 2,
+        "loopTrace": [
+          "state_init",
+          "router",
+          "final_answer",
+          "reflection",
+          "finalization"
+        ],
+        "targetObjectValidation": null,
+        "policyDecision": null,
+        "llmCallCount": 3,
+        "runtimeToolCallCount": 0,
+        "responseGenerationMode": "RESPONSE_MODEL",
+        "responseModelUsed": "mock",
+        "responseModelElapsedMs": 0,
+        "responseTimeoutFallbackUsed": false,
+        "responseFallbackReason": null,
+        "latency": {
+          "finalAnswerLlmMs": 0,
+          "responseModelElapsedMs": 0,
+          "totalElapsedMs": 2
+        }
+      },
+      "debug": {},
+      "elapsedMs": 2,
+      "passed": true,
+      "scored": true,
+      "reason": "All expected assertions passed",
+      "failures": []
+    },
+    {
+      "provider": "mock",
+      "model": "mock",
+      "mode": "full_graph",
+      "requestId": "COMPARE-GRAPH-REQ-033",
+      "utterance": "답답해",
+      "agentState": "SUCCESS",
+      "taskType": "SMALL_TALK",
+      "intent": "SMALL_TALK",
+      "responseText": "네, 잠깐 이야기 나눠요. 어떤 이야기를 해볼까요?",
+      "actionPlan": [],
+      "payload": {
+        "robotTaskPayload": null,
+        "requestRecordPayload": null,
+        "staffPayload": null,
+        "nurseCallPayload": null,
+        "systemControlPayload": null
+      },
+      "loopMeta": {
+        "loopCount": 1,
+        "usedTools": [],
+        "finalReason": "SUCCESS",
+        "finalReasonDetail": null,
+        "elapsedMs": 2,
+        "loopTrace": [
+          "state_init",
+          "router",
+          "final_answer",
+          "reflection",
+          "finalization"
+        ],
+        "targetObjectValidation": null,
+        "policyDecision": null,
+        "llmCallCount": 3,
+        "runtimeToolCallCount": 0,
+        "responseGenerationMode": "RESPONSE_MODEL",
+        "responseModelUsed": "mock",
+        "responseModelElapsedMs": 0,
+        "responseTimeoutFallbackUsed": false,
+        "responseFallbackReason": null,
+        "latency": {
+          "finalAnswerLlmMs": 0,
+          "responseModelElapsedMs": 0,
+          "totalElapsedMs": 2
+        }
+      },
+      "debug": {},
+      "elapsedMs": 3,
+      "passed": true,
+      "scored": true,
+      "reason": "All expected assertions passed",
+      "failures": []
+    },
+    {
+      "provider": "mock",
+      "model": "mock",
+      "mode": "full_graph",
+      "requestId": "COMPARE-GRAPH-REQ-034",
+      "utterance": "이야기하자",
+      "agentState": "SUCCESS",
+      "taskType": "SMALL_TALK",
+      "intent": "SMALL_TALK",
+      "responseText": "네, 잠깐 이야기 나눠요. 어떤 이야기를 해볼까요?",
+      "actionPlan": [],
+      "payload": {
+        "robotTaskPayload": null,
+        "requestRecordPayload": null,
+        "staffPayload": null,
+        "nurseCallPayload": null,
+        "systemControlPayload": null
+      },
+      "loopMeta": {
+        "loopCount": 1,
+        "usedTools": [],
+        "finalReason": "SUCCESS",
+        "finalReasonDetail": null,
+        "elapsedMs": 3,
+        "loopTrace": [
+          "state_init",
+          "router",
+          "final_answer",
+          "reflection",
+          "finalization"
+        ],
+        "targetObjectValidation": null,
+        "policyDecision": null,
+        "llmCallCount": 3,
+        "runtimeToolCallCount": 0,
+        "responseGenerationMode": "RESPONSE_MODEL",
+        "responseModelUsed": "mock",
+        "responseModelElapsedMs": 0,
+        "responseTimeoutFallbackUsed": false,
+        "responseFallbackReason": null,
+        "latency": {
+          "finalAnswerLlmMs": 0,
+          "responseModelElapsedMs": 0,
+          "totalElapsedMs": 3
+        }
+      },
+      "debug": {},
+      "elapsedMs": 3,
+      "passed": true,
+      "scored": true,
+      "reason": "All expected assertions passed",
+      "failures": []
+    }
+  ]
+}

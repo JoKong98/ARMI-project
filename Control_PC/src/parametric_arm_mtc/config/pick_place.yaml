@@ -1,0 +1,90 @@
+parametric_pick_place_task:
+  ros__parameters:
+    execute: false
+    publish_debug_markers: true
+    debug_marker_topic: /mtc_debug_markers
+    debug_grasp_sample_limit: 36
+    pick_only: false
+    # Real-hardware trials should fail fast instead of spending a long time
+    # exploring many MTC branches after the first usable plan is found or lost.
+    max_solutions: 1
+    planning_timeout: 3.0
+    connect_timeout: 3.0
+    ik_timeout: 0.5
+
+    arm_group_name: arm
+    eef_name: gripper
+    hand_group_name: gripper
+    hand_frame: gripper_tcp_link
+    attach_object_link: gripper_tcp_link
+    hand_open_pose: open
+    hand_pregrasp_pose: open
+    hand_close_pose: closed
+    # Real gripper hardware is available, so include open/close stages in the
+    # MTC task instead of only representing grasp state through attach/detach.
+    plan_gripper_motion: true
+    arm_home_pose: home
+    close_gripper_after_home: true
+    hand_collision_links: [left_finger_link, left_finger_tip_link, right_finger_link, right_finger_tip_link, gripper_tcp_link]
+    # The placeholder demo skips real open/retreat gripper behavior, so keep
+    # hand/object contact allowed through the final move. Turn this on again
+    # after the real gripper geometry and release retreat are modeled.
+    forbid_gripper_object_collision_after_place: false
+    allow_placeholder_support_surface_collisions: false
+    support_surface_name: sample_table
+    support_surface_collision_links: [
+      left_finger_link, left_finger_tip_link, right_finger_link, right_finger_tip_link, gripper_tcp_link,
+      d435if_mount_link, d435if_camera_link, camera_link
+    ]
+
+    world_frame: base_link
+    object_name: sample_object
+    object_height: 0.070
+    object_radius: 0.018
+    # Object/place poses are object-center poses. With workspace_table_z=-0.021
+    # and thickness 0.040, the tabletop is about z=-0.001, so 0.035 gives the
+    # 70 mm tall sample cylinder about 1 mm of clearance above the tabletop.
+    object_pose: [0.001, -0.350, 0.17, 0.0, 0.0, 0.0]
+
+    table_name: sample_table
+    spawn_table: true
+    # Thin floor collision across the reachable workspace. The top face is at
+    # z=0.0, so it blocks grasp candidates that pass under the tabletop/floor.
+    table_dimensions: [1.000, 1.000, 0.020]
+    table_pose: [0.000, 0.000, -0.010, 0.0, 0.0, 0.0]
+
+    place_pose: [-0.320, 0.300, 0.120, 0.0, 0.0, 0.0]
+    place_surface_offset: 0.0
+
+    # Transform from gripper_tcp_link to the generated object grasp frame.
+    # Use grasp_mode: top_down for tabletop trials, front for a simple horizontal
+    # candidate, or custom to use grasp_frame_transform directly.
+    # For the current fixed-camera / placeholder-gripper demo, exact YOLO
+    # grasps go directly to the selected TCP grasp pose. Enable this later when
+    # real gripper geometry and calibrated wrist-camera approach vectors exist.
+
+    grasp_mode: front
+    top_down_grasp_frame_transform: [0.0, -0.1, -0.021, -1.5707, 0.0, 0.0]
+    front_grasp_frame_transform: [0.0, -0.12, -0.03, 0.0, 0.0, 0.0]
+    grasp_frame_transform: [0.0, 0.0, 0.035, 0.0, 0.0, 0.0]
+    use_pre_grasp_approach: true
+
+    # GenerateGraspPose samples around the object by this angle step. 6.283185
+    # means one yaw candidate; 1.5708 means four; 0.785398 means eight.
+    angle_delta: 6.283185
+    # Optional yaw sampling step used only when grasp_mode is front. Set <= 0 to
+    # reuse angle_delta.
+    front_angle_delta: 0.523599
+    max_ik_solutions: 4
+    ignore_grasp_ik_collisions: false
+    ignore_place_ik_collisions: false
+    # Used by non-exact grasps, or by exact grasps only when
+    # use_pre_grasp_approach is true.
+    approach_object_min_dist: 0.00
+    approach_object_max_dist: 0.110
+    lift_object_min_dist: 0.120
+    lift_object_max_dist: 0.180
+    lower_object_min_dist: 0.10
+    lower_object_max_dist: 0.30
+    retreat_min_dist: 0.0
+    retreat_max_dist: 0.0
