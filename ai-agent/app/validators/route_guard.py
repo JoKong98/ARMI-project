@@ -1,9 +1,27 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 from typing import Any
 
 from app.schemas.enums import Intent, TaskType
+
+
+_PERSONAL_MEMORY_RECALL_RE = re.compile(
+    r"내가\s+(?:\S+\s+){0,4}(갔던|했던|였던|먹었던|봤던|살았던|다녔던|다니던|다녀온|좋아했던|싫어했던|말했던|얘기했던|해봤던|가봤던|즐기던|경험했던)"
+    r"|제가\s+(?:\S+\s+){0,4}(갔던|했던|였던|먹었던|봤던|살았던|다녔던|다니던|다녀온|좋아했던|싫어했던|말했던|얘기했던|해봤던|가봤던|즐기던|경험했던)"
+    r"|너한테\s*(옛날에|예전에|전에)?\s*얘기했"
+    r"|내가\s*(너한테|전에|예전에|옛날에)\s*얘기"
+    r"|내가\s+뭐라고\s+했"
+    r"|내가\s+뭘?\s*좋아한다고\s*했"
+    r"|(?:아빠|엄마|부모님|형|언니|오빠|동생|할머니|할아버지|친구|남편|아내|와이프)(?:랑|와|과|하고)\s+(?:\S+\s+){0,4}(갔던|했던|먹었던|봤던|다녀온|다녔던|자주\s+갔던|함께\s+갔던)"
+)
+
+
+def is_personal_memory_recall(text: str) -> bool:
+    normalized = text.lower().strip()
+    normalized = " ".join(normalized.split())
+    return bool(_PERSONAL_MEMORY_RECALL_RE.search(normalized))
 
 
 @dataclass(frozen=True)
@@ -43,7 +61,33 @@ STAFF_MESSAGE_KEYWORDS = (
     "알려줘야 해",
     "알려 줘야 해",
 )
-INFO_KEYWORDS = ("날씨", "뉴스", "오늘 날짜", "날짜", "시간", "정보")
+INFO_KEYWORDS = (
+    "날씨",
+    "뉴스",
+    "오늘 날짜",
+    "날짜",
+    "시간",
+    "정보",
+    "경기",
+    "일정",
+    "주가",
+    "환율",
+    "스포츠",
+    "e스포츠",
+    "이스포츠",
+    "정치",
+    "국제",
+    "국제 정세",
+    "국제정세",
+    "사회 이슈",
+    "사회이슈",
+    "경제",
+    "주식",
+    "코스피",
+    "코스닥",
+    "증시",
+    "금리",
+)
 INFO_REQUEST_KEYWORDS = (
     "알려",
     "말해",
@@ -57,6 +101,45 @@ INFO_REQUEST_KEYWORDS = (
     "궁금",
     "보여줘",
     "찾아줘",
+    "찾아 줘",
+    "찾아봐",
+    "찾아 봐",
+    "찾아달",
+    "찾아 달",
+    "누구",
+    "누구랑",
+    "누구와",
+)
+INFO_SEARCH_FOLLOW_UP_KEYWORDS = (
+    "다시 찾아",
+    "다시 검색",
+    "재검색",
+    "검색해",
+    "검색 해",
+    "찾아봐",
+    "찾아 봐",
+    "찾아달",
+    "찾아 달",
+    "네가 찾아",
+    "니가 찾아",
+    "너가 찾아",
+    "너보고 찾아",
+    "찾으라고",
+    "찾아달라고",
+    "찾아 달라고",
+)
+INFO_CONTEXT_FAILURE_KEYWORDS = (
+    "검색",
+    "찾아",
+    "정보",
+    "결과",
+    "확인하지 못",
+    "확인 못",
+    "충분히 확인",
+    "다시 찾아",
+    "다시 검색",
+    "키워드",
+    "구체적으로",
 )
 EXTERNAL_KNOWLEDGE_KEYWORDS = (
     "오늘",
@@ -71,12 +154,13 @@ EXTERNAL_KNOWLEDGE_KEYWORDS = (
     "주식",
     "코인",
     "환율",
+    "경기",
+    "일정",
     "날씨",
     "뉴스",
     "뜻",
     "의미",
     "설명",
-    "추천",
     "비교",
     "뭐야",
     "뭔지",
@@ -88,6 +172,44 @@ EXTERNAL_KNOWLEDGE_KEYWORDS = (
 )
 CURRENT_TIME_KEYWORDS = ("지금 몇 시", "지금 몇시", "몇 시야", "몇시야", "현재 시간")
 CURRENT_DATE_KEYWORDS = ("오늘 날짜", "오늘 며칠", "며칠이야", "무슨 날짜")
+CURRENT_INFO_TIME_KEYWORDS = ("오늘", "지금", "최신", "최근", "요즘")
+CURRENT_INFO_TOPIC_KEYWORDS = (
+    "경기",
+    "일정",
+    "뉴스",
+    "날씨",
+    "주가",
+    "환율",
+    "시세",
+    "현재가",
+    "스포츠",
+    "e스포츠",
+    "이스포츠",
+    "정치",
+    "국제",
+    "국제 정세",
+    "국제정세",
+    "사회 이슈",
+    "사회이슈",
+    "경제",
+    "코스피",
+    "코스닥",
+    "증시",
+)
+OPINION_OR_RECOMMENDATION_KEYWORDS = (
+    "추천해줘",
+    "추천해",
+    "추천 좀",
+    "뭐 할까",
+    "뭐하지",
+    "뭐 하면",
+    "의견",
+    "네 생각",
+    "니 생각",
+    "너 생각",
+    "어떻게 생각",
+    "어찌 생각",
+)
 SMALL_TALK_KEYWORDS = (
     "심심해",
     "답답해",
@@ -96,6 +218,7 @@ SMALL_TALK_KEYWORDS = (
     "대화하자",
     "말동무",
     "테스트 요청",
+    *OPINION_OR_RECOMMENDATION_KEYWORDS,
 )
 COMPLAINT_KEYWORDS = (
     "이상하",
@@ -182,17 +305,17 @@ INFO_QUESTION_KEYWORDS = (
     "알아",
     "얼마",
     "몇",
+    "누구",
+    "누구랑",
+    "누구와",
     "설명",
 )
-CONTEXT_REFERENCE_KEYWORDS = (
-    "그거",
-    "저거",
-    "이거",
-    "아까 말한",
-    "방금 그거",
-    "방금",
-    "그 물건",
-    "저 물건",
+CONTEXT_REFERENCE_PATTERNS = (
+    r"(?<![0-9a-z가-힣])(그거|저거|이거)(?:를|을|는|은|가|이|로|랑|와|야|죠|지|요)?(?![0-9a-z가-힣])",
+    r"아까\s*말한",
+    r"(?<![0-9a-z가-힣])방금(?![0-9a-z가-힣])",
+    r"그\s*물건",
+    r"저\s*물건",
 )
 DELIVERY_KEYWORDS = (
     "가져다줘",
@@ -207,6 +330,16 @@ DELIVERY_KEYWORDS = (
     "건네 줘",
 )
 GENERIC_DELIVERY_SUFFIXES = ("줘", "주세요")
+RETURN_HOME_KEYWORDS = (
+    "제자리",
+    "제 자리",
+    "복귀",
+    "원위치",
+    "돌아가줘",
+    "돌아와줘",
+    "돌아가 줘",
+    "돌아와 줘",
+)
 DELIVERY_REMOVE_TOKENS = (
     "가져다줘",
     "가져다 줘",
@@ -291,6 +424,16 @@ def route_override_for_text(
             reason="keyword:staff_message",
         )
 
+    if is_return_home_text(normalized):
+        return RouteDecision(
+            task_type=TaskType.ROBOT_ACTION.value,
+            intent=Intent.RETURN_HOME.value,
+            entities=base_entities,
+            problem_definition="환자가 로봇 복귀를 요청했다.",
+            required_outcome="Spring이 로봇 복귀 mission을 실행할 수 있는 payload 생성",
+            reason="keyword:return_home",
+        )
+
     if is_object_delivery_text(normalized):
         target_object = extract_target_object(normalized)
         if target_object:
@@ -303,8 +446,19 @@ def route_override_for_text(
                 reason="keyword:object_delivery",
             )
 
+    if is_opinion_or_recommendation_chat(normalized):
+        return RouteDecision(
+            task_type=TaskType.SMALL_TALK.value,
+            intent=Intent.SMALL_TALK.value,
+            entities=base_entities,
+            problem_definition="환자가 의견, 생각, 추천 등 가벼운 대화를 요청했다.",
+            required_outcome="현재 발화에 맞춰 짧은 자연어 응답 생성",
+            reason="keyword:opinion_or_recommendation_small_talk",
+        )
+
     if is_info_request_text(normalized):
         info_kind = None
+        problem_definition = "환자가 정보성 답변을 요청했다."
         required_outcome = "정보 검색 결과를 바탕으로 응답 생성"
         if is_current_time_request(normalized):
             info_kind = "CURRENT_TIME"
@@ -314,6 +468,7 @@ def route_override_for_text(
             required_outcome = "요청 시각 또는 서버 현재 시각을 바탕으로 오늘 날짜 응답 생성"
         if is_finance_quote_request(normalized):
             info_kind = "FINANCE_QUOTE"
+            problem_definition = "환자가 주가, 지수, 환율 같은 금융 숫자 정보를 요청했다."
             required_outcome = "검색 결과에서 종목과 현재가를 함께 확인하고, 확인되지 않으면 가격을 추정하지 않는다."
         return RouteDecision(
             task_type=TaskType.INFO_REQUEST.value,
@@ -325,7 +480,7 @@ def route_override_for_text(
                 "finance_symbol": extract_finance_symbol(normalized) if info_kind == "FINANCE_QUOTE" else None,
                 "finance_metric": "CURRENT_PRICE" if info_kind == "FINANCE_QUOTE" else None,
             },
-            problem_definition="환자가 정보성 답변을 요청했다.",
+            problem_definition=problem_definition,
             required_outcome=required_outcome,
             reason="keyword:info_request",
         )
@@ -341,6 +496,48 @@ def route_override_for_text(
         )
 
     return None
+
+
+def is_info_search_follow_up_text(text: str) -> bool:
+    normalized = normalize_text(text)
+    return any(keyword in normalized for keyword in INFO_SEARCH_FOLLOW_UP_KEYWORDS)
+
+
+def recent_context_indicates_info_search(context: Any) -> bool:
+    if not isinstance(context, list):
+        return False
+    for item in reversed(context[-8:]):
+        if not isinstance(item, dict):
+            continue
+        text = normalize_text(str(item.get("text") or ""))
+        if not text:
+            continue
+        if is_info_request_text(text):
+            return True
+        if any(keyword in text for keyword in INFO_CONTEXT_FAILURE_KEYWORDS):
+            return True
+    return False
+
+
+def info_search_follow_up_decision(
+    text: str,
+    context: Any,
+    entities: dict[str, Any] | None = None,
+) -> RouteDecision | None:
+    normalized = normalize_text(text)
+    if not is_info_search_follow_up_text(normalized):
+        return None
+    if not recent_context_indicates_info_search(context):
+        return None
+    base_entities = entities or {}
+    return RouteDecision(
+        task_type=TaskType.INFO_REQUEST.value,
+        intent=Intent.INFO_REQUEST.value,
+        entities={**base_entities, "query": text, "needs_recent_context": True},
+        problem_definition="환자가 직전 정보 검색 흐름에 대한 재검색 또는 정정을 요청했다.",
+        required_outcome="최근 대화 문맥을 반영해 정보 검색을 다시 수행하고 응답 생성",
+        reason="context:info_search_follow_up",
+    )
 
 
 def is_object_delivery_text(text: str) -> bool:
@@ -366,7 +563,7 @@ def is_object_delivery_text(text: str) -> bool:
 
 def needs_recent_context(text: str) -> bool:
     normalized = normalize_text(text)
-    return any(keyword in normalized for keyword in CONTEXT_REFERENCE_KEYWORDS)
+    return any(re.search(pattern, normalized) for pattern in CONTEXT_REFERENCE_PATTERNS)
 
 def has_context_reference(text: str) -> bool:
     return needs_recent_context(text)
@@ -381,9 +578,24 @@ def extract_target_object(text: str) -> str:
     candidate = normalize_text(text)
     for token in DELIVERY_REMOVE_TOKENS:
         candidate = candidate.replace(token, " ")
-    for particle in PARTICLES:
-        candidate = candidate.replace(particle, " ")
-    return normalize_text(candidate)
+    cleaned_tokens = []
+    for token in candidate.split():
+        if token in PARTICLES:
+            continue
+        cleaned_tokens.append(_strip_trailing_particle(token))
+    return normalize_text(" ".join(cleaned_tokens))
+
+
+def _strip_trailing_particle(token: str) -> str:
+    for particle in ("을", "를", "이", "가", "은", "는"):
+        if token.endswith(particle) and len(token) > len(particle):
+            return token[: -len(particle)]
+    return token
+
+
+def is_return_home_text(text: str) -> bool:
+    normalized = normalize_text(text)
+    return any(keyword in normalized for keyword in RETURN_HOME_KEYWORDS)
 
 
 def is_emergency_stop_text(text: str) -> bool:
@@ -399,9 +611,11 @@ def is_emergency_stop_text(text: str) -> bool:
 
 def is_nurse_call_text(text: str) -> bool:
     normalized = normalize_text(text)
-    return any(keyword in normalized for keyword in NURSE_CALL_KEYWORDS) or is_urgent_symptom_text(
-        normalized
-    )
+    if any(keyword in normalized for keyword in NURSE_CALL_KEYWORDS) or is_urgent_symptom_text(normalized):
+        return True
+    if _PHYSICAL_HELP_RE.search(normalized) and not any(kw in normalized for kw in DELIVERY_KEYWORDS):
+        return True
+    return False
 
 
 def is_staff_message_text(text: str) -> bool:
@@ -413,15 +627,38 @@ def is_staff_message_text(text: str) -> bool:
     return bool(extract_staff_message_content(normalized))
 
 
+_INFO_VERB_ENDING_RE = re.compile(
+    r"(?:^|\s)(?:알려|설명해|검색해)\s*(?:줘|주세요|달라|달라고)?\s*$"
+)
+_INFO_VERB_FILLER_TOKENS = frozenset({"알려", "설명해", "검색해", "줘", "주세요", "달라", "달라고", "좀", "제발", "그냥"})
+_PHYSICAL_HELP_RE = re.compile(r"도와\s*(?:줘|주세요|달라|달라고|주길|주면)")
+
+
 def is_info_request_text(text: str) -> bool:
     normalized = normalize_text(text)
+    if is_opinion_or_recommendation_chat(normalized):
+        return False
+    if _has_sports_query_signal(normalized) or _has_finance_query_signal(normalized):
+        return True
+    if _has_public_issue_query_signal(normalized):
+        return True
     if is_current_time_request(normalized) or is_current_date_request(normalized):
         return True
-    if requires_external_knowledge(normalized):
+    if is_finance_quote_request(normalized):
         return True
+    if is_current_web_info_request(normalized):
+        return True
+    if _INFO_VERB_ENDING_RE.search(normalized):
+        topic_tokens = [t for t in normalized.split() if t not in _INFO_VERB_FILLER_TOKENS]
+        if len(topic_tokens) >= 2:
+            return True
     if not any(keyword in normalized for keyword in INFO_KEYWORDS):
-        return False
+        return _looks_like_targeted_knowledge_question(normalized)
     if any(keyword in normalized for keyword in INFO_REQUEST_KEYWORDS):
+        return True
+    if _looks_like_targeted_knowledge_question(normalized):
+        return True
+    if requires_external_knowledge(normalized) and _is_explicit_information_question(text):
         return True
     return _looks_like_short_info_query(normalized)
 
@@ -438,6 +675,8 @@ def is_current_date_request(text: str) -> bool:
 
 def is_small_talk_text(text: str) -> bool:
     normalized = normalize_text(text)
+    if is_opinion_or_recommendation_chat(normalized):
+        return True
     if requires_external_knowledge(normalized):
         return False
     return any(keyword in normalized for keyword in SMALL_TALK_KEYWORDS) or is_service_complaint_text(
@@ -445,11 +684,133 @@ def is_small_talk_text(text: str) -> bool:
     )
 
 
+def is_opinion_or_recommendation_chat(text: str) -> bool:
+    normalized = normalize_text(text)
+    return any(keyword in normalized for keyword in OPINION_OR_RECOMMENDATION_KEYWORDS)
+
+
+def _has_sports_query_signal(text: str) -> bool:
+    return bool(
+        re.search(
+            r"(?:\bt1\b|\bdk\b|"
+            r"\uacbd\uae30|"          # 경기
+            r"\uc694\uc57d|"          # 요약
+            r"\uc694\uc57d\ud574\uc8fc|"   # 요약해줘
+            r"\uc2a4\ucf54\uc5b4|"    # 스코어
+            r"\uc810\uc218|"          # 점수
+            r"\uc2b9\ubd80|"          # 승부
+            r"\ub9ac\uae30|"          # 리그
+            r"\uc815\uaddc\ub9ac\uadf8|" # 정규리그
+            r"\ud50c\ub808\uc774\uc624\ud504|" # 플레이오프
+            r"\uc6b0\uc218|"
+            r"\ud328\ubc30|"
+            r"\uc131",
+            text,
+        )
+    )
+
+
+def _has_finance_query_signal(text: str) -> bool:
+    return bool(
+        re.search(
+            r"(?:\uc8fc\uc2dd|"   # 주식
+            r"\uc8fc\uac00|"      # 주가
+            r"\uc2dc\uc138|"      # 시세
+            r"\uac00\uaca9|"     # 가격
+            r"\ud604\uc7ac\uac00|" # 현재가
+            r"\uc885\ubaa9|"      # 종목
+            r"\uc7ac\ud14c\ud06c|" # 재테크
+            r"\ud22c\uc790|"      # 투자
+            r"\uac70\ub798\ub7c9|" # 거래량
+            r"\uc0bc\uc131\uc804\uc790|" # 삼성전자
+            r"sk\ud558\uc774\ub2dd\uc2a4|" # sk하이닉스
+            r"\ud604\ub300\ucc28)", # 현대차
+            text,
+        )
+    )
+
+
+def _has_sports_query_signal(text: str) -> bool:
+    normalized = normalize_text(text)
+    tokens = (
+        "t1",
+        "dk",
+        "\uacbd\uae30",
+        "\uc694\uc57d",
+        "\uc694\uc57d\ud574\uc8fc",
+        "\uc2a4\ucf54\uc5b4",
+        "\uc810\uc218",
+        "\uc2b9\ubd80",
+        "\ub9ac\uae30",
+        "\uc815\uaddc\ub9ac\uadf8",
+        "\ud50c\ub808\uc774\uc624\ud504",
+        "\uc6b0\uc218",
+        "\ud328\ubc30",
+        "\uc131",
+    )
+    return any(token in normalized for token in tokens)
+
+
+def _has_public_issue_query_signal(text: str) -> bool:
+    normalized = normalize_text(text)
+    tokens = (
+        "정치",
+        "대통령",
+        "국회",
+        "정부",
+        "정당",
+        "선거",
+        "사회 이슈",
+        "사회이슈",
+        "논란",
+        "사건",
+        "국제 정세",
+        "국제정세",
+        "국제",
+        "해외 뉴스",
+        "해외뉴스",
+        "세계 뉴스",
+        "세계뉴스",
+        "경제",
+        "증시",
+        "코스피",
+        "코스닥",
+        "금리",
+    )
+    return any(token in normalized for token in tokens) and (
+        any(keyword in normalized for keyword in INFO_REQUEST_KEYWORDS)
+        or any(keyword in normalized for keyword in CURRENT_INFO_TIME_KEYWORDS)
+        or _is_explicit_information_question(normalized)
+        or _looks_like_short_info_query(normalized)
+    )
+
+
+def _has_finance_query_signal(text: str) -> bool:
+    normalized = normalize_text(text)
+    tokens = (
+        "\uc8fc\uc2dd",
+        "\uc8fc\uac00",
+        "\uc2dc\uc138",
+        "\uac00\uaca9",
+        "\ud604\uc7ac\uac00",
+        "\uc885\ubaa9",
+        "\uc7ac\ud14c\ud06c",
+        "\ud22c\uc790",
+        "\uac70\ub798\ub7c9",
+        "\uc0bc\uc131\uc804\uc790",
+        "sk\ud558\uc774\ub2dd\uc2a4",
+        "\ud604\ub300\ucc28",
+    )
+    return any(token in normalized for token in tokens)
+
+
 def requires_external_knowledge(text: str) -> bool:
     normalized = normalize_text(text)
     if is_current_time_request(normalized) or is_current_date_request(normalized):
         return True
     if is_finance_quote_request(normalized):
+        return True
+    if is_current_web_info_request(normalized):
         return True
     if any(keyword in normalized for keyword in EXTERNAL_KNOWLEDGE_KEYWORDS):
         return True
@@ -473,6 +834,17 @@ def requires_staff_message_routing(text: str) -> bool:
     return needs_medical_staff_followup(normalized)
 
 
+def should_repair_nurse_call_to_staff_message(text: str) -> bool:
+    normalized = normalize_text(text)
+    if not requires_staff_message_routing(normalized):
+        return False
+    if is_urgent_symptom_text(normalized):
+        return False
+    if any(keyword in normalized for keyword in ("불러", "와달라고", "호출벨", "호출 벨", "콜벨")):
+        return False
+    return True
+
+
 def needs_medical_staff_followup(text: str) -> bool:
     normalized = normalize_text(text)
     if any(keyword in normalized for keyword in PERSONAL_MEDICAL_KEYWORDS):
@@ -494,6 +866,8 @@ def extract_staff_target_role(text: str) -> str:
 
 def is_finance_quote_request(text: str) -> bool:
     normalized = normalize_text(text)
+    if _has_finance_query_signal(normalized):
+        return True
     if not any(keyword in normalized for keyword in FINANCE_QUOTE_KEYWORDS):
         return False
     return any(
@@ -599,6 +973,19 @@ def normalize_text(text: str) -> str:
     return " ".join(normalized.split())
 
 
+def is_current_web_info_request(text: str) -> bool:
+    normalized = normalize_text(text)
+    has_topic = any(keyword in normalized for keyword in CURRENT_INFO_TOPIC_KEYWORDS)
+    if not has_topic:
+        return False
+    has_time_signal = any(keyword in normalized for keyword in CURRENT_INFO_TIME_KEYWORDS)
+    if _is_explicit_information_question(normalized):
+        return True
+    return has_time_signal and any(
+        keyword in normalized for keyword in ("누구", "누구랑", "누구와", "일정", "얼마", "어때")
+    )
+
+
 def _looks_like_short_info_query(text: str) -> bool:
     if not text or len(text.split()) > 3:
         return False
@@ -606,7 +993,7 @@ def _looks_like_short_info_query(text: str) -> bool:
 
 
 def _looks_like_targeted_knowledge_question(text: str) -> bool:
-    if not any(token in text for token in ("뭐야", "뭔지", "어때", "알아", "뜻", "설명", "추천")):
+    if not any(token in text for token in ("뭐야", "뭔지", "어때", "알아", "뜻", "설명")):
         return False
-    tokens = [token for token in text.split() if token not in {"뭐야", "뭔지", "어때", "알아", "뜻", "설명", "추천", "좀", "이거", "그거", "저거"}]
+    tokens = [token for token in text.split() if token not in {"뭐야", "뭔지", "어때", "알아", "뜻", "설명", "좀", "이거", "그거", "저거"}]
     return bool(tokens)

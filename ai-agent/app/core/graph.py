@@ -10,6 +10,7 @@ from app.config import AgentDependencies, build_dependencies
 from app.core.nodes import GraphNodes
 from app.core.router import (
     route_after_action_selection,
+    route_after_long_term_memory,
     route_after_object_policy,
     route_after_reference_resolution,
     route_after_reflection,
@@ -17,6 +18,7 @@ from app.core.router import (
     route_after_slot_fill,
 )
 from app.core.state import AgentState
+from app.monitoring.loop_logger import is_enabled, log_node_exit, log_node_input
 
 
 def compile_graph(
@@ -35,12 +37,12 @@ def compile_graph(
         _with_node_progress("get_recent_context", nodes.get_recent_context),
     )
     graph.add_node(
-        "reference_resolution",
-        _with_node_progress("reference_resolution", nodes.reference_resolution),
+        "get_long_term_memory",
+        _with_node_progress("get_long_term_memory", nodes.get_long_term_memory),
     )
     graph.add_node(
-        "problem_definition",
-        _with_node_progress("problem_definition", nodes.problem_definition),
+        "reference_resolution",
+        _with_node_progress("reference_resolution", nodes.reference_resolution),
     )
     graph.add_node("planning", _with_node_progress("planning", nodes.planning))
     graph.add_node(
@@ -89,6 +91,7 @@ def compile_graph(
             "fetch_object_policy": "fetch_object_policy",
             "payload_build": "payload_build",
             "slot_fill": "slot_fill",
+            "get_long_term_memory": "get_long_term_memory",
             "final_answer": "final_answer",
             "planning": "planning",
             "action_selection": "action_selection",
@@ -102,6 +105,7 @@ def compile_graph(
         route_after_slot_fill,
         {
             "get_recent_context": "get_recent_context",
+            "get_long_term_memory": "get_long_term_memory",
             "fetch_object_policy": "fetch_object_policy",
             "internal_tool_execution": "internal_tool_execution",
             "payload_build": "payload_build",
@@ -111,6 +115,17 @@ def compile_graph(
             "fallback": "fallback",
             "reflection": "reflection",
             "finalization": "finalization",
+        },
+    )
+    graph.add_conditional_edges(
+        "get_long_term_memory",
+        route_after_long_term_memory,
+        {
+            "planning": "planning",
+            "action_selection": "action_selection",
+            "reflection": "reflection",
+            "finalization": "finalization",
+            "fallback": "fallback",
         },
     )
     graph.add_edge("planning", "action_selection")
@@ -162,26 +177,33 @@ def compile_graph(
 
 def _with_node_progress(node_name: str, func: Any) -> Any:
     def _wrapped(state: dict[str, Any]) -> dict[str, Any]:
-        if not _node_progress_enabled():
-            return func(state)
-
         request_id = state.get("request_id")
         started = time.perf_counter()
-        _print_node_progress(request_id, node_name, "ENTER")
+        monitoring_enabled = is_enabled()
+        if monitoring_enabled:
+            log_node_input(node_name=node_name, state=state)
+        if _node_progress_enabled():
+            _print_node_progress(request_id, node_name, "ENTER")
         try:
             result = func(state)
         except Exception as exc:
             elapsed_ms = int((time.perf_counter() - started) * 1000)
-            _print_node_progress(
-                request_id,
-                node_name,
-                "ERROR",
-                elapsed_ms=elapsed_ms,
-                detail=str(exc),
-            )
+            if _node_progress_enabled():
+                _print_node_progress(
+                    request_id,
+                    node_name,
+                    "ERROR",
+                    elapsed_ms=elapsed_ms,
+                    detail=str(exc),
+                )
+            if monitoring_enabled:
+                log_node_exit(node_name=node_name, state=state, elapsed_ms=elapsed_ms)
             raise
         elapsed_ms = int((time.perf_counter() - started) * 1000)
-        _print_node_progress(request_id, node_name, "EXIT", elapsed_ms=elapsed_ms)
+        if _node_progress_enabled():
+            _print_node_progress(request_id, node_name, "EXIT", elapsed_ms=elapsed_ms)
+        if monitoring_enabled:
+            log_node_exit(node_name=node_name, state=result, elapsed_ms=elapsed_ms)
         return result
 
     return _wrapped

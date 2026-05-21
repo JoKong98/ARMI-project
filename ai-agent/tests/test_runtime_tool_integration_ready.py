@@ -69,12 +69,16 @@ def test_get_object_policy_failure_falls_back_without_action_plan() -> None:
     state = graph.invoke(initial_agent_state(_request("휴대폰 줘")))
 
     response = response_from_state(state).model_dump(by_alias=True)["data"]
-    assert response["agentState"] == "FALLBACK"
-    assert response["taskType"] == "FALLBACK"
-    assert response["intent"] == "UNKNOWN"
+    assert response["agentState"] == "ERROR"
+    assert response["taskType"] == "ROBOT_ACTION"
+    assert response["intent"] == "DELIVER_OBJECT"
     assert response["actionPlan"] == []
     assert all(value is None for value in response["payload"].values())
     assert response["error"]["code"] == "OBJECT_POLICY_LOOKUP_FAILED"
+    assert response["loopMeta"]["finalReason"] == "OBJECT_POLICY_LOOKUP_FAILED"
+    assert response["loopMeta"]["policyDecision"] == "ERROR"
+    assert response["loopMeta"]["targetObjectValidation"] == "ERROR"
+    assert "이해" not in response["responseText"]
     assert "GET_OBJECT_POLICY" in response["loopMeta"]["usedTools"]
 
 

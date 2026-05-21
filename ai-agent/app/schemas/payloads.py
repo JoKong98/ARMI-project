@@ -9,6 +9,16 @@ from app.schemas.enums import Intent, SystemControlCommand, TaskType
 
 Identifier = int | str
 
+DEFAULT_HANDOVER_TARGET_LOCATION = "patient_hand_zone"
+ALLOWED_HANDOVER_TARGET_LOCATIONS = frozenset(
+    {
+        DEFAULT_HANDOVER_TARGET_LOCATION,
+        "bed_left_side",
+        "bed_right_side",
+        "tray_zone",
+    }
+)
+
 
 class RobotTaskPayload(CamelModel):
     task_type: Literal["ROBOT_ACTION"]
@@ -30,6 +40,11 @@ class RobotTaskPayload(CamelModel):
             if not self.handover_target_location or not self.handover_target_location.strip():
                 raise ValueError(
                     "robotTaskPayload.handoverTargetLocation is required for DELIVER_OBJECT"
+                )
+            if self.handover_target_location not in ALLOWED_HANDOVER_TARGET_LOCATIONS:
+                allowed = ", ".join(sorted(ALLOWED_HANDOVER_TARGET_LOCATIONS))
+                raise ValueError(
+                    f"robotTaskPayload.handoverTargetLocation must be one of: {allowed}"
                 )
         return self
 

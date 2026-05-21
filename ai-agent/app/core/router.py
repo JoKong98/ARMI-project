@@ -68,8 +68,14 @@ def route_after_object_policy(state: dict[str, Any]) -> str:
         return "payload_build"
     if validation in {"DANGEROUS", "BLOCKED", "RESTRICTED"}:
         return "finalization"
-    if validation in {"NOT_REGISTERED", "LOOKUP_FAILED", "UNKNOWN_POLICY", "ERROR"}:
-        return "reflection"
+    if validation in {
+        "NOT_REGISTERED",
+        "LOOKUP_FAILED",
+        "UNKNOWN_POLICY",
+        "ERROR",
+        "INVALID_RESPONSE",
+    }:
+        return "finalization"
     if state.get("agent_state") in {AgentStateStatus.FALLBACK.value, AgentStateStatus.ERROR.value}:
         return "reflection"
     return "payload_build"
@@ -142,6 +148,10 @@ def _route_after_planning_state(state: dict[str, Any]) -> str:
     return "final_answer"
 
 
+def route_after_long_term_memory(state: dict[str, Any]) -> str:
+    return _route_after_post_classification(state)
+
+
 def _route_after_post_classification(state: dict[str, Any]) -> str:
     if state.get("agent_state") == AgentStateStatus.POLICY_BLOCKED.value:
         return "finalization"
@@ -150,6 +160,10 @@ def _route_after_post_classification(state: dict[str, Any]) -> str:
         AgentStateStatus.ERROR.value,
     }:
         return "reflection"
+    required = set(state.get("required_tools", []))
+    used = set(state.get("used_tools", []))
+    if RuntimeTool.GET_LONG_TERM_MEMORY.value in required and RuntimeTool.GET_LONG_TERM_MEMORY.value not in used:
+        return "get_long_term_memory"
     if state.get("planning_required"):
         return "planning"
     return "action_selection"
