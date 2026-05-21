@@ -246,7 +246,7 @@ def generate_launch_description():
     )
     use_local_obstacle_snapshot_arg = DeclareLaunchArgument(
         "use_local_obstacle_snapshot",
-        default_value="false",
+        default_value="true",
         description="Start a task-scoped point-cloud obstacle snapshot service.",
     )
     use_link_z_guard_arg = DeclareLaunchArgument(

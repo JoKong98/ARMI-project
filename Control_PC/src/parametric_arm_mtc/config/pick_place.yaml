@@ -35,6 +35,16 @@ parametric_pick_place_task:
     arm_home_pose: home
     close_gripper_after_home: true
     hand_collision_links: [left_finger_link, left_finger_tip_link, right_finger_link, right_finger_tip_link, gripper_tcp_link]
+    allow_local_pointcloud_gripper_collisions: true
+    restore_local_pointcloud_gripper_collisions_after_lift: false
+    local_pointcloud_obstacle_name: local_pointcloud_obstacles
+    local_pointcloud_gripper_collision_links: [
+      gripper_mount_link,
+      left_finger_link, left_finger_tip_link,
+      right_finger_link, right_finger_tip_link,
+      gripper_tcp_link,
+      d435if_mount_link, d435if_camera_link, camera_link
+    ]
     # The placeholder demo skips real open/retreat gripper behavior, so keep
     # hand/object contact allowed through the final move. Turn this on again
     # after the real gripper geometry and release retreat are modeled.

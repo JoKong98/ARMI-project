@@ -99,6 +99,12 @@ control_task_manager:
     grasp_dataset_log_enabled: true
     grasp_dataset_dir: /home/ascroid/robot_ws/task_logs/grasp_dataset
     object_memory_path: /home/ascroid/robot_ws/task_logs/object_memory.json
+    local_obstacle_snapshot_enabled: true
+    local_obstacle_snapshot_service: /snapshot_local_obstacles
+    local_obstacle_clear_service: /clear_local_obstacles
+    local_obstacle_snapshot_timeout_sec: 1.5
+    local_obstacle_clear_after_task: true
+    local_obstacle_fail_on_error: false
     snapshot_enabled: true
     snapshot_image_topic: /recognized_objects/annotated_image
     snapshot_dir: /home/ascroid/robot_ws/task_logs/snapshots

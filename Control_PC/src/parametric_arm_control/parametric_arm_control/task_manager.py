@@ -306,6 +306,25 @@ class TaskManager(Node):
         self.object_memory_path = self.declare_parameter(
             "object_memory_path", "/home/ascroid/robot_ws/task_logs/object_memory.json"
         ).value
+        self.local_obstacle_snapshot_enabled = bool(
+            self.declare_parameter("local_obstacle_snapshot_enabled", False).value
+        )
+        self.local_obstacle_snapshot_service = self.declare_parameter(
+            "local_obstacle_snapshot_service", "/snapshot_local_obstacles"
+        ).value
+        self.local_obstacle_clear_service = self.declare_parameter(
+            "local_obstacle_clear_service", "/clear_local_obstacles"
+        ).value
+        self.local_obstacle_snapshot_timeout_sec = max(
+            0.1,
+            float(self.declare_parameter("local_obstacle_snapshot_timeout_sec", 1.5).value),
+        )
+        self.local_obstacle_clear_after_task = bool(
+            self.declare_parameter("local_obstacle_clear_after_task", True).value
+        )
+        self.local_obstacle_fail_on_error = bool(
+            self.declare_parameter("local_obstacle_fail_on_error", False).value
+        )
         self.default_delivery_position = self._point_from_params(
             "default_delivery", 0.32, 0.30, 0.035
         )
@@ -372,6 +391,16 @@ class TaskManager(Node):
         self.yolo_target_parameter_client = self.create_client(
             SetParameters,
             self.yolo_target_parameter_service,
+            callback_group=self.callback_group,
+        )
+        self.local_obstacle_snapshot_client = self.create_client(
+            Trigger,
+            self.local_obstacle_snapshot_service,
+            callback_group=self.callback_group,
+        )
+        self.local_obstacle_clear_client = self.create_client(
+            Trigger,
+            self.local_obstacle_clear_service,
             callback_group=self.callback_group,
         )
         self.safety_monitor = SafetyMonitor(
@@ -652,6 +681,21 @@ class TaskManager(Node):
             finally:
                 self._set_yolo_detection_enabled(False)
 
+            local_snapshot_active = self._capture_local_obstacle_snapshot(context)
+            if (
+                self.local_obstacle_snapshot_enabled
+                and not local_snapshot_active
+                and self.local_obstacle_fail_on_error
+            ):
+                last_message = (
+                    f"Failed to capture local obstacle snapshot via "
+                    f"{self.local_obstacle_snapshot_service}."
+                )
+                last_error_code = ErrorCode.SERVICE_UNAVAILABLE
+                if self._retry_or_stop(context, attempt, last_error_code, last_message):
+                    continue
+                break
+
             attempt_failures = []
             attempt_error_codes = []
             for attempt_index, attempt in enumerate(attempts, start=1):
@@ -688,6 +732,8 @@ class TaskManager(Node):
                     check_timeout=False,
                 )
                 if failure is not None:
+                    if local_snapshot_active:
+                        self._clear_local_obstacle_snapshot()
                     return failure
                 if pick_response is not None and pick_response.success:
                     message = pick_response.message or "Task completed."
@@ -710,12 +756,16 @@ class TaskManager(Node):
                         100.0,
                         f"{message} (grasp attempt: {attempt.description})",
                     )
+                    if local_snapshot_active:
+                        self._clear_local_obstacle_snapshot()
                     return context.make_result(
                         True, f"{message} (grasp attempt: {attempt.description})"
                     )
 
                 failure = self._blocking_failure(context, TaskStep.EXECUTE_PICK_PLACE)
                 if failure is not None:
+                    if local_snapshot_active:
+                        self._clear_local_obstacle_snapshot()
                     return failure
 
                 if pick_response is not None:
@@ -748,6 +798,8 @@ class TaskManager(Node):
                 )
 
             if attempt_failures:
+                if local_snapshot_active:
+                    self._clear_local_obstacle_snapshot()
                 last_message = "All grasp attempts failed. " + " | ".join(attempt_failures)
                 last_error_code = self._aggregate_attempt_error_codes(attempt_error_codes)
                 if self._retry_or_stop(
@@ -762,6 +814,56 @@ class TaskManager(Node):
 
         message = last_message or "No target could be selected for pick/deliver."
         return context.make_result(False, message, last_error_code)
+
+    def _capture_local_obstacle_snapshot(self, context: TaskContext) -> bool:
+        if not self.local_obstacle_snapshot_enabled:
+            return False
+        if not self.local_obstacle_snapshot_client.wait_for_service(timeout_sec=0.5):
+            self.get_logger().warn(
+                f"Local obstacle snapshot service is not available: "
+                f"{self.local_obstacle_snapshot_service}",
+                throttle_duration_sec=5.0,
+            )
+            return False
+
+        self._publish_event(
+            context,
+            TaskState.PLANNING,
+            "snapshot_local_obstacles",
+            58.0,
+            "Capturing one-shot local point-cloud obstacle snapshot.",
+        )
+        response = self._call_service(
+            self.local_obstacle_snapshot_client,
+            Trigger.Request(),
+            self.local_obstacle_snapshot_timeout_sec,
+            context,
+        )
+        if response is None or not response.success:
+            message = response.message if response is not None else "no response"
+            self.get_logger().warn(f"Local obstacle snapshot failed: {message}")
+            return False
+        self.get_logger().info(f"Local obstacle snapshot captured: {response.message}")
+        return True
+
+    def _clear_local_obstacle_snapshot(self) -> None:
+        if not self.local_obstacle_snapshot_enabled or not self.local_obstacle_clear_after_task:
+            return
+        if not self.local_obstacle_clear_client.wait_for_service(timeout_sec=0.2):
+            self.get_logger().warn(
+                f"Local obstacle clear service is not available: {self.local_obstacle_clear_service}",
+                throttle_duration_sec=5.0,
+            )
+            return
+        response = self._call_service(
+            self.local_obstacle_clear_client,
+            Trigger.Request(),
+            1.0,
+            None,
+        )
+        if response is None or not response.success:
+            message = response.message if response is not None else "no response"
+            self.get_logger().warn(f"Local obstacle clear failed: {message}")
 
     def _return_home_after_pick_failure(self, context: TaskContext, result):
         if not self._should_return_home_after_failure(result):

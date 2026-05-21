@@ -154,6 +154,20 @@ struct TaskParams
     "right_finger_tip_link",
     "gripper_tcp_link"
   };
+  bool allow_local_pointcloud_gripper_collisions = true;
+  bool restore_local_pointcloud_gripper_collisions_after_lift = false;
+  std::string local_pointcloud_obstacle_name = "local_pointcloud_obstacles";
+  std::vector<std::string> local_pointcloud_gripper_collision_links = {
+    "gripper_mount_link",
+    "left_finger_link",
+    "left_finger_tip_link",
+    "right_finger_link",
+    "right_finger_tip_link",
+    "gripper_tcp_link",
+    "d435if_mount_link",
+    "d435if_camera_link",
+    "camera_link"
+  };
   bool forbid_gripper_object_collision_after_place = false;
   bool allow_placeholder_support_surface_collisions = false;
   bool allow_top_down_support_surface_scrape = true;
@@ -256,6 +270,20 @@ Eigen::Vector3d poseDelta(const geometry_msgs::msg::PoseStamped& from, const geo
     to.pose.position.x - from.pose.position.x,
     to.pose.position.y - from.pose.position.y,
     to.pose.position.z - from.pose.position.z);
+}
+
+std::string stringVectorToLogString(const std::vector<std::string>& values)
+{
+  std::ostringstream stream;
+  for (std::size_t index = 0; index < values.size(); ++index)
+  {
+    if (index > 0)
+    {
+      stream << ", ";
+    }
+    stream << values[index];
+  }
+  return stream.str();
 }
 
 geometry_msgs::msg::Pose vectorToPose(const std::vector<double>& values)
@@ -431,6 +459,17 @@ TaskParams loadParams(const rclcpp::Node::SharedPtr& node)
   params.close_gripper_after_home =
     declareAndGet(node, "close_gripper_after_home", params.close_gripper_after_home);
   params.hand_collision_links = declareAndGet(node, "hand_collision_links", params.hand_collision_links);
+  params.allow_local_pointcloud_gripper_collisions =
+    declareAndGet(node, "allow_local_pointcloud_gripper_collisions",
+                  params.allow_local_pointcloud_gripper_collisions);
+  params.restore_local_pointcloud_gripper_collisions_after_lift =
+    declareAndGet(node, "restore_local_pointcloud_gripper_collisions_after_lift",
+                  params.restore_local_pointcloud_gripper_collisions_after_lift);
+  params.local_pointcloud_obstacle_name =
+    declareAndGet(node, "local_pointcloud_obstacle_name", params.local_pointcloud_obstacle_name);
+  params.local_pointcloud_gripper_collision_links =
+    declareAndGet(node, "local_pointcloud_gripper_collision_links",
+                  params.local_pointcloud_gripper_collision_links);
   params.forbid_gripper_object_collision_after_place =
     declareAndGet(node, "forbid_gripper_object_collision_after_place",
                   params.forbid_gripper_object_collision_after_place);
@@ -779,6 +818,25 @@ mtc::Task createPickPlaceTask(const rclcpp::Node::SharedPtr& node, const TaskPar
       }
     }
   }
+  std::vector<std::string> local_pointcloud_collision_links =
+    params.local_pointcloud_gripper_collision_links;
+  for (const auto& link : hand_collision_links)
+  {
+    if (std::find(local_pointcloud_collision_links.begin(), local_pointcloud_collision_links.end(), link) ==
+        local_pointcloud_collision_links.end())
+    {
+      local_pointcloud_collision_links.push_back(link);
+    }
+  }
+  const bool allow_local_pointcloud_gripper_collisions =
+    params.allow_local_pointcloud_gripper_collisions &&
+    !params.local_pointcloud_obstacle_name.empty() &&
+    !local_pointcloud_collision_links.empty();
+  RCLCPP_INFO(kLogger,
+              "Pick local pointcloud collision allowance: enabled=%s, object=%s, links=[%s]",
+              allow_local_pointcloud_gripper_collisions ? "true" : "false",
+              params.local_pointcloud_obstacle_name.c_str(),
+              stringVectorToLogString(local_pointcloud_collision_links).c_str());
   Eigen::Isometry3d grasp_frame_transform = Eigen::Isometry3d::Identity();
   if (params.override_grasp_pose)
   {
@@ -838,6 +896,17 @@ mtc::Task createPickPlaceTask(const rclcpp::Node::SharedPtr& node, const TaskPar
     task.add(std::move(stage));
   }
 
+  if (allow_local_pointcloud_gripper_collisions)
+  {
+    auto stage = std::make_unique<mtc::stages::ModifyPlanningScene>(
+      "allow gripper/local pointcloud contact before pick");
+    stage->allowCollisions(
+      params.local_pointcloud_obstacle_name,
+      local_pointcloud_collision_links,
+      true);
+    task.add(std::move(stage));
+  }
+
   {
     mtc::stages::Connect::GroupPlannerVector planners = {
       { params.arm_group_name, sampling_planner },
@@ -871,6 +940,17 @@ mtc::Task createPickPlaceTask(const rclcpp::Node::SharedPtr& node, const TaskPar
         allow_top_down_scrape ? "allow top-down gripper/floor scrape" :
                                 "allow placeholder/support surface collision");
       stage->allowCollisions(params.support_surface_name, support_surface_collision_links, true);
+      pick->insert(std::move(stage));
+    }
+
+    if (allow_local_pointcloud_gripper_collisions)
+    {
+      auto stage = std::make_unique<mtc::stages::ModifyPlanningScene>(
+        "allow gripper/local pointcloud contact during pick");
+      stage->allowCollisions(
+        params.local_pointcloud_obstacle_name,
+        local_pointcloud_collision_links,
+        true);
       pick->insert(std::move(stage));
     }
 
@@ -1004,6 +1084,18 @@ mtc::Task createPickPlaceTask(const rclcpp::Node::SharedPtr& node, const TaskPar
       pick->insert(std::move(stage));
     }
 
+    if (allow_local_pointcloud_gripper_collisions &&
+        params.restore_local_pointcloud_gripper_collisions_after_lift)
+    {
+      auto stage = std::make_unique<mtc::stages::ModifyPlanningScene>(
+        "forbid gripper/local pointcloud contact after lift");
+      stage->allowCollisions(
+        params.local_pointcloud_obstacle_name,
+        local_pointcloud_collision_links,
+        false);
+      pick->insert(std::move(stage));
+    }
+
     if (allow_support_surface_collisions && !params.allow_placeholder_support_surface_collisions &&
         params.lift_object_max_dist > 0.0)
     {
@@ -1051,6 +1143,13 @@ mtc::Task createPickPlaceTask(const rclcpp::Node::SharedPtr& node, const TaskPar
         "allow gripper release/detach contact");
       stage->allowCollisions(hand_collision_links, hand_collision_links, true);
       stage->allowCollisions(params.object_name, hand_collision_links, true);
+      if (allow_local_pointcloud_gripper_collisions)
+      {
+        stage->allowCollisions(
+          params.local_pointcloud_obstacle_name,
+          local_pointcloud_collision_links,
+          true);
+      }
       task.add(std::move(stage));
     }
     if (params.pick_only_open_gripper && params.plan_gripper_motion)

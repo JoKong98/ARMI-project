@@ -211,7 +211,7 @@ def generate_launch_description():
     )
     local_obstacle_snapshot_enabled_arg = DeclareLaunchArgument(
         "local_obstacle_snapshot_enabled",
-        default_value="false",
+        default_value="true",
         description="Capture a local point-cloud collision snapshot before pick/place planning.",
     )
     local_obstacle_snapshot_service_arg = DeclareLaunchArgument(
