@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import math
+import re
 import threading
 import time
 from collections import deque
@@ -19,6 +20,7 @@ import rclpy
 from builtin_interfaces.msg import Duration
 from control_msgs.action import FollowJointTrajectory
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
+from rcl_interfaces.msg import SetParametersResult
 from rclpy.action import ActionServer, CancelResponse, GoalResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
@@ -73,6 +75,7 @@ DEFAULT_JOINT_STATE_MAX_POSITIONS = [
     0.174533,
 ]
 IGNORED_HARDWARE_ERROR_SENTINEL = -999999
+STATE_NUMBER_PATTERN = re.compile(r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)")
 
 
 def duration_to_seconds(duration: Duration) -> float:
@@ -137,13 +140,16 @@ class ArduinoTrajectoryBridge(Node):
         self.declare_parameter("serial_open_settle_sec", 1.0)
         self.declare_parameter("serial_reset_input_on_connect", True)
         self.declare_parameter("serial_reset_output_on_connect", True)
-        self.declare_parameter("serial_toggle_dtr_on_connect", True)
+        self.declare_parameter("serial_toggle_dtr_on_connect", False)
+        self.declare_parameter("serial_toggle_rts_on_connect", False)
         self.declare_parameter("serial_dtr_reset_low_sec", 0.10)
         self.declare_parameter("serial_dtr_reset_settle_sec", 2.0)
         self.declare_parameter("post_connect_delay_sec", 3.0)
         self.declare_parameter("arduino_init_on_connect", True)
         self.declare_parameter("arduino_init_command", "init")
         self.declare_parameter("arduino_init_response_timeout_sec", 30.0)
+        self.declare_parameter("arduino_init_retry_attempts", 3)
+        self.declare_parameter("arduino_init_retry_delay_sec", 2.0)
         self.declare_parameter("nonstate_response_quiet_sec", 0.25)
         self.declare_parameter("keep_serial_open_on_stream_failure", True)
         self.declare_parameter("connect_on_start", True)
@@ -152,9 +158,11 @@ class ArduinoTrajectoryBridge(Node):
         self.declare_parameter("auto_stream_on", True)
         self.declare_parameter("state_stream_interval_ms", 200)
         self.declare_parameter("stream_on_retry_sec", 2.0)
+        self.declare_parameter("stream_restart_off_delay_sec", 0.20)
         self.declare_parameter("state_stream_watchdog_sec", 5.0)
         self.declare_parameter("state_stream_reconnect_sec", 30.0)
         self.declare_parameter("state_stream_auto_reopen", False)
+        self.declare_parameter("state_stream_reopen_without_packets", True)
         self.declare_parameter("startup_home_on_connect", False)
         self.declare_parameter("startup_home_delay_sec", 0.50)
         self.declare_parameter("startup_home_response_timeout_sec", 1.50)
@@ -218,6 +226,9 @@ class ArduinoTrajectoryBridge(Node):
         self.declare_parameter("hardware_error_auto_recover_recover_command", "recover")
         self.declare_parameter("hardware_error_auto_recover_home_timeout_sec", 0.50)
         self.declare_parameter("hardware_error_auto_recover_delay_sec", 10.50)
+        self.declare_parameter("hardware_error_auto_recover_require_home_reached", True)
+        self.declare_parameter("hardware_error_auto_recover_home_wait_timeout_sec", 20.0)
+        self.declare_parameter("hardware_error_auto_recover_home_tolerance_deg", 8.0)
         self.declare_parameter("hardware_error_auto_recover_timeout_sec", 3.00)
         self.declare_parameter("hardware_error_auto_recover_cooldown_sec", 20.00)
         self.declare_parameter("open_loop_joint_state_tracking", True)
@@ -237,6 +248,11 @@ class ArduinoTrajectoryBridge(Node):
         self.declare_parameter("joint_directions", [1.0] * 9)
         self.declare_parameter("min_degrees", DEFAULT_MIN_DEGREES)
         self.declare_parameter("max_degrees", DEFAULT_MAX_DEGREES)
+        self.declare_parameter("pregrasp_joint_bias_enabled", False)
+        self.declare_parameter("pregrasp_joint_bias_joint_name", "elbow_pitch_joint")
+        self.declare_parameter("pregrasp_joint_bias_degrees", 0.0)
+        self.declare_parameter("pregrasp_joint_bias_joint_names", [""])
+        self.declare_parameter("pregrasp_joint_bias_degrees_list", [0.0])
         self.declare_parameter(
             "joint_state_min_positions",
             DEFAULT_JOINT_STATE_MIN_POSITIONS,
@@ -277,6 +293,9 @@ class ArduinoTrajectoryBridge(Node):
         self.serial_toggle_dtr_on_connect = bool(
             self.get_parameter("serial_toggle_dtr_on_connect").value
         )
+        self.serial_toggle_rts_on_connect = bool(
+            self.get_parameter("serial_toggle_rts_on_connect").value
+        )
         self.serial_dtr_reset_low_sec = max(
             0.0, float(self.get_parameter("serial_dtr_reset_low_sec").value)
         )
@@ -295,6 +314,12 @@ class ArduinoTrajectoryBridge(Node):
         self.arduino_init_response_timeout_sec = max(
             0.0, float(self.get_parameter("arduino_init_response_timeout_sec").value)
         )
+        self.arduino_init_retry_attempts = max(
+            1, int(self.get_parameter("arduino_init_retry_attempts").value)
+        )
+        self.arduino_init_retry_delay_sec = max(
+            0.0, float(self.get_parameter("arduino_init_retry_delay_sec").value)
+        )
         self.nonstate_response_quiet_sec = max(
             0.0, float(self.get_parameter("nonstate_response_quiet_sec").value)
         )
@@ -311,6 +336,9 @@ class ArduinoTrajectoryBridge(Node):
         self.stream_on_retry_sec = float(
             self.get_parameter("stream_on_retry_sec").value
         )
+        self.stream_restart_off_delay_sec = max(
+            0.0, float(self.get_parameter("stream_restart_off_delay_sec").value)
+        )
         self.state_stream_watchdog_sec = float(
             self.get_parameter("state_stream_watchdog_sec").value
         )
@@ -319,6 +347,9 @@ class ArduinoTrajectoryBridge(Node):
         )
         self.state_stream_auto_reopen = bool(
             self.get_parameter("state_stream_auto_reopen").value
+        )
+        self.state_stream_reopen_without_packets = bool(
+            self.get_parameter("state_stream_reopen_without_packets").value
         )
         self.startup_home_on_connect = bool(
             self.get_parameter("startup_home_on_connect").value
@@ -488,6 +519,21 @@ class ArduinoTrajectoryBridge(Node):
             0.0,
             float(self.get_parameter("hardware_error_auto_recover_delay_sec").value),
         )
+        self.hardware_error_auto_recover_require_home_reached = bool(
+            self.get_parameter("hardware_error_auto_recover_require_home_reached").value
+        )
+        self.hardware_error_auto_recover_home_wait_timeout_sec = max(
+            0.0,
+            float(
+                self.get_parameter(
+                    "hardware_error_auto_recover_home_wait_timeout_sec"
+                ).value
+            ),
+        )
+        self.hardware_error_auto_recover_home_tolerance_deg = max(
+            0.0,
+            float(self.get_parameter("hardware_error_auto_recover_home_tolerance_deg").value),
+        )
         self.hardware_error_auto_recover_timeout_sec = max(
             0.0,
             float(self.get_parameter("hardware_error_auto_recover_timeout_sec").value),
@@ -546,6 +592,7 @@ class ArduinoTrajectoryBridge(Node):
             self.output_count,
             0.0,
         )
+        self.current_output_degrees = list(self.default_output_degrees)
         self.last_output_degrees = list(self.default_output_degrees)
         self.scales = normalize_vector(
             self.get_parameter("joint_position_scales_to_degrees").value,
@@ -571,6 +618,14 @@ class ArduinoTrajectoryBridge(Node):
             self.get_parameter("max_degrees").value,
             self.output_count,
             180.0,
+        )
+        self.pregrasp_joint_biases: List[Tuple[int, str, float]] = []
+        self._configure_pregrasp_joint_biases_from_values(
+            self.get_parameter("pregrasp_joint_bias_enabled").value,
+            self.get_parameter("pregrasp_joint_bias_joint_names").value,
+            self.get_parameter("pregrasp_joint_bias_degrees_list").value,
+            self.get_parameter("pregrasp_joint_bias_joint_name").value,
+            self.get_parameter("pregrasp_joint_bias_degrees").value,
         )
         self.joint_state_min_positions = normalize_vector(
             self.get_parameter("joint_state_min_positions").value,
@@ -607,6 +662,9 @@ class ArduinoTrajectoryBridge(Node):
         self._active_topic_worker: Optional[threading.Thread] = None
         self._topic_worker_lock = threading.Lock()
         self._pending_topic_trajectory: Optional[JointTrajectory] = None
+        self._pregrasp_joint_bias_active = False
+        self._pregrasp_joint_bias_consumed = False
+        self._pregrasp_joint_bias_applied_logged = False
         self._active_profile: Optional[Tuple[int, int]] = None
 
         self._state_packets_received = 0
@@ -621,11 +679,13 @@ class ArduinoTrajectoryBridge(Node):
         self._serial_connected_monotonic = 0.0
         self._last_stream_on_attempt_monotonic = 0.0
         self._last_reconnect_attempt_monotonic = 0.0
+        self._connect_setup_in_progress = False
         self._state_parse_failure_count = 0
         self._last_state_parse_failure_log_monotonic = 0.0
         self._hardware_error_auto_recover_lock = threading.Lock()
         self._hardware_error_auto_recover_active = False
         self._hardware_error_auto_recover_last_trigger_monotonic = 0.0
+        self.add_on_set_parameters_callback(self._handle_parameter_update)
 
         self.action_server = ActionServer(
             self,
@@ -743,6 +803,18 @@ class ArduinoTrajectoryBridge(Node):
             self._handle_stream_off,
             callback_group=self.callback_group,
         )
+        self.create_service(
+            Trigger,
+            "arduino_torque_off",
+            self._handle_torque_off,
+            callback_group=self.callback_group,
+        )
+        self.create_service(
+            Trigger,
+            "arduino_torque_on",
+            self._handle_torque_on,
+            callback_group=self.callback_group,
+        )
 
         if self.connect_on_start and not self.dry_run:
             self._connect()
@@ -790,40 +862,8 @@ class ArduinoTrajectoryBridge(Node):
                         serial_kwargs.pop("exclusive", None)
                         serial_handle = serial.Serial(**serial_kwargs)
 
-                    # Opening the USB CDC port usually resets Arduino-class boards.
-                    # Make that behavior explicit so the bridge can recover the board
-                    # without the IDE Serial Monitor or a physical USB replug.
-                    if self.serial_toggle_dtr_on_connect:
-                        try:
-                            serial_handle.setDTR(False)
-                            serial_handle.setRTS(False)
-                            if self.serial_dtr_reset_low_sec > 0.0:
-                                time.sleep(self.serial_dtr_reset_low_sec)
-                            serial_handle.setDTR(True)
-                            serial_handle.setRTS(True)
-                            if self.serial_dtr_reset_settle_sec > 0.0:
-                                self.get_logger().info(
-                                    "Waiting %.1f sec after Arduino DTR/RTS reset."
-                                    % self.serial_dtr_reset_settle_sec
-                                )
-                                time.sleep(self.serial_dtr_reset_settle_sec)
-                        except Exception as exc:
-                            self.get_logger().warn(
-                                f"Failed to toggle Arduino DTR/RTS on connect: {exc}"
-                            )
-                            if self.serial_open_settle_sec > 0.0:
-                                time.sleep(self.serial_open_settle_sec)
-                    elif self.serial_open_settle_sec > 0.0:
-                        time.sleep(self.serial_open_settle_sec)
-
                     if self.serial_reset_output_on_connect:
                         serial_handle.reset_output_buffer()
-                    if self.post_connect_delay_sec > 0.0:
-                        self.get_logger().info(
-                            "Waiting %.1f sec for Arduino setup/home sequence."
-                            % self.post_connect_delay_sec
-                        )
-                        time.sleep(self.post_connect_delay_sec)
                     if self.serial_reset_input_on_connect:
                         serial_handle.reset_input_buffer()
 
@@ -833,10 +873,49 @@ class ArduinoTrajectoryBridge(Node):
                         self._last_serial_line_monotonic = 0.0
                         self._last_state_monotonic = 0.0
                         self._state_packets_received = 0
+                        self._last_stream_on_attempt_monotonic = 0.0
                         self._ready = False
+                        self._connect_setup_in_progress = True
                     self._reset_serial_rx_buffer()
-
                     self._start_reader_thread()
+
+                    # Opening the USB CDC port usually resets Arduino-class boards.
+                    # Make that behavior explicit so the bridge can recover the board
+                    # without the IDE Serial Monitor or a physical USB replug.
+                    # Keep RTS optional: some USB CDC stacks react differently to RTS
+                    # than the Arduino IDE serial monitor, while DTR is the reset line
+                    # we actually need to exercise.
+                    if self.serial_toggle_dtr_on_connect:
+                        try:
+                            serial_handle.setDTR(False)
+                            if self.serial_toggle_rts_on_connect:
+                                serial_handle.setRTS(False)
+                            if self.serial_dtr_reset_low_sec > 0.0:
+                                time.sleep(self.serial_dtr_reset_low_sec)
+                            serial_handle.setDTR(True)
+                            if self.serial_toggle_rts_on_connect:
+                                serial_handle.setRTS(True)
+                            if self.serial_dtr_reset_settle_sec > 0.0:
+                                self.get_logger().info(
+                                    "Waiting %.1f sec after Arduino DTR reset."
+                                    % self.serial_dtr_reset_settle_sec
+                                )
+                                time.sleep(self.serial_dtr_reset_settle_sec)
+                        except Exception as exc:
+                            self.get_logger().warn(
+                                f"Failed to toggle Arduino DTR on connect: {exc}"
+                            )
+                            if self.serial_open_settle_sec > 0.0:
+                                time.sleep(self.serial_open_settle_sec)
+                    elif self.serial_open_settle_sec > 0.0:
+                        time.sleep(self.serial_open_settle_sec)
+
+                    if self.post_connect_delay_sec > 0.0:
+                        self.get_logger().info(
+                            "Waiting %.1f sec for Arduino setup/home sequence."
+                            % self.post_connect_delay_sec
+                        )
+                        time.sleep(self.post_connect_delay_sec)
                     self.get_logger().info(
                         f"Connected to Arduino on {self.serial_port} "
                         f"(attempt {attempt}/{self.serial_connect_attempts})"
@@ -870,50 +949,69 @@ class ArduinoTrajectoryBridge(Node):
                 )
                 return False
 
-        if self.auto_stream_on:
-            try:
-                self._collect_nonstate_response(
-                    "stream_off", timeout_sec=min(0.30, self.response_collect_timeout_sec)
-                )
-            except SerialException as exc:
-                self.get_logger().warn(
-                    f"Failed to quiet Arduino state stream before setup: {exc}"
-                )
-        self._send_arduino_init_config()
-        self._send_state_stream_rate_config()
-        self._send_gripper_current_config()
-        self._send_gripper_pwm_limit_config()
-        self._send_gripper_pwm_config()
-        self._send_gripper_pwm_ramp_config()
-        if self.startup_home_on_connect:
-            self._run_startup_home_sequence()
-        elif self.auto_stream_on:
-            try:
-                self._send_stream_on()
-            except SerialException as exc:
-                self.get_logger().error(f"Failed to enable Arduino state stream: {exc}")
-                if not self.keep_serial_open_on_stream_failure:
-                    self._disconnect_serial()
-                    return False
-                self.get_logger().warn(
-                    "Keeping Arduino serial port open; watchdog will continue stream_on retries."
-                )
-        return True
+        try:
+            if self.auto_stream_on:
+                try:
+                    self._collect_nonstate_response(
+                        "stream_off",
+                        timeout_sec=min(0.30, self.response_collect_timeout_sec),
+                    )
+                except SerialException as exc:
+                    self.get_logger().warn(
+                        f"Failed to quiet Arduino state stream before setup: {exc}"
+                    )
+            self._send_arduino_init_config()
+            self._send_state_stream_rate_config()
+            self._send_gripper_current_config()
+            self._send_gripper_pwm_limit_config()
+            self._send_gripper_pwm_config()
+            self._send_gripper_pwm_ramp_config()
+            if self.startup_home_on_connect:
+                self._run_startup_home_sequence()
+            elif self.auto_stream_on:
+                try:
+                    self._send_stream_on()
+                except SerialException as exc:
+                    self.get_logger().error(
+                        f"Failed to enable Arduino state stream: {exc}"
+                    )
+                    if not self.keep_serial_open_on_stream_failure:
+                        self._disconnect_serial()
+                        return False
+                    self.get_logger().warn(
+                        "Keeping Arduino serial port open; watchdog will continue stream_on retries."
+                    )
+            return True
+        finally:
+            self._connect_setup_in_progress = False
 
     def _send_arduino_init_config(self):
         if not self.arduino_init_on_connect or not self.arduino_init_command:
             return
 
-        self.get_logger().info(
-            "Sending Arduino init command: %s. This may take several seconds while Dynamixel modes/profiles are reapplied."
-            % self.arduino_init_command
-        )
-        try:
-            response = self._collect_nonstate_response(
-                self.arduino_init_command,
-                timeout_sec=self.arduino_init_response_timeout_sec,
-                expected_substrings=("init,done", "error,estop_latched"),
+        for attempt in range(1, self.arduino_init_retry_attempts + 1):
+            self.get_logger().info(
+                "Sending Arduino init command: %s (attempt %d/%d). "
+                "This may take several seconds while Dynamixel modes/profiles are reapplied."
+                % (
+                    self.arduino_init_command,
+                    attempt,
+                    self.arduino_init_retry_attempts,
+                )
             )
+            try:
+                response = self._collect_nonstate_response(
+                    self.arduino_init_command,
+                    timeout_sec=self.arduino_init_response_timeout_sec,
+                    expected_substrings=("init,done", "error,estop_latched"),
+                )
+            except SerialException as exc:
+                self.get_logger().warn(
+                    "Arduino init command failed; keeping serial open for watchdog retries: %s"
+                    % exc
+                )
+                return
+
             if response:
                 self.get_logger().info(
                     "Arduino init response: %s"
@@ -923,11 +1021,36 @@ class ArduinoTrajectoryBridge(Node):
                 self.get_logger().warn(
                     "Arduino init command produced no captured response; continuing."
                 )
-        except SerialException as exc:
+                return
+
+            if "error,estop_latched" in response:
+                return
+
+            if not self._init_response_has_no_motors(response):
+                return
+
+            if attempt >= self.arduino_init_retry_attempts:
+                self.get_logger().error(
+                    "Arduino init completed, but every Dynamixel ID was reported "
+                    "as not found after %d attempt(s). Check Dynamixel power/bus wiring."
+                    % self.arduino_init_retry_attempts
+                )
+                return
+
             self.get_logger().warn(
-                "Arduino init command failed; keeping serial open for watchdog retries: %s"
-                % exc
+                "Arduino init found no Dynamixel motors. Waiting %.1f sec and retrying init."
+                % self.arduino_init_retry_delay_sec
             )
+            if self.arduino_init_retry_delay_sec > 0.0:
+                time.sleep(self.arduino_init_retry_delay_sec)
+
+    def _init_response_has_no_motors(self, response: str) -> bool:
+        if " configured" in response:
+            return False
+        return all(
+            f"ID {motor_id} not found" in response
+            for motor_id in range(1, self.output_count + 1)
+        )
 
     def _send_state_stream_rate_config(self):
         if self.state_stream_interval_ms <= 0:
@@ -1070,6 +1193,20 @@ class ArduinoTrajectoryBridge(Node):
         self._last_stream_on_attempt_monotonic = time.monotonic()
         self._send_serial_command("stream_on")
 
+    def _restart_state_stream(self):
+        self._last_stream_on_attempt_monotonic = time.monotonic()
+        try:
+            self._collect_nonstate_response(
+                "stream_off", timeout_sec=min(0.30, self.response_collect_timeout_sec)
+            )
+        except SerialException:
+            raise
+        except Exception as exc:
+            self.get_logger().warn(f"Unexpected stream_off retry response error: {exc}")
+        if self.stream_restart_off_delay_sec > 0.0:
+            time.sleep(self.stream_restart_off_delay_sec)
+        self._send_serial_command("stream_on")
+
     def _run_startup_home_sequence(self):
         if self.startup_home_delay_sec > 0.0:
             self.get_logger().info(
@@ -1204,10 +1341,13 @@ class ArduinoTrajectoryBridge(Node):
         if self.publish_raw_state:
             self.raw_state_pub.publish(String(data=line))
 
-        if line.startswith("state,"):
-            snapshot = self._parse_state_line(line)
+        state_line = self._extract_state_line(line)
+        if state_line is not None:
+            if not state_line:
+                return
+            snapshot = self._parse_state_line(state_line)
             if snapshot is None:
-                self._log_state_parse_failure(line)
+                self._log_state_parse_failure(state_line)
                 return
             self._apply_state_snapshot(snapshot)
             return
@@ -1215,6 +1355,18 @@ class ArduinoTrajectoryBridge(Node):
         with self._nonstate_condition:
             self._recent_nonstate_lines.append((time.monotonic(), line))
             self._nonstate_condition.notify_all()
+
+    @staticmethod
+    def _extract_state_line(line: str) -> Optional[str]:
+        stripped = line.strip()
+        if not stripped:
+            return None
+        if stripped.startswith("state,t_ms"):
+            return ""
+        state_index = stripped.rfind("state,")
+        if state_index < 0:
+            return None
+        return stripped[state_index:]
 
     def _parse_state_line(self, line: str) -> Optional[StateSnapshot]:
         parts = [item.strip() for item in line.split(",")]
@@ -1255,7 +1407,7 @@ class ArduinoTrajectoryBridge(Node):
                     index += 3
                 metadata = self._parse_state_metadata(parts[index:])
             else:
-                return None
+                return self._parse_state_line_numeric_fallback(line)
 
             return StateSnapshot(
                 t_ms=t_ms,
@@ -1268,7 +1420,72 @@ class ArduinoTrajectoryBridge(Node):
                 ),
             )
         except ValueError:
+            return self._parse_state_line_numeric_fallback(line)
+
+    def _parse_state_line_numeric_fallback(self, line: str) -> Optional[StateSnapshot]:
+        """Recover useful state packets from slightly corrupted serial lines.
+
+        Arduino USB CDC occasionally merges text fragments when the host opens
+        or resets the port. The strict CSV parser above is kept for normal data;
+        this fallback extracts the required numeric fields so one bad comma or a
+        stray prefix does not keep the bridge stuck in not-ready forever.
+        """
+        if not line.startswith("state,"):
             return None
+
+        metadata = self._parse_state_metadata_from_line(line)
+        numeric_region = self._state_numeric_region(line)
+        numbers = [match.group(0) for match in STATE_NUMBER_PATTERN.finditer(numeric_region)]
+        compact_needed = 1 + self.output_count * 2
+        legacy_needed = 1 + self.output_count * 3
+        if len(numbers) < compact_needed:
+            return None
+
+        try:
+            t_ms = int(float(numbers[0]))
+            positions_deg: List[float] = []
+            errors: List[int] = []
+            if len(numbers) >= legacy_needed and not metadata:
+                for index in range(self.output_count):
+                    base = 1 + index * 3
+                    positions_deg.append(float(numbers[base]))
+                    errors.append(int(round(float(numbers[base + 2]))))
+            else:
+                for index in range(self.output_count):
+                    base = 1 + index * 2
+                    positions_deg.append(float(numbers[base]))
+                    errors.append(int(round(float(numbers[base + 1]))))
+
+            return StateSnapshot(
+                t_ms=t_ms,
+                positions_deg=positions_deg,
+                errors=errors,
+                mode=metadata.get("mode", "UNKNOWN"),
+                estop_latched=self._truthy_metadata(metadata.get("estop", "0")),
+                estop_pin_pressed=self._truthy_metadata(
+                    metadata.get("estop_pin", "0")
+                ),
+            )
+        except (ValueError, IndexError):
+            return None
+
+    @staticmethod
+    def _state_numeric_region(line: str) -> str:
+        metadata_markers = (",mode,", ",estop,", ",estop_pin,", ",auto_reinit,")
+        end = len(line)
+        for marker in metadata_markers:
+            index = line.find(marker)
+            if index >= 0:
+                end = min(end, index)
+        return line[:end]
+
+    def _parse_state_metadata_from_line(self, line: str) -> Dict[str, str]:
+        parts = [item.strip() for item in line.split(",")]
+        metadata_keys = {"mode", "estop", "estop_pin", "auto_reinit"}
+        for index, part in enumerate(parts):
+            if part.casefold() in metadata_keys:
+                return self._parse_state_metadata(parts[index:])
+        return {}
 
     @staticmethod
     def _parse_state_metadata(parts: Sequence[str]) -> Dict[str, str]:
@@ -1329,6 +1546,8 @@ class ArduinoTrajectoryBridge(Node):
 
             for index, joint_name in enumerate(self.joint_names_by_id):
                 self.current_errors[joint_name] = snapshot.errors[index]
+                if index < len(self.current_output_degrees):
+                    self.current_output_degrees[index] = snapshot.positions_deg[index]
                 if joint_name in self.simulated_feedback_joint_names:
                     continue
 
@@ -1456,10 +1675,58 @@ class ArduinoTrajectoryBridge(Node):
         with self._hardware_error_auto_recover_lock:
             return self._hardware_error_auto_recover_active
 
+    def _wait_for_hardware_error_home(self) -> bool:
+        deadline = time.monotonic() + self.hardware_error_auto_recover_home_wait_timeout_sec
+        last_report = 0.0
+        tolerance = self.hardware_error_auto_recover_home_tolerance_deg
+
+        while time.monotonic() < deadline:
+            with self._state_lock:
+                errors = []
+                for index, target_deg in enumerate(self.default_output_degrees):
+                    if index >= len(self.current_output_degrees):
+                        continue
+                    if index >= len(self.joint_names_by_id):
+                        continue
+                    joint_name = self.joint_names_by_id[index]
+                    if joint_name in self.goal_feedback_ignored_joints:
+                        continue
+                    actual_deg = self.current_output_degrees[index]
+                    error_deg = abs(target_deg - actual_deg)
+                    errors.append((joint_name, target_deg, actual_deg, error_deg))
+
+                max_error = max((error for _, _, _, error in errors), default=0.0)
+                if max_error <= tolerance:
+                    self.last_output_degrees = list(self.default_output_degrees)
+                    return True
+
+            now = time.monotonic()
+            if now - last_report >= 1.0:
+                worst = sorted(errors, key=lambda item: item[3], reverse=True)[:3]
+                self.get_logger().warn(
+                    "Waiting for hardware-error home before recover: max_error=%.1f deg, worst=%s"
+                    % (
+                        max_error,
+                        ", ".join(
+                            f"{name}: target={target:.1f}, actual={actual:.1f}, err={err:.1f}"
+                            for name, target, actual, err in worst
+                        ),
+                    )
+                )
+                last_report = now
+            time.sleep(0.05)
+
+        self.get_logger().error(
+            "Timed out waiting for hardware-error home before recover. "
+            "Leaving recover unsent so torque is not released away from home."
+        )
+        return False
+
     def _run_hardware_error_auto_recover(self, details: str) -> None:
         try:
             home_command = self.hardware_error_auto_recover_home_command
             recover_command = self.hardware_error_auto_recover_recover_command
+            home_reached = not self.hardware_error_auto_recover_require_home_reached
 
             if home_command:
                 try:
@@ -1467,8 +1734,6 @@ class ArduinoTrajectoryBridge(Node):
                         home_command,
                         timeout_sec=self.hardware_error_auto_recover_home_timeout_sec,
                     )
-                    if home_command == "home":
-                        self.last_output_degrees = list(self.default_output_degrees)
                     self.get_logger().warn(
                         "Sent auto-recover home command after hardware error: %s"
                         % details
@@ -1479,10 +1744,13 @@ class ArduinoTrajectoryBridge(Node):
                         "error %s: %s" % (details, exc)
                     )
 
-            if self.hardware_error_auto_recover_delay_sec > 0.0:
+            if self.hardware_error_auto_recover_require_home_reached and home_command == "home":
+                home_reached = self._wait_for_hardware_error_home()
+
+            if home_reached and self.hardware_error_auto_recover_delay_sec > 0.0:
                 time.sleep(self.hardware_error_auto_recover_delay_sec)
 
-            if recover_command:
+            if recover_command and home_reached:
                 try:
                     text = self._collect_nonstate_response(
                         recover_command,
@@ -1500,6 +1768,11 @@ class ArduinoTrajectoryBridge(Node):
                         "Failed to send auto-recover command after hardware "
                         "error %s: %s" % (details, exc)
                     )
+            elif recover_command and not home_reached:
+                self.get_logger().error(
+                    "Skipping auto-recover command '%s' because hardware-error home was not reached: %s"
+                    % (recover_command, details)
+                )
 
             if self.auto_stream_on:
                 try:
@@ -1701,6 +1974,7 @@ class ArduinoTrajectoryBridge(Node):
 
         self._ready = False
         self._state_packets_received = 0
+        self._connect_setup_in_progress = False
         self._arduino_mode = "UNKNOWN"
         self._arduino_estop_latched = False
         self._arduino_estop_pin_pressed = False
@@ -1727,12 +2001,19 @@ class ArduinoTrajectoryBridge(Node):
                 self._connect()
             return
 
+        if self._connect_setup_in_progress:
+            return
+
         if self._state_packets_received > 0:
             state_age = now - self._last_state_monotonic
             if state_age <= self.state_stream_watchdog_sec:
                 return
         else:
-            state_age = now - self._serial_connected_monotonic
+            stream_reference = (
+                self._last_stream_on_attempt_monotonic
+                or self._serial_connected_monotonic
+            )
+            state_age = now - stream_reference
             if state_age < self.state_stream_watchdog_sec:
                 return
 
@@ -1744,11 +2025,11 @@ class ArduinoTrajectoryBridge(Node):
             try:
                 self.get_logger().warn(
                     "Arduino state stream is stale or missing "
-                    f"(age={state_age:.1f}s). Retrying stream_on."
+                    f"(age={state_age:.1f}s). Restarting stream_off -> stream_on."
                 )
-                self._send_stream_on()
+                self._restart_state_stream()
             except SerialException as exc:
-                self.get_logger().error(f"Failed to retry stream_on: {exc}")
+                self.get_logger().error(f"Failed to restart Arduino state stream: {exc}")
 
         if state_age < self.state_stream_reconnect_sec:
             return
@@ -1756,14 +2037,16 @@ class ArduinoTrajectoryBridge(Node):
             return
         self._last_reconnect_attempt_monotonic = now
 
-        if self._state_packets_received == 0:
+        if self._state_packets_received == 0 and not self.state_stream_reopen_without_packets:
             self.get_logger().warn(
                 "No Arduino state packets received yet; keeping serial open and "
                 "continuing stream_on retries instead of reopening immediately."
             )
             return
 
-        if not self.state_stream_auto_reopen:
+        if not self.state_stream_auto_reopen and not (
+            self._state_packets_received == 0 and self.state_stream_reopen_without_packets
+        ):
             self.get_logger().error(
                 "Arduino state stream did not recover, but automatic serial reopen "
                 "is disabled to avoid closing the port while the reader thread is "
@@ -1778,10 +2061,17 @@ class ArduinoTrajectoryBridge(Node):
             )
             return
 
-        self.get_logger().error(
-            "Arduino state stream did not recover. Reopening serial port "
-            f"{self.serial_port}."
-        )
+        if self._state_packets_received == 0:
+            self.get_logger().error(
+                "Arduino state stream never produced a packet after connect. "
+                "Reopening serial port to emulate an IDE/USB reconnect on "
+                f"{self.serial_port}."
+            )
+        else:
+            self.get_logger().error(
+                "Arduino state stream did not recover. Reopening serial port "
+                f"{self.serial_port}."
+            )
         self._disconnect_serial()
         self._connect()
 
@@ -2029,6 +2319,7 @@ class ArduinoTrajectoryBridge(Node):
                     return False, "Trajectory canceled."
 
                 degrees = self._point_to_degrees(joint_names, point.positions)
+                degrees = self._apply_pregrasp_joint_bias(degrees, source)
                 command = self._make_angles_command(degrees)
                 self.get_logger().info(
                     "Sending %s sample %d/%d @ %.3fs -> %s"
@@ -2128,6 +2419,7 @@ class ArduinoTrajectoryBridge(Node):
                 "Sending %s gripper-only trajectory target %.3f rad -> %s"
                 % (source, target, command)
             )
+            self._update_pregrasp_joint_bias_scope(command)
             self._collect_nonstate_response(
                 command, timeout_sec=min(0.50, self.response_collect_timeout_sec)
             )
@@ -2192,6 +2484,193 @@ class ArduinoTrajectoryBridge(Node):
                 self.max_degrees[output_index],
                 max(self.min_degrees[output_index], degrees),
             )
+
+    def _configure_pregrasp_joint_biases_from_values(
+        self,
+        enabled,
+        joint_names,
+        degrees_list,
+        legacy_joint_name,
+        legacy_degrees,
+    ) -> None:
+        self.pregrasp_joint_bias_enabled = bool(enabled)
+        self.pregrasp_joint_bias_joint_name = str(legacy_joint_name)
+        self.pregrasp_joint_bias_degrees = float(legacy_degrees)
+        if not self.pregrasp_joint_bias_enabled:
+            self.pregrasp_joint_biases = []
+            return
+
+        names = [str(name).strip() for name in joint_names if str(name).strip()]
+        degrees = [float(value) for value in degrees_list]
+        if names:
+            configured_pregrasp_biases = list(zip(names, degrees))
+            if len(names) != len(degrees):
+                self.get_logger().warn(
+                    "pregrasp_joint_bias_joint_names has %d entries but "
+                    "pregrasp_joint_bias_degrees_list has %d; extra entries ignored."
+                    % (len(names), len(degrees))
+                )
+        else:
+            configured_pregrasp_biases = [
+                (self.pregrasp_joint_bias_joint_name, self.pregrasp_joint_bias_degrees)
+            ]
+
+        biases: List[Tuple[int, str, float]] = []
+        for joint_name, bias_degrees in configured_pregrasp_biases:
+            if abs(bias_degrees) < 1e-9:
+                continue
+            if joint_name in self.arduino_output_names:
+                biases.append(
+                    (
+                        self.arduino_output_names.index(joint_name),
+                        joint_name,
+                        bias_degrees,
+                    )
+                )
+            elif self.pregrasp_joint_bias_enabled:
+                self.get_logger().warn(
+                    "pregrasp_joint_bias joint_name=%s is not in arduino_output_names; "
+                    "that bias is ignored."
+                    % joint_name
+                )
+
+        if self.pregrasp_joint_bias_enabled and not biases:
+            self.get_logger().warn(
+                "No valid non-zero pregrasp joint biases are configured; "
+                "pregrasp bias disabled."
+            )
+            self.pregrasp_joint_bias_enabled = False
+        self.pregrasp_joint_biases = biases
+
+    def _handle_parameter_update(self, parameters) -> SetParametersResult:
+        names = {parameter.name for parameter in parameters}
+        bias_names = {
+            "pregrasp_joint_bias_enabled",
+            "pregrasp_joint_bias_joint_names",
+            "pregrasp_joint_bias_degrees_list",
+            "pregrasp_joint_bias_joint_name",
+            "pregrasp_joint_bias_degrees",
+        }
+        if not names.intersection(bias_names):
+            return SetParametersResult(successful=True)
+
+        values = {
+            "pregrasp_joint_bias_enabled": self.pregrasp_joint_bias_enabled,
+            "pregrasp_joint_bias_joint_names": [
+                joint_name for _, joint_name, _ in self.pregrasp_joint_biases
+            ],
+            "pregrasp_joint_bias_degrees_list": [
+                bias_degrees for _, _, bias_degrees in self.pregrasp_joint_biases
+            ],
+            "pregrasp_joint_bias_joint_name": self.pregrasp_joint_bias_joint_name,
+            "pregrasp_joint_bias_degrees": self.pregrasp_joint_bias_degrees,
+        }
+        for parameter in parameters:
+            if parameter.name in values:
+                values[parameter.name] = parameter.value
+
+        try:
+            self._configure_pregrasp_joint_biases_from_values(
+                values["pregrasp_joint_bias_enabled"],
+                values["pregrasp_joint_bias_joint_names"],
+                values["pregrasp_joint_bias_degrees_list"],
+                values["pregrasp_joint_bias_joint_name"],
+                values["pregrasp_joint_bias_degrees"],
+            )
+        except (TypeError, ValueError) as exc:
+            return SetParametersResult(successful=False, reason=str(exc))
+
+        self._pregrasp_joint_bias_consumed = False
+        self._pregrasp_joint_bias_applied_logged = False
+        self._pregrasp_joint_bias_active = bool(
+            self.pregrasp_joint_bias_enabled and self.pregrasp_joint_biases
+        )
+        self.get_logger().info(
+            "Updated pregrasp joint bias: %s%s"
+            % (
+                ", ".join(
+                    "%s %+0.3f deg" % (joint_name, bias_degrees)
+                    for _, joint_name, bias_degrees in self.pregrasp_joint_biases
+                )
+                or "<none>",
+                " (primed for next action trajectory)"
+                if self._pregrasp_joint_bias_active
+                else "",
+            )
+        )
+        return SetParametersResult(successful=True)
+
+    def _update_pregrasp_joint_bias_scope(self, command: str) -> None:
+        if (
+            not self.pregrasp_joint_bias_enabled
+            or not self.pregrasp_joint_biases
+        ):
+            return
+
+        if command == "grip_open":
+            if not self._pregrasp_joint_bias_consumed:
+                self._pregrasp_joint_bias_active = True
+                self._pregrasp_joint_bias_applied_logged = False
+                self.get_logger().info(
+                    "Pregrasp joint bias active: %s until grip_close"
+                    % ", ".join(
+                        "%s %+0.3f deg" % (joint_name, bias_degrees)
+                        for _, joint_name, bias_degrees in self.pregrasp_joint_biases
+                    )
+                )
+            return
+
+        if command not in {"grip_close", "grip_home"}:
+            return
+
+        if self._pregrasp_joint_bias_active:
+            self._pregrasp_joint_bias_active = False
+            self._pregrasp_joint_bias_applied_logged = False
+            self._pregrasp_joint_bias_consumed = True
+            self.get_logger().info(
+                "Pregrasp joint bias inactive after %s; later place-open commands "
+                "will not reactivate it."
+                % command
+            )
+        elif self._pregrasp_joint_bias_consumed:
+            self._pregrasp_joint_bias_consumed = False
+            self.get_logger().info(
+                "Pregrasp joint bias scope reset after final %s."
+                % command
+            )
+
+    def _apply_pregrasp_joint_bias(
+        self,
+        degrees: Sequence[float],
+        source: str,
+    ) -> List[float]:
+        biased = list(degrees)
+        if (
+            source != "action"
+            or not self._pregrasp_joint_bias_active
+            or not self.pregrasp_joint_biases
+        ):
+            return biased
+
+        applied_details = []
+        for index, joint_name, bias_degrees in self.pregrasp_joint_biases:
+            before = biased[index]
+            target = biased[index] + bias_degrees
+            biased[index] = min(
+                self.max_degrees[index],
+                max(self.min_degrees[index], target),
+            )
+            applied_details.append(
+                "%s %.3f->%.3f (%+.3f)"
+                % (joint_name, before, biased[index], bias_degrees)
+            )
+        if not self._pregrasp_joint_bias_applied_logged:
+            self._pregrasp_joint_bias_applied_logged = True
+            self.get_logger().info(
+                "Applied pregrasp joint bias to first %s command: %s"
+                % (source, ", ".join(applied_details))
+            )
+        return biased
 
     def _select_motion_profile(self, source: str) -> None:
         if source == "topic":
@@ -2650,6 +3129,30 @@ class ArduinoTrajectoryBridge(Node):
             self._send_serial_command("stream_off")
             response.success = True
             response.message = "Sent stream_off command."
+        except SerialException as exc:
+            response.success = False
+            response.message = str(exc)
+        return response
+
+    def _handle_torque_off(self, request, response):
+        try:
+            text = self._collect_nonstate_response(
+                "torque_off", timeout_sec=self.response_collect_timeout_sec
+            )
+            response.success = True
+            response.message = text or "Sent torque_off command."
+        except SerialException as exc:
+            response.success = False
+            response.message = str(exc)
+        return response
+
+    def _handle_torque_on(self, request, response):
+        try:
+            text = self._collect_nonstate_response(
+                "torque_on", timeout_sec=self.response_collect_timeout_sec
+            )
+            response.success = True
+            response.message = text or "Sent torque_on command."
         except SerialException as exc:
             response.success = False
             response.message = str(exc)

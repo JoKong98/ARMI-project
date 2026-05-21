@@ -11,6 +11,13 @@ joint_names:
 poses:
   front:
     positions: [1.5700796, 0.523599, 0.0, 1.0472, 0.0, 0.0, -0.872665, 0.0]
+  front_grasp_delivery:
+    positions: [-1.396263, 2.181662, -0.174533, 0.872665, 0.0872665, 0.0, 1.22173, 0.0]
+  top_down_grasp_delivery:
+    positions: [-1.308997, 2.268928, -0.174533, 2.181662, 0.0872665, 0.174533, -1.047198, -0.174533]
+  top_down_carry_waypoint:
+    # Tune this pose for the stable top-down carry transition before delivery.
+    positions: [0.0, 1.570796, 0.0, 1.570796, 0.0, 0.0, -1.396263, 0.0]
   return_object_view:
     positions: [-1.570796, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
   top:
@@ -28,11 +35,11 @@ poses:
   folded:
     positions: [0.0, 0.35, 0.0, 0.55, 0.0, -0.20, 0.0, 0.0]
   sweep_left:
-    positions: [1.15, 0.20, 0.35, 0.25, 0.0, 0.15, 0.25, 0.0]
+    positions: [2.094395, 0.698132, 0.0, 1.221730, 0.0, 0.0, -1.047198, 0.0]
   sweep_center_high:
-    positions: [0.0, 0.30, 0.0, 0.30, 0.0, -0.15, 0.0, 0.0]
+    positions: [1.570796, 0.785398, 0.0, 1.396263, 0.0, 0.0, -1.221730, 0.0]
   sweep_right:
-    positions: [-1.15, 0.20, -0.35, 0.25, 0.0, 0.15, -0.25, 0.0]
+    positions: [1.047198, 0.698132, 0.0, 1.221730, 0.0, 0.0, -1.047198, 0.0]
   open:
     joint_names: [gripper_finger_joint]
     positions: [-0.392699]

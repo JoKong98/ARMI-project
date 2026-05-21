@@ -14,18 +14,29 @@ arduino_trajectory_bridge:
     serial_connect_attempts: 8
     serial_connect_retry_delay_sec: 1.5
     serial_open_settle_sec: 1.0
-    serial_reset_input_on_connect: true
+    # Do not clear the input buffer after opening/resetting the board. On the
+    # UNO R4 WiFi this can discard the first boot/state lines and leave the
+    # bridge thinking the stream never started.
+    serial_reset_input_on_connect: false
     serial_reset_output_on_connect: true
-    # Opening the USB CDC port resets many Arduino-class boards. Make the reset
-    # explicit and then send init so the sketch leaves BOOT_HOLD only after the
-    # bridge is ready to read responses.
-    serial_toggle_dtr_on_connect: true
+    # Match the Arduino IDE Serial Monitor as closely as possible: open the USB
+    # CDC port and let the OS/driver apply normal DTR behavior, instead of
+    # forcing an extra low-high pulse from the bridge.
+    serial_toggle_dtr_on_connect: false
+    # Keep RTS untouched by default. Toggling RTS as well has been flaky on the
+    # UNO R4 WiFi CDC port.
+    serial_toggle_rts_on_connect: false
     serial_dtr_reset_low_sec: 0.10
-    serial_dtr_reset_settle_sec: 2.0
-    post_connect_delay_sec: 3.0
+    serial_dtr_reset_settle_sec: 3.0
+    post_connect_delay_sec: 1.0
     arduino_init_on_connect: true
     arduino_init_command: init
     arduino_init_response_timeout_sec: 30.0
+    # If the board accepts init before the Dynamixel bus has fully woken up,
+    # it reports every ID as not found. Retry like an operator typing init
+    # again in the Serial Monitor after a short pause.
+    arduino_init_retry_attempts: 3
+    arduino_init_retry_delay_sec: 2.0
     nonstate_response_quiet_sec: 0.25
     keep_serial_open_on_stream_failure: true
     connect_on_start: true
@@ -39,9 +50,11 @@ arduino_trajectory_bridge:
     # without state packets. Retry stream_on first; if the stream still does not
     # recover while no trajectory is executing, reopen the serial port.
     stream_on_retry_sec: 2.0
+    stream_restart_off_delay_sec: 0.20
     state_stream_watchdog_sec: 5.0
-    state_stream_reconnect_sec: 30.0
+    state_stream_reconnect_sec: 12.0
     state_stream_auto_reopen: false
+    state_stream_reopen_without_packets: true
     # Optional hardware bring-up warmup. Keep this disabled by default because
     # it moves the real arm as soon as the bridge connects. Enable from launch
     # only when the arm is clear and you want Arduino to home before MoveIt use.
@@ -51,10 +64,10 @@ arduino_trajectory_bridge:
     startup_home_settle_sec: 0.50
     startup_home_ready_timeout_sec: 8.0
     ready_state_packets_required: 3
-    # Hardware bring-up mode: treat a MoveIt execution as successful once the
-    # sampled Arduino commands have been sent. Set this back to true when every
-    # Dynamixel is connected and final-position feedback is reliable.
-    state_feedback_required: false
+    # Real MTC executions must wait until the Arduino reports the final pose.
+    # Otherwise the next pick/place stage can start while a wrist/elbow profile
+    # is still moving, which creates sudden catch-up motions.
+    state_feedback_required: true
     # Servo publishes topic trajectories continuously. Topic commands should use
     # latest-wins behavior and should not block waiting for final feedback.
     topic_state_feedback_required: false
@@ -84,7 +97,7 @@ arduino_trajectory_bridge:
     gripper_hold_current_raw: 80
     gripper_pwm_limit_raw: 885
     gripper_open_pwm_raw: 180
-    gripper_close_pwm_raw: 400
+    gripper_close_pwm_raw: 885
     gripper_hold_pwm_raw: 80
     gripper_close_pwm_ramp_ms: 1000
     gripper_close_pwm_start_raw: 120
@@ -103,7 +116,7 @@ arduino_trajectory_bridge:
     trajectory_mode: timed_points
     command_interval_sec: 0.05
     respect_trajectory_timing: true
-    goal_position_tolerance_rad: 0.15
+    goal_position_tolerance_rad: 0.20
     # The gripper uses Arduino-side PWM mode. When it successfully grasps an
     # object, it may stop before reaching the commanded closed angle, so do not
     # require exact final-position feedback for this joint.
@@ -123,9 +136,9 @@ arduino_trajectory_bridge:
     ignored_hardware_error_codes_by_joint:
       - "gripper_finger_joint:32"
     # If a non-ignored motor reports Dynamixel hardware error bit 32, stop
-    # accepting new trajectories, send Arduino home immediately, then recover
-    # after the home profile has had time to settle. The gripper's configured
-    # ignored 32 remains ignored here too.
+    # accepting new trajectories and send Arduino home. Recover is sent only
+    # after arm joints are actually near home, so torque is not released mid-air.
+    # The gripper's configured ignored 32 remains ignored here too.
     hardware_error_auto_recover_enabled: true
     hardware_error_auto_recover_codes: [32]
     hardware_error_auto_recover_joints:
@@ -133,7 +146,10 @@ arduino_trajectory_bridge:
     hardware_error_auto_recover_home_command: home
     hardware_error_auto_recover_recover_command: recover
     hardware_error_auto_recover_home_timeout_sec: 0.50
-    hardware_error_auto_recover_delay_sec: 10.50
+    hardware_error_auto_recover_delay_sec: 1.50
+    hardware_error_auto_recover_require_home_reached: true
+    hardware_error_auto_recover_home_wait_timeout_sec: 25.0
+    hardware_error_auto_recover_home_tolerance_deg: 8.0
     hardware_error_auto_recover_timeout_sec: 3.00
     hardware_error_auto_recover_cooldown_sec: 20.00
     # Keep MoveIt's current robot state tied to Arduino state packets for all
@@ -211,6 +227,20 @@ arduino_trajectory_bridge:
     # before they ever reach the Arduino.
     min_degrees: [-160.0, 0.0, -180.0, 0.0, -180.0, -80.0, -90.0, -180.0, -90.0]
     max_degrees: [160.0, 180.0, 180.0, 180.0, 180.0, 80.0, 90.0, 180.0, 10.0]
+    # Optional motor-degree feed-forward only after the MTC open-gripper stage
+    # and until the grasp close command is sent. Keep disabled by default so a
+    # bridge restart cannot silently diverge from the MTC/RViz trajectory.
+    pregrasp_joint_bias_enabled: false
+    pregrasp_joint_bias_joint_names:
+      - elbow_pitch_joint
+      - wrist_yaw_joint
+    pregrasp_joint_bias_degrees_list:
+      - 0.0
+      - 0.0
+    # Legacy single-joint fields are kept as a fallback for old launch/config
+    # overrides that do not provide the list parameters above.
+    pregrasp_joint_bias_joint_name: elbow_pitch_joint
+    pregrasp_joint_bias_degrees: 0.0
 
     # Clamp published /joint_states slightly inside URDF limits. Dynamixel degree
     # quantization can otherwise report e.g. -150.03 deg for a -150 deg joint.

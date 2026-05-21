@@ -49,8 +49,9 @@ const float GRIPPER_CLOSE_THRESHOLD_DEG = -5.0f;
 const float GRIPPER_OPEN_STOP_TOLERANCE_DEG = 2.0f;
 const float GRIPPER_CLOSE_STOP_TOLERANCE_DEG = 1.0f;
 const uint8_t DXL_SHUTDOWN_OVERLOAD_BIT = 0x20;
+const bool ARM_OVERLOAD_SHUTDOWN_ON_CONFIG = false;
 const int32_t GRIPPER_OPEN_PWM_RAW = -180;
-const int32_t GRIPPER_CLOSE_PWM_RAW = 800;
+const int32_t GRIPPER_CLOSE_PWM_RAW = 885;
 const int32_t GRIPPER_HOLD_PWM_RAW = 80;
 const uint32_t GRIPPER_CLOSE_PWM_RAMP_MS = 1000;
 const int32_t GRIPPER_CLOSE_PWM_START_RAW = 120;
@@ -309,6 +310,52 @@ bool parseAnglesPayload(const String& payload, float outDeg[MOTOR_COUNT]) {
 // Motor configuration
 // ============================================================
 
+bool writeOverloadShutdownBit(uint8_t id, bool enabled) {
+  uint8_t oldShutdown = (uint8_t)dxl.readControlTableItem(SHUTDOWN, id);
+  uint8_t newShutdown = enabled
+                          ? (oldShutdown | DXL_SHUTDOWN_OVERLOAD_BIT)
+                          : (oldShutdown & ~DXL_SHUTDOWN_OVERLOAD_BIT);
+  if (oldShutdown == newShutdown) {
+    return true;
+  }
+  return dxl.writeControlTableItem(SHUTDOWN, id, newShutdown);
+}
+
+void setArmOverloadShutdown(bool enabled) {
+  for (size_t i = 0; i < MOTOR_COUNT; i++) {
+    if (isGripperIndex(i)) continue;
+
+    uint8_t id = MOTOR_IDS[i];
+    if (!dxl.ping(id)) {
+      DEBUG_SERIAL.print("arm_shutdown,id=");
+      DEBUG_SERIAL.print(id);
+      DEBUG_SERIAL.println(",not_found");
+      continue;
+    }
+
+    int32_t present = dxl.readControlTableItem(PRESENT_POSITION, id);
+    dxl.torqueOff(id);
+    delay(20);
+    uint8_t oldShutdown = (uint8_t)dxl.readControlTableItem(SHUTDOWN, id);
+    bool writeOk = writeOverloadShutdownBit(id, enabled);
+    uint8_t confirmed = (uint8_t)dxl.readControlTableItem(SHUTDOWN, id);
+    dxl.writeControlTableItem(GOAL_POSITION, id, present);
+    dxl.torqueOn(id);
+    delay(20);
+
+    DEBUG_SERIAL.print("arm_shutdown,id=");
+    DEBUG_SERIAL.print(id);
+    DEBUG_SERIAL.print(",overload=");
+    DEBUG_SERIAL.print(enabled ? "on" : "off");
+    DEBUG_SERIAL.print(",old=");
+    DEBUG_SERIAL.print(oldShutdown);
+    DEBUG_SERIAL.print(",confirmed=");
+    DEBUG_SERIAL.print(confirmed);
+    DEBUG_SERIAL.print(",ok=");
+    DEBUG_SERIAL.println(writeOk ? 1 : 0);
+  }
+}
+
 void setTimeBasedProfile(uint8_t id, uint32_t moveTimeMs, uint32_t accTimeMs) {
   int index = findMotorIndexById(id);
   dxl.torqueOff(id);
@@ -342,8 +389,10 @@ void setTimeBasedProfile(uint8_t id, uint32_t moveTimeMs, uint32_t accTimeMs) {
       delay(20);
     }
   } else if (index >= 0 && MOTOR_USE_EXTENDED_POSITION[index]) {
+    writeOverloadShutdownBit(id, ARM_OVERLOAD_SHUTDOWN_ON_CONFIG);
     dxl.setOperatingMode(id, OP_EXTENDED_POSITION);
   } else {
+    writeOverloadShutdownBit(id, ARM_OVERLOAD_SHUTDOWN_ON_CONFIG);
     dxl.setOperatingMode(id, OP_POSITION);
   }
 
@@ -525,6 +574,39 @@ void holdCurrentPosture(const char* reason, bool fastHold) {
 
     latestTargetDeg[i] = tickToDeg(i, present);
   }
+}
+
+void manualTorqueOffAll() {
+  latestTargetDirty = false;
+  gripperPwmAction = GRIPPER_PWM_IDLE;
+
+  for (size_t i = 0; i < MOTOR_COUNT; i++) {
+    if (!motorOnline[i]) continue;
+    uint8_t id = MOTOR_IDS[i];
+    int32_t present = dxl.readControlTableItem(PRESENT_POSITION, id);
+    latestTargetDeg[i] = tickToDeg(i, present);
+    dxl.writeControlTableItem(GOAL_POSITION, id, present);
+    dxl.torqueOff(id);
+    delay(5);
+  }
+
+  DEBUG_SERIAL.println("torque,off");
+}
+
+void manualTorqueOnHoldAll() {
+  latestTargetDirty = false;
+
+  for (size_t i = 0; i < MOTOR_COUNT; i++) {
+    if (!motorOnline[i]) continue;
+    uint8_t id = MOTOR_IDS[i];
+    int32_t present = dxl.readControlTableItem(PRESENT_POSITION, id);
+    dxl.writeControlTableItem(GOAL_POSITION, id, present);
+    latestTargetDeg[i] = tickToDeg(i, present);
+    dxl.torqueOn(id);
+    delay(10);
+  }
+
+  DEBUG_SERIAL.println("torque,on_hold");
 }
 
 void issueHomeGoal() {
@@ -951,6 +1033,8 @@ void printUsage() {
   DEBUG_SERIAL.println("  stream_on");
   DEBUG_SERIAL.println("  stream_off");
   DEBUG_SERIAL.println("  stream_rate,interval_ms");
+  DEBUG_SERIAL.println("  torque_off");
+  DEBUG_SERIAL.println("  torque_on");
   DEBUG_SERIAL.println("  estop");
   DEBUG_SERIAL.println("  clear_estop");
   DEBUG_SERIAL.println("  profile,move_ms,acc_ms");
@@ -962,6 +1046,7 @@ void printUsage() {
   DEBUG_SERIAL.println("  grip_pwm,open_raw,close_raw,hold_raw");
   DEBUG_SERIAL.println("  grip_pwm_ramp,close_ramp_ms,close_start_raw");
   DEBUG_SERIAL.println("  grip_overload_shutdown,on|off");
+  DEBUG_SERIAL.println("  arm_overload_shutdown,on|off");
   DEBUG_SERIAL.println("  angles,a1,a2,a3,a4,a5,a6,a7,a8,a9");
   DEBUG_SERIAL.println();
   DEBUG_SERIAL.println("State stream format:");
@@ -1038,6 +1123,16 @@ void handleCommand(const String& cmdLine) {
     lastStreamMs = millis();
     DEBUG_SERIAL.print("stream_rate,ms=");
     DEBUG_SERIAL.println(streamIntervalMs);
+    return;
+  }
+
+  if (cmdLine.equalsIgnoreCase("torque_off")) {
+    manualTorqueOffAll();
+    return;
+  }
+
+  if (cmdLine.equalsIgnoreCase("torque_on")) {
+    manualTorqueOnHoldAll();
     return;
   }
 
@@ -1187,6 +1282,22 @@ void handleCommand(const String& cmdLine) {
     }
 
     DEBUG_SERIAL.println("error,grip_overload_shutdown_value");
+    return;
+  }
+
+  if (cmdLine.startsWith("arm_overload_shutdown,")) {
+    String value = cmdLine.substring(22);
+    value.trim();
+    if (value.equalsIgnoreCase("on")) {
+      setArmOverloadShutdown(true);
+      return;
+    }
+    if (value.equalsIgnoreCase("off")) {
+      setArmOverloadShutdown(false);
+      return;
+    }
+
+    DEBUG_SERIAL.println("error,arm_overload_shutdown_value");
     return;
   }
 

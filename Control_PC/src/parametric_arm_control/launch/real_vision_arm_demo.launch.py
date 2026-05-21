@@ -145,7 +145,7 @@ def generate_launch_description():
         "execute": LaunchConfiguration("execute"),
         "execute_delay": LaunchConfiguration("execute_delay"),
         "grasp_mode": "front",
-        "fallback_grasp_modes": "front,top_down",
+        "fallback_grasp_modes": "front",
         "max_grasp_attempts": "4",
         "use_exact_grasp_pose": "false",
         "fallback_to_sampled_grasps": "true",

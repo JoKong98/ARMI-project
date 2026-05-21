@@ -4,6 +4,9 @@ parametric_pick_place_task:
     pick_only: true
     publish_debug_markers: true
     debug_marker_topic: /mtc_debug_markers
+    publish_debug_grasp_robot_state: true
+    debug_grasp_robot_state_topic: /mtc_debug_grasp_robot_state
+    debug_grasp_joint_state_topic: /mtc_debug_grasp_joint_states
     debug_grasp_sample_limit: 36
     max_solutions: 1
     planning_timeout: 1.2
@@ -36,6 +39,7 @@ parametric_pick_place_task:
     top_down_support_surface_collision_links: [
       left_finger_link, left_finger_tip_link, right_finger_link, right_finger_tip_link, gripper_tcp_link
     ]
+    allow_place_support_surface_release: true
 
     world_frame: base_link
     object_name: sample_object
@@ -58,25 +62,67 @@ parametric_pick_place_task:
     place_surface_offset: 0.0
 
     grasp_mode: front
-    top_down_grasp_frame_transform: [0.0, -0.1, -0.021, -1.5707, 0.0, 0.0]
+    top_down_grasp_frame_transform: [0.0, -0.1, -0.024, -1.5707, 0.0, 1.5708]
     front_grasp_frame_transform: [0.0, 0.0, -0.03, 0.0, 0.2, 0.0]
     grasp_frame_transform: [0.0, 0.0, 0.035, 0.0, 0.0, 0.0]
+    # Legacy gripper/TCP-frame orientation offset applied directly to the
+    # selected grasp frame. Keep zero for top_down unless you intentionally want
+    # a gripper-local correction.
+    top_down_grasp_rpy_offset: [0.0, 0.0, 0.0]
+    front_grasp_rpy_offset: [0.0, 0.0, 0.0]
+    grasp_rpy_offset: [0.0, 0.0, 0.0]
+    # Object/candidate-frame orientation offset. For top_down, yaw is the only
+    # sampled candidate axis; roll/pitch stay zero unless tuned here.
+    # Values are [roll, pitch, yaw] in radians.
+    top_down_grasp_object_rpy_offset: [0.0, 0.0, 0.0]
+    front_grasp_object_rpy_offset: [0.0, 0.0, 0.0]
+    grasp_object_rpy_offset: [0.0, 0.0, 0.0]
     use_pre_grasp_approach: true
 
     angle_delta: 6.283185
     # Front grasp keeps the gripper roughly parallel to the ground, but samples
     # object yaw candidates so MoveIt can pick a reachable entry angle.
-    front_angle_delta: 0.523599
-    max_ik_solutions: 5
+    front_angle_delta: 0.0
+    max_ik_solutions: 1
     return_approximate_ik_solutions: true
     approximate_ik_position_tolerance: 0.010
     approximate_ik_orientation_tolerance: 0.0872665
-    ignore_grasp_ik_collisions: true
+    top_down_approximate_ik_position_tolerance: 0.010
+    top_down_approximate_ik_orientation_tolerance: 0.261799
+    place_approximate_ik_position_tolerance: 0.010
+    place_approximate_ik_orientation_tolerance: 3.14159
+    place_allow_z_flip: false
+    grasp_ik_default_pose: front
+    top_down_grasp_ik_default_pose: top
+    constrain_grasp_ik_near_default_pose: true
+    grasp_ik_constrained_joints: [upper_arm_roll_joint, forearm_roll_joint, wrist_pitch_joint]
+    grasp_ik_constraint_positions: [0.0, 0.0, 0.0]
+    grasp_ik_constraint_tolerances: [1.57, 1.57, 1.20]
+    place_ik_default_pose: front
+    constrain_place_ik_near_default_pose: true
+    place_ik_constrained_joints: [upper_arm_roll_joint, forearm_roll_joint, wrist_pitch_joint]
+    place_ik_constraint_positions: [0.0, 0.0, 0.0]
+    place_ik_constraint_tolerances: [1.05, 1.57, 1.20]
+    use_grasp_mode_place_pose: true
+    front_grasp_place_pose: front_grasp_delivery
+    top_down_grasp_place_pose: top_down_grasp_delivery
+    ignore_grasp_ik_collisions: false
     ignore_place_ik_collisions: false
     approach_object_min_dist: 0.0
     approach_object_max_dist: 0.070
+    top_down_pre_grasp_wait_sec: 1.0
+    top_down_approach_object_min_dist: 0.010
+    top_down_approach_object_max_dist: 0.020
+    grasp_overtravel_min_dist: 0.0
+    grasp_overtravel_max_dist: 0.0
     lift_object_min_dist: 0.00
     lift_object_max_dist: 0.080
+    lift_object_velocity_scaling: 1.0
+    lift_object_acceleration_scaling: 1.0
+    post_lift_retreat_min_dist: 0.0
+    post_lift_retreat_max_dist: 0.0
+    post_lift_waypoint_pose: ""
+    top_down_post_lift_waypoint_pose: ""
     lower_object_min_dist: 0.0
     lower_object_max_dist: 0.0
     retreat_min_dist: 0.0

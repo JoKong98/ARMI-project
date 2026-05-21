@@ -4,12 +4,17 @@ parametric_pick_place_task:
     publish_debug_markers: true
     debug_marker_topic: /mtc_debug_markers
     debug_grasp_sample_limit: 36
-    pick_only: false
+    pick_only: true
+    # In staged trials, grasp/lift, move through these named poses, then release.
+    pick_only_return_poses: [front_carry_waypoint, front_grasp_delivery]
+    pick_only_release_wait_sec: 3.0
+    pick_only_open_gripper: true
+    pick_only_detach_object: true
     # Real-hardware trials should fail fast instead of spending a long time
     # exploring many MTC branches after the first usable plan is found or lost.
     max_solutions: 1
-    planning_timeout: 3.0
-    connect_timeout: 3.0
+    planning_timeout: 1.0
+    connect_timeout: 1.0
     ik_timeout: 0.5
 
     arm_group_name: arm
@@ -23,6 +28,10 @@ parametric_pick_place_task:
     # Real gripper hardware is available, so include open/close stages in the
     # MTC task instead of only representing grasp state through attach/detach.
     plan_gripper_motion: true
+    # Use the generated collision object pose/size/yaw as the grasp source.
+    # External YOLO grasp/pre-grasp poses can drift from the object that MoveIt
+    # actually sees, so keep them ignored unless explicitly debugging that path.
+    accept_external_grasp_pose_override: false
     arm_home_pose: home
     close_gripper_after_home: true
     hand_collision_links: [left_finger_link, left_finger_tip_link, right_finger_link, right_finger_tip_link, gripper_tcp_link]
@@ -74,7 +83,7 @@ parametric_pick_place_task:
 
     grasp_mode: front
     top_down_grasp_frame_transform: [0.0, -0.1, -0.021, -1.5707, 0.0, 0.0]
-    front_grasp_frame_transform: [0.0, -0.12, -0.03, 0.0, 0.0, 0.0]
+    front_grasp_frame_transform: [0.0, -0.12, -0.05, 0.0, 0.0, 0.0]
     grasp_frame_transform: [0.0, 0.0, 0.035, 0.0, 0.0, 0.0]
     use_pre_grasp_approach: true
 
@@ -94,8 +103,10 @@ parametric_pick_place_task:
     # use_pre_grasp_approach is true.
     approach_object_min_dist: 0.00
     approach_object_max_dist: 0.110
-    lift_object_min_dist: 0.120
-    lift_object_max_dist: 0.180
+    grasp_overtravel_min_dist: 0.010
+    grasp_overtravel_dist: 0.020
+    lift_object_min_dist: 0.040
+    lift_object_max_dist: 0.080
     lower_object_min_dist: 0.10
     lower_object_max_dist: 0.30
     retreat_min_dist: 0.0

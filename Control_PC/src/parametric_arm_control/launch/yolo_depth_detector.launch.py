@@ -193,12 +193,12 @@ def generate_launch_description():
     )
     side_grasp_offset_arg = DeclareLaunchArgument(
         "side_grasp_offset",
-        default_value="0.0",
+        default_value="0.12",
         description="XY offset from object center for side/front grasp candidates.",
     )
     side_grasp_height_bias_arg = DeclareLaunchArgument(
         "side_grasp_height_bias",
-        default_value="0.0",
+        default_value="0.03",
         description="Additional z offset for side/front grasp candidates.",
     )
     min_side_grasp_height_arg = DeclareLaunchArgument(

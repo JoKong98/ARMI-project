@@ -75,6 +75,21 @@ class PlanningScenePointcloudFilter(Node):
         self.roi_z_max = float(self.declare_parameter("roi_z_max", 0.65).value)
         self.max_xy_radius = float(self.declare_parameter("max_xy_radius", 0.65).value)
         self.max_3d_radius = float(self.declare_parameter("max_3d_radius", 0.75).value)
+        self.workspace_filter_enabled = bool(
+            self.declare_parameter("workspace_filter_enabled", True).value
+        )
+        self.workspace_x_min = float(self.declare_parameter("workspace_x_min", -0.25).value)
+        self.workspace_x_max = float(self.declare_parameter("workspace_x_max", 0.75).value)
+        self.workspace_y_min = float(self.declare_parameter("workspace_y_min", -0.55).value)
+        self.workspace_y_max = float(self.declare_parameter("workspace_y_max", 0.75).value)
+        self.workspace_z_min = float(self.declare_parameter("workspace_z_min", 0.02).value)
+        self.workspace_z_max = float(self.declare_parameter("workspace_z_max", 0.85).value)
+        self.workspace_max_xy_radius = float(
+            self.declare_parameter("workspace_max_xy_radius", 0.80).value
+        )
+        self.workspace_max_3d_radius = float(
+            self.declare_parameter("workspace_max_3d_radius", 1.00).value
+        )
         self.near_self_filter_enabled = bool(
             self.declare_parameter("near_self_filter_enabled", True).value
         )
@@ -83,6 +98,15 @@ class PlanningScenePointcloudFilter(Node):
         )
         self.near_self_z_max = float(
             self.declare_parameter("near_self_z_max", 0.350).value
+        )
+        self.ignore_bottom_fraction = float(
+            self.declare_parameter("ignore_bottom_fraction", 0.0).value
+        )
+        self.ignore_right_fraction = float(
+            self.declare_parameter("ignore_right_fraction", 0.40).value
+        )
+        self.ignore_right_bottom_fraction = float(
+            self.declare_parameter("ignore_right_bottom_fraction", 0.18).value
         )
 
         self.max_points = int(self.declare_parameter("max_points", 60000).value)
@@ -100,7 +124,7 @@ class PlanningScenePointcloudFilter(Node):
         self.exclusion_z_below = float(self.declare_parameter("exclusion_z_below", 0.040).value)
         self.exclusion_z_above = float(self.declare_parameter("exclusion_z_above", 0.100).value)
         self.detection_max_age_sec = float(
-            self.declare_parameter("detection_max_age_sec", 1.0).value
+            self.declare_parameter("detection_max_age_sec", 10.0).value
         )
 
         self.tf_buffer = Buffer(cache_time=Duration(seconds=5.0))
@@ -127,8 +151,26 @@ class PlanningScenePointcloudFilter(Node):
         )
 
     def _handle_detections(self, detections: DetectedObjectArray) -> None:
-        self.latest_detections = detections
-        self.latest_detection_time = self.get_clock().now()
+        now = self.get_clock().now()
+        if detections.objects:
+            self.latest_detections = detections
+            self.latest_detection_time = now
+            return
+
+        # Empty detector frames can arrive between active-perception views or
+        # immediately after the task manager has selected a target and disabled
+        # YOLO. Keep the last non-empty target long enough for MTC planning cloud
+        # exclusion to remove the object's own pointcloud.
+        if self.latest_detections is None:
+            self.latest_detections = detections
+            self.latest_detection_time = now
+            return
+        if self.latest_detection_time is None:
+            return
+        age = (now - self.latest_detection_time).nanoseconds * 1e-9
+        if age > self.detection_max_age_sec:
+            self.latest_detections = detections
+            self.latest_detection_time = now
 
     def _handle_cloud(self, cloud: PointCloud2) -> None:
         now = self.get_clock().now()
@@ -151,18 +193,10 @@ class PlanningScenePointcloudFilter(Node):
             )
             return
 
-        raw_points = point_cloud2.read_points(
-            cloud, field_names=["x", "y", "z"], skip_nans=True
-        )
-        if raw_points.size == 0:
-            self._publish_filtered(np.empty((0, 3), dtype=np.float32), cloud.header.stamp)
-            self._publish_status("empty input cloud")
-            return
-
-        xyz = self._points_to_xyz(raw_points)
+        xyz = self._cloud_to_xyz_with_image_crop(cloud)
         if xyz.size == 0:
             self._publish_filtered(np.empty((0, 3), dtype=np.float32), cloud.header.stamp)
-            self._publish_status("empty xyz cloud")
+            self._publish_status("empty input cloud")
             return
         if xyz.shape[0] > self.max_points:
             step = max(1, xyz.shape[0] // self.max_points)
@@ -200,6 +234,41 @@ class PlanningScenePointcloudFilter(Node):
                 np.float64, copy=False
             )
         return np.asarray(points, dtype=np.float64)
+
+    def _cloud_to_xyz_with_image_crop(self, cloud: PointCloud2) -> np.ndarray:
+        ignore_bottom = max(0.0, min(0.95, float(self.ignore_bottom_fraction)))
+        ignore_right = max(0.0, min(0.95, float(self.ignore_right_fraction)))
+        ignore_right_bottom = max(0.0, min(0.95, float(self.ignore_right_bottom_fraction)))
+        if (ignore_bottom > 0.0 or (ignore_right > 0.0 and ignore_right_bottom > 0.0)) and cloud.height > 1 and cloud.width > 1:
+            points = point_cloud2.read_points(
+                cloud,
+                field_names=["x", "y", "z"],
+                skip_nans=False,
+                reshape_organized_cloud=True,
+            )
+            xyz = self._points_to_xyz(points).reshape((-1, 3))
+            height = int(cloud.height)
+            width = int(cloud.width)
+            finite = np.isfinite(xyz).all(axis=1).reshape((height, width))
+            keep = finite
+            if ignore_bottom > 0.0:
+                bottom_row = int(round(height * (1.0 - ignore_bottom)))
+                bottom_row = max(0, min(height, bottom_row))
+                keep[bottom_row:, :] = False
+            if ignore_right > 0.0 and ignore_right_bottom > 0.0:
+                corner_row = int(round(height * (1.0 - ignore_right_bottom)))
+                corner_col = int(round(width * (1.0 - ignore_right)))
+                corner_row = max(0, min(height, corner_row))
+                corner_col = max(0, min(width, corner_col))
+                keep[corner_row:, corner_col:] = False
+            return xyz[keep.reshape((-1,))]
+
+        points = point_cloud2.read_points(
+            cloud, field_names=["x", "y", "z"], skip_nans=True
+        )
+        if points.size == 0:
+            return np.empty((0, 3), dtype=np.float64)
+        return self._points_to_xyz(points).reshape((-1, 3))
 
     def _filter_camera_near_self(self, points: np.ndarray) -> np.ndarray:
         if not self.near_self_filter_enabled or points.size == 0:
@@ -243,6 +312,22 @@ class PlanningScenePointcloudFilter(Node):
             mask &= np.linalg.norm(points[:, :2], axis=1) <= self.max_xy_radius
         if self.max_3d_radius > 0.0:
             mask &= np.linalg.norm(points, axis=1) <= self.max_3d_radius
+        if self.workspace_filter_enabled:
+            mask &= (
+                (points[:, 0] >= self.workspace_x_min)
+                & (points[:, 0] <= self.workspace_x_max)
+                & (points[:, 1] >= self.workspace_y_min)
+                & (points[:, 1] <= self.workspace_y_max)
+                & (points[:, 2] >= self.workspace_z_min)
+                & (points[:, 2] <= self.workspace_z_max)
+            )
+            if self.workspace_max_xy_radius > 0.0:
+                mask &= (
+                    np.linalg.norm(points[:, :2], axis=1)
+                    <= self.workspace_max_xy_radius
+                )
+            if self.workspace_max_3d_radius > 0.0:
+                mask &= np.linalg.norm(points, axis=1) <= self.workspace_max_3d_radius
         return points[mask]
 
     def _current_exclusion_centers(self, now: Time) -> List[Point]:

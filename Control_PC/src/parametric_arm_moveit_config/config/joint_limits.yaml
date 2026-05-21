@@ -32,8 +32,8 @@ joint_limits:
     max_acceleration: 4.0
   wrist_pitch_joint:
     has_position_limits: true
-    min_position: -1.39626
-    max_position: 1.39626
+    min_position: -1.53589
+    max_position: 1.53589
     has_velocity_limits: true
     max_velocity: 2.0
     has_acceleration_limits: true

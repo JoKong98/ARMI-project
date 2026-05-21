@@ -80,6 +80,35 @@ def parse_bool(value) -> bool:
     return bool(value)
 
 
+def wants_cuda_device(device) -> bool:
+    text = str(device).strip().lower()
+    if not text:
+        return False
+    return text == "cuda" or text.startswith("cuda:") or text.isdigit()
+
+
+def resolve_yolo_device(device, logger) -> str:
+    requested = str(device).strip() or "cpu"
+    if not wants_cuda_device(requested):
+        return requested
+
+    try:
+        import torch
+
+        if torch.cuda.is_available() and torch.cuda.device_count() > 0:
+            return requested
+        logger.warn(
+            f"Requested YOLO device={requested!r}, but CUDA is not available "
+            f"(torch device_count={torch.cuda.device_count()}). Falling back to CPU."
+        )
+    except Exception as error:
+        logger.warn(
+            f"Requested YOLO device={requested!r}, but CUDA status check failed: "
+            f"{error!r}. Falling back to CPU."
+        )
+    return "cpu"
+
+
 def parse_target_labels(value) -> set[str]:
     labels_text = str(value or "")
     labels = {
@@ -182,7 +211,9 @@ class YoloDepthDetector(Node):
             "annotated_image_topic", "/recognized_objects/annotated_image"
         ).value
         self.target_frame = self.declare_parameter("target_frame", "base_link").value
-        self.device = self.declare_parameter("device", "0").value
+        self.device = resolve_yolo_device(
+            self.declare_parameter("device", "0").value, self.get_logger()
+        )
         self.detection_mode = (
             self.declare_parameter("detection_mode", "auto").value.strip().casefold()
         )

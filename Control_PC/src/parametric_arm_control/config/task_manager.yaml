@@ -66,9 +66,9 @@ control_task_manager:
 
     grasp_mode: front
     use_grasp_candidates: true
-    use_exact_grasp_pose: true
+    use_exact_grasp_pose: false
     enable_grasp_fallback: true
-    fallback_grasp_modes: "top_down"
+    fallback_grasp_modes: "front"
     fallback_to_sampled_grasps: true
     max_grasp_attempts: 5
     grasp_candidate_timeout: 0.5
@@ -76,7 +76,7 @@ control_task_manager:
     max_grasp_position_distance: 0.18
     # Label-specific grasp ranking. Use this to prefer top-down for flat/thin
     # objects and front/side grasping for cup-like or bottle-like objects.
-    label_grasp_preferences: "cell_phone|cell phone|phone|mobile phone|remote_control|remote|remote control|tissue|comb|book|orange|oranges:top_down,front,side;cup|bottles|bottle|water bottle|drinks|mug|can:front,side,top_down"
+    label_grasp_preferences: "cell_phone|cell phone|phone|mobile phone|remote_control|remote|remote control|tissue|comb|book|orange|oranges:top_down,front,side;cup|bottles|bottle|water bottle|drinks|mug|can:front,side"
     # Use YOLO/depth object_size to make the MoveIt collision object match the
     # detected item better than a fixed sample cylinder. Exact segment contours
     # can be added later once masks/pointcloud clusters are carried in messages.

@@ -19,7 +19,7 @@ from rclpy.qos import QoSProfile, ReliabilityPolicy
 from rclpy.time import Time
 from sensor_msgs.msg import PointCloud2
 from sensor_msgs_py import point_cloud2
-from std_msgs.msg import String
+from std_msgs.msg import Header, String
 from std_srvs.srv import Trigger
 from tf2_ros import Buffer, TransformException, TransformListener
 
@@ -39,6 +39,12 @@ class EnvironmentScanRecorder(Node):
         self.target_frame = self.declare_parameter("target_frame", "base_link").value
         self.scan_service = self.declare_parameter(
             "scan_service", "/scan_environment"
+        ).value
+        self.start_capture_service = self.declare_parameter(
+            "start_capture_service", "/start_environment_scan_capture"
+        ).value
+        self.stop_capture_service = self.declare_parameter(
+            "stop_capture_service", "/stop_environment_scan_capture"
         ).value
         self.status_topic = self.declare_parameter(
             "status_topic", "/environment_scan_status"
@@ -81,11 +87,29 @@ class EnvironmentScanRecorder(Node):
         self.storage_voxel_size = float(
             self.declare_parameter("storage_voxel_size", 0.005).value
         )
+        self.live_preview_enabled = bool(
+            self.declare_parameter("live_preview_enabled", True).value
+        )
+        self.live_preview_topic = self.declare_parameter(
+            "live_preview_topic", "/environment_scan_preview_cloud"
+        ).value
+        self.live_preview_rate_hz = float(
+            self.declare_parameter("live_preview_rate_hz", 2.0).value
+        )
+        self.live_preview_voxel_size = float(
+            self.declare_parameter("live_preview_voxel_size", 0.015).value
+        )
+        self.live_preview_max_points = int(
+            self.declare_parameter("live_preview_max_points", 120000).value
+        )
         self.max_points_per_cloud = int(
-            self.declare_parameter("max_points_per_cloud", 60000).value
+            self.declare_parameter("max_points_per_cloud", 120000).value
         )
         self.max_total_points = int(
-            self.declare_parameter("max_total_points", 2500000).value
+            self.declare_parameter("max_total_points", 0).value
+        )
+        self.ignore_bottom_fraction = float(
+            self.declare_parameter("ignore_bottom_fraction", 0.10).value
         )
         self.min_saved_points = int(
             self.declare_parameter("min_saved_points", 1000).value
@@ -99,6 +123,21 @@ class EnvironmentScanRecorder(Node):
         self.roi_z_max = float(self.declare_parameter("roi_z_max", 1.20).value)
         self.max_xy_radius = float(self.declare_parameter("max_xy_radius", 0.90).value)
         self.max_3d_radius = float(self.declare_parameter("max_3d_radius", 1.20).value)
+        self.workspace_filter_enabled = bool(
+            self.declare_parameter("workspace_filter_enabled", True).value
+        )
+        self.workspace_x_min = float(self.declare_parameter("workspace_x_min", -0.25).value)
+        self.workspace_x_max = float(self.declare_parameter("workspace_x_max", 0.75).value)
+        self.workspace_y_min = float(self.declare_parameter("workspace_y_min", -0.55).value)
+        self.workspace_y_max = float(self.declare_parameter("workspace_y_max", 0.75).value)
+        self.workspace_z_min = float(self.declare_parameter("workspace_z_min", 0.02).value)
+        self.workspace_z_max = float(self.declare_parameter("workspace_z_max", 0.85).value)
+        self.workspace_max_xy_radius = float(
+            self.declare_parameter("workspace_max_xy_radius", 0.80).value
+        )
+        self.workspace_max_3d_radius = float(
+            self.declare_parameter("workspace_max_3d_radius", 1.00).value
+        )
 
         self.tf_buffer = Buffer(cache_time=Duration(seconds=10.0))
         self.tf_listener = TransformListener(self.tf_buffer, self)
@@ -106,10 +145,34 @@ class EnvironmentScanRecorder(Node):
             GoToNamedPose, self.named_pose_service, callback_group=self.callback_group
         )
         self.status_publisher = self.create_publisher(String, self.status_topic, 10)
+        self.live_preview_publisher = None
+        self.live_preview_timer = None
+        if self.live_preview_enabled:
+            self.live_preview_publisher = self.create_publisher(
+                PointCloud2, self.live_preview_topic, 2
+            )
+            preview_period = 1.0 / max(self.live_preview_rate_hz, 0.1)
+            self.live_preview_timer = self.create_timer(
+                preview_period,
+                self._publish_live_preview,
+                callback_group=self.callback_group,
+            )
         self.scan_server = self.create_service(
             Trigger,
             self.scan_service,
             self._handle_scan,
+            callback_group=self.callback_group,
+        )
+        self.start_capture_server = self.create_service(
+            Trigger,
+            self.start_capture_service,
+            self._handle_start_capture,
+            callback_group=self.callback_group,
+        )
+        self.stop_capture_server = self.create_service(
+            Trigger,
+            self.stop_capture_service,
+            self._handle_stop_capture,
             callback_group=self.callback_group,
         )
 
@@ -125,19 +188,24 @@ class EnvironmentScanRecorder(Node):
         self._lock = threading.Lock()
         self._scan_active = False
         self._capture_chunks: list[np.ndarray] = []
+        self._received_cloud_count = 0
         self._captured_cloud_count = 0
         self._discarded_cloud_count = 0
+        self._capture_limit_reached_logged = False
         self._last_capture_wall_time = 0.0
         self._latest_cloud: Optional[PointCloud2] = None
+        self._manual_started_at: Optional[datetime] = None
 
         self.get_logger().info(
             f"Environment scan recorder ready. Call {self.scan_service}; "
+            f"manual={self.start_capture_service}->{self.stop_capture_service}; "
             f"poses={self.scan_pose_names}, map_dir={self.map_dir}"
         )
 
     def _handle_cloud(self, cloud: PointCloud2) -> None:
         self._latest_cloud = cloud
         with self._lock:
+            self._received_cloud_count += 1
             active = self._scan_active
             elapsed = time.monotonic() - self._last_capture_wall_time
             if not active or elapsed < self.capture_min_period_sec:
@@ -151,14 +219,23 @@ class EnvironmentScanRecorder(Node):
             return
 
         with self._lock:
-            current_total = sum(chunk.shape[0] for chunk in self._capture_chunks)
-            remaining = self.max_total_points - current_total
-            if remaining <= 0:
-                self._discarded_cloud_count += 1
-                return
-            if points.shape[0] > remaining:
-                points = points[:remaining]
-            self._capture_chunks.append(points)
+            if self.max_total_points > 0:
+                current_total = sum(chunk.shape[0] for chunk in self._capture_chunks)
+                remaining = self.max_total_points - current_total
+                if remaining <= 0:
+                    self._discarded_cloud_count += 1
+                    if not self._capture_limit_reached_logged:
+                        self._capture_limit_reached_logged = True
+                        self.get_logger().warn(
+                            "Environment scan reached max_total_points=%d; "
+                            "discarding additional clouds. Set max_total_points:=0 "
+                            "for unlimited capture."
+                            % self.max_total_points
+                        )
+                    return
+                if points.shape[0] > remaining:
+                    points = points[:remaining]
+            self._capture_chunks.append(points.astype(np.float32, copy=False))
             self._captured_cloud_count += 1
 
     def _handle_scan(self, _request, response):
@@ -176,11 +253,14 @@ class EnvironmentScanRecorder(Node):
                 return self._finish_response(response, False, "Environment scan is already running.")
             self._scan_active = self.capture_during_motion
             self._capture_chunks = []
+            self._received_cloud_count = 0
             self._captured_cloud_count = 0
             self._discarded_cloud_count = 0
+            self._capture_limit_reached_logged = False
             self._last_capture_wall_time = 0.0
 
         started_at = datetime.now()
+        self._clear_live_preview()
         self._publish_status(f"Environment scan started: poses={self.scan_pose_names}")
         try:
             for pose_name in self.scan_pose_names:
@@ -205,6 +285,7 @@ class EnvironmentScanRecorder(Node):
         finally:
             with self._lock:
                 self._scan_active = False
+            self._publish_live_preview(force=True)
 
         if self.motion_only:
             message = (
@@ -219,13 +300,72 @@ class EnvironmentScanRecorder(Node):
             return self._finish_response(
                 response,
                 False,
-                f"Only captured {points.shape[0]} point(s); need at least {self.min_saved_points}.",
+                self._not_enough_points_message(points.shape[0]),
             )
 
         map_points = self._voxel_downsample(points, self.storage_voxel_size)
         paths = self._save_map(points, map_points, started_at)
         message = (
             f"Saved environment map with raw_points={points.shape[0]}, "
+            f"map_points={map_points.shape[0]}, clouds={self._captured_cloud_count}, "
+            f"discarded_clouds={self._discarded_cloud_count}: {paths['metadata']}"
+        )
+        self._publish_status(message)
+        self.get_logger().info(message)
+        return self._finish_response(response, True, message)
+
+    def _handle_start_capture(self, _request, response):
+        with self._lock:
+            if self._scan_active:
+                return self._finish_response(
+                    response, False, "Environment scan capture is already running."
+                )
+            self._scan_active = True
+            self._capture_chunks = []
+            self._received_cloud_count = 0
+            self._captured_cloud_count = 0
+            self._discarded_cloud_count = 0
+            self._capture_limit_reached_logged = False
+            self._last_capture_wall_time = 0.0
+            self._manual_started_at = datetime.now()
+
+        self._clear_live_preview()
+        message = (
+            "Manual environment scan capture started. Move the arm by hand while "
+            "joint states and the depth camera remain active, then call "
+            f"{self.stop_capture_service}."
+        )
+        self._publish_status(message)
+        return self._finish_response(response, True, message)
+
+    def _handle_stop_capture(self, _request, response):
+        with self._lock:
+            if not self._scan_active:
+                return self._finish_response(
+                    response, False, "Environment scan capture is not running."
+                )
+            self._scan_active = False
+            started_at = self._manual_started_at or datetime.now()
+            self._manual_started_at = None
+
+        self._publish_live_preview(force=True)
+        if self.motion_only:
+            message = "Stopped manual environment scan preview without saving a map."
+            self._publish_status(message)
+            return self._finish_response(response, True, message)
+
+        points = self._collected_points()
+        if points.shape[0] < self.min_saved_points:
+            return self._finish_response(
+                response,
+                False,
+                self._not_enough_points_message(points.shape[0]),
+            )
+
+        map_points = self._voxel_downsample(points, self.storage_voxel_size)
+        paths = self._save_map(points, map_points, started_at)
+        message = (
+            f"Saved manual environment map with raw_points={points.shape[0]}, "
             f"map_points={map_points.shape[0]}, clouds={self._captured_cloud_count}, "
             f"discarded_clouds={self._discarded_cloud_count}: {paths['metadata']}"
         )
@@ -268,23 +408,96 @@ class EnvironmentScanRecorder(Node):
             )
             return None
 
-        points = point_cloud2.read_points(
-            cloud, field_names=["x", "y", "z"], skip_nans=True
-        )
-        if points.size == 0:
+        xyz = self._cloud_to_xyz_with_image_crop(cloud)
+        if xyz.size == 0:
             return None
-        xyz = self._points_to_xyz(points)
         if xyz.shape[0] > self.max_points_per_cloud:
             step = max(1, xyz.shape[0] // self.max_points_per_cloud)
             xyz = xyz[::step]
         transformed = self._transform_points(xyz, transform.transform)
         return self._filter_roi(transformed)
 
+    def _cloud_to_xyz_with_image_crop(self, cloud: PointCloud2) -> np.ndarray:
+        ignore_bottom = max(0.0, min(0.95, float(self.ignore_bottom_fraction)))
+        if ignore_bottom > 0.0 and cloud.height > 1 and cloud.width > 1:
+            points = point_cloud2.read_points(
+                cloud,
+                field_names=["x", "y", "z"],
+                skip_nans=False,
+                reshape_organized_cloud=True,
+            )
+            cutoff_row = int(round(int(cloud.height) * (1.0 - ignore_bottom)))
+            cutoff_row = max(0, min(int(cloud.height), cutoff_row))
+            points = points[:cutoff_row, :]
+            xyz = self._points_to_xyz(points).reshape((-1, 3))
+            finite = np.isfinite(xyz).all(axis=1)
+            return xyz[finite]
+
+        points = point_cloud2.read_points(
+            cloud, field_names=["x", "y", "z"], skip_nans=True
+        )
+        if points.size == 0:
+            return np.empty((0, 3), dtype=np.float64)
+        return self._points_to_xyz(points).reshape((-1, 3))
+
     def _collected_points(self) -> np.ndarray:
         with self._lock:
             if not self._capture_chunks:
                 return np.empty((0, 3), dtype=np.float64)
             return np.concatenate(self._capture_chunks, axis=0)
+
+    def _not_enough_points_message(self, point_count: int) -> str:
+        with self._lock:
+            received = self._received_cloud_count
+            captured_clouds = self._captured_cloud_count
+            discarded = self._discarded_cloud_count
+        if received == 0:
+            return (
+                f"Only captured {point_count} point(s); need at least "
+                f"{self.min_saved_points}. No PointCloud2 messages were received "
+                f"on {self.point_cloud_topic} while capture was active."
+            )
+        return (
+            f"Only captured {point_count} point(s); need at least {self.min_saved_points}. "
+            f"Received_clouds={received}, accepted_clouds={captured_clouds}, "
+            f"discarded_clouds={discarded}. Check TF to {self.target_frame} and ROI/workspace filters."
+        )
+
+    def _publish_live_preview(self, force: bool = False) -> None:
+        if not self.live_preview_enabled or self.live_preview_publisher is None:
+            return
+
+        with self._lock:
+            active = self._scan_active
+            if not force and not active:
+                return
+            if not self._capture_chunks:
+                points = np.empty((0, 3), dtype=np.float64)
+            else:
+                points = np.concatenate(self._capture_chunks, axis=0)
+
+        if points.size:
+            points = self._voxel_downsample(points, self.live_preview_voxel_size)
+            if self.live_preview_max_points > 0 and points.shape[0] > self.live_preview_max_points:
+                step = max(1, points.shape[0] // self.live_preview_max_points)
+                points = points[::step]
+
+        self._publish_preview_points(points)
+
+    def _clear_live_preview(self) -> None:
+        if not self.live_preview_enabled or self.live_preview_publisher is None:
+            return
+        self._publish_preview_points(np.empty((0, 3), dtype=np.float64))
+
+    def _publish_preview_points(self, points: np.ndarray) -> None:
+        header = Header()
+        header.stamp = self.get_clock().now().to_msg()
+        header.frame_id = self.target_frame
+        cloud = point_cloud2.create_cloud_xyz32(
+            header,
+            points.astype(np.float32, copy=False).tolist(),
+        )
+        self.live_preview_publisher.publish(cloud)
 
     def _set_capture_active(self, active: bool) -> None:
         with self._lock:
@@ -317,7 +530,10 @@ class EnvironmentScanRecorder(Node):
             "raw_point_count": int(raw_points.shape[0]),
             "map_point_count": int(map_points.shape[0]),
             "storage_voxel_size": float(self.storage_voxel_size),
+            "max_points_per_cloud": int(self.max_points_per_cloud),
+            "max_total_points": int(self.max_total_points),
             "captured_cloud_count": int(self._captured_cloud_count),
+            "received_cloud_count": int(self._received_cloud_count),
             "discarded_cloud_count": int(self._discarded_cloud_count),
             "roi": {
                 "x": [self.roi_x_min, self.roi_x_max],
@@ -325,6 +541,14 @@ class EnvironmentScanRecorder(Node):
                 "z": [self.roi_z_min, self.roi_z_max],
                 "max_xy_radius": self.max_xy_radius,
                 "max_3d_radius": self.max_3d_radius,
+            },
+            "workspace_filter": {
+                "enabled": self.workspace_filter_enabled,
+                "x": [self.workspace_x_min, self.workspace_x_max],
+                "y": [self.workspace_y_min, self.workspace_y_max],
+                "z": [self.workspace_z_min, self.workspace_z_max],
+                "max_xy_radius": self.workspace_max_xy_radius,
+                "max_3d_radius": self.workspace_max_3d_radius,
             },
             "files": {key: value for key, value in paths.items() if key != "metadata"},
         }
@@ -389,6 +613,22 @@ class EnvironmentScanRecorder(Node):
             mask &= np.linalg.norm(points[:, :2], axis=1) <= self.max_xy_radius
         if self.max_3d_radius > 0.0:
             mask &= np.linalg.norm(points, axis=1) <= self.max_3d_radius
+        if self.workspace_filter_enabled:
+            mask &= (
+                (points[:, 0] >= self.workspace_x_min)
+                & (points[:, 0] <= self.workspace_x_max)
+                & (points[:, 1] >= self.workspace_y_min)
+                & (points[:, 1] <= self.workspace_y_max)
+                & (points[:, 2] >= self.workspace_z_min)
+                & (points[:, 2] <= self.workspace_z_max)
+            )
+            if self.workspace_max_xy_radius > 0.0:
+                mask &= (
+                    np.linalg.norm(points[:, :2], axis=1)
+                    <= self.workspace_max_xy_radius
+                )
+            if self.workspace_max_3d_radius > 0.0:
+                mask &= np.linalg.norm(points, axis=1) <= self.workspace_max_3d_radius
         return points[mask]
 
     @staticmethod

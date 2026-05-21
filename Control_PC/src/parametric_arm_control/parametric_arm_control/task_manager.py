@@ -752,7 +752,7 @@ class TaskManager(Node):
                 last_error_code = self._aggregate_attempt_error_codes(attempt_error_codes)
                 if self._retry_or_stop(
                     context,
-                    attempt,
+                    context.retry_count,
                     last_error_code,
                     last_message,
                     return_home_before_retry=True,

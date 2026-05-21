@@ -46,6 +46,16 @@ def generate_launch_description():
         "launch",
         "static_obstacle_snapshot.launch.py",
     )
+    environment_scan_recorder_launch = os.path.join(
+        get_package_share_directory("parametric_arm_control"),
+        "launch",
+        "environment_scan_recorder.launch.py",
+    )
+    environment_map_collision_loader_launch = os.path.join(
+        get_package_share_directory("parametric_arm_control"),
+        "launch",
+        "environment_map_collision_loader.launch.py",
+    )
 
     use_rviz_arg = DeclareLaunchArgument(
         "use_rviz",
@@ -81,6 +91,24 @@ def generate_launch_description():
         "use_realsense_camera",
         default_value="true",
         description="Start the RealSense camera wrapper from the MoveIt demo launch.",
+    )
+    use_realsense_tf_tuner_arg = DeclareLaunchArgument(
+        "use_realsense_tf_tuner",
+        default_value="false",
+        description=(
+            "Publish a live-tunable d435if_camera_link -> camera_link TF override "
+            "for empirical RealSense frame calibration."
+        ),
+    )
+    use_environment_scan_recorder_arg = DeclareLaunchArgument(
+        "use_environment_scan_recorder",
+        default_value="false",
+        description="Start services for manual/pose-based environment point-cloud mapping.",
+    )
+    use_environment_map_collision_loader_arg = DeclareLaunchArgument(
+        "use_environment_map_collision_loader",
+        default_value="false",
+        description="Start services that load saved environment maps into MoveIt's planning scene.",
     )
     use_ros2_control_arg = DeclareLaunchArgument(
         "use_ros2_control",
@@ -124,7 +152,7 @@ def generate_launch_description():
     )
     arduino_gripper_close_pwm_raw_arg = DeclareLaunchArgument(
         "arduino_gripper_close_pwm_raw",
-        default_value="400",
+        default_value="885",
         description="Raw PWM used while closing the Arduino-controlled gripper.",
     )
     arduino_action_profile_move_time_ms_arg = DeclareLaunchArgument(
@@ -216,6 +244,11 @@ def generate_launch_description():
         default_value="true",
         description="Start services for capturing a persistent static obstacle snapshot.",
     )
+    use_local_obstacle_snapshot_arg = DeclareLaunchArgument(
+        "use_local_obstacle_snapshot",
+        default_value="false",
+        description="Start a task-scoped point-cloud obstacle snapshot service.",
+    )
     use_link_z_guard_arg = DeclareLaunchArgument(
         "use_link_z_guard",
         default_value="true",
@@ -303,7 +336,7 @@ def generate_launch_description():
     )
     use_exact_grasp_pose_arg = DeclareLaunchArgument(
         "use_exact_grasp_pose",
-        default_value="true",
+        default_value="false",
         description="Forward selected grasp candidate poses to MTC pick/place.",
     )
     enable_active_perception_arg = DeclareLaunchArgument(
@@ -348,7 +381,7 @@ def generate_launch_description():
     )
     enable_grasp_fallback_arg = DeclareLaunchArgument(
         "enable_grasp_fallback",
-        default_value="true",
+        default_value="false",
         description="Try alternate grasp modes when the first MTC pick/place plan fails.",
     )
     fallback_grasp_modes_arg = DeclareLaunchArgument(
@@ -358,12 +391,12 @@ def generate_launch_description():
     )
     fallback_to_sampled_grasps_arg = DeclareLaunchArgument(
         "fallback_to_sampled_grasps",
-        default_value="true",
+        default_value="false",
         description="Try sampled MTC grasps if exact YOLO grasp poses fail.",
     )
     max_grasp_attempts_arg = DeclareLaunchArgument(
         "max_grasp_attempts",
-        default_value="5",
+        default_value="1",
         description="Maximum grasp planning attempts per detected object request.",
     )
     min_detection_hits_arg = DeclareLaunchArgument(
@@ -381,7 +414,7 @@ def generate_launch_description():
         default_value=(
             "cell_phone|cell phone|phone|mobile phone|remote_control|remote|"
             "remote control|tissue|comb|book|orange|oranges:top_down,front,side;"
-            "cup|bottles|bottle|water bottle|drinks|mug|can:front,side,top_down"
+            "cup|bottles|bottle|water bottle|drinks|mug|can:front,side"
         ),
         description=(
             "Semicolon-separated label grasp preference rules. "
@@ -465,12 +498,12 @@ def generate_launch_description():
     )
     angle_delta_arg = DeclareLaunchArgument(
         "angle_delta",
-        default_value="0.523599",
+        default_value="6.283185",
         description="Yaw sampling step for sampled grasp candidates, in radians.",
     )
     front_angle_delta_arg = DeclareLaunchArgument(
         "front_angle_delta",
-        default_value="0.523599",
+        default_value="0.0",
         description="Yaw sampling step used by MTC when grasp_mode is front, in radians.",
     )
     return_approximate_ik_solutions_arg = DeclareLaunchArgument(
@@ -682,6 +715,11 @@ def generate_launch_description():
         default_value="all",
         description="Recognized object labels removed from the planning cloud.",
     )
+    pointcloud_filter_detection_max_age_sec_arg = DeclareLaunchArgument(
+        "pointcloud_filter_detection_max_age_sec",
+        default_value="10.0",
+        description="How long the planning cloud filter keeps the last non-empty recognized target.",
+    )
     pointcloud_filter_near_self_enabled_arg = DeclareLaunchArgument(
         "pointcloud_filter_near_self_enabled",
         default_value="true",
@@ -702,6 +740,16 @@ def generate_launch_description():
         "pointcloud_filter_near_self_z_max",
         default_value="0.350",
         description="Camera optical-frame forward distance for near self filtering.",
+    )
+    pointcloud_filter_ignore_right_fraction_arg = DeclareLaunchArgument(
+        "pointcloud_filter_ignore_right_fraction",
+        default_value="0.40",
+        description="Right-side image-column fraction ignored in the bottom-right planning cloud crop.",
+    )
+    pointcloud_filter_ignore_right_bottom_fraction_arg = DeclareLaunchArgument(
+        "pointcloud_filter_ignore_right_bottom_fraction",
+        default_value="0.18",
+        description="Bottom image-row fraction used with pointcloud_filter_ignore_right_fraction.",
     )
     pointcloud_filter_voxel_size_arg = DeclareLaunchArgument(
         "pointcloud_filter_voxel_size",
@@ -752,6 +800,211 @@ def generate_launch_description():
         "static_obstacle_max_boxes",
         default_value="320",
         description="Maximum number of boxes in the static obstacle snapshot.",
+    )
+    local_obstacle_snapshot_service_arg = DeclareLaunchArgument(
+        "local_obstacle_snapshot_service",
+        default_value="/snapshot_local_obstacles",
+        description="Trigger service that applies task-scoped local obstacle boxes.",
+    )
+    local_obstacle_exclusion_topic_arg = DeclareLaunchArgument(
+        "local_obstacle_exclusion_topic",
+        default_value="/local_obstacle_exclusion_targets",
+        description="Selected target topic used to remove target points from local obstacle snapshots.",
+    )
+    local_obstacle_clear_service_arg = DeclareLaunchArgument(
+        "local_obstacle_clear_service",
+        default_value="/clear_local_obstacles",
+        description="Trigger service that removes task-scoped local obstacle boxes.",
+    )
+    local_obstacle_voxel_size_arg = DeclareLaunchArgument(
+        "local_obstacle_voxel_size",
+        default_value="0.015",
+        description="Collision box voxel size for task-scoped local obstacle boxes.",
+    )
+    local_obstacle_box_padding_arg = DeclareLaunchArgument(
+        "local_obstacle_box_padding",
+        default_value="0.002",
+        description="Extra padding for task-scoped local obstacle boxes.",
+    )
+    local_obstacle_max_boxes_arg = DeclareLaunchArgument(
+        "local_obstacle_max_boxes",
+        default_value="800",
+        description="Maximum task-scoped local obstacle boxes.",
+    )
+    local_obstacle_min_points_arg = DeclareLaunchArgument(
+        "local_obstacle_min_points",
+        default_value="40",
+        description="Minimum ROI points required for a local obstacle snapshot.",
+    )
+    local_obstacle_ignore_bottom_fraction_arg = DeclareLaunchArgument(
+        "local_obstacle_ignore_bottom_fraction",
+        default_value="0.10",
+        description="Bottom image-row fraction ignored by local obstacle snapshots.",
+    )
+    local_obstacle_ignore_right_fraction_arg = DeclareLaunchArgument(
+        "local_obstacle_ignore_right_fraction",
+        default_value="0.40",
+        description="Right-side image-column fraction ignored in the bottom-right local obstacle crop.",
+    )
+    local_obstacle_ignore_right_bottom_fraction_arg = DeclareLaunchArgument(
+        "local_obstacle_ignore_right_bottom_fraction",
+        default_value="0.18",
+        description="Bottom image-row fraction used with local_obstacle_ignore_right_fraction.",
+    )
+    local_obstacle_exclusion_radius_arg = DeclareLaunchArgument(
+        "local_obstacle_exclusion_radius",
+        default_value="0.140",
+        description="XY radius around detected target excluded from local obstacles.",
+    )
+    local_obstacle_exclusion_z_below_arg = DeclareLaunchArgument(
+        "local_obstacle_exclusion_z_below",
+        default_value="0.160",
+        description="Meters below detected target excluded from local obstacles.",
+    )
+    local_obstacle_exclusion_z_above_arg = DeclareLaunchArgument(
+        "local_obstacle_exclusion_z_above",
+        default_value="0.180",
+        description="Meters above detected target excluded from local obstacles.",
+    )
+    local_obstacle_use_candidate_shape_exclusion_arg = DeclareLaunchArgument(
+        "local_obstacle_use_candidate_shape_exclusion",
+        default_value="true",
+        description="Use grasp candidate object_size/object_yaw to remove target-shaped local obstacle points.",
+    )
+    local_obstacle_exclusion_shape_padding_xy_arg = DeclareLaunchArgument(
+        "local_obstacle_exclusion_shape_padding_xy",
+        default_value="0.040",
+        description="XY padding around target object size for shaped local obstacle exclusion.",
+    )
+    local_obstacle_exclusion_shape_padding_z_arg = DeclareLaunchArgument(
+        "local_obstacle_exclusion_shape_padding_z",
+        default_value="0.040",
+        description="Z padding around target object size for shaped local obstacle exclusion.",
+    )
+    local_obstacle_snapshot_timeout_sec_arg = DeclareLaunchArgument(
+        "local_obstacle_snapshot_timeout_sec",
+        default_value="1.5",
+        description="Seconds task nodes wait for local obstacle snapshot capture.",
+    )
+    local_obstacle_fail_on_error_arg = DeclareLaunchArgument(
+        "local_obstacle_fail_on_error",
+        default_value="false",
+        description="Fail task requests if local obstacle snapshot capture fails.",
+    )
+    environment_map_dir_arg = DeclareLaunchArgument(
+        "environment_map_dir",
+        default_value="/home/ascroid/robot_ws/task_logs/environment_maps",
+        description="Directory where environment scan maps are saved and loaded.",
+    )
+    environment_scan_pose_names_arg = DeclareLaunchArgument(
+        "environment_scan_pose_names",
+        default_value="sweep_left,sweep_center_high,sweep_right",
+        description="Comma-separated named poses used by automatic environment scan.",
+    )
+    environment_scan_point_cloud_topic_arg = DeclareLaunchArgument(
+        "environment_scan_point_cloud_topic",
+        default_value="/camera/camera/depth/color/points",
+        description=(
+            "PointCloud2 topic recorded by the environment scan. Use the raw "
+            "RealSense cloud by default so mapping does not depend on the optional "
+            "planning point-cloud filter."
+        ),
+    )
+    environment_scan_storage_voxel_size_arg = DeclareLaunchArgument(
+        "environment_scan_storage_voxel_size",
+        default_value="0.005",
+        description="Saved map downsample size in meters.",
+    )
+    environment_scan_live_preview_enabled_arg = DeclareLaunchArgument(
+        "environment_scan_live_preview_enabled",
+        default_value="true",
+        description="Publish the accumulated environment scan map live for RViz.",
+    )
+    environment_scan_live_preview_topic_arg = DeclareLaunchArgument(
+        "environment_scan_live_preview_topic",
+        default_value="/environment_scan_preview_cloud",
+        description="PointCloud2 topic for live environment scan preview.",
+    )
+    environment_scan_live_preview_rate_hz_arg = DeclareLaunchArgument(
+        "environment_scan_live_preview_rate_hz",
+        default_value="2.0",
+        description="Publish rate for live environment scan preview.",
+    )
+    environment_scan_live_preview_voxel_size_arg = DeclareLaunchArgument(
+        "environment_scan_live_preview_voxel_size",
+        default_value="0.015",
+        description="Live preview downsample size in meters.",
+    )
+    environment_scan_live_preview_max_points_arg = DeclareLaunchArgument(
+        "environment_scan_live_preview_max_points",
+        default_value="120000",
+        description="Maximum points per live environment scan preview cloud.",
+    )
+    environment_scan_max_points_per_cloud_arg = DeclareLaunchArgument(
+        "environment_scan_max_points_per_cloud",
+        default_value="120000",
+        description="Maximum points kept from each incoming environment scan cloud.",
+    )
+    environment_scan_max_total_points_arg = DeclareLaunchArgument(
+        "environment_scan_max_total_points",
+        default_value="0",
+        description="Maximum raw points retained for one environment scan. Use 0 for unlimited.",
+    )
+    environment_scan_ignore_bottom_fraction_arg = DeclareLaunchArgument(
+        "environment_scan_ignore_bottom_fraction",
+        default_value="0.10",
+        description="Fraction of bottom image rows ignored when recording organized PointCloud2 maps.",
+    )
+    environment_scan_motion_only_arg = DeclareLaunchArgument(
+        "environment_scan_motion_only",
+        default_value="false",
+        description="Preview scan poses without saving point-cloud maps.",
+    )
+    environment_map_path_arg = DeclareLaunchArgument(
+        "environment_map_path",
+        default_value="",
+        description="Specific environment map metadata YAML. Empty loads latest in environment_map_dir.",
+    )
+    environment_map_voxel_size_arg = DeclareLaunchArgument(
+        "environment_map_voxel_size",
+        default_value="0.025",
+        description="Collision voxel size used when applying a saved environment map.",
+    )
+    environment_map_box_padding_arg = DeclareLaunchArgument(
+        "environment_map_box_padding",
+        default_value="0.002",
+        description="Padding added to each loaded environment collision box.",
+    )
+    environment_map_max_boxes_arg = DeclareLaunchArgument(
+        "environment_map_max_boxes",
+        default_value="500",
+        description="Maximum loaded environment collision boxes.",
+    )
+    environment_map_auto_apply_arg = DeclareLaunchArgument(
+        "environment_map_auto_apply",
+        default_value="false",
+        description="Automatically apply the latest saved environment map after startup.",
+    )
+    workspace_filter_enabled_arg = DeclareLaunchArgument(
+        "workspace_filter_enabled",
+        default_value="true",
+        description="Drop point-cloud/map points outside the robot arm's reachable workspace.",
+    )
+    workspace_x_min_arg = DeclareLaunchArgument("workspace_x_min", default_value="-0.25")
+    workspace_x_max_arg = DeclareLaunchArgument("workspace_x_max", default_value="0.75")
+    workspace_y_min_arg = DeclareLaunchArgument("workspace_y_min", default_value="-0.55")
+    workspace_y_max_arg = DeclareLaunchArgument("workspace_y_max", default_value="0.75")
+    workspace_z_min_arg = DeclareLaunchArgument("workspace_z_min", default_value="0.02")
+    workspace_z_max_arg = DeclareLaunchArgument("workspace_z_max", default_value="0.85")
+    workspace_max_xy_radius_arg = DeclareLaunchArgument(
+        "workspace_max_xy_radius",
+        default_value="0.80",
+        description="Maximum horizontal distance kept in environment point clouds.",
+    )
+    workspace_max_3d_radius_arg = DeclareLaunchArgument(
+        "workspace_max_3d_radius",
+        default_value="1.00",
+        description="Maximum 3D distance kept in environment point clouds.",
     )
 
     moveit = IncludeLaunchDescription(
@@ -931,6 +1184,22 @@ def generate_launch_description():
             "idle_heartbeat_interval_sec": LaunchConfiguration("idle_heartbeat_interval_sec"),
             "idle_after_terminal_delay_sec": LaunchConfiguration("idle_after_terminal_delay_sec"),
             "spring_event_log_path": LaunchConfiguration("spring_event_log_path"),
+            "local_obstacle_snapshot_enabled": LaunchConfiguration(
+                "use_local_obstacle_snapshot"
+            ),
+            "local_obstacle_snapshot_service": LaunchConfiguration(
+                "local_obstacle_snapshot_service"
+            ),
+            "local_obstacle_exclusion_topic": LaunchConfiguration(
+                "local_obstacle_exclusion_topic"
+            ),
+            "local_obstacle_clear_service": LaunchConfiguration("local_obstacle_clear_service"),
+            "local_obstacle_snapshot_timeout_sec": LaunchConfiguration(
+                "local_obstacle_snapshot_timeout_sec"
+            ),
+            "local_obstacle_fail_on_error": LaunchConfiguration(
+                "local_obstacle_fail_on_error"
+            ),
         }.items(),
         condition=IfCondition(LaunchConfiguration("use_perception")),
     )
@@ -985,6 +1254,33 @@ def generate_launch_description():
                 "max_3d_radius": ParameterValue(
                     LaunchConfiguration("obstacle_max_3d_radius"), value_type=float
                 ),
+                "workspace_filter_enabled": ParameterValue(
+                    LaunchConfiguration("workspace_filter_enabled"), value_type=bool
+                ),
+                "workspace_x_min": ParameterValue(
+                    LaunchConfiguration("workspace_x_min"), value_type=float
+                ),
+                "workspace_x_max": ParameterValue(
+                    LaunchConfiguration("workspace_x_max"), value_type=float
+                ),
+                "workspace_y_min": ParameterValue(
+                    LaunchConfiguration("workspace_y_min"), value_type=float
+                ),
+                "workspace_y_max": ParameterValue(
+                    LaunchConfiguration("workspace_y_max"), value_type=float
+                ),
+                "workspace_z_min": ParameterValue(
+                    LaunchConfiguration("workspace_z_min"), value_type=float
+                ),
+                "workspace_z_max": ParameterValue(
+                    LaunchConfiguration("workspace_z_max"), value_type=float
+                ),
+                "workspace_max_xy_radius": ParameterValue(
+                    LaunchConfiguration("workspace_max_xy_radius"), value_type=float
+                ),
+                "workspace_max_3d_radius": ParameterValue(
+                    LaunchConfiguration("workspace_max_3d_radius"), value_type=float
+                ),
                 "voxel_size": ParameterValue(
                     LaunchConfiguration("pointcloud_filter_voxel_size"), value_type=float
                 ),
@@ -1009,7 +1305,19 @@ def generate_launch_description():
                     LaunchConfiguration("pointcloud_filter_near_self_z_max"),
                     value_type=float,
                 ),
+                "ignore_right_fraction": ParameterValue(
+                    LaunchConfiguration("pointcloud_filter_ignore_right_fraction"),
+                    value_type=float,
+                ),
+                "ignore_right_bottom_fraction": ParameterValue(
+                    LaunchConfiguration("pointcloud_filter_ignore_right_bottom_fraction"),
+                    value_type=float,
+                ),
                 "exclude_labels": LaunchConfiguration("pointcloud_filter_exclude_labels"),
+                "detection_max_age_sec": ParameterValue(
+                    LaunchConfiguration("pointcloud_filter_detection_max_age_sec"),
+                    value_type=float,
+                ),
             }
         ],
         condition=IfCondition(LaunchConfiguration("use_planning_pointcloud_filter")),
@@ -1048,8 +1356,141 @@ def generate_launch_description():
             "voxel_size": LaunchConfiguration("static_obstacle_voxel_size"),
             "box_padding": LaunchConfiguration("static_obstacle_box_padding"),
             "max_boxes": LaunchConfiguration("static_obstacle_max_boxes"),
+            "workspace_filter_enabled": LaunchConfiguration("workspace_filter_enabled"),
+            "workspace_x_min": LaunchConfiguration("workspace_x_min"),
+            "workspace_x_max": LaunchConfiguration("workspace_x_max"),
+            "workspace_y_min": LaunchConfiguration("workspace_y_min"),
+            "workspace_y_max": LaunchConfiguration("workspace_y_max"),
+            "workspace_z_min": LaunchConfiguration("workspace_z_min"),
+            "workspace_z_max": LaunchConfiguration("workspace_z_max"),
+            "workspace_max_xy_radius": LaunchConfiguration("workspace_max_xy_radius"),
+            "workspace_max_3d_radius": LaunchConfiguration("workspace_max_3d_radius"),
         }.items(),
         condition=IfCondition(LaunchConfiguration("use_static_obstacle_snapshot")),
+    )
+    local_obstacle_snapshot = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(static_obstacle_snapshot_launch),
+        launch_arguments={
+            "node_name": "local_obstacle_snapshot",
+            "point_cloud_topic": LaunchConfiguration("obstacle_point_cloud_topic"),
+            "target_frame": "base_link",
+            "object_id": "local_pointcloud_obstacles",
+            "snapshot_service": LaunchConfiguration("local_obstacle_snapshot_service"),
+            "clear_service": LaunchConfiguration("local_obstacle_clear_service"),
+            "target_exclusion_topic": LaunchConfiguration(
+                "local_obstacle_exclusion_topic"
+            ),
+            "detection_topic": "/recognized_objects",
+            "grasp_candidate_topic": "/grasp_candidates",
+            "roi_x_min": LaunchConfiguration("obstacle_roi_x_min"),
+            "roi_x_max": LaunchConfiguration("obstacle_roi_x_max"),
+            "roi_y_min": LaunchConfiguration("obstacle_roi_y_min"),
+            "roi_y_max": LaunchConfiguration("obstacle_roi_y_max"),
+            "roi_z_min": LaunchConfiguration("obstacle_roi_z_min"),
+            "roi_z_max": LaunchConfiguration("obstacle_roi_z_max"),
+            "max_xy_radius": LaunchConfiguration("obstacle_max_xy_radius"),
+            "max_3d_radius": LaunchConfiguration("obstacle_max_3d_radius"),
+            "voxel_size": LaunchConfiguration("local_obstacle_voxel_size"),
+            "box_padding": LaunchConfiguration("local_obstacle_box_padding"),
+            "max_boxes": LaunchConfiguration("local_obstacle_max_boxes"),
+            "min_points": LaunchConfiguration("local_obstacle_min_points"),
+            "ignore_bottom_fraction": LaunchConfiguration(
+                "local_obstacle_ignore_bottom_fraction"
+            ),
+            "ignore_right_fraction": LaunchConfiguration(
+                "local_obstacle_ignore_right_fraction"
+            ),
+            "ignore_right_bottom_fraction": LaunchConfiguration(
+                "local_obstacle_ignore_right_bottom_fraction"
+            ),
+            "exclude_detected_objects": "true",
+            "exclude_labels": "all",
+            "exclusion_radius": LaunchConfiguration("local_obstacle_exclusion_radius"),
+            "exclusion_z_below": LaunchConfiguration("local_obstacle_exclusion_z_below"),
+            "exclusion_z_above": LaunchConfiguration("local_obstacle_exclusion_z_above"),
+            "use_candidate_shape_exclusion": LaunchConfiguration(
+                "local_obstacle_use_candidate_shape_exclusion"
+            ),
+            "exclusion_shape_padding_xy": LaunchConfiguration(
+                "local_obstacle_exclusion_shape_padding_xy"
+            ),
+            "exclusion_shape_padding_z": LaunchConfiguration(
+                "local_obstacle_exclusion_shape_padding_z"
+            ),
+            "workspace_filter_enabled": LaunchConfiguration("workspace_filter_enabled"),
+            "workspace_x_min": LaunchConfiguration("workspace_x_min"),
+            "workspace_x_max": LaunchConfiguration("workspace_x_max"),
+            "workspace_y_min": LaunchConfiguration("workspace_y_min"),
+            "workspace_y_max": LaunchConfiguration("workspace_y_max"),
+            "workspace_z_min": LaunchConfiguration("workspace_z_min"),
+            "workspace_z_max": LaunchConfiguration("workspace_z_max"),
+            "workspace_max_xy_radius": LaunchConfiguration("workspace_max_xy_radius"),
+            "workspace_max_3d_radius": LaunchConfiguration("workspace_max_3d_radius"),
+        }.items(),
+        condition=IfCondition(LaunchConfiguration("use_local_obstacle_snapshot")),
+    )
+    environment_scan_recorder = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(environment_scan_recorder_launch),
+        launch_arguments={
+            "point_cloud_topic": LaunchConfiguration("environment_scan_point_cloud_topic"),
+            "target_frame": "base_link",
+            "scan_pose_names": LaunchConfiguration("environment_scan_pose_names"),
+            "map_dir": LaunchConfiguration("environment_map_dir"),
+            "storage_voxel_size": LaunchConfiguration("environment_scan_storage_voxel_size"),
+            "live_preview_enabled": LaunchConfiguration(
+                "environment_scan_live_preview_enabled"
+            ),
+            "live_preview_topic": LaunchConfiguration("environment_scan_live_preview_topic"),
+            "live_preview_rate_hz": LaunchConfiguration(
+                "environment_scan_live_preview_rate_hz"
+            ),
+            "live_preview_voxel_size": LaunchConfiguration(
+                "environment_scan_live_preview_voxel_size"
+            ),
+            "live_preview_max_points": LaunchConfiguration(
+                "environment_scan_live_preview_max_points"
+            ),
+            "max_points_per_cloud": LaunchConfiguration(
+                "environment_scan_max_points_per_cloud"
+            ),
+            "max_total_points": LaunchConfiguration("environment_scan_max_total_points"),
+            "ignore_bottom_fraction": LaunchConfiguration(
+                "environment_scan_ignore_bottom_fraction"
+            ),
+            "motion_only": LaunchConfiguration("environment_scan_motion_only"),
+            "workspace_filter_enabled": LaunchConfiguration("workspace_filter_enabled"),
+            "workspace_x_min": LaunchConfiguration("workspace_x_min"),
+            "workspace_x_max": LaunchConfiguration("workspace_x_max"),
+            "workspace_y_min": LaunchConfiguration("workspace_y_min"),
+            "workspace_y_max": LaunchConfiguration("workspace_y_max"),
+            "workspace_z_min": LaunchConfiguration("workspace_z_min"),
+            "workspace_z_max": LaunchConfiguration("workspace_z_max"),
+            "workspace_max_xy_radius": LaunchConfiguration("workspace_max_xy_radius"),
+            "workspace_max_3d_radius": LaunchConfiguration("workspace_max_3d_radius"),
+        }.items(),
+        condition=IfCondition(LaunchConfiguration("use_environment_scan_recorder")),
+    )
+    environment_map_collision_loader = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(environment_map_collision_loader_launch),
+        launch_arguments={
+            "map_path": LaunchConfiguration("environment_map_path"),
+            "map_dir": LaunchConfiguration("environment_map_dir"),
+            "target_frame": "base_link",
+            "voxel_size": LaunchConfiguration("environment_map_voxel_size"),
+            "box_padding": LaunchConfiguration("environment_map_box_padding"),
+            "max_boxes": LaunchConfiguration("environment_map_max_boxes"),
+            "auto_apply_on_start": LaunchConfiguration("environment_map_auto_apply"),
+            "workspace_filter_enabled": LaunchConfiguration("workspace_filter_enabled"),
+            "workspace_x_min": LaunchConfiguration("workspace_x_min"),
+            "workspace_x_max": LaunchConfiguration("workspace_x_max"),
+            "workspace_y_min": LaunchConfiguration("workspace_y_min"),
+            "workspace_y_max": LaunchConfiguration("workspace_y_max"),
+            "workspace_z_min": LaunchConfiguration("workspace_z_min"),
+            "workspace_z_max": LaunchConfiguration("workspace_z_max"),
+            "workspace_max_xy_radius": LaunchConfiguration("workspace_max_xy_radius"),
+            "workspace_max_3d_radius": LaunchConfiguration("workspace_max_3d_radius"),
+        }.items(),
+        condition=IfCondition(LaunchConfiguration("use_environment_map_collision_loader")),
     )
     link_z_guard = Node(
         package="parametric_arm_control",
@@ -1073,6 +1514,38 @@ def generate_launch_description():
         ],
         condition=IfCondition(LaunchConfiguration("use_link_z_guard")),
     )
+    realsense_tf_tuner = Node(
+        package="parametric_arm_control",
+        executable="realsense_tf_tuner",
+        name="realsense_tf_tuner",
+        output="screen",
+        parameters=[
+            {
+                "parent_frame": "d435if_camera_link",
+                "child_frame": "camera_link",
+                "x": ParameterValue(
+                    LaunchConfiguration("realsense_base_x"), value_type=float
+                ),
+                "y": ParameterValue(
+                    LaunchConfiguration("realsense_base_y"), value_type=float
+                ),
+                "z": ParameterValue(
+                    LaunchConfiguration("realsense_base_z"), value_type=float
+                ),
+                "roll": ParameterValue(
+                    LaunchConfiguration("realsense_base_roll"), value_type=float
+                ),
+                "pitch": ParameterValue(
+                    LaunchConfiguration("realsense_base_pitch"), value_type=float
+                ),
+                "yaw": ParameterValue(
+                    LaunchConfiguration("realsense_base_yaw"), value_type=float
+                ),
+                "publish_rate_hz": 20.0,
+            }
+        ],
+        condition=IfCondition(LaunchConfiguration("use_realsense_tf_tuner")),
+    )
 
     return LaunchDescription(
         [
@@ -1083,6 +1556,9 @@ def generate_launch_description():
             use_mtc_arg,
             use_perception_arg,
             use_realsense_camera_arg,
+            use_realsense_tf_tuner_arg,
+            use_environment_scan_recorder_arg,
+            use_environment_map_collision_loader_arg,
             use_ros2_control_arg,
             use_arduino_bridge_arg,
             arduino_serial_port_arg,
@@ -1106,6 +1582,7 @@ def generate_launch_description():
             arduino_open_loop_joint_state_tracking_arg,
             use_obstacle_monitor_arg,
             use_static_obstacle_snapshot_arg,
+            use_local_obstacle_snapshot_arg,
             use_link_z_guard_arg,
             use_grpc_spring_bridge_arg,
             spring_grpc_host_arg,
@@ -1195,9 +1672,12 @@ def generate_launch_description():
             pointcloud_filter_exclusion_z_below_arg,
             pointcloud_filter_exclusion_z_above_arg,
             pointcloud_filter_exclude_labels_arg,
+            pointcloud_filter_detection_max_age_sec_arg,
             pointcloud_filter_near_self_enabled_arg,
             pointcloud_filter_near_self_y_min_arg,
             pointcloud_filter_near_self_z_max_arg,
+            pointcloud_filter_ignore_right_fraction_arg,
+            pointcloud_filter_ignore_right_bottom_fraction_arg,
             pointcloud_filter_voxel_size_arg,
             obstacle_roi_x_min_arg,
             obstacle_roi_x_max_arg,
@@ -1212,6 +1692,51 @@ def generate_launch_description():
             static_obstacle_voxel_size_arg,
             static_obstacle_box_padding_arg,
             static_obstacle_max_boxes_arg,
+            local_obstacle_snapshot_service_arg,
+            local_obstacle_exclusion_topic_arg,
+            local_obstacle_clear_service_arg,
+            local_obstacle_voxel_size_arg,
+            local_obstacle_box_padding_arg,
+            local_obstacle_max_boxes_arg,
+            local_obstacle_min_points_arg,
+            local_obstacle_ignore_bottom_fraction_arg,
+            local_obstacle_ignore_right_fraction_arg,
+            local_obstacle_ignore_right_bottom_fraction_arg,
+            local_obstacle_exclusion_radius_arg,
+            local_obstacle_exclusion_z_below_arg,
+            local_obstacle_exclusion_z_above_arg,
+            local_obstacle_use_candidate_shape_exclusion_arg,
+            local_obstacle_exclusion_shape_padding_xy_arg,
+            local_obstacle_exclusion_shape_padding_z_arg,
+            local_obstacle_snapshot_timeout_sec_arg,
+            local_obstacle_fail_on_error_arg,
+            environment_map_dir_arg,
+            environment_scan_pose_names_arg,
+            environment_scan_point_cloud_topic_arg,
+            environment_scan_storage_voxel_size_arg,
+            environment_scan_live_preview_enabled_arg,
+            environment_scan_live_preview_topic_arg,
+            environment_scan_live_preview_rate_hz_arg,
+            environment_scan_live_preview_voxel_size_arg,
+            environment_scan_live_preview_max_points_arg,
+            environment_scan_max_points_per_cloud_arg,
+            environment_scan_max_total_points_arg,
+            environment_scan_ignore_bottom_fraction_arg,
+            environment_scan_motion_only_arg,
+            environment_map_path_arg,
+            environment_map_voxel_size_arg,
+            environment_map_box_padding_arg,
+            environment_map_max_boxes_arg,
+            environment_map_auto_apply_arg,
+            workspace_filter_enabled_arg,
+            workspace_x_min_arg,
+            workspace_x_max_arg,
+            workspace_y_min_arg,
+            workspace_y_max_arg,
+            workspace_z_min_arg,
+            workspace_z_max_arg,
+            workspace_max_xy_radius_arg,
+            workspace_max_3d_radius_arg,
             moveit,
             mtc,
             vision,
@@ -1220,6 +1745,10 @@ def generate_launch_description():
             planning_pointcloud_filter,
             obstacle_monitor,
             static_obstacle_snapshot,
+            local_obstacle_snapshot,
+            environment_scan_recorder,
+            environment_map_collision_loader,
             link_z_guard,
+            realsense_tf_tuner,
         ]
     )

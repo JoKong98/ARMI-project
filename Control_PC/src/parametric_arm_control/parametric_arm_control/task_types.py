@@ -214,6 +214,7 @@ class TaskContext:
     error_code: ErrorCode = ErrorCode.NONE
     message: str = ""
     selected_target: Optional[DetectedObject] = None
+    selected_target_view_pose_name: str = ""
     alternative_targets: List[DetectedObject] = field(default_factory=list)
     snapshot_path: str = ""
     selected_grasp_type: str = ""

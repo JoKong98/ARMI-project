@@ -89,7 +89,7 @@ def generate_launch_description():
     )
     use_exact_grasp_pose_arg = DeclareLaunchArgument(
         "use_exact_grasp_pose",
-        default_value="true",
+        default_value="false",
         description="Forward the selected grasp candidate pose to the MTC pick/place service.",
     )
     enable_active_perception_arg = DeclareLaunchArgument(
@@ -134,7 +134,7 @@ def generate_launch_description():
     )
     enable_grasp_fallback_arg = DeclareLaunchArgument(
         "enable_grasp_fallback",
-        default_value="true",
+        default_value="false",
         description="Try alternate grasp modes when the first MTC pick/place plan fails.",
     )
     fallback_grasp_modes_arg = DeclareLaunchArgument(
@@ -144,12 +144,12 @@ def generate_launch_description():
     )
     fallback_to_sampled_grasps_arg = DeclareLaunchArgument(
         "fallback_to_sampled_grasps",
-        default_value="true",
+        default_value="false",
         description="Try sampled MTC grasps if exact YOLO grasp poses fail.",
     )
     max_grasp_attempts_arg = DeclareLaunchArgument(
         "max_grasp_attempts",
-        default_value="5",
+        default_value="1",
         description="Maximum grasp planning attempts per detected object request.",
     )
     grasp_candidate_timeout_arg = DeclareLaunchArgument(
@@ -159,7 +159,7 @@ def generate_launch_description():
     )
     angle_delta_arg = DeclareLaunchArgument(
         "angle_delta",
-        default_value="0.523599",
+        default_value="6.283185",
         description="Yaw sampling step forwarded to MTC sampled grasps, in radians.",
     )
     min_detection_hits_arg = DeclareLaunchArgument(
@@ -208,6 +208,36 @@ def generate_launch_description():
         "object_memory_path",
         default_value="/home/ascroid/robot_ws/task_logs/object_memory.json",
         description="JSON file used to remember object origin poses for RETURN_OBJECT_TO_ORIGIN.",
+    )
+    local_obstacle_snapshot_enabled_arg = DeclareLaunchArgument(
+        "local_obstacle_snapshot_enabled",
+        default_value="false",
+        description="Capture a local point-cloud collision snapshot before pick/place planning.",
+    )
+    local_obstacle_snapshot_service_arg = DeclareLaunchArgument(
+        "local_obstacle_snapshot_service",
+        default_value="/snapshot_local_obstacles",
+        description="Trigger service that applies the local point-cloud obstacle snapshot.",
+    )
+    local_obstacle_clear_service_arg = DeclareLaunchArgument(
+        "local_obstacle_clear_service",
+        default_value="/clear_local_obstacles",
+        description="Trigger service that removes the local point-cloud obstacle snapshot.",
+    )
+    local_obstacle_snapshot_timeout_sec_arg = DeclareLaunchArgument(
+        "local_obstacle_snapshot_timeout_sec",
+        default_value="1.5",
+        description="Seconds to wait for local obstacle snapshot capture.",
+    )
+    local_obstacle_clear_after_task_arg = DeclareLaunchArgument(
+        "local_obstacle_clear_after_task",
+        default_value="true",
+        description="Clear the local obstacle snapshot after each task attempt.",
+    )
+    local_obstacle_fail_on_error_arg = DeclareLaunchArgument(
+        "local_obstacle_fail_on_error",
+        default_value="false",
+        description="Fail the task when the local obstacle snapshot cannot be captured.",
     )
 
     node = Node(
@@ -306,6 +336,28 @@ def generate_launch_description():
                 ),
                 "grasp_dataset_dir": LaunchConfiguration("grasp_dataset_dir"),
                 "object_memory_path": LaunchConfiguration("object_memory_path"),
+                "local_obstacle_snapshot_enabled": ParameterValue(
+                    LaunchConfiguration("local_obstacle_snapshot_enabled"),
+                    value_type=bool,
+                ),
+                "local_obstacle_snapshot_service": LaunchConfiguration(
+                    "local_obstacle_snapshot_service"
+                ),
+                "local_obstacle_clear_service": LaunchConfiguration(
+                    "local_obstacle_clear_service"
+                ),
+                "local_obstacle_snapshot_timeout_sec": ParameterValue(
+                    LaunchConfiguration("local_obstacle_snapshot_timeout_sec"),
+                    value_type=float,
+                ),
+                "local_obstacle_clear_after_task": ParameterValue(
+                    LaunchConfiguration("local_obstacle_clear_after_task"),
+                    value_type=bool,
+                ),
+                "local_obstacle_fail_on_error": ParameterValue(
+                    LaunchConfiguration("local_obstacle_fail_on_error"),
+                    value_type=bool,
+                ),
             },
         ],
     )
@@ -350,6 +402,12 @@ def generate_launch_description():
             grasp_dataset_log_enabled_arg,
             grasp_dataset_dir_arg,
             object_memory_path_arg,
+            local_obstacle_snapshot_enabled_arg,
+            local_obstacle_snapshot_service_arg,
+            local_obstacle_clear_service_arg,
+            local_obstacle_snapshot_timeout_sec_arg,
+            local_obstacle_clear_after_task_arg,
+            local_obstacle_fail_on_error_arg,
             node,
         ]
     )

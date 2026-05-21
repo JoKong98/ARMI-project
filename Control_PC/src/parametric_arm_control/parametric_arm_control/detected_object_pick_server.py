@@ -72,13 +72,13 @@ class DetectedObjectPickServer(Node):
             self.declare_parameter("use_grasp_candidates", True).value
         )
         self.use_exact_grasp_pose = bool(
-            self.declare_parameter("use_exact_grasp_pose", True).value
+            self.declare_parameter("use_exact_grasp_pose", False).value
         )
         self.enable_grasp_fallback = bool(
             self.declare_parameter("enable_grasp_fallback", True).value
         )
         self.fallback_grasp_modes = str(
-            self.declare_parameter("fallback_grasp_modes", "top_down").value
+            self.declare_parameter("fallback_grasp_modes", "front").value
         )
         self.fallback_to_sampled_grasps = bool(
             self.declare_parameter("fallback_to_sampled_grasps", True).value
@@ -106,7 +106,7 @@ class DetectedObjectPickServer(Node):
                 "label_grasp_preferences",
                 "cell_phone|cell phone|phone|mobile phone|remote_control|remote|"
                 "remote control|tissue|comb|book|orange|oranges:top_down,front,side;"
-                "cup|bottles|bottle|water bottle|drinks|mug|can:front,side,top_down",
+                "cup|bottles|bottle|water bottle|drinks|mug|can:front,side",
             ).value
         )
         self.grasp_dataset_log_enabled = bool(

@@ -172,12 +172,12 @@ def generate_launch_description():
     )
     max_grasp_attempts_arg = DeclareLaunchArgument(
         "max_grasp_attempts",
-        default_value="5",
+        default_value="3",
         description="Maximum grasp planning attempts per detected object request.",
     )
     angle_delta_arg = DeclareLaunchArgument(
         "angle_delta",
-        default_value="0.523599",
+        default_value="6.283185",
         description="Yaw sampling step forwarded to MTC sampled grasps, in radians.",
     )
     min_detection_hits_arg = DeclareLaunchArgument(
@@ -418,6 +418,36 @@ def generate_launch_description():
         default_value="0.75",
         description="Maximum 3D obstacle distance from obstacle_target_frame.",
     )
+    local_obstacle_snapshot_enabled_arg = DeclareLaunchArgument(
+        "local_obstacle_snapshot_enabled",
+        default_value="false",
+        description="Capture local point-cloud collision boxes before pick planning.",
+    )
+    local_obstacle_snapshot_service_arg = DeclareLaunchArgument(
+        "local_obstacle_snapshot_service",
+        default_value="/snapshot_local_obstacles",
+        description="Trigger service that applies the local obstacle snapshot.",
+    )
+    local_obstacle_clear_service_arg = DeclareLaunchArgument(
+        "local_obstacle_clear_service",
+        default_value="/clear_local_obstacles",
+        description="Trigger service that removes the local obstacle snapshot.",
+    )
+    local_obstacle_snapshot_timeout_sec_arg = DeclareLaunchArgument(
+        "local_obstacle_snapshot_timeout_sec",
+        default_value="1.5",
+        description="Seconds to wait for local obstacle snapshot capture.",
+    )
+    local_obstacle_clear_after_task_arg = DeclareLaunchArgument(
+        "local_obstacle_clear_after_task",
+        default_value="true",
+        description="Clear local obstacle boxes after the pick task.",
+    )
+    local_obstacle_fail_on_error_arg = DeclareLaunchArgument(
+        "local_obstacle_fail_on_error",
+        default_value="false",
+        description="Fail the task if local obstacle capture fails.",
+    )
 
     yolo = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(yolo_launch),
@@ -465,6 +495,20 @@ def generate_launch_description():
             "label_grasp_preferences": LaunchConfiguration("label_grasp_preferences"),
             "grasp_dataset_log_enabled": LaunchConfiguration("grasp_dataset_log_enabled"),
             "grasp_dataset_dir": LaunchConfiguration("grasp_dataset_dir"),
+            "local_obstacle_snapshot_enabled": LaunchConfiguration(
+                "local_obstacle_snapshot_enabled"
+            ),
+            "local_obstacle_snapshot_service": LaunchConfiguration(
+                "local_obstacle_snapshot_service"
+            ),
+            "local_obstacle_clear_service": LaunchConfiguration("local_obstacle_clear_service"),
+            "local_obstacle_snapshot_timeout_sec": LaunchConfiguration(
+                "local_obstacle_snapshot_timeout_sec"
+            ),
+            "local_obstacle_clear_after_task": LaunchConfiguration(
+                "local_obstacle_clear_after_task"
+            ),
+            "local_obstacle_fail_on_error": LaunchConfiguration("local_obstacle_fail_on_error"),
         }.items(),
     )
     task_manager = IncludeLaunchDescription(
@@ -500,6 +544,20 @@ def generate_launch_description():
             "grasp_dataset_log_enabled": LaunchConfiguration("grasp_dataset_log_enabled"),
             "grasp_dataset_dir": LaunchConfiguration("grasp_dataset_dir"),
             "object_memory_path": LaunchConfiguration("object_memory_path"),
+            "local_obstacle_snapshot_enabled": LaunchConfiguration(
+                "local_obstacle_snapshot_enabled"
+            ),
+            "local_obstacle_snapshot_service": LaunchConfiguration(
+                "local_obstacle_snapshot_service"
+            ),
+            "local_obstacle_clear_service": LaunchConfiguration("local_obstacle_clear_service"),
+            "local_obstacle_snapshot_timeout_sec": LaunchConfiguration(
+                "local_obstacle_snapshot_timeout_sec"
+            ),
+            "local_obstacle_clear_after_task": LaunchConfiguration(
+                "local_obstacle_clear_after_task"
+            ),
+            "local_obstacle_fail_on_error": LaunchConfiguration("local_obstacle_fail_on_error"),
         }.items(),
         condition=IfCondition(LaunchConfiguration("use_task_manager")),
     )
@@ -675,6 +733,12 @@ def generate_launch_description():
             obstacle_roi_z_max_arg,
             obstacle_max_xy_radius_arg,
             obstacle_max_3d_radius_arg,
+            local_obstacle_snapshot_enabled_arg,
+            local_obstacle_snapshot_service_arg,
+            local_obstacle_clear_service_arg,
+            local_obstacle_snapshot_timeout_sec_arg,
+            local_obstacle_clear_after_task_arg,
+            local_obstacle_fail_on_error_arg,
             OpaqueFunction(function=optional_realsense_launch),
             yolo,
             bridge,

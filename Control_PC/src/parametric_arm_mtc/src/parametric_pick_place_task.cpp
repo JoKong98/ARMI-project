@@ -14,7 +14,9 @@
 #include <geometry_msgs/msg/pose.hpp>
 #include <geometry_msgs/msg/pose_stamped.hpp>
 #include <geometry_msgs/msg/vector3_stamped.hpp>
+#include <moveit/planning_scene/planning_scene.hpp>
 #include <moveit/planning_scene_interface/planning_scene_interface.hpp>
+#include <moveit/robot_trajectory/robot_trajectory.hpp>
 #include <moveit/task_constructor/container.h>
 #include <moveit/task_constructor/solvers/cartesian_path.h>
 #include <moveit/task_constructor/solvers/joint_interpolation.h>
@@ -78,6 +80,42 @@ std::string summarizeTaskFailure(const mtc::Task& task)
   return explanation;
 }
 
+class WaitAtCurrentState : public mtc::PropagatingEitherWay
+{
+public:
+  explicit WaitAtCurrentState(const std::string& name, double duration_sec)
+  : mtc::PropagatingEitherWay(name)
+  {
+    properties().declare<std::string>("group", "name of the planning group to hold");
+    properties().declare<double>("duration", std::max(0.0, duration_sec), "hold duration in seconds");
+    restrictDirection(FORWARD);
+  }
+
+private:
+  bool compute(const mtc::InterfaceState& state,
+               planning_scene::PlanningScenePtr& scene,
+               mtc::SubTrajectory& trajectory,
+               mtc::Interface::Direction /*dir*/) override
+  {
+    scene = state.scene()->diff();
+    const double duration = properties().get<double>("duration");
+    if (duration <= 0.0)
+    {
+      return true;
+    }
+
+    const std::string& group = properties().get<std::string>("group");
+    auto hold_trajectory =
+      std::make_shared<robot_trajectory::RobotTrajectory>(scene->getRobotModel(), group);
+    const auto& current_state = scene->getCurrentState();
+    hold_trajectory->addSuffixWayPoint(current_state, 0.0);
+    hold_trajectory->addSuffixWayPoint(current_state, duration);
+    trajectory.setTrajectory(hold_trajectory);
+    trajectory.setCost(duration);
+    return true;
+  }
+};
+
 struct TaskParams
 {
   bool execute = false;
@@ -85,6 +123,11 @@ struct TaskParams
   bool publish_solution = false;
   bool service_mode = false;
   bool pick_only = false;
+  std::string pick_only_return_pose;
+  std::vector<std::string> pick_only_return_poses;
+  double pick_only_release_wait_sec = 0.0;
+  bool pick_only_open_gripper = false;
+  bool pick_only_detach_object = false;
   bool publish_debug_markers = true;
   std::string debug_marker_topic = "/mtc_debug_markers";
   int debug_grasp_sample_limit = 36;
@@ -146,6 +189,7 @@ struct TaskParams
   std::vector<double> top_down_grasp_frame_transform = { 0.0, 0.0, 0.0, 0.0, -1.5708, 1.5708 };
   std::vector<double> front_grasp_frame_transform = { 0.0, 0.0, 0.0, 0.0, 0.0, 3.14159 };
   std::vector<double> grasp_frame_transform = top_down_grasp_frame_transform;
+  bool accept_external_grasp_pose_override = false;
   bool override_grasp_pose = false;
   geometry_msgs::msg::PoseStamped grasp_pose;
   geometry_msgs::msg::PoseStamped pre_grasp_pose;
@@ -161,6 +205,8 @@ struct TaskParams
   bool ignore_place_ik_collisions = true;
   double approach_object_min_dist = 0.025;
   double approach_object_max_dist = 0.080;
+  double grasp_overtravel_min_dist = 0.0;
+  double grasp_overtravel_dist = 0.0;
   double lift_object_min_dist = 0.030;
   double lift_object_max_dist = 0.100;
   double lower_object_min_dist = 0.030;
@@ -354,6 +400,16 @@ TaskParams loadParams(const rclcpp::Node::SharedPtr& node)
   params.publish_solution = declareAndGet(node, "publish_solution", params.publish_solution);
   params.service_mode = declareAndGet(node, "service_mode", params.service_mode);
   params.pick_only = declareAndGet(node, "pick_only", params.pick_only);
+  params.pick_only_return_pose =
+    declareAndGet(node, "pick_only_return_pose", params.pick_only_return_pose);
+  params.pick_only_return_poses =
+    declareAndGet(node, "pick_only_return_poses", params.pick_only_return_poses);
+  params.pick_only_release_wait_sec =
+    declareAndGet(node, "pick_only_release_wait_sec", params.pick_only_release_wait_sec);
+  params.pick_only_open_gripper =
+    declareAndGet(node, "pick_only_open_gripper", params.pick_only_open_gripper);
+  params.pick_only_detach_object =
+    declareAndGet(node, "pick_only_detach_object", params.pick_only_detach_object);
   params.publish_debug_markers = declareAndGet(node, "publish_debug_markers", params.publish_debug_markers);
   params.debug_marker_topic = declareAndGet(node, "debug_marker_topic", params.debug_marker_topic);
   params.debug_grasp_sample_limit =
@@ -409,6 +465,9 @@ TaskParams loadParams(const rclcpp::Node::SharedPtr& node)
   params.front_grasp_frame_transform =
     declareAndGet(node, "front_grasp_frame_transform", params.front_grasp_frame_transform);
   params.grasp_frame_transform = declareAndGet(node, "grasp_frame_transform", params.grasp_frame_transform);
+  params.accept_external_grasp_pose_override =
+    declareAndGet(node, "accept_external_grasp_pose_override",
+                  params.accept_external_grasp_pose_override);
   params.use_pre_grasp_approach = declareAndGet(node, "use_pre_grasp_approach", params.use_pre_grasp_approach);
   params.angle_delta = declareAndGet(node, "angle_delta", params.angle_delta);
   params.front_angle_delta = declareAndGet(node, "front_angle_delta", params.front_angle_delta);
@@ -427,6 +486,10 @@ TaskParams loadParams(const rclcpp::Node::SharedPtr& node)
     declareAndGet(node, "approach_object_min_dist", params.approach_object_min_dist);
   params.approach_object_max_dist =
     declareAndGet(node, "approach_object_max_dist", params.approach_object_max_dist);
+  params.grasp_overtravel_min_dist =
+    declareAndGet(node, "grasp_overtravel_min_dist", params.grasp_overtravel_min_dist);
+  params.grasp_overtravel_dist =
+    declareAndGet(node, "grasp_overtravel_dist", params.grasp_overtravel_dist);
   params.lift_object_min_dist = declareAndGet(node, "lift_object_min_dist", params.lift_object_min_dist);
   params.lift_object_max_dist = declareAndGet(node, "lift_object_max_dist", params.lift_object_max_dist);
   params.lower_object_min_dist = declareAndGet(node, "lower_object_min_dist", params.lower_object_min_dist);
@@ -858,13 +921,7 @@ mtc::Task createPickPlaceTask(const rclcpp::Node::SharedPtr& node, const TaskPar
       pick->insert(std::move(wrapper));
     }
 
-    if ((!params.override_grasp_pose || params.use_pre_grasp_approach) && params.approach_object_max_dist > 0.0)
-    {
-      auto stage = std::make_unique<mtc::stages::MoveRelative>("approach object", cartesian_planner);
-      stage->properties().set("marker_ns", "approach_object");
-      stage->properties().set("link", params.hand_frame);
-      stage->properties().configureInitFrom(mtc::Stage::PARENT, { "group" });
-      stage->setMinMaxDistance(params.approach_object_min_dist, params.approach_object_max_dist);
+    const auto make_approach_direction = [&params]() {
       geometry_msgs::msg::Vector3Stamped direction;
       if (params.override_grasp_pose)
       {
@@ -879,25 +936,43 @@ mtc::Task createPickPlaceTask(const rclcpp::Node::SharedPtr& node, const TaskPar
           direction.vector.x = unit_approach.x();
           direction.vector.y = unit_approach.y();
           direction.vector.z = unit_approach.z();
-        }
-        else
-        {
-          direction.header.frame_id = params.hand_frame;
-          direction.vector.y = -1.0;
+          return direction;
         }
       }
-      else
-      {
-        direction.header.frame_id = params.hand_frame;
-        direction.vector.y = -1.0;
-      }
-      stage->setDirection(direction);
+
+      direction.header.frame_id = params.hand_frame;
+      direction.vector.y = -1.0;
+      return direction;
+    };
+    const geometry_msgs::msg::Vector3Stamped approach_direction = make_approach_direction();
+
+    if ((!params.override_grasp_pose || params.use_pre_grasp_approach) && params.approach_object_max_dist > 0.0)
+    {
+      auto stage = std::make_unique<mtc::stages::MoveRelative>("approach object", cartesian_planner);
+      stage->properties().set("marker_ns", "approach_object");
+      stage->properties().set("link", params.hand_frame);
+      stage->properties().configureInitFrom(mtc::Stage::PARENT, { "group" });
+      stage->setMinMaxDistance(params.approach_object_min_dist, params.approach_object_max_dist);
+      stage->setDirection(approach_direction);
       pick->insert(std::move(stage));
     }
 
     {
       auto stage = std::make_unique<mtc::stages::ModifyPlanningScene>("allow grasp contact collision");
       stage->allowCollisions(params.object_name, hand_collision_links, true);
+      pick->insert(std::move(stage));
+    }
+
+    if (params.grasp_overtravel_dist > 0.0)
+    {
+      auto stage = std::make_unique<mtc::stages::MoveRelative>("grasp overtravel", cartesian_planner);
+      stage->properties().set("marker_ns", "grasp_overtravel");
+      stage->properties().set("link", params.hand_frame);
+      stage->properties().configureInitFrom(mtc::Stage::PARENT, { "group" });
+      const double overtravel_min_dist =
+        std::clamp(params.grasp_overtravel_min_dist, 0.0, params.grasp_overtravel_dist);
+      stage->setMinMaxDistance(overtravel_min_dist, params.grasp_overtravel_dist);
+      stage->setDirection(approach_direction);
       pick->insert(std::move(stage));
     }
 
@@ -944,6 +1019,69 @@ mtc::Task createPickPlaceTask(const rclcpp::Node::SharedPtr& node, const TaskPar
 
   if (params.pick_only)
   {
+    std::vector<std::string> pick_only_return_poses = params.pick_only_return_poses;
+    if (pick_only_return_poses.empty() && !params.pick_only_return_pose.empty())
+    {
+      pick_only_return_poses.push_back(params.pick_only_return_pose);
+    }
+    for (const auto& pose_name : pick_only_return_poses)
+    {
+      if (pose_name.empty())
+      {
+        continue;
+      }
+      auto stage =
+        std::make_unique<mtc::stages::MoveTo>("move " + pose_name, sampling_planner);
+      stage->properties().configureInitFrom(mtc::Stage::PARENT, { "group" });
+      stage->setTimeout(params.planning_timeout);
+      stage->setGoal(pose_name);
+      stage->restrictDirection(mtc::stages::MoveTo::FORWARD);
+      task.add(std::move(stage));
+    }
+    if (params.pick_only_release_wait_sec > 0.0)
+    {
+      auto wait_stage =
+        std::make_unique<WaitAtCurrentState>("wait before pick-only open gripper", params.pick_only_release_wait_sec);
+      wait_stage->properties().set("group", params.arm_group_name);
+      task.add(std::move(wait_stage));
+    }
+    if (params.pick_only_open_gripper || params.pick_only_detach_object)
+    {
+      auto stage = std::make_unique<mtc::stages::ModifyPlanningScene>(
+        "allow gripper release/detach contact");
+      stage->allowCollisions(hand_collision_links, hand_collision_links, true);
+      stage->allowCollisions(params.object_name, hand_collision_links, true);
+      task.add(std::move(stage));
+    }
+    if (params.pick_only_open_gripper && params.plan_gripper_motion)
+    {
+      auto stage = std::make_unique<mtc::stages::MoveTo>("open gripper", joint_interpolation_planner);
+      stage->setGroup(params.hand_group_name);
+      stage->setGoal(params.hand_open_pose);
+      task.add(std::move(stage));
+    }
+    if (params.pick_only_detach_object)
+    {
+      auto stage = std::make_unique<mtc::stages::ModifyPlanningScene>("detach object");
+      stage->detachObject(params.object_name, params.hand_frame);
+      task.add(std::move(stage));
+    }
+    if (!params.arm_home_pose.empty())
+    {
+      auto stage = std::make_unique<mtc::stages::MoveTo>("move " + params.arm_home_pose, sampling_planner);
+      stage->properties().configureInitFrom(mtc::Stage::PARENT, { "group" });
+      stage->setTimeout(params.planning_timeout);
+      stage->setGoal(params.arm_home_pose);
+      stage->restrictDirection(mtc::stages::MoveTo::FORWARD);
+      task.add(std::move(stage));
+    }
+    if (params.plan_gripper_motion && params.close_gripper_after_home)
+    {
+      auto stage = std::make_unique<mtc::stages::MoveTo>("close gripper after home", joint_interpolation_planner);
+      stage->setGroup(params.hand_group_name);
+      stage->setGoal(params.hand_close_pose);
+      task.add(std::move(stage));
+    }
     task.init();
     return task;
   }
@@ -1073,12 +1211,6 @@ TaskRunResult runPickPlaceTask(const rclcpp::Node::SharedPtr& node, const TaskPa
     RCLCPP_ERROR(kLogger, "MTC pick/place planning failed");
     logTaskFailure(task);
 
-    RCLCPP_ERROR(kLogger, "Keeping task node alive for RViz/MTC introspection.");
-    while (rclcpp::ok())
-    {
-      rclcpp::sleep_for(500ms);
-    }
-
     const std::string explanation = summarizeTaskFailure(task);
     const std::string message =
       explanation.empty() ? "MTC pick/place planning failed"
@@ -1175,11 +1307,19 @@ TaskParams paramsFromRequest(const TaskParams& defaults,
   {
     params.grasp_mode = request.grasp_mode;
   }
-  if (request.override_grasp_pose)
+  if (request.override_grasp_pose && params.accept_external_grasp_pose_override)
   {
     params.override_grasp_pose = true;
     params.grasp_pose = normalizePoseStamped(request.grasp_pose, params.world_frame);
     params.pre_grasp_pose = normalizePoseStamped(request.pre_grasp_pose, params.world_frame);
+  }
+  else if (request.override_grasp_pose)
+  {
+    RCLCPP_WARN(
+      kLogger,
+      "Ignoring external grasp/pre-grasp override because accept_external_grasp_pose_override=false; "
+      "MTC will sample grasps from generated object pose in %s.",
+      params.world_frame.c_str());
   }
   if (request.angle_delta > 0.0)
   {
