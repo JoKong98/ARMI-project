@@ -113,9 +113,9 @@ parametric_pick_place_task:
     # use_pre_grasp_approach is true.
     approach_object_min_dist: 0.00
     approach_object_max_dist: 0.110
-    grasp_overtravel_min_dist: 0.010
+    grasp_overtravel_min_dist: 0.00
     grasp_overtravel_dist: 0.020
-    lift_object_min_dist: 0.040
+    lift_object_min_dist: 0.020
     lift_object_max_dist: 0.080
     lower_object_min_dist: 0.10
     lower_object_max_dist: 0.30
