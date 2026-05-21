@@ -50,6 +50,20 @@
       "Bash(JAVA_HOME=\"C:\\\\Users\\\\SSAFY\\\\.jdks\\\\temurin-21.0.10\" ./gradlew test --no-daemon -q)",
       "Bash(JAVA_HOME=\"C:\\\\Users\\\\SSAFY\\\\.jdks\\\\temurin-21.0.10\" ./gradlew test --no-daemon)",
       "Bash(./gradlew compileJava compileTestJava)",
+      "Bash(xargs cat)",
+      "Bash(python -c \"from app.core.graph import compile_graph; g = compile_graph\\(\\); print\\('graph OK'\\)\")",
+      "Bash(python -m pytest tests/test_info_request_response_quality.py tests/test_search_source_policy.py -x -q)",
+      "Bash(where python *)",
+      "Bash(python -c \"import sys; print\\(sys.executable\\); print\\(sys.path\\)\")",
+      "Bash(python -m pytest tests/test_search_source_policy.py -x -q)",
+      "Bash(python tests/_temp_smoke_response_fixes.py)",
+      "Bash(PYTHONUTF8=1 PYTHONIOENCODING=utf-8 python tests/_temp_smoke_response_fixes.py)",
+      "Bash(PYTHONUTF8=1 python -c ' *)",
+      "Bash(PYTHONUTF8=1 python -m pytest tests/test_search_source_policy.py tests/test_search_plan_schema.py tests/test_task_intent_validator.py tests/test_action_plan_payload_ref.py tests/test_handover_target_location.py tests/test_route_guard.py tests/test_context_route_repair.py tests/test_web_search_client.py tests/test_search_source_policy.py -q)",
+      "Bash(PYTHONUTF8=1 python -m pytest tests/test_search_source_policy.py tests/test_search_plan_schema.py tests/test_task_intent_validator.py tests/test_route_guard.py tests/test_web_search_client.py tests/test_conversation_memory.py -q)",
+      "Bash(PYTHONUTF8=1 python -m pytest tests/test_search_source_policy.py tests/test_route_guard.py tests/test_web_search_client.py tests/test_task_intent_validator.py tests/test_search_plan_schema.py -q)",
+      "Bash(PYTHONUTF8=1 PYTHONIOENCODING=utf-8 python tests/_temp_smoke_direct_answer.py)",
+      "Bash(PYTHONUTF8=1 PYTHONIOENCODING=utf-8 python tests/_temp_smoke_middle_dot.py)",
       "Bash(psql *)"
     ]
   }

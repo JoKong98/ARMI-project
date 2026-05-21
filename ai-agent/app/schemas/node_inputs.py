@@ -50,6 +50,15 @@ class FinalAnswerInput(CamelModel):
     intent: str
     agent_state: str
     problem_definition: str
+    long_term_memories: list[dict[str, Any]] = Field(default_factory=list)
+    context_summary: str | None = None
+    recent_context: list[dict[str, Any]] = Field(default_factory=list)
+    last_user_utterance: str | None = None
+    last_assistant_utterance: str | None = None
+    dialogue_act: str | None = None
+    user_goal: str | None = None
+    response_strategy: list[str] = Field(default_factory=list)
+    search_decision: dict[str, Any] | None = None
     target_object: str | None = None
     staff_message: str | None = None
     call_reason: str | None = None

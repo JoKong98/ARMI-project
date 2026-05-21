@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Any, TypedDict
 
 from app.schemas.api import AgentPlanRequest
 from app.schemas.enums import AgentStateStatus, Intent, TaskType
 from app.schemas.payloads import empty_payload
+
+KST_TIMEZONE = timezone(timedelta(hours=9), name="KST")
+KST_TIMEZONE_NAME = "Asia/Seoul"
+KST_LOCALE = "ko-KR"
 
 
 class AgentState(TypedDict, total=False):
@@ -51,9 +55,11 @@ class AgentState(TypedDict, total=False):
     search_results: dict[str, Any] | None
     search_summary: str | None
     search_attempt_count: int
+    search_debug: list[dict[str, Any]]
     rewritten_search_query: str | None
     search_queries_tried: list[str]
     search_validation: dict[str, Any] | None
+    info_fallback_reason: str | None
     observations: list[str]
     reflections: list[dict[str, Any]]
     loop_count: int
@@ -102,11 +108,20 @@ class AgentState(TypedDict, total=False):
     response_model_elapsed_ms: int
     response_timeout_fallback_used: bool
     response_fallback_reason: str | None
+    info_polish_used: bool
+    info_polish_discarded: bool
+    info_polish_discard_reason: str | None
+    fallback_to_draft_used: bool
     final_answer_input: dict[str, Any] | None
     final_answer_prompt: str | None
     final_answer_raw_output: str | None
     post_processed_response_text: str | None
     detected_intent: str | None
+    dialogue_act: str | None
+    user_goal: str | None
+    response_strategy: list[str]
+    search_decision: dict[str, Any] | None
+    long_term_memories: list[dict[str, Any]]
     context_required: bool
     slot_fill_completed: bool
     planning_required: bool
@@ -123,6 +138,7 @@ def initial_agent_state(request: AgentPlanRequest) -> AgentState:
     recent_context = _recent_context_from_request(request.conversation_history)
     active_mission = _active_mission_from_request(request)
     active_nurse_call = _active_nurse_call_from_request(request)
+    metadata = _metadata_with_kst_defaults(request.metadata)
     return AgentState(
         request_id=request.request_id,
         trace_id=request.trace_id,
@@ -140,7 +156,7 @@ def initial_agent_state(request: AgentPlanRequest) -> AgentState:
         context_summary=None,
         context_window_size=request.context_window_size,
         channel=request.channel or request.input_type,
-        metadata=request.metadata,
+        metadata=metadata,
         problem_type=TaskType.FALLBACK.value,
         problem_definition="",
         task_type=TaskType.FALLBACK.value,
@@ -165,9 +181,11 @@ def initial_agent_state(request: AgentPlanRequest) -> AgentState:
         search_results=None,
         search_summary=None,
         search_attempt_count=0,
+        search_debug=[],
         rewritten_search_query=None,
         search_queries_tried=[],
         search_validation=None,
+        info_fallback_reason=None,
         observations=[],
         reflections=[],
         loop_count=0,
@@ -216,11 +234,20 @@ def initial_agent_state(request: AgentPlanRequest) -> AgentState:
         response_model_elapsed_ms=0,
         response_timeout_fallback_used=False,
         response_fallback_reason=None,
+        info_polish_used=False,
+        info_polish_discarded=False,
+        info_polish_discard_reason=None,
+        fallback_to_draft_used=False,
         final_answer_input=None,
         final_answer_prompt=None,
         final_answer_raw_output=None,
         post_processed_response_text=None,
         detected_intent=None,
+        dialogue_act=None,
+        user_goal=None,
+        response_strategy=[],
+        search_decision=None,
+        long_term_memories=[],
         context_required=True,
         slot_fill_completed=False,
         planning_required=False,
@@ -230,6 +257,31 @@ def initial_agent_state(request: AgentPlanRequest) -> AgentState:
         interim_response_text=None,
         _started_monotonic=time.perf_counter(),
     )
+
+
+def _metadata_with_kst_defaults(metadata: dict[str, Any] | None) -> dict[str, Any]:
+    normalized = dict(metadata) if isinstance(metadata, dict) else {}
+    normalized["timeZone"] = str(
+        normalized.get("timeZone") or normalized.get("timezone") or KST_TIMEZONE_NAME
+    )
+    normalized["locale"] = str(normalized.get("locale") or KST_LOCALE)
+
+    timestamp_keys = ("requestedAt", "timestamp")
+    for key in timestamp_keys:
+        raw_value = normalized.get(key)
+        if not isinstance(raw_value, str) or not raw_value.strip():
+            continue
+        try:
+            parsed = datetime.fromisoformat(raw_value.strip().replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        normalized[key] = parsed.astimezone(KST_TIMEZONE).isoformat()
+
+    if not normalized.get("requestedAt") and isinstance(normalized.get("timestamp"), str):
+        normalized["requestedAt"] = normalized["timestamp"]
+    if not normalized.get("timestamp") and isinstance(normalized.get("requestedAt"), str):
+        normalized["timestamp"] = normalized["requestedAt"]
+    return normalized
 
 
 def _recent_context_from_request(history: list[dict[str, Any]]) -> list[dict[str, Any]]:

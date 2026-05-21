@@ -34,7 +34,7 @@ def test_agent_session_memory_resolves_follow_up_reference_when_context_tool_is_
 
     assert data["taskType"] == "ROBOT_ACTION"
     assert data["intent"] == "DELIVER_OBJECT"
-    assert data["payload"]["robotTaskPayload"]["targetObject"] == "휴대폰"
+    assert data["payload"]["robotTaskPayload"]["targetObject"] == "cell_phone"
     assert "GET_RECENT_CONTEXT" in data["loopMeta"]["usedTools"]
 
 

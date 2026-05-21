@@ -4,6 +4,8 @@ from typing import Any, Protocol
 
 import httpx
 
+from app.monitoring.httpx_client_logging import build_httpx_hooks, log_httpx_error
+
 CONTEXT_TOOL_PATH = "/internal/api/v1/agent-tools/context"
 
 
@@ -71,14 +73,34 @@ class HttpContextClient:
         self._timeout_seconds = timeout_seconds
 
     async def get_recent_context(self, payload: dict[str, Any]) -> dict[str, Any]:
-        async with httpx.AsyncClient(timeout=self._timeout_seconds) as client:
-            response = await client.post(
-                f"{self._base_url}{CONTEXT_TOOL_PATH}",
-                json=payload,
-                headers=self._headers(),
-            )
-            response.raise_for_status()
-            return response.json()
+        async with httpx.AsyncClient(
+            timeout=self._timeout_seconds,
+            event_hooks=build_httpx_hooks(
+                "spring.context",
+                request_body=False,
+                response_body=False,
+            ),
+        ) as client:
+            try:
+                response = await client.post(
+                    f"{self._base_url}{CONTEXT_TOOL_PATH}",
+                    json=payload,
+                    headers=self._headers(),
+                )
+                response.raise_for_status()
+                return response.json()
+            except Exception as exc:
+                log_httpx_error(
+                    "spring.context",
+                    exc,
+                    request=client.build_request(
+                        "POST",
+                        f"{self._base_url}{CONTEXT_TOOL_PATH}",
+                        json=payload,
+                        headers=self._headers(),
+                    ),
+                )
+                raise
 
     def _headers(self) -> dict[str, str]:
         if not self._api_key:

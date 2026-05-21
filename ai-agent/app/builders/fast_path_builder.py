@@ -78,7 +78,13 @@ def build_object_not_registered_response(
         error_message="등록된 전달 가능 물품인지 확인이 필요합니다.",
         intent_confidence=0.8,
         entities=entities,
-        extra_fields={"target_object_validation": "NOT_REGISTERED"},
+        extra_fields={
+            "task_type": TaskType.ROBOT_ACTION.value,
+            "intent": Intent.DELIVER_OBJECT.value,
+            "problem_type": TaskType.ROBOT_ACTION.value,
+            "detected_intent": Intent.DELIVER_OBJECT.value,
+            "target_object_validation": "NOT_REGISTERED",
+        },
     )
 
 

@@ -7,6 +7,7 @@ from pathlib import Path
 
 from app.clients.context_client import ContextClient, HttpContextClient, MockContextClient
 from app.clients.llm_client import LLMClient, get_llm_client
+from app.clients.memory_client import HttpMemoryClient, MemoryClient, MockMemoryClient
 from app.clients.object_policy_client import (
     HttpObjectPolicyClient,
     MockObjectPolicyClient,
@@ -57,7 +58,7 @@ NODE_LLM_POLICY = {
 
 @dataclass(frozen=True)
 class Settings:
-    llm_provider: str = field(default_factory=lambda: os.getenv("LLM_PROVIDER", "mock"))
+    llm_provider: str = field(default_factory=lambda: os.getenv("LLM_PROVIDER", "ollama_qwen"))
     llm_api_key: str | None = field(default_factory=lambda: os.getenv("LLM_API_KEY"))
     spring_base_url: str | None = field(default_factory=lambda: os.getenv("SPRING_BASE_URL"))
     spring_to_agent_token: str | None = field(
@@ -81,8 +82,17 @@ class Settings:
     spring_tool_timeout_seconds: float = field(
         default_factory=lambda: _env_float("SPRING_TOOL_TIMEOUT_SECONDS", 3.0)
     )
+    agent_total_timeout_seconds: float = field(
+        default_factory=lambda: _env_float("AGENT_TOTAL_TIMEOUT_SECONDS", 60.0)
+    )
     web_search_timeout_seconds: float = field(
-        default_factory=lambda: _env_float("WEB_SEARCH_TIMEOUT_SECONDS", 3.0)
+        default_factory=lambda: _env_float("WEB_SEARCH_TIMEOUT_SECONDS", 12.0)
+    )
+    validation_timeout_seconds: float = field(
+        default_factory=lambda: _env_float(
+            "VALIDATION_TIMEOUT_SECONDS",
+            _env_float("INFO_MODEL_TIMEOUT_SECONDS", 30.0),
+        )
     )
     web_search_provider: str = field(
         default_factory=lambda: os.getenv("WEB_SEARCH_PROVIDER", "auto")
@@ -131,6 +141,12 @@ class Settings:
     llm_timeout_seconds: float = field(
         default_factory=lambda: _env_float("LLM_TIMEOUT_SECONDS", 5.0)
     )
+    router_llm_timeout_seconds: float = field(
+        default_factory=lambda: _env_float(
+            "ROUTER_LLM_TIMEOUT_SECONDS",
+            _env_float("LLM_TIMEOUT_SECONDS", 5.0),
+        )
+    )
     reasoning_model: str | None = field(
         default_factory=lambda: os.getenv("REASONING_MODEL") or os.getenv("OLLAMA_MODEL")
     )
@@ -145,6 +161,12 @@ class Settings:
     )
     reference_model_timeout_seconds: float = field(
         default_factory=lambda: _env_float("REFERENCE_MODEL_TIMEOUT_SECONDS", 5.0)
+    )
+    memory_worker_base_url: str | None = field(
+        default_factory=lambda: _env_value("MEMORY_WORKER_BASE_URL")
+    )
+    memory_query_timeout_seconds: float = field(
+        default_factory=lambda: _env_float("MEMORY_QUERY_TIMEOUT_SECONDS", 3.0)
     )
     max_loop_count: int = field(default_factory=lambda: _env_int("MAX_LOOP_COUNT", 3))
     agent_graph_checkpointer_enabled: bool = field(
@@ -162,9 +184,9 @@ class Settings:
     )
     ollama_top_p: float = field(default_factory=lambda: _env_float("OLLAMA_TOP_P", 0.9))
     ollama_think: bool = field(default_factory=lambda: _env_bool("OLLAMA_THINK", False))
-    ollama_num_ctx: int = field(default_factory=lambda: _env_int("OLLAMA_NUM_CTX", 2048))
+    ollama_num_ctx: int = field(default_factory=lambda: _env_int("OLLAMA_NUM_CTX", 16384))
     ollama_num_predict: int = field(
-        default_factory=lambda: _env_int("OLLAMA_NUM_PREDICT", 256)
+        default_factory=lambda: _env_int("OLLAMA_NUM_PREDICT", 2048)
     )
     ollama_keep_alive: str = field(
         default_factory=lambda: os.getenv("OLLAMA_KEEP_ALIVE", "30m")
@@ -178,6 +200,7 @@ class AgentDependencies:
     context_client: ContextClient
     object_policy_client: ObjectPolicyClient
     web_search_client: WebSearchClient
+    memory_client: MemoryClient = field(default_factory=MockMemoryClient)
     reasoning_client: LLMClient | None = None
     response_client: LLMClient | None = None
     info_answer_client: LLMClient | None = None
@@ -206,11 +229,14 @@ def build_dependencies(settings: Settings | None = None) -> AgentDependencies:
     )
     web_search_client = _build_web_search_client(settings)
     logger.info(
-        "Agent dependencies initialized: use_mock_clients=%s, requested_web_search_provider=%s, selected_web_search_client=%s, tavily_key_present=%s",
+        "Agent dependencies initialized: use_mock_clients=%s, requested_web_search_provider=%s, selected_web_search_client=%s, tavily_key_present=%s, agent_total_timeout_seconds=%s, web_search_timeout_seconds=%s, validation_timeout_seconds=%s",
         settings.use_mock_clients,
         settings.web_search_provider,
         type(web_search_client).__name__,
         bool(settings.tavily_api_key),
+        settings.agent_total_timeout_seconds,
+        settings.web_search_timeout_seconds,
+        settings.validation_timeout_seconds,
     )
 
     if settings.use_mock_clients or not settings.spring_base_url:
@@ -230,12 +256,23 @@ def build_dependencies(settings: Settings | None = None) -> AgentDependencies:
             timeout_seconds=settings.spring_tool_timeout_seconds,
         )
 
+    if settings.use_mock_clients or not settings.memory_worker_base_url:
+        memory_client: MemoryClient = MockMemoryClient()
+    else:
+        memory_client = HttpMemoryClient(
+            memory_worker_base_url=settings.memory_worker_base_url,
+            api_key=settings.spring_to_agent_token,
+            api_key_header=settings.internal_api_token_header,
+            timeout_seconds=settings.memory_query_timeout_seconds,
+        )
+
     return AgentDependencies(
         settings=settings,
         llm_client=reasoning_client,
         context_client=context_client,
         object_policy_client=object_policy_client,
         web_search_client=web_search_client,
+        memory_client=memory_client,
         reasoning_client=reasoning_client,
         response_client=response_client,
         info_answer_client=info_answer_client,
@@ -252,7 +289,7 @@ def build_dependencies(settings: Settings | None = None) -> AgentDependencies:
 
 def _build_web_search_client(settings: Settings) -> WebSearchClient:
     provider = settings.web_search_provider.strip().lower()
-    if settings.use_mock_clients or provider == "mock":
+    if settings.use_mock_clients:
         return MockWebSearchClient()
 
     selected = provider

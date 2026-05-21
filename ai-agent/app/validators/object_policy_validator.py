@@ -18,10 +18,18 @@ class ObjectPolicyValidationResult:
 def validate_object_policy_response(
     policy_response: dict[str, Any],
 ) -> ObjectPolicyValidationResult:
+    if not isinstance(policy_response, dict):
+        return ObjectPolicyValidationResult(
+            status=AgentStateStatus.ERROR,
+            validation="INVALID_RESPONSE",
+            error_code="OBJECT_POLICY_INVALID_RESPONSE",
+            error_message="Object policy tool returned an invalid response.",
+        )
+
     if not policy_response.get("success"):
         return ObjectPolicyValidationResult(
-            status=AgentStateStatus.FALLBACK,
-            validation="LOOKUP_FAILED",
+            status=AgentStateStatus.ERROR,
+            validation="ERROR",
             error_code="OBJECT_POLICY_LOOKUP_FAILED",
             error_message="물품 정책을 확인하지 못했습니다.",
         )
@@ -36,9 +44,9 @@ def validate_object_policy_response(
         )
         if has_lookup_error:
             return ObjectPolicyValidationResult(
-                status=AgentStateStatus.FALLBACK,
-                validation="LOOKUP_FAILED",
-                error_code=str(error.get("code")),
+                status=AgentStateStatus.ERROR,
+                validation="ERROR",
+                error_code="OBJECT_POLICY_LOOKUP_FAILED",
                 error_message=str(error.get("message") or error.get("code")),
             )
         return ObjectPolicyValidationResult(

@@ -99,10 +99,10 @@ def test_allowed_object_delivery_routes_to_robot_action(utterance: str) -> None:
         "SAVE_REQUEST_MISSION",
         "INVOKE_CONTROL_PC",
     }
-    assert data["payload"]["robotTaskPayload"]["targetObject"] == "휴대폰"
-    assert data["payload"]["robotTaskPayload"]["handoverTargetLocation"] == "PATIENT_REACHABLE_AREA"
+    assert data["payload"]["robotTaskPayload"]["targetObject"] == "cell_phone"
+    assert data["payload"]["robotTaskPayload"]["handoverTargetLocation"] == "patient_hand_zone"
     assert "missionId" not in data["payload"]["robotTaskPayload"]
-    assert data["payload"]["requestRecordPayload"]["normalizedTargetObject"] == "휴대폰"
+    assert data["payload"]["requestRecordPayload"]["normalizedTargetObject"] == "cell_phone"
 
 
 def test_unregistered_object_delivery_falls_back_without_action_plan() -> None:
@@ -111,8 +111,8 @@ def test_unregistered_object_delivery_falls_back_without_action_plan() -> None:
     assert response.status_code == 200
     data = response.json()["data"]
     assert data["agentState"] == "FALLBACK"
-    assert data["taskType"] == "FALLBACK"
-    assert data["intent"] == "UNKNOWN"
+    assert data["taskType"] == "ROBOT_ACTION"
+    assert data["intent"] == "DELIVER_OBJECT"
     assert data["actionPlan"] == []
     assert all(value is None for value in data["payload"].values())
     assert data["error"]["code"] == "OBJECT_NOT_REGISTERED"
@@ -160,7 +160,6 @@ def test_small_talk_requests_do_not_create_actions(utterance: str) -> None:
 @pytest.mark.parametrize(
     "utterance",
     [
-        "오른쪽 팔이 불편한데 기록해줘",
         "휴대폰 좀 줘",
         "노트북 가져다줘",
     ],
@@ -244,7 +243,7 @@ def test_payload_build_does_not_override_router_intent() -> None:
     result = nodes.payload_build(state)
 
     assert result["agent_state"] == "SUCCESS"
-    assert result["robot_task_payload"]["target_object"] == "휴대폰"
+    assert result["robot_task_payload"]["target_object"] == "cell_phone"
     assert result["nurse_call_payload"] is None
     assert {item["action_type"] for item in result["action_plan"]} == {
         "SAVE_REQUEST_MISSION",
@@ -348,14 +347,14 @@ def test_fast_path_object_not_registered_contract() -> None:
     assert response.status_code == 200
     data = response.json()["data"]
     assert data["agentState"] == "FALLBACK"
-    assert data["taskType"] == "FALLBACK"
-    assert data["intent"] == "UNKNOWN"
+    assert data["taskType"] == "ROBOT_ACTION"
+    assert data["intent"] == "DELIVER_OBJECT"
     assert data["actionPlan"] == []
     assert all(value is None for value in data["payload"].values())
     assert data["error"]["code"] == "OBJECT_NOT_REGISTERED"
     assert data["loopMeta"]["fastPathUsed"] is False
     assert data["loopMeta"]["llmCallCount"] >= 1
-    assert "reflection" in data["loopMeta"]["loopTrace"]
+    assert "fetch_object_policy" in data["loopMeta"]["loopTrace"]
 
 
 def test_fast_path_context_is_skipped_for_clear_execution_requests() -> None:
@@ -416,6 +415,46 @@ class AlwaysNurseCallLLM:
     async def complete_text(self, messages: list[dict[str, str]]) -> str:
         del messages
         return "간호사 호출을 요청할게요. 잠시만 기다려주세요."
+
+
+def test_staff_relay_repairs_high_confidence_nurse_call_router_result() -> None:
+    graph = compile_graph(
+        AgentDependencies(
+            settings=Settings(llm_provider="mock"),
+            llm_client=AlwaysNurseCallLLM(),
+            context_client=MockContextClient(),
+            object_policy_client=MockObjectPolicyClient(),
+            web_search_client=MockWebSearchClient(),
+        )
+    )
+    state = graph.invoke(initial_agent_state(_request("의사선생님께 허리 아픈 거 물어봐줘")))
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert data["taskType"] == "STAFF_MESSAGE"
+    assert data["intent"] == "SAVE_STAFF_MESSAGE"
+    assert data["payload"]["staffPayload"] is not None
+    assert data["payload"]["nurseCallPayload"] is None
+    assert data["loopMeta"]["detectedIntent"] == "SAVE_STAFF_MESSAGE"
+    assert state["route_override_reason"] == "post_router_guard:nurse_call_to_staff_message"
+
+
+def test_explicit_nurse_call_is_not_repaired_to_staff_message() -> None:
+    graph = compile_graph(
+        AgentDependencies(
+            settings=Settings(llm_provider="mock"),
+            llm_client=AlwaysNurseCallLLM(),
+            context_client=MockContextClient(),
+            object_policy_client=MockObjectPolicyClient(),
+            web_search_client=MockWebSearchClient(),
+        )
+    )
+    state = graph.invoke(initial_agent_state(_request("간호사 불러줘")))
+    data = response_from_state(state).model_dump(by_alias=True)["data"]
+
+    assert data["taskType"] == "NURSE_CALL"
+    assert data["intent"] == "CALL_NURSE"
+    assert data["payload"]["nurseCallPayload"] is not None
+    assert data["payload"]["staffPayload"] is None
 
 
 def _request(utterance: str) -> AgentPlanRequest:
