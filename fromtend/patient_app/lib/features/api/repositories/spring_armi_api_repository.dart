@@ -472,18 +472,18 @@ class SpringArmiApiRepository implements ArmiApiRepository {
   Future<void> emergencyStopRobot({
     String? robotId,
   }) async {
-    final resolvedRobotId = robotId ?? ArmiTabletSessionStore.robotId;
+    final tabletId = ArmiTabletSessionStore.tabletId;
 
-    if (resolvedRobotId == null || resolvedRobotId.isEmpty) {
+    if (tabletId == null || tabletId.isEmpty) {
       throw const ArmiApiException(
         statusCode: 400,
-        code: 'ROBOT_ID_REQUIRED',
-        message: 'Robot ID is required for emergency stop.',
+        code: 'TABLET_ID_REQUIRED',
+        message: 'Tablet ID is required for emergency stop.',
       );
     }
 
     await _postData(
-      '/api/v1/robots/$resolvedRobotId/emergency-stop',
+      '/api/v1/tablets/$tabletId/emergency-stop',
       const <String, dynamic>{},
     );
   }
