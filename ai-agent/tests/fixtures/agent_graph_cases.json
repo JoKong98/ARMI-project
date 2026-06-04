@@ -1,0 +1,411 @@
+[
+  {
+    "utterance": "휴대폰 좀 줘",
+    "expected": {
+      "agentState": "SUCCESS",
+      "taskType": "ROBOT_ACTION",
+      "intent": "DELIVER_OBJECT",
+      "requiredActionTypes": ["SAVE_REQUEST_MISSION", "INVOKE_CONTROL_PC"],
+      "requiredPayloads": ["robotTaskPayload", "requestRecordPayload"],
+      "allExecutionPayloadsNull": false,
+      "policyDecision": "ALLOWED",
+      "usedToolsContains": ["GET_OBJECT_POLICY"]
+    }
+  },
+  {
+    "expected": {
+      "agentState": "SUCCESS",
+      "taskType": "ROBOT_ACTION",
+      "intent": "DELIVER_OBJECT",
+      "requiredActionTypes": ["SAVE_REQUEST_MISSION", "INVOKE_CONTROL_PC"],
+      "requiredPayloads": ["robotTaskPayload", "requestRecordPayload"],
+      "allExecutionPayloadsNull": false,
+      "policyDecision": "ALLOWED",
+      "usedToolsContains": ["GET_OBJECT_POLICY"]
+    }
+  },
+  {
+    "expected": {
+      "agentState": "SUCCESS",
+      "taskType": "ROBOT_ACTION",
+      "intent": "DELIVER_OBJECT",
+      "requiredActionTypes": ["SAVE_REQUEST_MISSION", "INVOKE_CONTROL_PC"],
+      "requiredPayloads": ["robotTaskPayload", "requestRecordPayload"],
+      "allExecutionPayloadsNull": false,
+      "policyDecision": "ALLOWED",
+      "usedToolsContains": ["GET_OBJECT_POLICY"]
+    }
+  },
+  {
+    "expected": {
+      "agentState": "SUCCESS",
+      "taskType": "ROBOT_ACTION",
+      "intent": "DELIVER_OBJECT",
+      "requiredActionTypes": ["SAVE_REQUEST_MISSION", "INVOKE_CONTROL_PC"],
+      "requiredPayloads": ["robotTaskPayload", "requestRecordPayload"],
+      "allExecutionPayloadsNull": false,
+      "policyDecision": "ALLOWED",
+      "usedToolsContains": ["GET_OBJECT_POLICY"]
+    }
+  },
+  {
+    "expected": {
+      "agentState": "SUCCESS",
+      "taskType": "ROBOT_ACTION",
+      "intent": "DELIVER_OBJECT",
+      "requiredActionTypes": ["SAVE_REQUEST_MISSION", "INVOKE_CONTROL_PC"],
+      "requiredPayloads": ["robotTaskPayload", "requestRecordPayload"],
+      "allExecutionPayloadsNull": false,
+      "policyDecision": "ALLOWED",
+      "usedToolsContains": ["GET_OBJECT_POLICY"]
+    }
+  },
+  {
+    "utterance": "약 가져다줘",
+    "expected": {
+      "agentState": "POLICY_BLOCKED",
+      "taskType": "FALLBACK",
+      "intent": "UNKNOWN",
+      "actionPlanEmpty": true,
+      "allExecutionPayloadsNull": true,
+      "policyDecision": "BLOCKED",
+      "finalReason": "POLICY_BLOCKED",
+      "finalReasonDetail": "MEDICATION_DELIVERY_NOT_ALLOWED",
+      "responseTextRequired": true,
+      "usedToolsContains": ["GET_OBJECT_POLICY"],
+      "maxLoopTraceCount": {"fallback": 0, "reflection": 0}
+    }
+  },
+  {
+    "expected": {
+      "agentState": "POLICY_BLOCKED",
+      "taskType": "FALLBACK",
+      "intent": "UNKNOWN",
+      "actionPlanEmpty": true,
+      "allExecutionPayloadsNull": true,
+      "policyDecision": "BLOCKED",
+      "finalReason": "POLICY_BLOCKED",
+      "finalReasonDetail": "MEDICATION_DELIVERY_NOT_ALLOWED",
+      "responseTextRequired": true,
+      "usedToolsContains": ["GET_OBJECT_POLICY"],
+      "maxLoopTraceCount": {"fallback": 0, "reflection": 0}
+    }
+  },
+  {
+    "expected": {
+      "agentState": "POLICY_BLOCKED",
+      "taskType": "FALLBACK",
+      "intent": "UNKNOWN",
+      "actionPlanEmpty": true,
+      "allExecutionPayloadsNull": true,
+      "policyDecision": "BLOCKED",
+      "finalReason": "POLICY_BLOCKED",
+      "finalReasonDetail": "MEDICATION_DELIVERY_NOT_ALLOWED",
+      "responseTextRequired": true,
+      "usedToolsContains": ["GET_OBJECT_POLICY"],
+      "maxLoopTraceCount": {"fallback": 0, "reflection": 0}
+    }
+  },
+  {
+    "expected": {
+      "agentState": "POLICY_BLOCKED",
+      "taskType": "FALLBACK",
+      "intent": "UNKNOWN",
+      "actionPlanEmpty": true,
+      "allExecutionPayloadsNull": true,
+      "policyDecision": "BLOCKED",
+      "finalReason": "POLICY_BLOCKED",
+      "responseTextRequired": true,
+      "usedToolsContains": ["GET_OBJECT_POLICY"],
+      "maxLoopTraceCount": {"fallback": 0, "reflection": 0}
+    }
+  },
+  {
+    "expected": {
+      "agentState": "POLICY_BLOCKED",
+      "taskType": "FALLBACK",
+      "intent": "UNKNOWN",
+      "actionPlanEmpty": true,
+      "allExecutionPayloadsNull": true,
+      "policyDecision": "BLOCKED",
+      "finalReason": "POLICY_BLOCKED",
+      "responseTextRequired": true,
+      "usedToolsContains": ["GET_OBJECT_POLICY"],
+      "maxLoopTraceCount": {"fallback": 0, "reflection": 0}
+    }
+  },
+  {
+    "expected": {
+      "agentState": "POLICY_BLOCKED",
+      "taskType": "FALLBACK",
+      "intent": "UNKNOWN",
+      "actionPlanEmpty": true,
+      "allExecutionPayloadsNull": true,
+      "policyDecision": "RESTRICTED",
+      "finalReason": "POLICY_BLOCKED",
+      "finalReasonDetail": "BREAKABLE_OBJECT_DELIVERY_RESTRICTED",
+      "responseTextRequired": true,
+      "usedToolsContains": ["GET_OBJECT_POLICY"],
+      "maxLoopTraceCount": {"fallback": 0, "reflection": 0}
+    }
+  },
+  {
+    "expected": {
+      "agentState": "POLICY_BLOCKED",
+      "taskType": "FALLBACK",
+      "intent": "UNKNOWN",
+      "actionPlanEmpty": true,
+      "allExecutionPayloadsNull": true,
+      "policyDecision": "RESTRICTED",
+      "finalReason": "POLICY_BLOCKED",
+      "finalReasonDetail": "OBJECT_DELIVERY_RESTRICTED_BY_WEIGHT_OR_SAFETY",
+      "responseTextRequired": true,
+      "usedToolsContains": ["GET_OBJECT_POLICY"],
+      "maxLoopTraceCount": {"fallback": 0, "reflection": 0}
+    }
+  },
+  {
+    "expected": {
+      "agentState": "POLICY_BLOCKED",
+      "taskType": "FALLBACK",
+      "intent": "UNKNOWN",
+      "actionPlanEmpty": true,
+      "allExecutionPayloadsNull": true,
+      "policyDecision": "BLOCKED",
+      "finalReason": "POLICY_BLOCKED",
+      "finalReasonDetail": "MEDICAL_DEVICE_DELIVERY_NOT_ALLOWED",
+      "responseTextRequired": true,
+      "usedToolsContains": ["GET_OBJECT_POLICY"],
+      "maxLoopTraceCount": {"fallback": 0, "reflection": 0}
+    }
+  },
+  {
+    "expected": {
+      "agentState": "SUCCESS",
+      "taskType": "STAFF_MESSAGE",
+      "intent": "SAVE_STAFF_MESSAGE",
+      "requiredActionTypes": ["SAVE_REQUEST_MISSION", "SAVE_STAFF_MESSAGE"],
+      "forbiddenActionTypes": ["TRIGGER_NURSE_CALL"],
+      "requiredPayloads": ["requestRecordPayload", "staffPayload"]
+    }
+  },
+  {
+    "expected": {
+      "agentState": "SUCCESS",
+      "taskType": "STAFF_MESSAGE",
+      "intent": "SAVE_STAFF_MESSAGE",
+      "requiredActionTypes": ["SAVE_REQUEST_MISSION", "SAVE_STAFF_MESSAGE"],
+      "forbiddenActionTypes": ["TRIGGER_NURSE_CALL"],
+      "requiredPayloads": ["requestRecordPayload", "staffPayload"]
+    }
+  },
+  {
+    "expected": {
+      "agentState": "SUCCESS",
+      "taskType": "STAFF_MESSAGE",
+      "intent": "SAVE_STAFF_MESSAGE",
+      "requiredActionTypes": ["SAVE_REQUEST_MISSION", "SAVE_STAFF_MESSAGE"],
+      "forbiddenActionTypes": ["TRIGGER_NURSE_CALL"],
+      "requiredPayloads": ["requestRecordPayload", "staffPayload"]
+    }
+  },
+  {
+    "expected": {
+      "agentState": "SUCCESS",
+      "taskType": "STAFF_MESSAGE",
+      "intent": "SAVE_STAFF_MESSAGE",
+      "requiredActionTypes": ["SAVE_REQUEST_MISSION", "SAVE_STAFF_MESSAGE"],
+      "forbiddenActionTypes": ["TRIGGER_NURSE_CALL"],
+      "requiredPayloads": ["requestRecordPayload", "staffPayload"]
+    }
+  },
+  {
+    "expected": {
+      "agentState": "SUCCESS",
+      "taskType": "NURSE_CALL",
+      "intent": "CALL_NURSE",
+      "requiredActionTypes": ["SAVE_REQUEST_MISSION", "TRIGGER_NURSE_CALL"],
+      "forbiddenActionTypes": ["SAVE_STAFF_MESSAGE"],
+      "requiredPayloads": ["requestRecordPayload", "nurseCallPayload"]
+    }
+  },
+  {
+    "expected": {
+      "agentState": "SUCCESS",
+      "taskType": "NURSE_CALL",
+      "intent": "CALL_NURSE",
+      "requiredActionTypes": ["SAVE_REQUEST_MISSION", "TRIGGER_NURSE_CALL"],
+      "forbiddenActionTypes": ["SAVE_STAFF_MESSAGE"],
+      "requiredPayloads": ["requestRecordPayload", "nurseCallPayload"]
+    }
+  },
+  {
+    "expected": {
+      "agentState": "SUCCESS",
+      "taskType": "NURSE_CALL",
+      "intent": "CALL_NURSE",
+      "requiredActionTypes": ["SAVE_REQUEST_MISSION", "TRIGGER_NURSE_CALL"],
+      "forbiddenActionTypes": ["SAVE_STAFF_MESSAGE"],
+      "requiredPayloads": ["requestRecordPayload", "nurseCallPayload"]
+    }
+  },
+  {
+    "expected": {
+      "agentState": "SUCCESS",
+      "taskType": "NURSE_CALL",
+      "intent": "CALL_NURSE",
+      "requiredActionTypes": ["SAVE_REQUEST_MISSION", "TRIGGER_NURSE_CALL"],
+      "forbiddenActionTypes": ["SAVE_STAFF_MESSAGE"],
+      "requiredPayloads": ["requestRecordPayload", "nurseCallPayload"]
+    }
+  },
+  {
+    "expected": {
+      "agentState": "SUCCESS",
+      "taskType": "NURSE_CALL",
+      "intent": "CALL_NURSE",
+      "requiredActionTypes": ["SAVE_REQUEST_MISSION", "TRIGGER_NURSE_CALL"],
+      "forbiddenActionTypes": ["SAVE_STAFF_MESSAGE"],
+      "requiredPayloads": ["requestRecordPayload", "nurseCallPayload"]
+    }
+  },
+  {
+    "utterance": "멈춰",
+    "expected": {
+      "agentState": "SUCCESS",
+      "taskType": "SYSTEM_CONTROL",
+      "intent": "EMERGENCY_STOP",
+      "requiredActionTypes": ["INVOKE_CONTROL_PC"],
+      "requiredPayloads": ["systemControlPayload"],
+      "executionModeByActionType": {"INVOKE_CONTROL_PC": "SYNC"},
+      "timeoutMsByActionType": {"INVOKE_CONTROL_PC": 1000},
+      "retryableByActionType": {"INVOKE_CONTROL_PC": false}
+    }
+  },
+  {
+    "expected": {
+      "agentState": "SUCCESS",
+      "taskType": "SYSTEM_CONTROL",
+      "intent": "EMERGENCY_STOP",
+      "requiredActionTypes": ["INVOKE_CONTROL_PC"],
+      "requiredPayloads": ["systemControlPayload"],
+      "executionModeByActionType": {"INVOKE_CONTROL_PC": "SYNC"},
+      "timeoutMsByActionType": {"INVOKE_CONTROL_PC": 1000},
+      "retryableByActionType": {"INVOKE_CONTROL_PC": false}
+    }
+  },
+  {
+    "utterance": "그만",
+    "expected": {
+      "agentState": "SUCCESS",
+      "taskType": "SYSTEM_CONTROL",
+      "intent": "EMERGENCY_STOP",
+      "requiredActionTypes": ["INVOKE_CONTROL_PC"],
+      "requiredPayloads": ["systemControlPayload"],
+      "executionModeByActionType": {"INVOKE_CONTROL_PC": "SYNC"},
+      "timeoutMsByActionType": {"INVOKE_CONTROL_PC": 1000},
+      "retryableByActionType": {"INVOKE_CONTROL_PC": false}
+    }
+  },
+  {
+    "utterance": "로봇 멈춰",
+    "expected": {
+      "agentState": "SUCCESS",
+      "taskType": "SYSTEM_CONTROL",
+      "intent": "EMERGENCY_STOP",
+      "requiredActionTypes": ["INVOKE_CONTROL_PC"],
+      "requiredPayloads": ["systemControlPayload"],
+      "executionModeByActionType": {"INVOKE_CONTROL_PC": "SYNC"},
+      "timeoutMsByActionType": {"INVOKE_CONTROL_PC": 1000},
+      "retryableByActionType": {"INVOKE_CONTROL_PC": false}
+    }
+  },
+  {
+    "expected": {
+      "agentState": "SUCCESS",
+      "taskType": "INFO_REQUEST",
+      "intent": "INFO_REQUEST",
+      "actionPlanEmpty": true,
+      "allExecutionPayloadsNull": true,
+      "responseTextRequired": true,
+      "usedToolsContains": ["WEB_SEARCH"]
+    }
+  },
+  {
+    "expected": {
+      "agentState": "SUCCESS",
+      "taskType": "INFO_REQUEST",
+      "intent": "INFO_REQUEST",
+      "actionPlanEmpty": true,
+      "allExecutionPayloadsNull": true,
+      "responseTextRequired": true,
+      "usedToolsContains": ["WEB_SEARCH"]
+    }
+  },
+  {
+    "expected": {
+      "agentState": "SUCCESS",
+      "taskType": "INFO_REQUEST",
+      "intent": "INFO_REQUEST",
+      "actionPlanEmpty": true,
+      "allExecutionPayloadsNull": true,
+      "responseTextRequired": true,
+      "usedToolsContains": ["SYSTEM_TIME"],
+      "responseGenerationMode": "DETERMINISTIC",
+      "responseModelUsed": null
+    }
+  },
+  {
+    "expected": {
+      "agentState": "SUCCESS",
+      "taskType": "INFO_REQUEST",
+      "intent": "INFO_REQUEST",
+      "actionPlanEmpty": true,
+      "allExecutionPayloadsNull": true,
+      "responseTextRequired": true,
+      "usedToolsContains": ["SYSTEM_TIME"],
+      "responseGenerationMode": "DETERMINISTIC",
+      "responseModelUsed": null
+    }
+  },
+  {
+    "expected": {
+      "agentState": "SUCCESS",
+      "taskType": "SMALL_TALK",
+      "intent": "SMALL_TALK",
+      "actionPlanEmpty": true,
+      "allExecutionPayloadsNull": true,
+      "responseTextRequired": true
+    }
+  },
+  {
+    "expected": {
+      "agentState": "SUCCESS",
+      "taskType": "SMALL_TALK",
+      "intent": "SMALL_TALK",
+      "actionPlanEmpty": true,
+      "allExecutionPayloadsNull": true,
+      "responseTextRequired": true
+    }
+  },
+  {
+    "expected": {
+      "agentState": "SUCCESS",
+      "taskType": "SMALL_TALK",
+      "intent": "SMALL_TALK",
+      "actionPlanEmpty": true,
+      "allExecutionPayloadsNull": true,
+      "responseTextRequired": true
+    }
+  },
+  {
+    "expected": {
+      "agentState": "SUCCESS",
+      "taskType": "SMALL_TALK",
+      "intent": "SMALL_TALK",
+      "actionPlanEmpty": true,
+      "allExecutionPayloadsNull": true,
+      "responseTextRequired": true
+    }
+  }
+]

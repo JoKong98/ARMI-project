@@ -1,0 +1,10 @@
+grpc_control_task_server:
+  ros__parameters:
+    host: 0.0.0.0
+    port: 50051
+    max_workers: 10
+    control_task_service: /control_task
+    event_topic: /control_task_events
+    wait_for_service_timeout_sec: 2.0
+    response_timeout_margin_sec: 15.0
+    event_queue_size: 100

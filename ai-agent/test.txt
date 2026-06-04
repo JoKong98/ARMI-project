@@ -1,0 +1,21 @@
+실행 방법
+
+cd /c/Users/SSAFY/Desktop/pjt3/S14P31A208/ai-agent
+
+# 가상환경 활성화
+source .venv/Scripts/activate
+
+# 의존성 설치가 필요할 때
+python -m pip install -r requirements.txt
+
+# 서버 실행
+python -m uvicorn app.main:app --reload --port 8000
+
+
+전체 테스트와 lint
+
+cd /c/Users/SSAFY/Desktop/pjt3/S14P31A208/ai-agent
+source .venv/Scripts/activate
+
+python -m pytest -p no:cacheprovider
+python -m ruff check .

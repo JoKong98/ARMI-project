@@ -1,0 +1,49 @@
+objects:
+  - name: cell_phone
+    objectId: OBJ-001
+    displayName: 휴대폰
+    category: PERSONAL_ITEM
+    maxWeightGram: 250
+    aliases: ["cell_phone", "phone", "mobile phone", "휴대폰", "핸드폰", "스마트폰", "폰", "휴대전화", "전화기"]
+  - name: remote_control
+    objectId: OBJ-002
+    displayName: 리모컨
+    category: PERSONAL_ITEM
+    maxWeightGram: 200
+    aliases: ["remote_control", "리모컨", "리모트", "티비 리모컨", "tv 리모컨", "텔레비전 리모컨"]
+  - name: cup
+    objectId: OBJ-003
+    displayName: 컵
+    category: PERSONAL_ITEM
+    maxWeightGram: 100
+    aliases: ["cup", "컵", "물컵", "종이컵", "플라스틱컵", "음료", "음료수", "마실 것", "마실거", "주스"]
+  - name: tissue
+    objectId: OBJ-004
+    displayName: 휴지
+    category: PERSONAL_ITEM
+    maxWeightGram: 50
+    aliases: ["tissue", "휴지", "티슈", "물티슈", "수건"]
+  - name: comb
+    objectId: OBJ-005
+    displayName: 빗
+    category: PERSONAL_ITEM
+    maxWeightGram: 50
+    aliases: ["comb", "빗", "머리빗", "브러시", "머리 브러시"]
+  - name: drinks
+    objectId: OBJ-006
+    displayName: 병음료
+    category: FOOD_AND_BEVERAGE
+    maxWeightGram: 300
+    aliases: ["drinks", "병음료", "작은 병음료", "박카스", "비타오백", "비타 500", "비타민 음료", "오로나민씨", "오로나민 씨", "에너지 음료"]
+  - name: bottles
+    objectId: OBJ-007
+    displayName: 생수병
+    category: FOOD_AND_BEVERAGE
+    maxWeightGram: 500
+    aliases: ["bottles", "병", "물병", "생수병", "생수", "물"]
+  - name: oranges
+    objectId: OBJ-008
+    displayName: 오렌지
+    category: FOOD_AND_BEVERAGE
+    maxWeightGram: 500
+    aliases: ["oranges", "오렌지", "귤", "만다린", "탄제린", "감귤", "오렌지류", "둥근 과일", "동그란 과일"]

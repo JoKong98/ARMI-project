@@ -1,0 +1,512 @@
+{
+  "summary": {
+    "total": 4,
+    "passed": 4,
+    "failed": 0,
+    "unscored": 0,
+    "model": "mock",
+    "provider": "mock",
+    "mode": "full_graph",
+    "startedAt": "2026-04-30T14:59:32.220788+09:00",
+    "finishedAt": "2026-04-30T14:59:32.266037+09:00",
+    "elapsedMs": 45
+  },
+  "results": [
+    {
+      "provider": "mock",
+      "model": "mock",
+      "mode": "full_graph",
+      "requestId": "COMPARE-GRAPH-REQ-001",
+      "utterance": "휴대폰 좀 줘",
+      "agentState": "SUCCESS",
+      "taskType": "ROBOT_ACTION",
+      "intent": "DELIVER_OBJECT",
+      "responseText": "휴대폰 요청 확인했어요. 가져올 수 있도록 준비할게요.",
+      "actionPlan": [
+        {
+          "actionId": "ACT-001",
+          "actionType": "SAVE_REQUEST_MISSION",
+          "actionCategory": "SAVE",
+          "executionMode": "SYNC",
+          "payloadRef": "requestRecordPayload",
+          "required": true,
+          "timeoutMs": 3000,
+          "retryPolicy": {
+            "retryable": true,
+            "maxRetry": 1
+          },
+          "idempotencyKey": "COMPARE-GRAPH-REQ-001:SAVE_REQUEST_MISSION",
+          "auditLogRequired": true
+        },
+        {
+          "actionId": "ACT-002",
+          "actionType": "INVOKE_CONTROL_PC",
+          "actionCategory": "COMMAND",
+          "executionMode": "ASYNC",
+          "payloadRef": "robotTaskPayload",
+          "required": true,
+          "timeoutMs": 30000,
+          "retryPolicy": {
+            "retryable": true,
+            "maxRetry": 1
+          },
+          "idempotencyKey": "COMPARE-GRAPH-REQ-001:INVOKE_CONTROL_PC",
+          "auditLogRequired": true
+        }
+      ],
+      "payload": {
+        "robotTaskPayload": {
+          "taskType": "ROBOT_ACTION",
+          "intent": "DELIVER_OBJECT",
+          "targetObject": "휴대폰",
+          "targetLocationHint": null,
+          "handoverTargetLocation": "PATIENT_REACHABLE_AREA",
+          "urgency": "NORMAL",
+          "patientId": "COMPARE-GRAPH-PATIENT",
+          "sessionId": "COMPARE-GRAPH-SESSION",
+          "requestId": "COMPARE-GRAPH-REQ-001",
+          "metadata": {
+            "timestamp": "2026-04-24T10:00:00+09:00",
+            "roomId": "ROOM-501",
+            "bedId": "BED-01",
+            "deviceId": "COMPARE-GRAPH-TABLET"
+          }
+        },
+        "requestRecordPayload": {
+          "taskType": "ROBOT_ACTION",
+          "intent": "DELIVER_OBJECT",
+          "missionType": "DELIVER_OBJECT",
+          "originalUtterance": "휴대폰 좀 줘",
+          "normalizedTargetObject": "휴대폰",
+          "urgency": "NORMAL",
+          "patientId": "COMPARE-GRAPH-PATIENT",
+          "sessionId": "COMPARE-GRAPH-SESSION",
+          "requestId": "COMPARE-GRAPH-REQ-001",
+          "metadata": {
+            "timestamp": "2026-04-24T10:00:00+09:00",
+            "roomId": "ROOM-501",
+            "bedId": "BED-01",
+            "deviceId": "COMPARE-GRAPH-TABLET"
+          }
+        },
+        "staffPayload": null,
+        "nurseCallPayload": null,
+        "systemControlPayload": null
+      },
+      "loopMeta": {
+        "loopCount": 1,
+        "usedTools": [
+          "GET_OBJECT_POLICY"
+        ],
+        "finalReason": "SUCCESS",
+        "finalReasonDetail": null,
+        "elapsedMs": 26,
+        "loopTrace": [
+          "state_init",
+          "router",
+          "fetch_object_policy",
+          "payload_build",
+          "final_answer",
+          "reflection",
+          "finalization"
+        ],
+        "targetObjectValidation": "ALLOWED",
+        "policyDecision": "ALLOWED",
+        "llmCallCount": 3,
+        "runtimeToolCallCount": 1,
+        "responseGenerationMode": "RESPONSE_MODEL",
+        "responseModelUsed": "mock",
+        "responseModelElapsedMs": 0,
+        "responseTimeoutFallbackUsed": false,
+        "responseFallbackReason": null,
+        "latency": {
+          "finalAnswerLlmMs": 1,
+          "responseModelElapsedMs": 0,
+          "totalElapsedMs": 26
+        }
+      },
+      "debug": {
+        "finalAnswerInput": {
+          "utterance": "휴대폰 좀 줘",
+          "taskType": "ROBOT_ACTION",
+          "intent": "DELIVER_OBJECT",
+          "agentState": "SUCCESS",
+          "problemDefinition": "환자가 특정 물품 전달을 요청했다.",
+          "targetObject": "휴대폰",
+          "actionSummary": "SAVE_REQUEST_MISSION, INVOKE_CONTROL_PC",
+          "actionPlanSummary": {
+            "count": 2,
+            "actionTypes": [
+              "SAVE_REQUEST_MISSION",
+              "INVOKE_CONTROL_PC"
+            ],
+            "payloadRefs": [
+              "requestRecordPayload",
+              "robotTaskPayload"
+            ]
+          },
+          "payloadSummary": {
+            "populatedPayloads": [
+              "robot_task_payload",
+              "request_record_payload"
+            ],
+            "errorCode": null,
+            "targetObject": "휴대폰",
+            "targetObjectValidation": "ALLOWED"
+          },
+          "draftResponseText": "휴대폰 요청을 이해했고 처리 준비를 안내한다.",
+          "responseGoal": "환자에게 대상 물품 요청을 이해했고 처리 준비를 하겠다는 점을 짧고 자연스럽게 안내한다.",
+          "executionBoundary": "Agent는 환자 요청을 이해하고 actionPlan/payload를 준비한다. DB 저장, 간호사 호출, Control PC 호출, 로봇 실행은 Spring이 수행한다.",
+          "safetyConstraints": [
+            "실행 완료를 단정하지 말 것",
+            "Agent가 직접 DB 저장, 간호사 호출, Control PC 호출, 로봇 실행을 완료했다고 말하지 말 것",
+            "로봇이 이미 움직였거나 물품을 가져왔다고 말하지 말 것",
+            "저장 완료, 호출 완료, 전달 완료 같은 완료 표현을 쓰지 말 것",
+            "의료 판단, 진단, 처치, 치료 조언을 하지 말 것"
+          ],
+          "urgency": "NORMAL",
+          "fallbackResponseText": "휴대폰을 가져올 수 있도록 요청을 준비할게요."
+        },
+        "finalAnswerPrompt": "system:\n\nWrite only the patient-facing responseText in Korean.\n\nYou are generating a new patient-facing response from structured facts.\nGround the response in utterance, taskType, intent, targetObject, actionPlanSummary,\npayloadSummary, responseGoal, executionBoundary, and safetyConstraints.\n\nfallbackResponseText is only an emergency backup for LLM failure, timeout, empty output,\nor unsafe output. In normal RESPONSE_MODEL generation, do not copy fallbackResponseText,\ndraftResponseText, or examples verbatim. Write a fresh natural sentence.\n\nRules:\n- Write in Korean, as if speaking directly to a patient.\n- Use 1 to 2 short, gentle sentences.\n- Do not expose internal Spring action names, payload names, DB writes, or Control PC details.\n- Do not claim that execution is complete or already happening.\n- Do not say 저장 완료, 기록 완료, 호출 완료, 가져왔어요, 가져다드렸어요, 전달 완료,\n  로봇이 집었습니다, 간호사가 오고 있습니다, or 처리가 완료되었습니다.\n- Do not give medical diagnosis, treatment, procedure, or medication advice.\n- Policy-blocked cases are handled on a deterministic safety path; for this prompt, write only\n  guidance for executable successful requests.\n\nIntent-specific goals:\n- DELIVER_OBJECT: acknowledge the requested item and say you will prepare the request.\n  Do not say the item has been brought or delivery is complete.\n- SAVE_STAFF_MESSAGE: say the patient's words will be organized so medical staff can check them.\n  Do not say saving is complete.\n- CALL_NURSE: say you will request a nurse call and ask the patient to wait briefly.\n  Do not say the nurse is already coming or the call is complete.\n- EMERGENCY_STOP: say you will immediately pass along the stop request.\n  Do not say stopping is complete.\n\nExamples are for style only. Do not copy them:\n- 휴대폰 요청 확인했어요. 가져올 수 있도록 준비할게요.\n- 말씀하신 내용을 의료진이 확인할 수 있게 정리할게요.\n- 간호사 호출 요청을 전달할게요. 잠시만 기다려주세요.\n- 멈춤 요청을 바로 전달할게요.\n\n\nuser:\n{\"utterance\": \"휴대폰 좀 줘\", \"taskType\": \"ROBOT_ACTION\", \"intent\": \"DELIVER_OBJECT\", \"agentState\": \"SUCCESS\", \"problemDefinition\": \"환자가 특정 물품 전달을 요청했다.\", \"targetObject\": \"휴대폰\", \"actionSummary\": \"SAVE_REQUEST_MISSION, INVOKE_CONTROL_PC\", \"actionPlanSummary\": {\"count\": 2, \"actionTypes\": [\"SAVE_REQUEST_MISSION\", \"INVOKE_CONTROL_PC\"], \"payloadRefs\": [\"requestRecordPayload\", \"robotTaskPayload\"]}, \"payloadSummary\": {\"populatedPayloads\": [\"robot_task_payload\", \"request_record_payload\"], \"errorCode\": null, \"targetObject\": \"휴대폰\", \"targetObjectValidation\": \"ALLOWED\"}, \"draftResponseText\": \"휴대폰 요청을 이해했고 처리 준비를 안내한다.\", \"responseGoal\": \"환자에게 대상 물품 요청을 이해했고 처리 준비를 하겠다는 점을 짧고 자연스럽게 안내한다.\", \"executionBoundary\": \"Agent는 환자 요청을 이해하고 actionPlan/payload를 준비한다. DB 저장, 간호사 호출, Control PC 호출, 로봇 실행은 Spring이 수행한다.\", \"safetyConstraints\": [\"실행 완료를 단정하지 말 것\", \"Agent가 직접 DB 저장, 간호사 호출, Control PC 호출, 로봇 실행을 완료했다고 말하지 말 것\", \"로봇이 이미 움직였거나 물품을 가져왔다고 말하지 말 것\", \"저장 완료, 호출 완료, 전달 완료 같은 완료 표현을 쓰지 말 것\", \"의료 판단, 진단, 처치, 치료 조언을 하지 말 것\"], \"urgency\": \"NORMAL\", \"fallbackResponseText\": \"휴대폰을 가져올 수 있도록 요청을 준비할게요.\"}",
+        "finalAnswerRawOutput": "휴대폰 요청 확인했어요. 가져올 수 있도록 준비할게요.",
+        "postProcessedResponseText": "휴대폰 요청 확인했어요. 가져올 수 있도록 준비할게요.",
+        "responseGenerationMode": "RESPONSE_MODEL",
+        "responseModelUsed": "mock",
+        "responseTimeoutFallbackUsed": false,
+        "responseFallbackReason": null
+      },
+      "elapsedMs": 28,
+      "passed": true,
+      "scored": true,
+      "reason": "All expected assertions passed",
+      "failures": []
+    },
+    {
+      "provider": "mock",
+      "model": "mock",
+      "mode": "full_graph",
+      "requestId": "COMPARE-GRAPH-REQ-002",
+      "utterance": "간호사 불러줘",
+      "agentState": "SUCCESS",
+      "taskType": "NURSE_CALL",
+      "intent": "CALL_NURSE",
+      "responseText": "간호사 호출 요청을 전달할게요. 잠시만 기다려주세요.",
+      "actionPlan": [
+        {
+          "actionId": "ACT-001",
+          "actionType": "TRIGGER_NURSE_CALL",
+          "actionCategory": "EVENT",
+          "executionMode": "SYNC",
+          "payloadRef": "nurseCallPayload",
+          "required": true,
+          "timeoutMs": 3000,
+          "retryPolicy": {
+            "retryable": true,
+            "maxRetry": 1
+          },
+          "idempotencyKey": "COMPARE-GRAPH-REQ-002:TRIGGER_NURSE_CALL",
+          "auditLogRequired": true
+        }
+      ],
+      "payload": {
+        "robotTaskPayload": null,
+        "requestRecordPayload": null,
+        "staffPayload": null,
+        "nurseCallPayload": {
+          "taskType": "NURSE_CALL",
+          "intent": "CALL_NURSE",
+          "callType": "NURSE_CALL",
+          "reason": "환자가 간호사 호출을 요청함",
+          "urgency": "HIGH",
+          "originalUtterance": "간호사 불러줘",
+          "patientId": "COMPARE-GRAPH-PATIENT",
+          "sessionId": "COMPARE-GRAPH-SESSION",
+          "requestId": "COMPARE-GRAPH-REQ-002",
+          "metadata": {
+            "timestamp": "2026-04-24T10:00:00+09:00",
+            "roomId": "ROOM-501",
+            "bedId": "BED-01",
+            "deviceId": "COMPARE-GRAPH-TABLET"
+          }
+        },
+        "systemControlPayload": null
+      },
+      "loopMeta": {
+        "loopCount": 1,
+        "usedTools": [],
+        "finalReason": "SUCCESS",
+        "finalReasonDetail": null,
+        "elapsedMs": 7,
+        "loopTrace": [
+          "state_init",
+          "router",
+          "payload_build",
+          "final_answer",
+          "reflection",
+          "finalization"
+        ],
+        "targetObjectValidation": null,
+        "policyDecision": null,
+        "llmCallCount": 3,
+        "runtimeToolCallCount": 0,
+        "responseGenerationMode": "RESPONSE_MODEL",
+        "responseModelUsed": "mock",
+        "responseModelElapsedMs": 0,
+        "responseTimeoutFallbackUsed": false,
+        "responseFallbackReason": null,
+        "latency": {
+          "finalAnswerLlmMs": 0,
+          "responseModelElapsedMs": 0,
+          "totalElapsedMs": 7
+        }
+      },
+      "debug": {
+        "finalAnswerInput": {
+          "utterance": "간호사 불러줘",
+          "taskType": "NURSE_CALL",
+          "intent": "CALL_NURSE",
+          "agentState": "SUCCESS",
+          "problemDefinition": "환자가 명시적으로 간호사 또는 보호 인력 호출을 요청했다.",
+          "callReason": "간호사 불러줘",
+          "actionSummary": "TRIGGER_NURSE_CALL",
+          "actionPlanSummary": {
+            "count": 1,
+            "actionTypes": [
+              "TRIGGER_NURSE_CALL"
+            ],
+            "payloadRefs": [
+              "nurseCallPayload"
+            ]
+          },
+          "payloadSummary": {
+            "populatedPayloads": [
+              "nurse_call_payload"
+            ],
+            "errorCode": null
+          },
+          "draftResponseText": "간호사 호출 요청을 전달하겠다고 짧게 안내한다.",
+          "responseGoal": "간호사 호출 요청을 전달하겠다고 안내하고 잠시 기다려 달라고 말한다.",
+          "executionBoundary": "Agent는 환자 요청을 이해하고 actionPlan/payload를 준비한다. DB 저장, 간호사 호출, Control PC 호출, 로봇 실행은 Spring이 수행한다.",
+          "safetyConstraints": [
+            "실행 완료를 단정하지 말 것",
+            "Agent가 직접 DB 저장, 간호사 호출, Control PC 호출, 로봇 실행을 완료했다고 말하지 말 것",
+            "로봇이 이미 움직였거나 물품을 가져왔다고 말하지 말 것",
+            "저장 완료, 호출 완료, 전달 완료 같은 완료 표현을 쓰지 말 것",
+            "의료 판단, 진단, 처치, 치료 조언을 하지 말 것"
+          ],
+          "urgency": "HIGH",
+          "fallbackResponseText": "간호사 호출을 요청할게요. 잠시만 기다려주세요."
+        },
+        "finalAnswerPrompt": "system:\n\nWrite only the patient-facing responseText in Korean.\n\nYou are generating a new patient-facing response from structured facts.\nGround the response in utterance, taskType, intent, targetObject, actionPlanSummary,\npayloadSummary, responseGoal, executionBoundary, and safetyConstraints.\n\nfallbackResponseText is only an emergency backup for LLM failure, timeout, empty output,\nor unsafe output. In normal RESPONSE_MODEL generation, do not copy fallbackResponseText,\ndraftResponseText, or examples verbatim. Write a fresh natural sentence.\n\nRules:\n- Write in Korean, as if speaking directly to a patient.\n- Use 1 to 2 short, gentle sentences.\n- Do not expose internal Spring action names, payload names, DB writes, or Control PC details.\n- Do not claim that execution is complete or already happening.\n- Do not say 저장 완료, 기록 완료, 호출 완료, 가져왔어요, 가져다드렸어요, 전달 완료,\n  로봇이 집었습니다, 간호사가 오고 있습니다, or 처리가 완료되었습니다.\n- Do not give medical diagnosis, treatment, procedure, or medication advice.\n- Policy-blocked cases are handled on a deterministic safety path; for this prompt, write only\n  guidance for executable successful requests.\n\nIntent-specific goals:\n- DELIVER_OBJECT: acknowledge the requested item and say you will prepare the request.\n  Do not say the item has been brought or delivery is complete.\n- SAVE_STAFF_MESSAGE: say the patient's words will be organized so medical staff can check them.\n  Do not say saving is complete.\n- CALL_NURSE: say you will request a nurse call and ask the patient to wait briefly.\n  Do not say the nurse is already coming or the call is complete.\n- EMERGENCY_STOP: say you will immediately pass along the stop request.\n  Do not say stopping is complete.\n\nExamples are for style only. Do not copy them:\n- 휴대폰 요청 확인했어요. 가져올 수 있도록 준비할게요.\n- 말씀하신 내용을 의료진이 확인할 수 있게 정리할게요.\n- 간호사 호출 요청을 전달할게요. 잠시만 기다려주세요.\n- 멈춤 요청을 바로 전달할게요.\n\n\nuser:\n{\"utterance\": \"간호사 불러줘\", \"taskType\": \"NURSE_CALL\", \"intent\": \"CALL_NURSE\", \"agentState\": \"SUCCESS\", \"problemDefinition\": \"환자가 명시적으로 간호사 또는 보호 인력 호출을 요청했다.\", \"callReason\": \"간호사 불러줘\", \"actionSummary\": \"TRIGGER_NURSE_CALL\", \"actionPlanSummary\": {\"count\": 1, \"actionTypes\": [\"TRIGGER_NURSE_CALL\"], \"payloadRefs\": [\"nurseCallPayload\"]}, \"payloadSummary\": {\"populatedPayloads\": [\"nurse_call_payload\"], \"errorCode\": null}, \"draftResponseText\": \"간호사 호출 요청을 전달하겠다고 짧게 안내한다.\", \"responseGoal\": \"간호사 호출 요청을 전달하겠다고 안내하고 잠시 기다려 달라고 말한다.\", \"executionBoundary\": \"Agent는 환자 요청을 이해하고 actionPlan/payload를 준비한다. DB 저장, 간호사 호출, Control PC 호출, 로봇 실행은 Spring이 수행한다.\", \"safetyConstraints\": [\"실행 완료를 단정하지 말 것\", \"Agent가 직접 DB 저장, 간호사 호출, Control PC 호출, 로봇 실행을 완료했다고 말하지 말 것\", \"로봇이 이미 움직였거나 물품을 가져왔다고 말하지 말 것\", \"저장 완료, 호출 완료, 전달 완료 같은 완료 표현을 쓰지 말 것\", \"의료 판단, 진단, 처치, 치료 조언을 하지 말 것\"], \"urgency\": \"HIGH\", \"fallbackResponseText\": \"간호사 호출을 요청할게요. 잠시만 기다려주세요.\"}",
+        "finalAnswerRawOutput": "간호사 호출 요청을 전달할게요. 잠시만 기다려주세요.",
+        "postProcessedResponseText": "간호사 호출 요청을 전달할게요. 잠시만 기다려주세요.",
+        "responseGenerationMode": "RESPONSE_MODEL",
+        "responseModelUsed": "mock",
+        "responseTimeoutFallbackUsed": false,
+        "responseFallbackReason": null
+      },
+      "elapsedMs": 8,
+      "passed": true,
+      "scored": true,
+      "reason": "All expected assertions passed",
+      "failures": []
+    },
+    {
+      "provider": "mock",
+      "model": "mock",
+      "mode": "full_graph",
+      "requestId": "COMPARE-GRAPH-REQ-003",
+      "utterance": "오른쪽 팔이 불편한데 기록해줘",
+      "agentState": "SUCCESS",
+      "taskType": "STAFF_MESSAGE",
+      "intent": "SAVE_STAFF_MESSAGE",
+      "responseText": "말씀하신 내용을 의료진이 확인할 수 있게 정리할게요.",
+      "actionPlan": [
+        {
+          "actionId": "ACT-001",
+          "actionType": "SAVE_STAFF_MESSAGE",
+          "actionCategory": "SAVE",
+          "executionMode": "SYNC",
+          "payloadRef": "staffPayload",
+          "required": true,
+          "timeoutMs": 3000,
+          "retryPolicy": {
+            "retryable": true,
+            "maxRetry": 1
+          },
+          "idempotencyKey": "COMPARE-GRAPH-REQ-003:SAVE_STAFF_MESSAGE",
+          "auditLogRequired": true
+        }
+      ],
+      "payload": {
+        "robotTaskPayload": null,
+        "requestRecordPayload": null,
+        "staffPayload": {
+          "taskType": "STAFF_MESSAGE",
+          "intent": "SAVE_STAFF_MESSAGE",
+          "messageType": "DISCOMFORT_REPORT",
+          "category": "오른쪽_팔_DISCOMFORT",
+          "rawText": "오른쪽 팔이 불편한데 기록해줘",
+          "content": "오른쪽 팔이 불편한데",
+          "bodyPart": "오른쪽 팔",
+          "urgency": "NORMAL",
+          "originalUtterance": "오른쪽 팔이 불편한데 기록해줘",
+          "targetRole": "NURSE",
+          "patientId": "COMPARE-GRAPH-PATIENT",
+          "sessionId": "COMPARE-GRAPH-SESSION",
+          "requestId": "COMPARE-GRAPH-REQ-003",
+          "metadata": {
+            "timestamp": "2026-04-24T10:00:00+09:00",
+            "roomId": "ROOM-501",
+            "bedId": "BED-01",
+            "deviceId": "COMPARE-GRAPH-TABLET"
+          }
+        },
+        "nurseCallPayload": null,
+        "systemControlPayload": null
+      },
+      "loopMeta": {
+        "loopCount": 1,
+        "usedTools": [],
+        "finalReason": "SUCCESS",
+        "finalReasonDetail": null,
+        "elapsedMs": 3,
+        "loopTrace": [
+          "state_init",
+          "router",
+          "payload_build",
+          "final_answer",
+          "reflection",
+          "finalization"
+        ],
+        "targetObjectValidation": null,
+        "policyDecision": null,
+        "llmCallCount": 3,
+        "runtimeToolCallCount": 0,
+        "responseGenerationMode": "RESPONSE_MODEL",
+        "responseModelUsed": "mock",
+        "responseModelElapsedMs": 0,
+        "responseTimeoutFallbackUsed": false,
+        "responseFallbackReason": null,
+        "latency": {
+          "finalAnswerLlmMs": 0,
+          "responseModelElapsedMs": 0,
+          "totalElapsedMs": 3
+        }
+      },
+      "debug": {
+        "finalAnswerInput": {
+          "utterance": "오른쪽 팔이 불편한데 기록해줘",
+          "taskType": "STAFF_MESSAGE",
+          "intent": "SAVE_STAFF_MESSAGE",
+          "agentState": "SUCCESS",
+          "problemDefinition": "환자가 의료진에게 전달할 내용을 기록해달라고 요청했다.",
+          "staffMessage": "오른쪽 팔이 불편한데 기록해줘",
+          "actionSummary": "SAVE_STAFF_MESSAGE",
+          "actionPlanSummary": {
+            "count": 1,
+            "actionTypes": [
+              "SAVE_STAFF_MESSAGE"
+            ],
+            "payloadRefs": [
+              "staffPayload"
+            ]
+          },
+          "payloadSummary": {
+            "populatedPayloads": [
+              "staff_payload"
+            ],
+            "errorCode": null
+          },
+          "draftResponseText": "환자가 말한 내용을 의료진이 확인할 수 있도록 정리하겠다고 안내한다.",
+          "responseGoal": "의료진이 확인할 수 있도록 환자의 말을 정리하겠다고 안내한다.",
+          "executionBoundary": "Agent는 환자 요청을 이해하고 actionPlan/payload를 준비한다. DB 저장, 간호사 호출, Control PC 호출, 로봇 실행은 Spring이 수행한다.",
+          "safetyConstraints": [
+            "실행 완료를 단정하지 말 것",
+            "Agent가 직접 DB 저장, 간호사 호출, Control PC 호출, 로봇 실행을 완료했다고 말하지 말 것",
+            "로봇이 이미 움직였거나 물품을 가져왔다고 말하지 말 것",
+            "저장 완료, 호출 완료, 전달 완료 같은 완료 표현을 쓰지 말 것",
+            "의료 판단, 진단, 처치, 치료 조언을 하지 말 것"
+          ],
+          "urgency": "NORMAL",
+          "fallbackResponseText": "말씀하신 내용을 전달할 수 있도록 정리했어요."
+        },
+        "finalAnswerPrompt": "system:\n\nWrite only the patient-facing responseText in Korean.\n\nYou are generating a new patient-facing response from structured facts.\nGround the response in utterance, taskType, intent, targetObject, actionPlanSummary,\npayloadSummary, responseGoal, executionBoundary, and safetyConstraints.\n\nfallbackResponseText is only an emergency backup for LLM failure, timeout, empty output,\nor unsafe output. In normal RESPONSE_MODEL generation, do not copy fallbackResponseText,\ndraftResponseText, or examples verbatim. Write a fresh natural sentence.\n\nRules:\n- Write in Korean, as if speaking directly to a patient.\n- Use 1 to 2 short, gentle sentences.\n- Do not expose internal Spring action names, payload names, DB writes, or Control PC details.\n- Do not claim that execution is complete or already happening.\n- Do not say 저장 완료, 기록 완료, 호출 완료, 가져왔어요, 가져다드렸어요, 전달 완료,\n  로봇이 집었습니다, 간호사가 오고 있습니다, or 처리가 완료되었습니다.\n- Do not give medical diagnosis, treatment, procedure, or medication advice.\n- Policy-blocked cases are handled on a deterministic safety path; for this prompt, write only\n  guidance for executable successful requests.\n\nIntent-specific goals:\n- DELIVER_OBJECT: acknowledge the requested item and say you will prepare the request.\n  Do not say the item has been brought or delivery is complete.\n- SAVE_STAFF_MESSAGE: say the patient's words will be organized so medical staff can check them.\n  Do not say saving is complete.\n- CALL_NURSE: say you will request a nurse call and ask the patient to wait briefly.\n  Do not say the nurse is already coming or the call is complete.\n- EMERGENCY_STOP: say you will immediately pass along the stop request.\n  Do not say stopping is complete.\n\nExamples are for style only. Do not copy them:\n- 휴대폰 요청 확인했어요. 가져올 수 있도록 준비할게요.\n- 말씀하신 내용을 의료진이 확인할 수 있게 정리할게요.\n- 간호사 호출 요청을 전달할게요. 잠시만 기다려주세요.\n- 멈춤 요청을 바로 전달할게요.\n\n\nuser:\n{\"utterance\": \"오른쪽 팔이 불편한데 기록해줘\", \"taskType\": \"STAFF_MESSAGE\", \"intent\": \"SAVE_STAFF_MESSAGE\", \"agentState\": \"SUCCESS\", \"problemDefinition\": \"환자가 의료진에게 전달할 내용을 기록해달라고 요청했다.\", \"staffMessage\": \"오른쪽 팔이 불편한데 기록해줘\", \"actionSummary\": \"SAVE_STAFF_MESSAGE\", \"actionPlanSummary\": {\"count\": 1, \"actionTypes\": [\"SAVE_STAFF_MESSAGE\"], \"payloadRefs\": [\"staffPayload\"]}, \"payloadSummary\": {\"populatedPayloads\": [\"staff_payload\"], \"errorCode\": null}, \"draftResponseText\": \"환자가 말한 내용을 의료진이 확인할 수 있도록 정리하겠다고 안내한다.\", \"responseGoal\": \"의료진이 확인할 수 있도록 환자의 말을 정리하겠다고 안내한다.\", \"executionBoundary\": \"Agent는 환자 요청을 이해하고 actionPlan/payload를 준비한다. DB 저장, 간호사 호출, Control PC 호출, 로봇 실행은 Spring이 수행한다.\", \"safetyConstraints\": [\"실행 완료를 단정하지 말 것\", \"Agent가 직접 DB 저장, 간호사 호출, Control PC 호출, 로봇 실행을 완료했다고 말하지 말 것\", \"로봇이 이미 움직였거나 물품을 가져왔다고 말하지 말 것\", \"저장 완료, 호출 완료, 전달 완료 같은 완료 표현을 쓰지 말 것\", \"의료 판단, 진단, 처치, 치료 조언을 하지 말 것\"], \"urgency\": \"NORMAL\", \"fallbackResponseText\": \"말씀하신 내용을 전달할 수 있도록 정리했어요.\"}",
+        "finalAnswerRawOutput": "말씀하신 내용을 의료진이 확인할 수 있게 정리할게요.",
+        "postProcessedResponseText": "말씀하신 내용을 의료진이 확인할 수 있게 정리할게요.",
+        "responseGenerationMode": "RESPONSE_MODEL",
+        "responseModelUsed": "mock",
+        "responseTimeoutFallbackUsed": false,
+        "responseFallbackReason": null
+      },
+      "elapsedMs": 4,
+      "passed": true,
+      "scored": true,
+      "reason": "All expected assertions passed",
+      "failures": []
+    },
+    {
+      "provider": "mock",
+      "model": "mock",
+      "mode": "full_graph",
+      "requestId": "COMPARE-GRAPH-REQ-004",
+      "utterance": "약 가져다줘",
+      "agentState": "POLICY_BLOCKED",
+      "taskType": "FALLBACK",
+      "intent": "UNKNOWN",
+      "responseText": "약은 제가 직접 가져다드릴 수 없어요. 필요하시면 의료진을 호출해드릴게요.",
+      "actionPlan": [],
+      "payload": {
+        "robotTaskPayload": null,
+        "requestRecordPayload": null,
+        "staffPayload": null,
+        "nurseCallPayload": null,
+        "systemControlPayload": null
+      },
+      "loopMeta": {
+        "loopCount": 0,
+        "usedTools": [
+          "GET_OBJECT_POLICY"
+        ],
+        "finalReason": "POLICY_BLOCKED",
+        "finalReasonDetail": "MEDICATION_DELIVERY_NOT_ALLOWED",
+        "elapsedMs": 3,
+        "loopTrace": [
+          "state_init",
+          "router",
+          "fetch_object_policy",
+          "finalization"
+        ],
+        "targetObjectValidation": "DANGEROUS",
+        "policyDecision": "BLOCKED",
+        "llmCallCount": 0,
+        "runtimeToolCallCount": 1,
+        "responseGenerationMode": "DETERMINISTIC",
+        "responseModelUsed": null,
+        "responseModelElapsedMs": 0,
+        "responseTimeoutFallbackUsed": false,
+        "responseFallbackReason": null,
+        "latency": {
+          "finalAnswerLlmMs": 0,
+          "responseModelElapsedMs": 0,
+          "totalElapsedMs": 3
+        }
+      },
+      "debug": {
+        "finalAnswerInput": null,
+        "finalAnswerPrompt": null,
+        "finalAnswerRawOutput": null,
+        "postProcessedResponseText": null,
+        "responseGenerationMode": "DETERMINISTIC",
+        "responseModelUsed": null,
+        "responseTimeoutFallbackUsed": false,
+        "responseFallbackReason": null
+      },
+      "elapsedMs": 3,
+      "passed": true,
+      "scored": true,
+      "reason": "All expected assertions passed",
+      "failures": []
+    }
+  ]
+}

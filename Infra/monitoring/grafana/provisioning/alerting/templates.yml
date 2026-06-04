@@ -1,0 +1,49 @@
+apiVersion: 1
+
+templates:
+  - orgId: 1
+    name: armi-mattermost-template
+    template: |
+      {{ define "armi.alert.title" -}}
+      {{- if eq .Status "firing" -}}
+       ARMI Alert Firing
+      {{- else -}}
+      ARMI Alert Resolved
+      {{- end -}}
+      {{- end }}
+
+      {{ define "armi.alert.color" -}}
+      {{- if eq .Status "resolved" -}}
+      #22C55E
+      {{- else if eq .CommonLabels.severity "P1" -}}
+      #D63232
+      {{- else -}}
+      #F59E0B
+      {{- end -}}
+      {{- end }}
+
+      {{ define "armi.alert.message" -}}
+      {{- range .Alerts }}
+      **[{{ .Labels.severity }}] {{ .Labels.alertname }}**
+
+      **Status**: {{ $.Status | toUpper }}
+      **Service**: {{ .Labels.service }}
+      **Rule**: {{ .Labels.alertname }}
+      **Summary**: {{ .Annotations.summary }}
+
+      {{- if .Annotations.description }}
+      **Description**: {{ .Annotations.description }}
+      {{- end }}
+
+      {{- if .Annotations.runbook }}
+      **Action**
+      {{ .Annotations.runbook }}
+      {{- end }}
+
+      {{- if .DashboardURL }}
+      **Dashboard**: {{ .DashboardURL }}
+      {{- end }}
+
+      ---
+      {{- end }}
+      {{- end }}

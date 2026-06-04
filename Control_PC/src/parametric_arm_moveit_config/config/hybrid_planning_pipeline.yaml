@@ -1,0 +1,18 @@
+hybrid_planning:
+  status: configured_for_smoke_tests
+  global_planner_config: hybrid_global_planner.yaml
+  local_planner_config: hybrid_local_planner.yaml
+  manager_config: hybrid_planning_manager.yaml
+  global_planner: moveit_hybrid_planning/MoveItPlanningPipeline
+  local_planner: moveit_hybrid_planning/ForwardTrajectory
+  trajectory_operator: moveit_hybrid_planning/SimpleSampler
+  planning_scene_source: /monitored_planning_scene
+  dynamic_obstacle_source: /camera/camera/depth/color/points
+  static_obstacle_source: /snapshot_static_obstacles
+
+notes:
+  - Launch with parametric_arm_moveit_config/launch/hybrid_planning.launch.py or use_hybrid_planning:=true in vision_arm_demo.launch.py.
+  - Start with moveit_hybrid_planning/SinglePlanExecution for a plain smoke test if replanning behavior is noisy.
+  - The default manager plugin is moveit_hybrid_planning/ReplanInvalidatedTrajectory.
+  - The local planner publishes trajectory_msgs/JointTrajectory to /arm_controller/joint_trajectory.
+  - Keep collision checking conservative until the real collision geometry and self-collision matrix are regenerated.

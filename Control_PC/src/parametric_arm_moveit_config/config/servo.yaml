@@ -1,0 +1,55 @@
+###############################################
+# Parametric arm MoveIt Servo baseline.
+#
+# This is a scaffold for later real-time jog/avoidance work. It assumes the
+# main demo launch is already publishing robot_description, joint_states, and
+# running arm_controller.
+###############################################
+
+publish_period: 0.01
+max_expected_latency: 0.1
+
+command_in_type: "speed_units"
+scale:
+  linear: 0.03
+  rotational: 0.18
+  joint: 0.25
+
+incoming_command_timeout: 0.5
+
+command_out_type: trajectory_msgs/JointTrajectory
+publish_joint_positions: true
+publish_joint_velocities: true
+publish_joint_accelerations: false
+
+use_smoothing: true
+smoothing_filter_plugin_name: "online_signal_smoothing::AccelerationLimitedPlugin"
+
+is_primary_planning_scene_monitor: false
+check_octomap_collisions: false
+
+move_group_name: arm
+
+# Hardware bring-up / presentation mode:
+# the current 8DOF CAD-derived chain often reports a very high Jacobian
+# condition number even in usable postures. Keep keyboard speeds low and relax
+# the singularity thresholds so Servo can be used as a short-range jog tool.
+lower_singularity_threshold: 1000.0
+hard_stop_singularity_threshold: 2000.0
+leaving_singularity_threshold_multiplier: 1.0
+joint_limit_margins: [0.04]
+
+cartesian_command_in_topic: ~/delta_twist_cmds
+joint_command_in_topic: ~/delta_joint_cmds
+joint_topic: /joint_states
+status_topic: ~/status
+command_out_topic: /arm_controller/joint_trajectory
+
+# Keyboard Servo is currently used as a short-range hardware bring-up tool.
+# The CAD-derived collision geometry and temporary obstacle layers are still
+# conservative enough to halt all jog commands. Keep this off for teleop demos;
+# re-enable after the simplified collision model is tuned.
+check_collisions: false
+collision_check_rate: 10.0
+self_collision_proximity_threshold: 0.01
+scene_collision_proximity_threshold: 0.03

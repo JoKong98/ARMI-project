@@ -1,0 +1,50 @@
+{
+  "uid": "armi-overview",
+  "title": "ARMI Overview",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Core Services Up",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "up{job=\"backend\"}",
+          "legendFormat": "backend"
+        },
+        {
+          "refId": "B",
+          "expr": "up{job=\"postgres-exporter\"}",
+          "legendFormat": "postgres"
+        },
+        {
+          "refId": "C",
+          "expr": "up{job=\"redis-exporter\"}",
+          "legendFormat": "redis"
+        },
+        {
+          "refId": "D",
+          "expr": "count(container_last_seen{name=\"nginx\"})",
+          "legendFormat": "nginx"
+        }
+      ]
+    }
+  ]
+}

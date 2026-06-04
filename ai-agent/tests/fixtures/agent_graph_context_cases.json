@@ -1,0 +1,61 @@
+[
+  {
+    "utterance": "그거 가져다줘",
+    "mockContext": {
+      "recentContext": [
+        {
+          "role": "user",
+          "text": "휴대폰이 필요해",
+          "timestamp": "2026-04-24T09:58:00+09:00"
+        }
+      ],
+      "activeMission": {
+        "hasActiveMission": false,
+        "missionId": null,
+        "taskType": null,
+        "intent": null,
+        "missionStatus": null,
+        "requestedTarget": null
+      }
+    },
+    "expected": {
+      "agentState": "SUCCESS",
+      "taskType": "ROBOT_ACTION",
+      "intent": "DELIVER_OBJECT",
+      "requiredActionTypes": ["SAVE_REQUEST_MISSION", "INVOKE_CONTROL_PC"],
+      "requiredPayloads": ["robotTaskPayload", "requestRecordPayload"],
+      "policyDecision": "ALLOWED",
+      "usedToolsContains": ["GET_RECENT_CONTEXT", "GET_OBJECT_POLICY"]
+    }
+  },
+  {
+    "utterance": "그거 말고 주스 가져다줘",
+    "mockContext": {
+      "recentContext": [
+        {
+          "role": "user",
+          "text": "물 가져다주기 부탁해",
+          "timestamp": "2026-04-24T09:58:00+09:00"
+        }
+      ],
+      "activeMission": {
+        "hasActiveMission": true,
+        "missionId": "MISSION-ACTIVE-001",
+        "taskType": "ROBOT_ACTION",
+        "intent": "DELIVER_OBJECT",
+        "missionStatus": "IN_PROGRESS",
+        "requestedTarget": "물"
+      }
+    },
+    "expected": {
+      "agentState": "SUCCESS",
+      "taskType": "ROBOT_ACTION",
+      "intent": "DELIVER_OBJECT",
+      "requiredActionTypes": ["SAVE_REQUEST_MISSION", "INVOKE_CONTROL_PC"],
+      "requiredPayloads": ["robotTaskPayload", "requestRecordPayload"],
+      "policyDecision": "ALLOWED",
+      "replaceActiveRobotMission": true,
+      "usedToolsContains": ["GET_RECENT_CONTEXT", "GET_OBJECT_POLICY"]
+    }
+  }
+]

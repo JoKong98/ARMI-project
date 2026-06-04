@@ -1,0 +1,10 @@
+profiles:
+  initial:
+    upper_arm_length: 0.280
+    forearm_to_ee_length: 0.220
+  candidate_240_180:
+    upper_arm_length: 0.240
+    forearm_to_ee_length: 0.180
+  candidate_200_150:
+    upper_arm_length: 0.200
+    forearm_to_ee_length: 0.150
