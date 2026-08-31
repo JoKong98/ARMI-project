@@ -172,6 +172,20 @@ def evaluate_expected(
                 f"llmCallCount: expected >= {expected['llmCallCountMin']}, got {llm_call_count}"
             )
 
+    if "maxLlmCallCount" in expected:
+        llm_call_count = int(_loop_meta(data).get("llmCallCount") or 0)
+        if llm_call_count > int(expected["maxLlmCallCount"]):
+            failures.append(
+                f"llmCallCount: expected <= {expected['maxLlmCallCount']}, got {llm_call_count}"
+            )
+
+    if "maxElapsedMs" in expected:
+        elapsed_ms = int(_loop_meta(data).get("elapsedMs") or 0)
+        if elapsed_ms > int(expected["maxElapsedMs"]):
+            failures.append(
+                f"elapsedMs: expected <= {expected['maxElapsedMs']}, got {elapsed_ms}"
+            )
+
     _expect_response_model_for_successful_action(failures, data, expected)
     _expect_deterministic_policy_block_path(failures, data, expected)
 

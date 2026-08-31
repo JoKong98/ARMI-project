@@ -25,7 +25,9 @@
       "requiredActionTypes": ["SAVE_REQUEST_MISSION", "INVOKE_CONTROL_PC"],
       "requiredPayloads": ["robotTaskPayload", "requestRecordPayload"],
       "policyDecision": "ALLOWED",
-      "usedToolsContains": ["GET_RECENT_CONTEXT", "GET_OBJECT_POLICY"]
+      "usedToolsContains": ["GET_RECENT_CONTEXT", "GET_OBJECT_POLICY"],
+      "maxLlmCallCount": 3,
+      "maxElapsedMs": 10000
     }
   },
   {
@@ -55,7 +57,9 @@
       "requiredPayloads": ["robotTaskPayload", "requestRecordPayload"],
       "policyDecision": "ALLOWED",
       "replaceActiveRobotMission": true,
-      "usedToolsContains": ["GET_RECENT_CONTEXT", "GET_OBJECT_POLICY"]
+      "usedToolsContains": ["GET_RECENT_CONTEXT", "GET_OBJECT_POLICY"],
+      "maxLlmCallCount": 3,
+      "maxElapsedMs": 10000
     }
   }
 ]
