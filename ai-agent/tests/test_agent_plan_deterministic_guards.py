@@ -273,7 +273,7 @@ def test_fast_path_latency_and_llm_call_count(utterance: str) -> None:
     if data["agentState"] == "POLICY_BLOCKED":
         assert "reflection" not in loop_meta["loopTrace"]
     else:
-        assert "reflection" in loop_meta["loopTrace"]
+        assert "reflection" not in loop_meta["loopTrace"]
     assert "GET_RECENT_CONTEXT" not in loop_meta["usedTools"]
     assert latency["totalElapsedMs"] >= 0
     assert latency["stateInitMs"] >= 0

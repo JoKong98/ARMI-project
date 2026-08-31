@@ -8,6 +8,8 @@ from typing import Any
 
 import httpx
 
+from app.monitoring.log_config import body_logging_enabled, http_detail_logging_enabled
+
 
 logger = logging.getLogger(__name__)
 
@@ -36,21 +38,26 @@ def _env_int(name: str, default: int) -> int:
 def _httpx_logging_enabled() -> bool:
     global _ENV_LOGGING_ENABLED
     if _ENV_LOGGING_ENABLED is None:
-        _ENV_LOGGING_ENABLED = _env_bool("HTTPX_LOGGING_ENABLED", False)
+        raw = os.getenv("HTTPX_LOGGING_ENABLED")
+        _ENV_LOGGING_ENABLED = (
+            _env_bool("HTTPX_LOGGING_ENABLED", False)
+            if raw is not None
+            else http_detail_logging_enabled()
+        )
     return bool(_ENV_LOGGING_ENABLED)
 
 
 def _httpx_request_body_enabled() -> bool:
     global _ENV_REQUEST_BODY
     if _ENV_REQUEST_BODY is None:
-        _ENV_REQUEST_BODY = _env_bool("HTTPX_LOG_REQUEST_BODY", False)
+        _ENV_REQUEST_BODY = _env_bool("HTTPX_LOG_REQUEST_BODY", body_logging_enabled())
     return bool(_ENV_REQUEST_BODY)
 
 
 def _httpx_response_body_enabled() -> bool:
     global _ENV_RESPONSE_BODY
     if _ENV_RESPONSE_BODY is None:
-        _ENV_RESPONSE_BODY = _env_bool("HTTPX_LOG_RESPONSE_BODY", False)
+        _ENV_RESPONSE_BODY = _env_bool("HTTPX_LOG_RESPONSE_BODY", body_logging_enabled())
     return bool(_ENV_RESPONSE_BODY)
 
 
@@ -95,7 +102,7 @@ def log_httpx_error(
 
 
 def _make_request_hook(service: str, request_body: bool | None):
-    def _hook(request: httpx.Request) -> None:
+    async def _hook(request: httpx.Request) -> None:
         if not _httpx_logging_enabled():
             return
 
@@ -124,7 +131,7 @@ def _make_request_hook(service: str, request_body: bool | None):
 
 
 def _make_response_hook(service: str, response_body: bool | None):
-    def _hook(response: httpx.Response) -> None:
+    async def _hook(response: httpx.Response) -> None:
         if not _httpx_logging_enabled():
             return
 

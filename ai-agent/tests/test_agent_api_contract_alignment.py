@@ -175,7 +175,7 @@ def test_context_reference_delivery_shortcut() -> None:
     assert data["loopMeta"]["llmCallCount"] >= 2
     assert data["loopMeta"]["lightPathUsed"] is False
     assert "router" in data["loopMeta"]["loopTrace"]
-    assert "reflection" in data["loopMeta"]["loopTrace"]
+    assert "reflection" not in data["loopMeta"]["loopTrace"]
 
 
 def test_context_reference_delivery_falls_back_without_allowed_context_object() -> None:

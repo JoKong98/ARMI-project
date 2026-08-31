@@ -289,15 +289,16 @@ def test_router_short_circuits_clear_keyword_info_request() -> None:
     assert "action_selection" not in reasoning_client.complete_json_calls
 
 
-def test_ambiguous_context_reference_uses_planning_and_action_selection_llms() -> None:
+def test_ambiguous_context_reference_uses_deterministic_planning_and_action_selection() -> None:
     reasoning_client = RecordingLLMClient(model="qwen3:30b")
 
     data = _invoke("그거 가져다줘", reasoning_client=reasoning_client)
 
     assert data["taskType"] == "ROBOT_ACTION"
     assert data["intent"] == "DELIVER_OBJECT"
-    assert "planning" in reasoning_client.complete_json_calls
-    assert "action_selection" in reasoning_client.complete_json_calls
+    assert "planning" not in reasoning_client.complete_json_calls
+    assert "action_selection" not in reasoning_client.complete_json_calls
+    assert data["loopMeta"]["llmCallCount"] <= 3
 
 
 def test_execution_request_records_final_answer_debug_state() -> None:

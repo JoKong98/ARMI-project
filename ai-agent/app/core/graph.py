@@ -154,7 +154,10 @@ def compile_graph(
     )
     graph.add_edge("internal_tool_execution", "final_answer")
     graph.add_edge("payload_build", "final_answer")
-    graph.add_edge("final_answer", "reflection")
+    # A completed answer already passed deterministic payload/response validation.
+    # Keep reflection available for explicit recovery paths, but do not pay for an
+    # extra graph turn on every successful request.
+    graph.add_edge("final_answer", "finalization")
     graph.add_conditional_edges(
         "reflection",
         route_after_reflection,

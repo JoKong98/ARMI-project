@@ -58,6 +58,9 @@ NODE_LLM_POLICY = {
 
 @dataclass(frozen=True)
 class Settings:
+    agent_log_profile: str = field(
+        default_factory=lambda: os.getenv("AGENT_LOG_PROFILE", "dev").strip().lower()
+    )
     llm_provider: str = field(default_factory=lambda: os.getenv("LLM_PROVIDER", "ollama_qwen"))
     llm_api_key: str | None = field(default_factory=lambda: os.getenv("LLM_API_KEY"))
     spring_base_url: str | None = field(default_factory=lambda: os.getenv("SPRING_BASE_URL"))
@@ -83,15 +86,18 @@ class Settings:
         default_factory=lambda: _env_float("SPRING_TOOL_TIMEOUT_SECONDS", 3.0)
     )
     agent_total_timeout_seconds: float = field(
-        default_factory=lambda: _env_float("AGENT_TOTAL_TIMEOUT_SECONDS", 60.0)
+        default_factory=lambda: _env_float("AGENT_TOTAL_TIMEOUT_SECONDS", 10.0)
+    )
+    max_llm_call_count: int = field(
+        default_factory=lambda: _env_int("MAX_LLM_CALL_COUNT", 3)
     )
     web_search_timeout_seconds: float = field(
-        default_factory=lambda: _env_float("WEB_SEARCH_TIMEOUT_SECONDS", 12.0)
+        default_factory=lambda: _env_float("WEB_SEARCH_TIMEOUT_SECONDS", 4.0)
     )
     validation_timeout_seconds: float = field(
         default_factory=lambda: _env_float(
             "VALIDATION_TIMEOUT_SECONDS",
-            _env_float("INFO_MODEL_TIMEOUT_SECONDS", 30.0),
+            _env_float("INFO_MODEL_TIMEOUT_SECONDS", 2.0),
         )
     )
     web_search_provider: str = field(
@@ -157,7 +163,7 @@ class Settings:
         default_factory=lambda: _env_float("RESPONSE_MODEL_TIMEOUT_SECONDS", 2.5)
     )
     info_model_timeout_seconds: float = field(
-        default_factory=lambda: _env_float("INFO_MODEL_TIMEOUT_SECONDS", 30.0)
+        default_factory=lambda: _env_float("INFO_MODEL_TIMEOUT_SECONDS", 2.0)
     )
     reference_model_timeout_seconds: float = field(
         default_factory=lambda: _env_float("REFERENCE_MODEL_TIMEOUT_SECONDS", 5.0)

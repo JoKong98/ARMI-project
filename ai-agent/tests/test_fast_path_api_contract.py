@@ -37,7 +37,7 @@ def test_router_path_keeps_api_contract_shape() -> None:
             assert "reflection" not in data["loopMeta"]["loopTrace"]
             assert data["loopMeta"]["llmCallCount"] == 0
         else:
-            assert "reflection" in data["loopMeta"]["loopTrace"]
+            assert "reflection" not in data["loopMeta"]["loopTrace"]
             assert data["loopMeta"]["llmCallCount"] >= 1
 
 
@@ -92,7 +92,7 @@ def test_router_path_still_passes_existing_finalization_node() -> None:
 
     assert state["fast_path_used"] is False
     assert "router" in state["loop_trace"]
-    assert "reflection" in state["loop_trace"]
+    assert "reflection" not in state["loop_trace"]
     assert "finalization" in state["loop_trace"]
     assert response["agentState"] == "SUCCESS"
 

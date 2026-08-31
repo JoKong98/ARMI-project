@@ -41,7 +41,6 @@ from app.monitoring.loop_logger import log_llm_call
 from app.prompting.input_builders import (
     build_final_answer_input,
     build_reference_resolution_input,
-    build_reflection_input,
     build_router_input,
     summarize_action_plan,
     summarize_context,
@@ -50,10 +49,8 @@ from app.prompting.input_builders import (
 )
 from app.prompting.message_builder import build_json_messages
 from app.prompting.token_budget import truncate_text
-from app.prompts.action_selection import ACTION_SELECTION_PROMPT
 from app.prompts.final_answer import FINAL_ANSWER_PROMPT
 from app.prompts.info_search import INFO_SEARCH_VALIDATION_PROMPT
-from app.prompts.planning import PLANNING_PROMPT
 from app.prompts.reference_resolution import REFERENCE_RESOLUTION_PROMPT
 from app.prompts.reflection import REFLECTION_PROMPT
 from app.prompts.response_generation import (
@@ -129,6 +126,16 @@ from app.validators.task_intent_validator import guard_task_intent_pair
 
 T = TypeVar("T")
 logger = logging.getLogger(__name__)
+
+
+class AgentDeadlineExceeded(TimeoutError):
+    """Raised when the request-wide execution budget has been exhausted."""
+
+
+class LLMCallBudgetExceeded(RuntimeError):
+    """Raised before an LLM call would exceed the configured request budget."""
+
+
 LATENCY_KEYS = (
     "totalElapsedMs",
     "stateInitMs",
@@ -1072,8 +1079,12 @@ class GraphNodes:
             **self._used_tool_update(state, RuntimeTool.GET_RECENT_CONTEXT.value),
         }
         try:
-            result = self._call_async(
+            result = self._call_async_with_timeout(
                 self.dependencies.context_client.get_recent_context,
+                self._effective_timeout_seconds(
+                    state,
+                    self.dependencies.settings.spring_tool_timeout_seconds,
+                ),
                 payload,
             )
             context_data = self._context_data(result)
@@ -1132,8 +1143,12 @@ class GraphNodes:
             )
         memories: list[dict] = []
         try:
-            memories = self._call_async(
+            memories = self._call_async_with_timeout(
                 self.dependencies.memory_client.query,
+                self._effective_timeout_seconds(
+                    state,
+                    self.dependencies.settings.memory_query_timeout_seconds,
+                ),
                 query_text=state.get("utterance", ""),
                 patient_id=int(state["patient_id"]),
             )
@@ -1357,36 +1372,12 @@ class GraphNodes:
             )
 
         deterministic_plan = self._deterministic_plan(state)
-        llm_start = time.perf_counter()
-        planning_messages = self._llm_messages(
-            PLANNING_PROMPT,
-            state,
-            {"deterministic_plan": deterministic_plan},
-            node_name="planning",
-        )
-        planning, trace_entry, llm_error = self._call_llm_json_with_trace(
-            state,
-            node_name="planning",
-            schema_name="planning",
-            client=self._reasoning_client(),
-            messages=planning_messages,
-        )
-        llm_update = self._llm_count_update(state)
-        llm_trace_update = self._llm_trace_update(state, trace_entry)
-        llm_latency = self._elapsed_ms(llm_start)
-        if llm_error is None and planning is not None:
-            plan = self._coerce_string_list(planning.get("plan"), deterministic_plan)
-        else:
-            plan = deterministic_plan
-
         return self._with_latency(
             state,
             {
                 **update,
-                **llm_update,
-                **llm_trace_update,
-                "plan": plan,
-                "latency": {"planningLlmMs": llm_latency},
+                "plan": deterministic_plan,
+                "latency": {"planningLlmMs": 0},
             },
             "planningLlmMs",
             node_start,
@@ -2717,58 +2708,14 @@ class GraphNodes:
 
         deterministic_update = self._deterministic_action_selection(state)
         preferred_next_action = deterministic_update["next_action"]
-        candidate_next_actions = deterministic_update.get("candidate_next_actions", [])
-        llm_required = bool(deterministic_update.get("llm_action_selection_required"))
-        if not llm_required or len(candidate_next_actions) <= 1:
-            return self._with_latency(
-                state,
-                {
-                    **update,
-                    **deterministic_update,
-                    "next_action": preferred_next_action,
-                    "latency": {"actionSelectionLlmMs": 0},
-                },
-                "actionSelectionLlmMs",
-                node_start,
-            )
-        llm_start = time.perf_counter()
-        selection_messages = self._llm_messages(
-            ACTION_SELECTION_PROMPT,
-            state,
-            {
-                "preferred_next_action": preferred_next_action,
-                "candidate_next_actions": candidate_next_actions,
-            },
-            node_name="action_selection",
-        )
-        selection, trace_entry, llm_error = self._call_llm_json_with_trace(
-            state,
-            node_name="action_selection",
-            schema_name="action_selection",
-            client=self._reasoning_client(),
-            messages=selection_messages,
-        )
-        llm_update = self._llm_count_update(state)
-        llm_trace_update = self._llm_trace_update(state, trace_entry)
-        llm_latency = self._elapsed_ms(llm_start)
-        if llm_error is None and selection is not None:
-            selected_next_action = self._coerce_next_action(
-                selection.get("next_action") or selection.get("nextAction"),
-                candidate_next_actions,
-                preferred_next_action,
-            )
-        else:
-            selected_next_action = preferred_next_action
-
         return self._with_latency(
             state,
             {
                 **update,
                 **deterministic_update,
-                **llm_update,
-                **llm_trace_update,
-                "next_action": selected_next_action,
-                "latency": {"actionSelectionLlmMs": llm_latency},
+                "next_action": preferred_next_action,
+                "llm_action_selection_required": False,
+                "latency": {"actionSelectionLlmMs": 0},
             },
             "actionSelectionLlmMs",
             node_start,
@@ -2894,8 +2841,12 @@ class GraphNodes:
         }
 
         try:
-            policy_response = self._call_async(
+            policy_response = self._call_async_with_timeout(
                 self.dependencies.object_policy_client.get_object_policy,
+                self._effective_timeout_seconds(
+                    state,
+                    self.dependencies.settings.spring_tool_timeout_seconds,
+                ),
                 payload,
             )
         except Exception as exc:
@@ -3014,8 +2965,12 @@ class GraphNodes:
             "metadata": metadata,
         }
         try:
-            policy_response = self._call_async(
+            policy_response = self._call_async_with_timeout(
                 self.dependencies.object_policy_client.get_object_policy,
+                self._effective_timeout_seconds(
+                    state,
+                    self.dependencies.settings.spring_tool_timeout_seconds,
+                ),
                 payload,
             )
         except Exception as exc:
@@ -3200,7 +3155,10 @@ class GraphNodes:
                 try:
                     result = self._call_async_with_timeout(
                         self.dependencies.web_search_client.search,
-                        self.dependencies.settings.web_search_timeout_seconds,
+                        self._effective_timeout_seconds(
+                            state,
+                            self.dependencies.settings.web_search_timeout_seconds,
+                        ),
                         payload,
                     )
                 except TimeoutError:
@@ -3228,7 +3186,7 @@ class GraphNodes:
                 )
                 validation_started_at = time.perf_counter()
                 validation, trace_entry, llm_error = self._assess_info_search_result(
-                    state,
+                    {**state, "llm_call_count": llm_call_count},
                     query=current_query,
                     search_results=result,
                 )
@@ -3240,9 +3198,13 @@ class GraphNodes:
                     search_attempt_count,
                     current_query,
                 )
-                if trace_entry:
+                llm_budget_exhausted = isinstance(llm_error, LLMCallBudgetExceeded)
+                if trace_entry and not llm_budget_exhausted:
                     llm_trace = [*llm_trace, trace_entry]
-                    llm_call_count += 1
+                    llm_call_count = min(
+                        self.dependencies.settings.max_llm_call_count,
+                        llm_call_count + 1,
+                    )
                 if llm_error is not None:
                     if self._is_search_timeout_error(llm_error):
                         logger.warning(
@@ -3253,6 +3215,12 @@ class GraphNodes:
                             current_query,
                         )
                     self._ignore_llm_error(llm_error)
+                if (
+                    llm_budget_exhausted
+                    and previous_validation is not None
+                    and not self._info_search_result_is_usable(validation)
+                ):
+                    validation = previous_validation
                 last_validation = validation
                 if isinstance(result, dict):
                     result = self._search_results_with_validation_answer_fields(result, validation, payload)
@@ -3348,6 +3316,9 @@ class GraphNodes:
                             result,
                         ),
                     }
+
+                if llm_budget_exhausted:
+                    break
 
                 if not bool(validation.get("should_retry")):
                     if self._should_try_planned_backup_before_fallback(
@@ -6670,30 +6641,7 @@ class GraphNodes:
                 node_start,
             )
 
-        llm_start = time.perf_counter()
-        reflection_messages = build_json_messages(
-            REFLECTION_PROMPT,
-            build_reflection_input(
-                {**state, **update, "loop_count": loop_count},
-                max_loop_count=max_loop_count,
-            ),
-            node_name="reflection",
-        )
-        raw_reflection, trace_entry, llm_error = self._call_llm_json_with_trace(
-            state,
-            node_name="reflection",
-            schema_name="reflection",
-            client=self._reasoning_client(),
-            messages=reflection_messages,
-            timeout_seconds=self.dependencies.settings.llm_timeout_seconds,
-        )
-        llm_update = self._llm_count_update(state)
-        llm_trace_update = self._llm_trace_update(state, trace_entry)
-        llm_latency = self._elapsed_ms(llm_start)
-        if llm_error is None and raw_reflection is not None:
-            reflection_output = self._normalize_reflection_output(raw_reflection, deterministic)
-        else:
-            reflection_output = deterministic
+        reflection_output = deterministic
 
         if loop_count >= max_loop_count:
             reflection_output.should_retry = False
@@ -6723,13 +6671,11 @@ class GraphNodes:
             state,
             {
                 **update,
-                **llm_update,
-                **llm_trace_update,
                 "loop_count": loop_count,
                 "continue_loop": should_retry and next_action != NextAction.FINAL.value,
                 "next_action": next_action,
                 "reflections": reflections,
-                "latency": {"reflectionLlmMs": llm_latency},
+                "latency": {"reflectionLlmMs": 0},
             },
             "reflectionLlmMs",
             node_start,
@@ -6781,8 +6727,13 @@ class GraphNodes:
 
         try:
             llm_start = time.perf_counter()
-            reflection_result = self._call_async(
+            self._ensure_llm_call_available(state)
+            reflection_result = self._call_async_with_timeout(
                 self._reasoning_client().complete_json,
+                self._effective_timeout_seconds(
+                    state,
+                    self.dependencies.settings.llm_timeout_seconds,
+                ),
                 self._llm_messages(
                     REFLECTION_PROMPT,
                     state,
@@ -7754,19 +7705,17 @@ class GraphNodes:
     ) -> tuple[dict[str, Any] | None, dict[str, Any], Exception | None]:
         started_at = time.perf_counter()
         try:
-            if timeout_seconds is None:
-                result = self._call_async(
-                    client.complete_json,
-                    messages,
-                    schema_name=schema_name,
-                )
-            else:
-                result = self._call_async_with_timeout(
-                    client.complete_json,
-                    timeout_seconds,
-                    messages,
-                    schema_name=schema_name,
-                )
+            self._ensure_llm_call_available(state)
+            effective_timeout = self._effective_timeout_seconds(
+                state,
+                timeout_seconds or self.dependencies.settings.llm_timeout_seconds,
+            )
+            result = self._call_async_with_timeout(
+                client.complete_json,
+                effective_timeout,
+                messages,
+                schema_name=schema_name,
+            )
             trace = self._llm_trace_entry(
                 state,
                 node_name=node_name,
@@ -7817,14 +7766,16 @@ class GraphNodes:
     ) -> tuple[str | None, dict[str, Any], Exception | None]:
         started_at = time.perf_counter()
         try:
-            if timeout_seconds is None:
-                result = self._call_async(client.complete_text, messages)
-            else:
-                result = self._call_async_with_timeout(
-                    client.complete_text,
-                    timeout_seconds,
-                    messages,
-                )
+            self._ensure_llm_call_available(state)
+            effective_timeout = self._effective_timeout_seconds(
+                state,
+                timeout_seconds or self.dependencies.settings.llm_timeout_seconds,
+            )
+            result = self._call_async_with_timeout(
+                client.complete_text,
+                effective_timeout,
+                messages,
+            )
             trace = self._llm_trace_entry(
                 state,
                 node_name=node_name,
@@ -7873,7 +7824,15 @@ class GraphNodes:
     ) -> tuple[dict[str, Any] | None, dict[str, Any], Exception | None]:
         started_at = time.perf_counter()
         try:
-            result = self._call_async(client.analyze, state)
+            self._ensure_llm_call_available(state)
+            result = self._call_async_with_timeout(
+                client.analyze,
+                self._effective_timeout_seconds(
+                    state,
+                    self.dependencies.settings.llm_timeout_seconds,
+                ),
+                state,
+            )
             trace = self._llm_trace_entry(
                 state,
                 node_name=node_name,
@@ -7947,6 +7906,32 @@ class GraphNodes:
             "agent_elapsed_ms": agent_elapsed_ms,
             "agent_remaining_ms": agent_remaining_ms,
         }
+
+    def _ensure_llm_call_available(self, state: dict[str, Any]) -> None:
+        max_calls = max(0, int(self.dependencies.settings.max_llm_call_count))
+        current_calls = max(0, int(state.get("llm_call_count", 0) or 0))
+        if current_calls >= max_calls:
+            raise LLMCallBudgetExceeded(
+                f"LLM call budget exhausted: current={current_calls}, max={max_calls}"
+            )
+
+    def _effective_timeout_seconds(
+        self,
+        state: dict[str, Any],
+        configured_timeout_seconds: float,
+    ) -> float:
+        configured_timeout = max(0.001, float(configured_timeout_seconds))
+        total_timeout = float(self.dependencies.settings.agent_total_timeout_seconds)
+        started_at = state.get("_started_monotonic")
+        if total_timeout <= 0 or not isinstance(started_at, (int, float)):
+            return configured_timeout
+
+        remaining = total_timeout - (time.perf_counter() - started_at)
+        if remaining <= 0.001:
+            raise AgentDeadlineExceeded(
+                f"Agent request deadline exceeded: max={total_timeout:.3f}s"
+            )
+        return max(0.001, min(configured_timeout, remaining))
 
     def _get_or_create_event_loop(self) -> asyncio.AbstractEventLoop:
         loop = getattr(self._thread_local, "event_loop", None)
@@ -8386,9 +8371,10 @@ class GraphNodes:
             "runtime_tool_call_count": state.get("runtime_tool_call_count", 0) + 1,
         }
 
-    @staticmethod
-    def _llm_count_update(state: dict[str, Any], count: int = 1) -> dict[str, int]:
-        return {"llm_call_count": state.get("llm_call_count", 0) + count}
+    def _llm_count_update(self, state: dict[str, Any], count: int = 1) -> dict[str, int]:
+        max_calls = max(0, int(self.dependencies.settings.max_llm_call_count))
+        current_calls = max(0, int(state.get("llm_call_count", 0) or 0))
+        return {"llm_call_count": min(max_calls, current_calls + max(0, count))}
 
     @staticmethod
     def _llm_trace_update(

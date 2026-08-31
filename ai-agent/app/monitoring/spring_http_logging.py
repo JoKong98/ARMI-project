@@ -8,6 +8,8 @@ from typing import Any
 from fastapi import Request
 from fastapi.responses import JSONResponse
 
+from app.monitoring.log_config import body_logging_enabled, http_detail_logging_enabled
+
 
 logger = logging.getLogger(__name__)
 
@@ -20,7 +22,7 @@ def log_spring_plan_request(request_body: Any, request: Request) -> None:
     _ensure_local_logging()
 
     body = _as_json_friendly(request_body)
-    sample = _trimmed_json(body)
+    sample = _trimmed_json(body) if body_logging_enabled() else None
     event = {
         "event": "agent.spring.plan.request",
         "method": request.method,
@@ -32,7 +34,7 @@ def log_spring_plan_request(request_body: Any, request: Request) -> None:
         "bodyBytes": _json_size(body),
         "bodySample": sample,
     }
-    logger.info("agent.spring.plan.request body=%s", sample, extra=event)
+    logger.info("agent.spring.plan.request", extra=event)
 
 
 def log_spring_plan_response(response_body: Any, request: Request, *, status_code: int = 200) -> None:
@@ -42,7 +44,7 @@ def log_spring_plan_response(response_body: Any, request: Request, *, status_cod
 
     body = _as_json_friendly(response_body)
     data = body.get("data") if isinstance(body, dict) and isinstance(body.get("data"), dict) else {}
-    sample = _trimmed_json(body)
+    sample = _trimmed_json(body) if body_logging_enabled() else None
     event = {
         "event": "agent.spring.plan.response",
         "method": request.method,
@@ -56,7 +58,7 @@ def log_spring_plan_response(response_body: Any, request: Request, *, status_cod
         "bodyBytes": _json_size(body),
         "bodySample": sample,
     }
-    logger.info("agent.spring.plan.response status=%s body=%s", status_code, sample, extra=event)
+    logger.info("agent.spring.plan.response", extra=event)
 
 
 def log_spring_plan_json_response(response: JSONResponse, request: Request) -> None:
@@ -73,7 +75,12 @@ def log_spring_plan_json_response(response: JSONResponse, request: Request) -> N
 def _spring_http_logging_enabled() -> bool:
     global _ENV_LOGGING_ENABLED
     if _ENV_LOGGING_ENABLED is None:
-        _ENV_LOGGING_ENABLED = _env_bool("AGENT_SPRING_HTTP_LOGGING", False)
+        raw = os.getenv("AGENT_SPRING_HTTP_LOGGING")
+        _ENV_LOGGING_ENABLED = (
+            _env_bool("AGENT_SPRING_HTTP_LOGGING", False)
+            if raw is not None
+            else http_detail_logging_enabled()
+        )
     return bool(_ENV_LOGGING_ENABLED)
 
 

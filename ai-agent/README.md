@@ -72,13 +72,21 @@ ai-agent가 하지 않는 일:
 | `INTERNAL_API_TOKEN_HEADER` | 내부 인증 header 이름 | `X-Internal-Token` |
 | `WEB_SEARCH_PROVIDER` | `auto`, `tavily` | `auto` |
 | `TAVILY_API_KEY` | Tavily API key | 없음 |
-| `WEB_SEARCH_TIMEOUT_SECONDS` | Web Search timeout | `12` |
-| `VALIDATION_TIMEOUT_SECONDS` | 검색 결과 검증 timeout | `INFO_MODEL_TIMEOUT_SECONDS` 또는 `30` |
+| `AGENT_TOTAL_TIMEOUT_SECONDS` | 요청 전체 실행 예산 | `10` |
+| `MAX_LLM_CALL_COUNT` | 요청당 최대 LLM 호출 횟수 | `3` |
+| `WEB_SEARCH_TIMEOUT_SECONDS` | Web Search timeout 상한 | `4` |
+| `VALIDATION_TIMEOUT_SECONDS` | 검색 결과 검증 timeout | `INFO_MODEL_TIMEOUT_SECONDS` 또는 `2` |
 | `INFO_ANSWER_POLISH_ENABLED` | 정보 답변 LLM polish 사용 | `false` |
 | `ACTION_RESPONSE_POLISH_ENABLED` | 실행 요청 응답 LLM polish 사용 | `false` |
 | `MAX_LOOP_COUNT` | reflection loop 최대 횟수 | `3` |
 | `AGENT_SESSION_MEMORY_ENABLED` | process-local session memory 사용 | `!USE_MOCK_CLIENTS` |
-| `AGENT_LOOP_MONITORING` | graph/node/llm 구조화 로그 활성화 | `false` |
+| `AGENT_LOG_PROFILE` | `dev`, `prod`, `off` 로깅 프로필 | `dev` |
+| `AGENT_LOG_NODE_EVENTS` | 노드 입출력 상세 로그 override | dev에서 `true` |
+| `AGENT_LOG_LLM_DETAILS` | LLM 호출 상세 로그 override | dev에서 `true` |
+| `AGENT_LOG_HTTP_DETAILS` | Spring/외부 HTTP 상세 로그 override | dev에서 `true` |
+| `AGENT_LOG_BODY` | HTTP body 샘플 로그 허용 | `false` |
+| `AGENT_SLOW_REQUEST_MS` | 운영 slow request 경고 기준 | `3000` |
+| `AGENT_LOOP_MONITORING` | 이전 버전 graph/node/llm 로그 호환 스위치 | 미설정 |
 | `AGENT_GCP_LOGGING_ENABLED` | GCP Logging handler 활성화 | `false` |
 | `HTTPX_LOGGING_ENABLED` | httpx 요청/응답 로그 활성화 | `false` |
 
@@ -95,7 +103,7 @@ START
   -> planning(optional)
   -> action_selection
   -> fetch_object_policy | internal_tool_execution | payload_build | final_answer
-  -> reflection
+  -> reflection(optional recovery)
   -> finalization
   -> END
 ```
@@ -115,13 +123,14 @@ START
 | `internal_tool_execution` | Web Search 실행, 현재 시간/날짜 deterministic 처리, 검색 결과 검증 및 retry |
 | `payload_build` | Spring 실행 payload와 actionPlan 생성/검증 |
 | `final_answer` | 환자에게 전달할 최종 응답 생성 |
-| `reflection` | 결과 검토, loop 지속 여부 판단, 최대 loop 초과 방지 |
+| `reflection` | 오류/불완전 결과의 복구 경로 결정, 최대 loop 초과 방지 |
 | `fallback` | 처리 불가/오류/정책 문제에 대한 fallback 응답 구성 |
 | `finalization` | latency 완성, final reason 결정, 응답 state 마감 |
 
 ### 루프 구조
 
-- `reflection`은 state를 검토해 추가 tool 호출이나 payload 재생성이 필요한지 결정합니다.
+- 정상 `final_answer`는 검증 후 바로 `finalization`으로 이동합니다.
+- `reflection`은 오류/불완전 상태에서 추가 tool 호출이나 payload 재생성이 필요한지 결정합니다.
 - `route_after_reflection()`은 `nextAction`에 따라 다시 `get_recent_context`, `fetch_object_policy`, `internal_tool_execution`, `payload_build`, `final_answer`, `fallback`, `finalization`으로 보냅니다.
 - loop 횟수는 `MAX_LOOP_COUNT`로 제한됩니다.
 - 응답의 `loopMeta.loopTrace`, `loopMeta.reflections`, `loopMeta.finalReason`으로 실제 경로를 확인할 수 있습니다.
@@ -142,7 +151,7 @@ START
 4. `route_guard`와 `task_intent_validator`가 명확한 키워드, task-intent 불일치, 의료진 전달/간호사 호출 오분류를 보정합니다.
 5. 필요한 경우 Spring Runtime Tool 또는 Web Search를 호출합니다.
 6. 실행 요청이면 `payload_build`, 대화/정보 요청이면 `final_answer`로 이동합니다.
-7. `reflection`이 결과를 점검하고 `finalization`에서 응답을 반환합니다.
+7. 정상 결과는 바로 `finalization`에서 반환하며, 복구가 필요한 경우에만 `reflection`을 거칩니다.
 
 의도 enum은 `app/schemas/enums.py`에 정의되어 있습니다.
 

@@ -7,20 +7,25 @@ import os
 from collections.abc import Mapping
 from typing import Any
 
+from app.monitoring.log_config import (
+    LOG_PROFILE_PROD,
+    detailed_node_logging_enabled,
+    llm_detail_logging_enabled,
+    log_profile,
+    logging_enabled,
+    slow_request_ms,
+)
+
 logger = logging.getLogger(__name__)
 
 _LOG_INITIALIZED = False
-_LOG_ENABLED = None
 NODE_INPUT_TEXT_LIMIT = 260
 NODE_INPUT_SAMPLE_LIMIT = 2600
 NODE_OUTPUT_TEXT_LIMIT = 260
 
 
 def is_enabled() -> bool:
-    global _LOG_ENABLED
-    if _LOG_ENABLED is None:
-        _LOG_ENABLED = _env_bool("AGENT_LOOP_MONITORING", False)
-    return bool(_LOG_ENABLED)
+    return logging_enabled()
 
 
 def initialize_loop_logging() -> None:
@@ -67,13 +72,14 @@ def log_plan_event(
 ) -> None:
     if not is_enabled():
         return
+    profile = log_profile()
+    if profile == LOG_PROFILE_PROD and phase == "start":
+        return
     request_data = _as_mapping(request)
     event = {
         "event": f"agent.loop.plan.{phase}",
         "requestId": request_data.get("request_id"),
         "traceId": request_data.get("trace_id"),
-        "sessionId": request_data.get("session_id"),
-        "patientId": request_data.get("patient_id"),
         "channel": request_data.get("input_type") or request_data.get("channel"),
         "utteranceBytes": _size_bytes(str(request_data.get("utterance") or request_data.get("text") or "")),
         "utteranceChars": len(
@@ -87,17 +93,39 @@ def log_plan_event(
         event["success"] = bool(success)
     if error is not None:
         event["errorType"] = type(error).__name__
-        event["errorMessage"] = str(error)
+        if profile != LOG_PROFILE_PROD:
+            event["errorMessage"] = str(error)
     if state is not None:
         event.update(_state_core_fields(state))
         event["stateBytes"] = _json_size(_compact_state_for_logging(state))
         event["loopCount"] = int(state.get("loop_count", 0) or 0)
         event["loopTrace"] = ",".join(state.get("loop_trace", []))
+    if profile == LOG_PROFILE_PROD:
+        event.pop("sessionId", None)
+        event.pop("patientId", None)
+    if profile != LOG_PROFILE_PROD:
+        event["sessionId"] = request_data.get("session_id")
+        event["patientId"] = request_data.get("patient_id")
+
+    is_slow = elapsed_ms is not None and elapsed_ms >= slow_request_ms()
+    if profile == LOG_PROFILE_PROD and phase == "end":
+        event["event"] = "agent.request.completed"
+        event["nodeCount"] = len(state.get("loop_trace", [])) if state is not None else 0
+        event["llmCallCount"] = int(state.get("llm_call_count", 0) or 0) if state else 0
+        event["runtimeToolCallCount"] = (
+            int(state.get("runtime_tool_call_count", 0) or 0) if state else 0
+        )
+        event["finalReason"] = state.get("final_reason") if state else None
+        event["slow"] = is_slow
+        log_method = logger.warning if is_slow or success is False else logger.info
+        log_method("agent.request.completed", extra=event)
+        return
+
     logger.info("agent.loop.plan.%s", phase, extra=event)
 
 
 def log_node_input(node_name: str, state: dict[str, Any], *, elapsed_ms: int | None = None) -> None:
-    if not is_enabled():
+    if not is_enabled() or not detailed_node_logging_enabled():
         return
     node_input_snapshot = _node_input_snapshot(node_name=node_name, state=state)
     event = {
@@ -119,7 +147,7 @@ def log_node_input(node_name: str, state: dict[str, Any], *, elapsed_ms: int | N
 
 
 def log_node_exit(node_name: str, state: dict[str, Any], *, elapsed_ms: int | None = None) -> None:
-    if not is_enabled():
+    if not is_enabled() or not detailed_node_logging_enabled():
         return
     loop_count = int(state.get("loop_count", 0) or 0)
     node_output_snapshot = _node_output_snapshot(node_name=node_name, state=state)
@@ -151,6 +179,9 @@ def log_llm_call(
 ) -> None:
     if not is_enabled():
         return
+    detailed = llm_detail_logging_enabled()
+    if not detailed and bool(trace.get("success")):
+        return
     payload = {
         **_state_core_fields(state),
         "event": "agent.loop.llm_call",
@@ -169,9 +200,11 @@ def log_llm_call(
         "payloadBytes": _json_size(messages),
         "inputFingerprint": _fingerprint(messages),
         "errorType": trace.get("errorType"),
-        "errorMessage": trace.get("errorMessage"),
     }
-    logger.info("agent.loop.llm_call", extra=payload)
+    if detailed:
+        payload["errorMessage"] = trace.get("errorMessage")
+    log_method = logger.info if bool(trace.get("success")) else logger.warning
+    log_method("agent.loop.llm_call", extra=payload)
 
 
 def _state_core_fields(state: dict[str, Any]) -> dict[str, Any]:
@@ -200,7 +233,7 @@ def log_api_plan_event(
     success: bool | None = None,
     error: Exception | None = None,
 ) -> None:
-    if not is_enabled():
+    if not is_enabled() or log_profile() == LOG_PROFILE_PROD:
         return
     request_data = _as_mapping(request)
     event = {

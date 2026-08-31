@@ -18,7 +18,7 @@ from tests.test_agent_plan_delivery import AGENT_PLAN_PATH, base_request
 client = TestClient(app)
 
 
-def test_info_request_uses_router_with_web_search_and_reflection() -> None:
+def test_info_request_uses_router_with_web_search_without_success_reflection() -> None:
     data = _post("오늘 날씨 알려줘")
 
     assert data["loopMeta"]["lightPathUsed"] is False
@@ -28,7 +28,7 @@ def test_info_request_uses_router_with_web_search_and_reflection() -> None:
     assert RuntimeTool.WEB_SEARCH.value in data["loopMeta"]["usedTools"]
     assert "action_selection" in data["loopMeta"]["loopTrace"]
     assert "planning" not in data["loopMeta"]["loopTrace"]
-    assert "reflection" in data["loopMeta"]["loopTrace"]
+    assert "reflection" not in data["loopMeta"]["loopTrace"]
 
 
 def test_small_talk_uses_router_and_final_answer() -> None:
@@ -40,7 +40,7 @@ def test_small_talk_uses_router_and_final_answer() -> None:
     assert data["actionPlan"] == []
     assert data["responseText"]
     assert "final_answer" in data["loopMeta"]["loopTrace"]
-    assert "reflection" in data["loopMeta"]["loopTrace"]
+    assert "reflection" not in data["loopMeta"]["loopTrace"]
 
 
 def test_context_reference_delivery_uses_context_and_reference_resolution() -> None:
