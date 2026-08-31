@@ -120,8 +120,8 @@ def test_complete_json_sends_ollama_chat_options_and_parses_response() -> None:
     assert captured["body"]["options"] == {
         "temperature": 0.2,
         "top_p": 0.8,
-        "num_ctx": 2048,
-        "num_predict": 256,
+        "num_ctx": 16384,
+        "num_predict": 2048,
     }
 
 

@@ -158,14 +158,17 @@ def test_small_talk_requests_do_not_create_actions(utterance: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "utterance",
+    ("utterance", "agent_state", "task_type", "intent"),
     [
-        "휴대폰 좀 줘",
-        "노트북 가져다줘",
+        ("휴대폰 좀 줘", "SUCCESS", "ROBOT_ACTION", "DELIVER_OBJECT"),
+        ("노트북 가져다줘", "POLICY_BLOCKED", "FALLBACK", "UNKNOWN"),
     ],
 )
-def test_router_remains_llm_first_for_high_confidence_classification(
+def test_clear_delivery_request_uses_deterministic_route_before_llm(
     utterance: str,
+    agent_state: str,
+    task_type: str,
+    intent: str,
 ) -> None:
     graph = compile_graph(
         AgentDependencies(
@@ -179,14 +182,14 @@ def test_router_remains_llm_first_for_high_confidence_classification(
     state = graph.invoke(initial_agent_state(_request(utterance)))
     response = response_from_state(state).model_dump(by_alias=True)["data"]
 
-    assert response["taskType"] == TaskType.NURSE_CALL.value
-    assert response["intent"] == Intent.CALL_NURSE.value
+    assert response["agentState"] == agent_state
+    assert response["taskType"] == task_type
+    assert response["intent"] == intent
     assert response["loopMeta"]["fastPathUsed"] is False
-    assert "GET_OBJECT_POLICY" not in response["loopMeta"]["usedTools"]
-    assert [item["schemaName"] for item in response["loopMeta"]["llmTrace"][:2]] == [
-        "router",
-        "nurse_call_slots",
-    ]
+    assert "GET_OBJECT_POLICY" in response["loopMeta"]["usedTools"]
+    assert "router" not in {
+        item["schemaName"] for item in response["loopMeta"]["llmTrace"]
+    }
 
 
 def test_payload_build_does_not_override_router_intent() -> None:
@@ -417,7 +420,7 @@ class AlwaysNurseCallLLM:
         return "간호사 호출을 요청할게요. 잠시만 기다려주세요."
 
 
-def test_staff_relay_repairs_high_confidence_nurse_call_router_result() -> None:
+def test_staff_relay_uses_deterministic_priority_before_llm_router() -> None:
     graph = compile_graph(
         AgentDependencies(
             settings=Settings(llm_provider="mock"),
@@ -435,7 +438,7 @@ def test_staff_relay_repairs_high_confidence_nurse_call_router_result() -> None:
     assert data["payload"]["staffPayload"] is not None
     assert data["payload"]["nurseCallPayload"] is None
     assert data["loopMeta"]["detectedIntent"] == "SAVE_STAFF_MESSAGE"
-    assert state["route_override_reason"] == "post_router_guard:nurse_call_to_staff_message"
+    assert state["route_override_reason"] == "keyword:staff_message_priority"
 
 
 def test_explicit_nurse_call_is_not_repaired_to_staff_message() -> None:

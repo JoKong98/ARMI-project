@@ -163,7 +163,7 @@ def test_ollama_json_parse_failure_returns_fallback_response(
     assert data["responseText"]
 
 
-def test_router_timeout_recovers_clear_delivery_request() -> None:
+def test_clear_delivery_request_skips_timeout_router() -> None:
     class TimeoutRouterClient:
         model = "qwen-timeout-test"
         provider = "test"
@@ -236,7 +236,10 @@ def test_router_timeout_recovers_clear_delivery_request() -> None:
     assert data["payload"]["robotTaskPayload"] is not None
     assert data["payload"]["requestRecordPayload"] is not None
     assert state["route_override_applied"] is True
-    assert state["route_override_reason"] == "router_llm_failure:keyword:object_delivery"
+    assert state["route_override_reason"] == "keyword:object_delivery"
+    assert "router" not in {
+        item["schemaName"] for item in data["loopMeta"]["llmTrace"]
+    }
 
 
 def test_final_answer_sanitizes_llm_completion_claims(

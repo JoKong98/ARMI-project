@@ -1065,7 +1065,9 @@ def test_weather_query_still_uses_web_search_when_slot_fill_disables_it() -> Non
     assert data["agentState"] == "SUCCESS"
     assert "WEB_SEARCH" in data["loopMeta"]["usedTools"]
     assert "internal_tool_execution" in data["loopMeta"]["loopTrace"]
-    assert data["loopMeta"]["latency"]["infoFinalAnswerLlmMs"] >= 1
+    assert "18" in data["responseText"]
+    assert data["loopMeta"]["responseGenerationMode"] == "DETERMINISTIC"
+    assert data["loopMeta"]["latency"]["infoFinalAnswerLlmMs"] == 0
 
 
 def test_current_sports_schedule_query_uses_web_search_without_context_dependency() -> None:

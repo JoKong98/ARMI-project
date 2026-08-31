@@ -24,7 +24,6 @@ from app.builders.response_builder import (
     build_info_answer_draft,
     build_info_request_fallback_text,
     build_response_text,
-    info_answer_needs_polish,
     normalize_expected_answer_type,
     safe_info_answer_fallback,
     safe_response_text,
@@ -36,6 +35,10 @@ from app.builders.response_builder import (
 )
 from app.clients.llm_client import LLMJsonParseError
 from app.config import AgentDependencies
+from app.core.runtime_budget import (
+    LLMCallBudgetExceeded,
+    RuntimeBudget,
+)
 from app.core.state import KST_LOCALE, KST_TIMEZONE, KST_TIMEZONE_NAME
 from app.monitoring.loop_logger import log_llm_call
 from app.prompting.input_builders import (
@@ -67,13 +70,6 @@ from app.prompts.router import (
     SYSTEM_CONTROL_SLOT_PROMPT,
 )
 from app.robot_objects import robot_object_alias_map, robot_object_policy_candidate
-from app.search_source_policy import (
-    SOURCE_POLICIES,
-    filter_excluded_results,
-    normalize_policy_tier,
-    select_source_policy,
-    source_policy_payload,
-)
 from app.schemas.enums import (
     ActionType,
     AgentStateStatus,
@@ -92,18 +88,26 @@ from app.schemas.node_outputs import (
     router_output_from_raw,
 )
 from app.schemas.search_plan import SearchPlan, SearchValidation
+from app.search_source_policy import (
+    SOURCE_POLICIES,
+    filter_excluded_results,
+    normalize_policy_tier,
+    select_source_policy,
+    source_policy_payload,
+)
 from app.validators.action_validator import validate_action_plan
 from app.validators.object_policy_validator import get_policy_data, validate_object_policy_response
 from app.validators.policy_guard import extract_direct_dangerous_object, is_direct_medical_request
 from app.validators.route_guard import (
+    RouteDecision,
     extract_finance_symbol,
     extract_staff_target_role,
     extract_target_object,
     has_context_reference,
-    info_search_follow_up_decision,
     infer_body_part,
     infer_symptom_message_type,
     infer_symptom_urgency,
+    info_search_follow_up_decision,
     is_context_reference_delivery_text,
     is_current_date_request,
     is_current_time_request,
@@ -117,7 +121,6 @@ from app.validators.route_guard import (
     is_symptom_report_text,
     needs_recent_context,
     requires_staff_message_routing,
-    RouteDecision,
     route_override_for_text,
     should_repair_nurse_call_to_staff_message,
 )
@@ -126,14 +129,6 @@ from app.validators.task_intent_validator import guard_task_intent_pair
 
 T = TypeVar("T")
 logger = logging.getLogger(__name__)
-
-
-class AgentDeadlineExceeded(TimeoutError):
-    """Raised when the request-wide execution budget has been exhausted."""
-
-
-class LLMCallBudgetExceeded(RuntimeError):
-    """Raised before an LLM call would exceed the configured request budget."""
 
 
 LATENCY_KEYS = (
@@ -596,6 +591,10 @@ def _enum_text(value: Any) -> str:
 class GraphNodes:
     def __init__(self, dependencies: AgentDependencies) -> None:
         self.dependencies = dependencies
+        self._runtime_budget = RuntimeBudget(
+            total_timeout_seconds=dependencies.settings.agent_total_timeout_seconds,
+            max_llm_calls=dependencies.settings.max_llm_call_count,
+        )
         self._thread_local = threading.local()
 
     def _reasoning_client(self) -> Any:
@@ -2368,7 +2367,17 @@ class GraphNodes:
         raw_search_decision = data.get("searchDecision")
         if not isinstance(raw_search_decision, dict):
             raw_search_decision = data.get("search_decision")
-        if has_context_reference(state.get("normalized_text", state.get("utterance", ""))):
+        if (
+            has_context_reference(
+                state.get("normalized_text", state.get("utterance", ""))
+            )
+            and intent
+            not in {
+                Intent.SAVE_STAFF_MESSAGE.value,
+                Intent.CALL_NURSE.value,
+                Intent.EMERGENCY_STOP.value,
+            }
+        ):
             tools.append(RuntimeTool.GET_RECENT_CONTEXT.value)
         if isinstance(raw_search_decision, dict):
             needs_recent_context = bool(
@@ -5759,7 +5768,6 @@ class GraphNodes:
         subject = cls._finance_numeric_subject(symbol or text)
         if not subject:
             return text
-        lowered_subject = subject.lower()
         if re.fullmatch(r"[A-Z]{1,6}(?:\.[A-Z]{1,4})?", subject):
             return f"{subject} stock price"
         if cls._looks_like_finance_index_subject(subject):
@@ -6956,7 +6964,7 @@ class GraphNodes:
                     "response_model_elapsed_ms": 0,
                     "response_timeout_fallback_used": False,
                     "response_fallback_reason": None,
-                    "final_answer_input": self._compact_debug_text(prompt_payload),
+                    "final_answer_input": prompt_payload,
                     "final_answer_prompt": None,
                     "final_answer_raw_output": None,
                     "post_processed_response_text": response_text,
@@ -7025,7 +7033,7 @@ class GraphNodes:
                 "response_model_elapsed_ms": llm_latency,
                 "response_timeout_fallback_used": timeout_fallback_used,
                 "response_fallback_reason": fallback_reason,
-                "final_answer_input": self._compact_debug_text(prompt_payload),
+                "final_answer_input": prompt_payload,
                 "final_answer_prompt": self._compact_debug_text(
                     self._prompt_debug_text(prompt_messages),
                     max_chars=FINAL_ANSWER_PROMPT_PREVIEW_MAX_CHARS,
@@ -7112,7 +7120,7 @@ class GraphNodes:
                 "response_generation_mode": response_mode,
                 "response_model_elapsed_ms": llm_latency,
                 "response_timeout_fallback_used": timeout_fallback_used,
-                "final_answer_input": self._compact_debug_text(final_answer_payload),
+                "final_answer_input": final_answer_payload,
                 "final_answer_prompt": self._compact_debug_text(
                     self._prompt_debug_text(prompt_messages),
                     max_chars=FINAL_ANSWER_PROMPT_PREVIEW_MAX_CHARS,
@@ -7138,10 +7146,12 @@ class GraphNodes:
     ) -> dict[str, Any]:
         if self._is_deterministic_current_info_request(state):
             response_text = self._current_info_response_text(state)
-            info_prompt_input = self._compact_debug_text(
-                build_final_answer_input(
-                    {**state, "response_text": response_text}
-                ).model_dump(mode="json", by_alias=True, exclude_none=True)
+            info_prompt_input = build_final_answer_input(
+                {**state, "response_text": response_text}
+            ).model_dump(
+                mode="json",
+                by_alias=True,
+                exclude_none=True,
             )
             used_tools_update = (
                 self._used_tool_update(state, RuntimeTool.SYSTEM_TIME.value)
@@ -7224,10 +7234,12 @@ class GraphNodes:
                     "response_generation_mode": RESPONSE_MODE_FALLBACK_TEMPLATE,
                     "response_model_elapsed_ms": 0,
                     "response_timeout_fallback_used": True,
-                    "final_answer_input": self._compact_debug_text(
-                        build_final_answer_input(
-                            {**state, "response_text": fallback_response_text}
-                        ).model_dump(mode="json", by_alias=True, exclude_none=True),
+                    "final_answer_input": build_final_answer_input(
+                        {**state, "response_text": fallback_response_text}
+                    ).model_dump(
+                        mode="json",
+                        by_alias=True,
+                        exclude_none=True,
                     ),
                     "final_answer_prompt": None,
                     "final_answer_raw_output": self._compact_debug_text(
@@ -7289,14 +7301,13 @@ class GraphNodes:
             isinstance(state.get("search_validation"), dict)
             and state["search_validation"].get("validation_mode") == "rule_fast_path"
         )
+        should_polish = (
+            self.dependencies.settings.info_answer_polish_enabled
+            or deterministic_draft is None
+            or search_results_need_polish(state.get("search_results"))
+        )
         if rule_fast_answer and not self.dependencies.settings.info_answer_polish_enabled:
             should_polish = False
-        else:
-            should_polish = (
-                RuntimeTool.WEB_SEARCH.value in state.get("used_tools", [])
-            ) or self.dependencies.settings.info_answer_polish_enabled or (
-                deterministic_draft is not None and info_answer_needs_polish(deterministic_draft)
-            ) or search_results_need_polish(state.get("search_results"))
 
         if not should_polish:
             response_text = self._limit_sentences(
@@ -7319,18 +7330,16 @@ class GraphNodes:
                     draft_text=deterministic_draft,
                     expected_answer_type=expected_answer_type,
                 )
-            info_prompt_input = self._compact_debug_text(
-                {
-                    **build_final_answer_input(
-                        {**state, "response_text": response_text}
-                    ).model_dump(mode="json", by_alias=True, exclude_none=True),
-                    "deterministicAnswerDraft": response_text,
-                    "fallbackResponseText": response_text,
-                    "expectedAnswerType": expected_answer_type,
-                    "groundedSummary": grounded_summary,
-                    "bestEvidenceText": grounded_summary or deterministic_draft,
-                }
-            )
+            info_prompt_input = {
+                **build_final_answer_input(
+                    {**state, "response_text": response_text}
+                ).model_dump(mode="json", by_alias=True, exclude_none=True),
+                "deterministicAnswerDraft": response_text,
+                "fallbackResponseText": response_text,
+                "expectedAnswerType": expected_answer_type,
+                "groundedSummary": grounded_summary,
+                "bestEvidenceText": grounded_summary or deterministic_draft,
+            }
             return self._with_latency(
                 state,
                 {
@@ -7469,7 +7478,7 @@ class GraphNodes:
                 "info_polish_discarded": info_polish_discarded,
                 "info_polish_discard_reason": info_polish_discard_reason,
                 "fallback_to_draft_used": fallback_to_draft_used,
-                "final_answer_input": self._compact_debug_text(info_prompt_input),
+                "final_answer_input": info_prompt_input,
                 "final_answer_prompt": self._compact_debug_text(
                     self._prompt_debug_text(prompt_messages),
                     max_chars=FINAL_ANSWER_PROMPT_PREVIEW_MAX_CHARS,
@@ -7880,58 +7889,28 @@ class GraphNodes:
         )
 
     def _timeout_budget_snapshot(self, state: dict[str, Any]) -> dict[str, Any]:
-        agent_total_timeout_seconds = self.dependencies.settings.agent_total_timeout_seconds
-        web_search_timeout_seconds = self.dependencies.settings.web_search_timeout_seconds
-        validation_timeout_seconds = self.dependencies.settings.validation_timeout_seconds
-        started_at = state.get("_started_monotonic")
-        agent_elapsed_ms = (
-            int((time.perf_counter() - started_at) * 1000)
-            if isinstance(started_at, (int, float))
-            else None
+        return self._runtime_budget.snapshot(
+            state,
+            web_search_timeout_seconds=(
+                self.dependencies.settings.web_search_timeout_seconds
+            ),
+            validation_timeout_seconds=(
+                self.dependencies.settings.validation_timeout_seconds
+            ),
         )
-        agent_total_timeout_ms = (
-            int(agent_total_timeout_seconds * 1000)
-            if agent_total_timeout_seconds and agent_total_timeout_seconds > 0
-            else None
-        )
-        agent_remaining_ms = (
-            max(0, agent_total_timeout_ms - agent_elapsed_ms)
-            if agent_total_timeout_ms is not None and agent_elapsed_ms is not None
-            else None
-        )
-        return {
-            "agent_total_timeout_seconds": agent_total_timeout_seconds,
-            "web_search_timeout_seconds": web_search_timeout_seconds,
-            "validation_timeout_seconds": validation_timeout_seconds,
-            "agent_elapsed_ms": agent_elapsed_ms,
-            "agent_remaining_ms": agent_remaining_ms,
-        }
 
     def _ensure_llm_call_available(self, state: dict[str, Any]) -> None:
-        max_calls = max(0, int(self.dependencies.settings.max_llm_call_count))
-        current_calls = max(0, int(state.get("llm_call_count", 0) or 0))
-        if current_calls >= max_calls:
-            raise LLMCallBudgetExceeded(
-                f"LLM call budget exhausted: current={current_calls}, max={max_calls}"
-            )
+        self._runtime_budget.ensure_llm_call_available(state)
 
     def _effective_timeout_seconds(
         self,
         state: dict[str, Any],
         configured_timeout_seconds: float,
     ) -> float:
-        configured_timeout = max(0.001, float(configured_timeout_seconds))
-        total_timeout = float(self.dependencies.settings.agent_total_timeout_seconds)
-        started_at = state.get("_started_monotonic")
-        if total_timeout <= 0 or not isinstance(started_at, (int, float)):
-            return configured_timeout
-
-        remaining = total_timeout - (time.perf_counter() - started_at)
-        if remaining <= 0.001:
-            raise AgentDeadlineExceeded(
-                f"Agent request deadline exceeded: max={total_timeout:.3f}s"
-            )
-        return max(0.001, min(configured_timeout, remaining))
+        return self._runtime_budget.effective_timeout_seconds(
+            state,
+            configured_timeout_seconds,
+        )
 
     def _get_or_create_event_loop(self) -> asyncio.AbstractEventLoop:
         loop = getattr(self._thread_local, "event_loop", None)
@@ -8372,9 +8351,7 @@ class GraphNodes:
         }
 
     def _llm_count_update(self, state: dict[str, Any], count: int = 1) -> dict[str, int]:
-        max_calls = max(0, int(self.dependencies.settings.max_llm_call_count))
-        current_calls = max(0, int(state.get("llm_call_count", 0) or 0))
-        return {"llm_call_count": min(max_calls, current_calls + max(0, count))}
+        return self._runtime_budget.llm_count_update(state, count=count)
 
     @staticmethod
     def _llm_trace_update(

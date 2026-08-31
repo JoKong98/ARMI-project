@@ -42,7 +42,7 @@ def test_synonym_object_normalization() -> None:
 
     assert data["payload"]["robotTaskPayload"]["targetObject"] == "cell_phone"
     assert data["payload"]["requestRecordPayload"]["normalizedTargetObject"] == "cell_phone"
-    assert data["intentConfidence"] == 0.94
+    assert data["intentConfidence"] == 0.95
 
 
 def test_policy_blocked_medication() -> None:

@@ -9,7 +9,8 @@ from app.clients.context_client import MockContextClient
 from app.clients.object_policy_client import MockObjectPolicyClient
 from app.clients.web_search_client import MockWebSearchClient
 from app.config import AgentDependencies, Settings
-from app.core.nodes import AgentDeadlineExceeded, GraphNodes, LLMCallBudgetExceeded
+from app.core.nodes import GraphNodes
+from app.core.runtime_budget import AgentDeadlineExceeded, LLMCallBudgetExceeded, RuntimeBudget
 
 
 class CountingLLM:
@@ -112,3 +113,18 @@ def test_expired_request_rejects_new_external_call() -> None:
 
     with pytest.raises(AgentDeadlineExceeded):
         nodes._effective_timeout_seconds(state, 2.0)
+
+
+def test_runtime_budget_snapshot_reports_remaining_request_time() -> None:
+    budget = RuntimeBudget(total_timeout_seconds=10.0, max_llm_calls=3)
+    state = {"_started_monotonic": time.perf_counter() - 2.0}
+
+    snapshot = budget.snapshot(
+        state,
+        web_search_timeout_seconds=4.0,
+        validation_timeout_seconds=2.0,
+    )
+
+    assert 7900 <= snapshot["agent_remaining_ms"] <= 8100
+    assert snapshot["web_search_timeout_seconds"] == 4.0
+    assert snapshot["validation_timeout_seconds"] == 2.0

@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-from app.config import Settings
+from app.config import Settings, build_dependencies
 from app.core.nodes import GraphNodes
 from app.schemas.enums import AgentStateStatus, Intent, TaskType
 
 
 def test_reference_resolution_repairs_search_follow_up_from_context() -> None:
-    nodes = GraphNodes(dependencies=None)  # type: ignore[arg-type]
+    nodes = GraphNodes(build_dependencies(Settings(llm_provider="mock")))
     state = {
         "request_id": 388,
         "trace_id": "request-388",
@@ -40,7 +40,7 @@ def test_reference_resolution_repairs_search_follow_up_from_context() -> None:
 
 
 def test_month_day_query_gets_nearest_absolute_date_hint() -> None:
-    nodes = GraphNodes(dependencies=None)  # type: ignore[arg-type]
+    nodes = GraphNodes(build_dependencies(Settings(llm_provider="mock")))
     state = {
         "metadata": {"requestedAt": "2026-05-18T11:00:00+09:00"},
         "utterance": "5월 17일 기준으로 삼성과 기아 경기가 있었어",

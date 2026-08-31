@@ -3,10 +3,12 @@ from __future__ import annotations
 import asyncio
 
 from app.builders.response_builder import (
-    build_info_request_fallback_text,
     build_info_answer_draft,
+    build_info_request_fallback_text,
     build_response_text,
+    info_answer_needs_polish,
     sanitize_info_response_text,
+    search_results_need_polish,
     validate_info_answer_matches_expected_type,
     validate_polish_preserves_draft_facts,
 )
@@ -69,6 +71,22 @@ def test_build_info_answer_draft_formats_weather_snippet_as_conversation() -> No
     )
 
     assert draft == "오늘은 흐리고 중부에는 약한 비가 와요."
+
+
+def test_natural_weather_search_answer_does_not_need_llm_polish() -> None:
+    search_results = {
+        "success": True,
+        "query": "오늘 날씨 2026-04-24",
+        "answer": "Mock 검색 결과 기준으로 오늘 날씨는 맑음이고, 낮 동안 큰 비 예보는 없어요.",
+        "results": [],
+    }
+
+    draft = build_info_answer_draft(search_results)
+
+    assert draft is not None
+    assert "맑음" in draft
+    assert info_answer_needs_polish(draft) is False
+    assert search_results_need_polish(search_results) is False
 
 
 def test_build_info_answer_draft_ignores_direct_answer_candidate() -> None:

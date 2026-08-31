@@ -217,7 +217,7 @@ def test_conversation_repair_fetches_context_and_skips_web_search() -> None:
     assert prompt_payload["lastAssistantUtterance"] == "오늘 날씨부터 얘기해볼까요?"
 
 
-def test_info_request_uses_search_result_in_response_text() -> None:
+def test_natural_info_result_skips_unnecessary_polish_model() -> None:
     info_client = RecordingLLMClient(model="gemma3:4b", fail_text=True)
 
     data = _invoke("오늘 날씨 알려줘", info_answer_client=info_client)
@@ -226,7 +226,8 @@ def test_info_request_uses_search_result_in_response_text() -> None:
     assert "WEB_SEARCH" in data["loopMeta"]["usedTools"]
     assert "Mock" in data["responseText"]
     assert data["loopMeta"]["responseGenerationMode"] == "DETERMINISTIC"
-    assert data["loopMeta"]["responseTimeoutFallbackUsed"] is True
+    assert data["loopMeta"]["responseTimeoutFallbackUsed"] is False
+    assert info_client.complete_text_calls == []
 
 
 def test_execution_request_uses_response_client_after_payload_build() -> None:

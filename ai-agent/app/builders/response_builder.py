@@ -317,8 +317,16 @@ def validate_info_answer_matches_expected_type(
     direct_answer: str | None = None,
 ) -> tuple[bool, str | None]:
     del direct_answer
+    normalized_response = str(response_text or "").strip()
+    if normalized_response in {
+        _info_response_unavailable_text(),
+        _default_info_request_error_text(),
+    }:
+        return False, "info_answer_unavailable"
+    if _still_looks_like_raw_snippet(normalized_response):
+        return False, "info_answer_contains_search_artifact"
     answer_type = normalize_expected_answer_type(expected_answer_type)
-    text = _normalize_fact_guard_text(response_text)
+    text = _normalize_fact_guard_text(normalized_response)
     if answer_type == "schedule":
         if _looks_like_result_text(text):
             return False, "schedule_answer_contains_result_signal"
@@ -336,7 +344,10 @@ def safe_info_answer_fallback(
     expected_answer_type: str | None = None,
 ) -> str:
     del direct_answer
-    for candidate in (grounded_summary, draft_text):
+    # The deterministic draft has already passed through the speech formatter.
+    # Prefer it over raw grounded text so a rejected polish response cannot
+    # reintroduce search-result markup or snippet fragments.
+    for candidate in (draft_text, grounded_summary):
         if not isinstance(candidate, str) or not candidate.strip():
             continue
         text = _ensure_info_sentence_ending(_limit_info_answer(candidate.strip()))
@@ -802,9 +813,9 @@ def _search_answer_score(
     score = min(len(text), 240)
     answer_type = normalize_expected_answer_type(expected_answer_type)
     if source == "direct":
-        score += 600
+        score += 450 if answer_type == "summary" else 600
     if source == "grounded":
-        score += 500
+        score += 650 if answer_type == "summary" else 500
     if source == "answer":
         score += 5
     if re.search(r"\d", text):
