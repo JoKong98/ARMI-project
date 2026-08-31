@@ -116,6 +116,7 @@ def test_complete_json_sends_ollama_chat_options_and_parses_response() -> None:
     assert captured["body"]["model"] == "qwen-test"
     assert captured["body"]["stream"] is False
     assert captured["body"]["think"] is False
+    assert captured["body"]["format"] == "json"
     assert captured["body"]["keep_alive"] == "30m"
     assert captured["body"]["options"] == {
         "temperature": 0.2,

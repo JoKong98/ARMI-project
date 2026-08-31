@@ -7,6 +7,7 @@ from typing import Any, Protocol
 
 import httpx
 
+from app.clients.http_client import AsyncHttpClientPool
 from app.monitoring.httpx_client_logging import build_httpx_hooks, log_httpx_error
 from app.prompting.token_budget import take_recent, truncate_text
 from app.prompts.router import INTENT_ROUTER_PROMPT
@@ -697,6 +698,17 @@ class BaseOllamaLLMClient:
         self._num_predict = num_predict
         self._keep_alive = keep_alive
         self._transport = transport
+        client_kwargs: dict[str, Any] = {
+            "timeout": self._timeout,
+            "event_hooks": build_httpx_hooks(
+                "llm.ollama",
+                request_body=False,
+                response_body=False,
+            ),
+        }
+        if self._transport is not None:
+            client_kwargs["transport"] = self._transport
+        self._http = AsyncHttpClientPool(**client_kwargs)
 
     @property
     def model(self) -> str:
@@ -761,40 +773,36 @@ class BaseOllamaLLMClient:
                 "num_predict": self._num_predict,
             },
         }
-        client_kwargs: dict[str, Any] = {"timeout": self._timeout}
-        if self._transport is not None:
-            client_kwargs["transport"] = self._transport
-        client_kwargs["event_hooks"] = build_httpx_hooks(
-            "llm.ollama",
-            request_body=False,
-            response_body=False,
-        )
-
-        async with httpx.AsyncClient(**client_kwargs) as client:
-            try:
-                response = await client.post(
+        if json_mode:
+            request_body["format"] = "json"
+        client = await self._http.get()
+        try:
+            response = await client.post(
+                f"{self._base_url}{OLLAMA_CHAT_PATH}",
+                json=request_body,
+            )
+            response.raise_for_status()
+            payload = response.json()
+        except Exception as exc:
+            log_httpx_error(
+                "llm.ollama",
+                exc,
+                request=client.build_request(
+                    "POST",
                     f"{self._base_url}{OLLAMA_CHAT_PATH}",
                     json=request_body,
-                )
-                response.raise_for_status()
-                payload = response.json()
-            except Exception as exc:
-                log_httpx_error(
-                    "llm.ollama",
-                    exc,
-                    request=client.build_request(
-                        "POST",
-                        f"{self._base_url}{OLLAMA_CHAT_PATH}",
-                        json=request_body,
-                        headers={"Content-Type": "application/json"},
-                    ),
-                )
-                raise
+                    headers={"Content-Type": "application/json"},
+                ),
+            )
+            raise
 
         content = payload.get("message", {}).get("content")
         if not isinstance(content, str):
             raise ValueError("Ollama response did not include message.content")
         return content
+
+    async def aclose(self) -> None:
+        await self._http.aclose()
 
     @staticmethod
     def _with_system_instruction(

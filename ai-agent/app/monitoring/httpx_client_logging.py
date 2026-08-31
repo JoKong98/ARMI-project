@@ -10,7 +10,6 @@ import httpx
 
 from app.monitoring.log_config import body_logging_enabled, http_detail_logging_enabled
 
-
 logger = logging.getLogger(__name__)
 
 _ENV_LOGGING_ENABLED: bool | None = None
@@ -135,13 +134,17 @@ def _make_response_hook(service: str, response_body: bool | None):
         if not _httpx_logging_enabled():
             return
 
+        # httpx invokes response hooks after headers arrive but before the body is read.
+        # Reading response.content here without aread() breaks real network responses
+        # with ResponseNotRead, even though MockTransport responses often hide it.
+        content = await response.aread()
         request = response.request
         started_at = request.extensions.get("agent_request_start_at")
         elapsed_ms = int((time.perf_counter() - started_at) * 1000) if isinstance(started_at, float) else None
 
         request_id, trace_id = _ids_from_request_content(request)
         if response_body if response_body is not None else _httpx_response_body_enabled():
-            response_body_sample = _trimmed_body(response.content)
+            response_body_sample = _trimmed_body(content)
         else:
             response_body_sample = None
 
@@ -154,7 +157,7 @@ def _make_response_hook(service: str, response_body: bool | None):
             "url": str(request.url),
             "status": response.status_code,
             "success": 200 <= response.status_code < 400,
-            "responseBytes": len(response.content or b""),
+            "responseBytes": len(content),
             "responseBodySample": response_body_sample,
             "elapsedMs": elapsed_ms,
         }
