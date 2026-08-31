@@ -6,15 +6,15 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 
-from app.schemas.api import AgentHealthResponse, AgentPlanRequest, AgentPlanResponse
-from app.schemas.enums import AgentStateStatus, FinalReason, Intent, TaskType
-from app.schemas.payloads import empty_payload
-from app.services.agent_plan_service import run_agent_plan
 from app.monitoring.spring_http_logging import (
     log_spring_plan_json_response,
     log_spring_plan_request,
     log_spring_plan_response,
 )
+from app.schemas.api import AgentHealthResponse, AgentPlanRequest, AgentPlanResponse
+from app.schemas.enums import AgentStateStatus, FinalReason, Intent, TaskType
+from app.schemas.payloads import empty_payload
+from app.services.agent_plan_service import run_agent_plan_async
 
 router = APIRouter()
 READY = "READY"
@@ -98,7 +98,7 @@ def _agent_health_response(
     response_model=AgentPlanResponse,
     response_model_by_alias=True,
 )
-def plan_agent(
+async def plan_agent(
     request_body: AgentPlanRequest,
     request: Request,
     response: Response,
@@ -110,7 +110,7 @@ def plan_agent(
         if graph is None:
             raise RuntimeError("Agent graph is not initialized.")
         dependencies = getattr(request.app.state, "agent_dependencies", None)
-        plan_response = run_agent_plan(request_body, graph, dependencies)
+        plan_response = await run_agent_plan_async(request_body, graph, dependencies)
         _set_response_headers(response, _internal_response_headers(request))
         log_spring_plan_response(plan_response, request)
         return plan_response

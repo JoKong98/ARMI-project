@@ -4,6 +4,7 @@ from typing import Any, Protocol
 
 import httpx
 
+from app.clients.http_client import AsyncHttpClientPool
 from app.monitoring.httpx_client_logging import build_httpx_hooks, log_httpx_error
 from app.robot_objects import robot_object_policy_items
 
@@ -227,41 +228,47 @@ class HttpObjectPolicyClient:
         api_key: str | None,
         api_key_header: str,
         timeout_seconds: float,
+        transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self._base_url = spring_base_url.rstrip("/")
         self._api_key = api_key
         self._api_key_header = api_key_header
         self._timeout_seconds = timeout_seconds
-
-    async def get_object_policy(self, payload: dict[str, Any]) -> dict[str, Any]:
-        async with httpx.AsyncClient(
+        self._http = AsyncHttpClientPool(
             timeout=self._timeout_seconds,
+            transport=transport,
             event_hooks=build_httpx_hooks(
                 "spring.object_policy",
                 request_body=False,
                 response_body=False,
             ),
-        ) as client:
-            try:
-                response = await client.post(
+        )
+
+    async def get_object_policy(self, payload: dict[str, Any]) -> dict[str, Any]:
+        client = await self._http.get()
+        try:
+            response = await client.post(
+                f"{self._base_url}{OBJECT_POLICY_TOOL_PATH}",
+                json=payload,
+                headers=self._headers(),
+            )
+            response.raise_for_status()
+            return response.json()
+        except Exception as exc:
+            log_httpx_error(
+                "spring.object_policy",
+                exc,
+                request=client.build_request(
+                    "POST",
                     f"{self._base_url}{OBJECT_POLICY_TOOL_PATH}",
                     json=payload,
                     headers=self._headers(),
-                )
-                response.raise_for_status()
-                return response.json()
-            except Exception as exc:
-                log_httpx_error(
-                    "spring.object_policy",
-                    exc,
-                    request=client.build_request(
-                        "POST",
-                        f"{self._base_url}{OBJECT_POLICY_TOOL_PATH}",
-                        json=payload,
-                        headers=self._headers(),
-                    ),
-                )
-                raise
+                ),
+            )
+            raise
+
+    async def aclose(self) -> None:
+        await self._http.aclose()
 
     def _headers(self) -> dict[str, str]:
         if not self._api_key:

@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import asyncio
 import time
 from typing import Any
 
 from app.config import AgentDependencies
 from app.core.state import initial_agent_state
-from app.schemas.api import AgentPlanRequest, AgentPlanResponse, response_from_state
 from app.monitoring.loop_logger import log_api_plan_event, log_plan_event
+from app.schemas.api import AgentPlanRequest, AgentPlanResponse, response_from_state
 
 
 def run_agent_plan(
@@ -59,6 +60,20 @@ def run_agent_plan(
     response = response_from_state(result_state)
     _record_session_turn(request_with_context, response, dependencies)
     return response
+
+
+async def run_agent_plan_async(
+    request_body: AgentPlanRequest,
+    graph: Any,
+    dependencies: AgentDependencies | None = None,
+) -> AgentPlanResponse:
+    """Run the synchronous LangGraph pipeline without blocking FastAPI's event loop."""
+    return await asyncio.to_thread(
+        run_agent_plan,
+        request_body,
+        graph,
+        dependencies,
+    )
 
 
 def _request_with_session_context(

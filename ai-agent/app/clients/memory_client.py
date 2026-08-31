@@ -4,6 +4,9 @@ from typing import Any, Protocol
 
 import httpx
 
+from app.clients.http_client import AsyncHttpClientPool
+from app.monitoring.httpx_client_logging import build_httpx_hooks, log_httpx_error
+
 MEMORY_QUERY_PATH = "/internal/api/v1/agent/memory/query"
 
 
@@ -35,11 +38,21 @@ class HttpMemoryClient:
         api_key: str | None,
         api_key_header: str,
         timeout_seconds: float,
+        transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self._base_url = memory_worker_base_url.rstrip("/")
         self._api_key = api_key
         self._api_key_header = api_key_header
         self._timeout_seconds = timeout_seconds
+        self._http = AsyncHttpClientPool(
+            timeout=self._timeout_seconds,
+            transport=transport,
+            event_hooks=build_httpx_hooks(
+                "memory.query",
+                request_body=False,
+                response_body=False,
+            ),
+        )
 
     async def query(
         self,
@@ -52,7 +65,8 @@ class HttpMemoryClient:
             "patientId": patient_id,
             "topK": top_k,
         }
-        async with httpx.AsyncClient(timeout=self._timeout_seconds) as client:
+        client = await self._http.get()
+        try:
             response = await client.post(
                 f"{self._base_url}{MEMORY_QUERY_PATH}",
                 json=payload,
@@ -61,6 +75,21 @@ class HttpMemoryClient:
             response.raise_for_status()
             body = response.json()
             return body.get("data", [])
+        except Exception as exc:
+            log_httpx_error(
+                "memory.query",
+                exc,
+                request=client.build_request(
+                    "POST",
+                    f"{self._base_url}{MEMORY_QUERY_PATH}",
+                    json=payload,
+                    headers=self._headers(),
+                ),
+            )
+            raise
+
+    async def aclose(self) -> None:
+        await self._http.aclose()
 
     def _headers(self) -> dict[str, str]:
         if not self._api_key:

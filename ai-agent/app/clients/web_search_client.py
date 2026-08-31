@@ -7,6 +7,7 @@ from typing import Any, Protocol
 
 import httpx
 
+from app.clients.http_client import AsyncHttpClientPool
 from app.monitoring.httpx_client_logging import build_httpx_hooks, log_httpx_error
 from app.search_source_policy import merge_domains
 
@@ -208,6 +209,15 @@ class TavilyWebSearchClient:
         self._news_include_domains = news_include_domains or []
         self._exclude_domains = exclude_domains or []
         self._transport = transport
+        self._http = AsyncHttpClientPool(
+            timeout=self._timeout_seconds,
+            transport=self._transport,
+            event_hooks=build_httpx_hooks(
+                "web_search.tavily",
+                request_body=False,
+                response_body=False,
+            ),
+        )
 
     async def search(self, payload: dict[str, Any]) -> dict[str, Any]:
         query = _query_from_payload(payload)
@@ -255,61 +265,53 @@ class TavilyWebSearchClient:
         sanitized_body = dict(request_body)
         logger.info("Tavily request body=%s", sanitized_body)
 
-        async with httpx.AsyncClient(
-            timeout=self._timeout_seconds,
-            transport=self._transport,
-            event_hooks=build_httpx_hooks(
+        client = await self._http.get()
+        try:
+            response = await client.post(
+                TAVILY_SEARCH_URL,
+                json=request_body,
+                headers={
+                    "Authorization": f"Bearer {self._api_key}",
+                    "Content-Type": "application/json",
+                },
+            )
+            response.raise_for_status()
+            data = response.json()
+        except httpx.HTTPStatusError as exc:
+            logger.exception(
+                "Tavily HTTP error status=%s body=%s",
+                exc.response.status_code,
+                exc.response.text,
+            )
+            log_httpx_error(
                 "web_search.tavily",
-                request_body=False,
-                response_body=False,
-            ),
-        ) as client:
-            try:
-                response = await client.post(
+                exc,
+                request=client.build_request(
+                    "POST",
                     TAVILY_SEARCH_URL,
                     json=request_body,
                     headers={
-                        "Authorization": f"Bearer {self._api_key}",
+                        "Authorization": "Bearer ***",
                         "Content-Type": "application/json",
                     },
-                )
-                response.raise_for_status()
-                data = response.json()
-            except httpx.HTTPStatusError as exc:
-                logger.exception(
-                    "Tavily HTTP error status=%s body=%s",
-                    exc.response.status_code,
-                    exc.response.text,
-                )
-                log_httpx_error(
-                    "web_search.tavily",
-                    exc,
-                    request=client.build_request(
-                        "POST",
-                        TAVILY_SEARCH_URL,
-                        json=request_body,
-                        headers={
-                            "Authorization": "Bearer ***",
-                            "Content-Type": "application/json",
-                        },
-                    ),
-                )
-                raise
-            except Exception as exc:
-                log_httpx_error(
-                    "web_search.tavily",
-                    exc,
-                    request=client.build_request(
-                        "POST",
-                        TAVILY_SEARCH_URL,
-                        json=request_body,
-                        headers={
-                            "Authorization": "Bearer ***",
-                            "Content-Type": "application/json",
-                        },
-                    ),
-                )
-                raise
+                ),
+            )
+            raise
+        except Exception as exc:
+            log_httpx_error(
+                "web_search.tavily",
+                exc,
+                request=client.build_request(
+                    "POST",
+                    TAVILY_SEARCH_URL,
+                    json=request_body,
+                    headers={
+                        "Authorization": "Bearer ***",
+                        "Content-Type": "application/json",
+                    },
+                ),
+            )
+            raise
 
         results = [
             _clean_result(
@@ -380,6 +382,9 @@ class TavilyWebSearchClient:
             },
         }
 
+    async def aclose(self) -> None:
+        await self._http.aclose()
+
 class CachingWebSearchClient:
     def __init__(
         self,
@@ -410,6 +415,11 @@ class CachingWebSearchClient:
                 self._cache.pop(oldest_key, None)
             self._cache[cache_key] = (now + self._ttl_seconds, dict(result))
         return {**result, "cached": False}
+
+    async def aclose(self) -> None:
+        close = getattr(self._client, "aclose", None)
+        if close is not None:
+            await close()
 
     @staticmethod
     def _cache_key(payload: dict[str, Any]) -> str:

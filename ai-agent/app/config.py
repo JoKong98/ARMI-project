@@ -20,6 +20,7 @@ from app.clients.web_search_client import (
     TavilyWebSearchClient,
     WebSearchClient,
 )
+from app.core.async_runtime import get_async_runtime
 from app.services.conversation_memory import InMemoryConversationStore
 
 logger = logging.getLogger(__name__)
@@ -217,21 +218,23 @@ class AgentDependencies:
 def build_dependencies(settings: Settings | None = None) -> AgentDependencies:
     settings = settings or Settings()
 
-    reasoning_client: LLMClient = get_llm_client(
-        settings,
-        model_override=settings.reasoning_model,
+    llm_clients: dict[str, LLMClient] = {}
+
+    def _llm_for_model(model_override: str | None) -> LLMClient:
+        cache_key = model_override or settings.ollama_model or "__provider_default__"
+        client = llm_clients.get(cache_key)
+        if client is None:
+            client = get_llm_client(settings, model_override=model_override)
+            llm_clients[cache_key] = client
+        return client
+
+    reasoning_client = _llm_for_model(settings.reasoning_model)
+    response_client = _llm_for_model(settings.response_model or settings.reasoning_model)
+    info_answer_client = _llm_for_model(
+        settings.info_model or settings.response_model or settings.reasoning_model
     )
-    response_client: LLMClient = get_llm_client(
-        settings,
-        model_override=settings.response_model or settings.reasoning_model,
-    )
-    info_answer_client: LLMClient = get_llm_client(
-        settings,
-        model_override=settings.info_model or settings.response_model or settings.reasoning_model,
-    )
-    reference_resolution_client: LLMClient = get_llm_client(
-        settings,
-        model_override=settings.reference_model or settings.reasoning_model,
+    reference_resolution_client = _llm_for_model(
+        settings.reference_model or settings.reasoning_model
     )
     web_search_client = _build_web_search_client(settings)
     logger.info(
@@ -291,6 +294,36 @@ def build_dependencies(settings: Settings | None = None) -> AgentDependencies:
             else None
         ),
     )
+
+
+def close_dependencies(dependencies: AgentDependencies) -> None:
+    clients = (
+        dependencies.llm_client,
+        dependencies.reasoning_client,
+        dependencies.response_client,
+        dependencies.info_answer_client,
+        dependencies.reference_resolution_client,
+        dependencies.context_client,
+        dependencies.object_policy_client,
+        dependencies.web_search_client,
+        dependencies.memory_client,
+    )
+    unique_clients = []
+    seen: set[int] = set()
+    for client in clients:
+        if client is None or id(client) in seen:
+            continue
+        seen.add(id(client))
+        if callable(getattr(client, "aclose", None)):
+            unique_clients.append(client)
+    if not unique_clients:
+        return
+
+    async def _close_all() -> None:
+        for client in unique_clients:
+            await client.aclose()
+
+    get_async_runtime().run(_close_all(), timeout_seconds=5.0)
 
 
 def _build_web_search_client(settings: Settings) -> WebSearchClient:
