@@ -172,9 +172,9 @@ def test_context_reference_delivery_shortcut() -> None:
 
     assert data["payload"]["robotTaskPayload"]["targetObject"] == "remote_control"
     assert data["loopMeta"]["referenceResolutionMode"] == "DETERMINISTIC"
-    assert data["loopMeta"]["llmCallCount"] >= 2
+    assert data["loopMeta"]["llmCallCount"] <= 2
     assert data["loopMeta"]["lightPathUsed"] is False
-    assert "router" in data["loopMeta"]["loopTrace"]
+    assert "classification_gate" in data["loopMeta"]["loopTrace"]
     assert "reflection" not in data["loopMeta"]["loopTrace"]
 
 

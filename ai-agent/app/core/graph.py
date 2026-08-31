@@ -9,13 +9,9 @@ from langgraph.graph import END, START, StateGraph
 from app.config import AgentDependencies, build_dependencies
 from app.core.nodes import GraphNodes
 from app.core.router import (
-    route_after_action_selection,
-    route_after_long_term_memory,
+    route_after_classification_finalize,
+    route_after_classification_gate,
     route_after_object_policy,
-    route_after_reference_resolution,
-    route_after_reflection,
-    route_after_router,
-    route_after_slot_fill,
 )
 from app.core.state import AgentState
 from app.monitoring.loop_logger import is_enabled, log_node_exit, log_node_input
@@ -30,8 +26,10 @@ def compile_graph(
     graph = StateGraph(AgentState)
 
     graph.add_node("state_init", _with_node_progress("state_init", nodes.state_init))
-    graph.add_node("router", _with_node_progress("router", nodes.router))
-    graph.add_node("slot_fill", _with_node_progress("slot_fill", nodes.slot_fill))
+    graph.add_node(
+        "classification_gate",
+        _with_node_progress("classification_gate", nodes.classification_gate),
+    )
     graph.add_node(
         "get_recent_context",
         _with_node_progress("get_recent_context", nodes.get_recent_context),
@@ -44,10 +42,9 @@ def compile_graph(
         "reference_resolution",
         _with_node_progress("reference_resolution", nodes.reference_resolution),
     )
-    graph.add_node("planning", _with_node_progress("planning", nodes.planning))
     graph.add_node(
-        "action_selection",
-        _with_node_progress("action_selection", nodes.action_selection),
+        "classification_finalize",
+        _with_node_progress("classification_finalize", nodes.classification_finalize),
     )
     graph.add_node(
         "fetch_object_policy",
@@ -58,51 +55,30 @@ def compile_graph(
         _with_node_progress("internal_tool_execution", nodes.internal_tool_execution),
     )
     graph.add_node("payload_build", _with_node_progress("payload_build", nodes.payload_build))
-    graph.add_node("reflection", _with_node_progress("reflection", nodes.reflection))
     graph.add_node("final_answer", _with_node_progress("final_answer", nodes.final_answer))
     graph.add_node("finalization", _with_node_progress("finalization", nodes.finalization))
-    graph.add_node("fallback", _with_node_progress("fallback", nodes.fallback))
 
     graph.add_edge(START, "state_init")
-    graph.add_edge("state_init", "router")
+    graph.add_edge("state_init", "classification_gate")
     graph.add_conditional_edges(
-        "router",
-        route_after_router,
+        "classification_gate",
+        route_after_classification_gate,
         {
             "get_recent_context": "get_recent_context",
-            "slot_fill": "slot_fill",
+            "get_long_term_memory": "get_long_term_memory",
             "fetch_object_policy": "fetch_object_policy",
             "internal_tool_execution": "internal_tool_execution",
             "payload_build": "payload_build",
             "final_answer": "final_answer",
-            "fallback": "fallback",
-            "planning": "planning",
-            "action_selection": "action_selection",
-            "reflection": "reflection",
             "finalization": "finalization",
         },
     )
     graph.add_edge("get_recent_context", "reference_resolution")
+    graph.add_edge("reference_resolution", "classification_finalize")
+    graph.add_edge("get_long_term_memory", "classification_finalize")
     graph.add_conditional_edges(
-        "reference_resolution",
-        route_after_reference_resolution,
-        {
-            "internal_tool_execution": "internal_tool_execution",
-            "fetch_object_policy": "fetch_object_policy",
-            "payload_build": "payload_build",
-            "slot_fill": "slot_fill",
-            "get_long_term_memory": "get_long_term_memory",
-            "final_answer": "final_answer",
-            "planning": "planning",
-            "action_selection": "action_selection",
-            "reflection": "reflection",
-            "finalization": "finalization",
-            "fallback": "fallback",
-        },
-    )
-    graph.add_conditional_edges(
-        "slot_fill",
-        route_after_slot_fill,
+        "classification_finalize",
+        route_after_classification_finalize,
         {
             "get_recent_context": "get_recent_context",
             "get_long_term_memory": "get_long_term_memory",
@@ -110,36 +86,7 @@ def compile_graph(
             "internal_tool_execution": "internal_tool_execution",
             "payload_build": "payload_build",
             "final_answer": "final_answer",
-            "planning": "planning",
-            "action_selection": "action_selection",
-            "fallback": "fallback",
-            "reflection": "reflection",
             "finalization": "finalization",
-        },
-    )
-    graph.add_conditional_edges(
-        "get_long_term_memory",
-        route_after_long_term_memory,
-        {
-            "planning": "planning",
-            "action_selection": "action_selection",
-            "reflection": "reflection",
-            "finalization": "finalization",
-            "fallback": "fallback",
-        },
-    )
-    graph.add_edge("planning", "action_selection")
-    graph.add_conditional_edges(
-        "action_selection",
-        route_after_action_selection,
-        {
-            "internal_tool_execution": "internal_tool_execution",
-            "fetch_object_policy": "fetch_object_policy",
-            "payload_build": "payload_build",
-            "final_answer": "final_answer",
-            "reflection": "reflection",
-            "finalization": "finalization",
-            "fallback": "fallback",
         },
     )
     graph.add_conditional_edges(
@@ -147,32 +94,12 @@ def compile_graph(
         route_after_object_policy,
         {
             "payload_build": "payload_build",
-            "fallback": "fallback",
-            "reflection": "reflection",
             "finalization": "finalization",
         },
     )
     graph.add_edge("internal_tool_execution", "final_answer")
     graph.add_edge("payload_build", "final_answer")
-    # A completed answer already passed deterministic payload/response validation.
-    # Keep reflection available for explicit recovery paths, but do not pay for an
-    # extra graph turn on every successful request.
     graph.add_edge("final_answer", "finalization")
-    graph.add_conditional_edges(
-        "reflection",
-        route_after_reflection,
-        {
-            "action_selection": "action_selection",
-            "get_recent_context": "get_recent_context",
-            "fetch_object_policy": "fetch_object_policy",
-            "internal_tool_execution": "internal_tool_execution",
-            "payload_build": "payload_build",
-            "final_answer": "final_answer",
-            "fallback": "fallback",
-            "finalization": "finalization",
-        },
-    )
-    graph.add_edge("fallback", "reflection")
     graph.add_edge("finalization", END)
 
     return graph.compile(checkpointer=checkpointer)

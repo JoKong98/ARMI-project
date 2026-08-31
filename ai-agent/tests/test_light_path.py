@@ -18,7 +18,7 @@ from tests.test_agent_plan_delivery import AGENT_PLAN_PATH, base_request
 client = TestClient(app)
 
 
-def test_info_request_uses_router_with_web_search_without_success_reflection() -> None:
+def test_info_request_uses_classification_gate_without_success_reflection() -> None:
     data = _post("오늘 날씨 알려줘")
 
     assert data["loopMeta"]["lightPathUsed"] is False
@@ -26,7 +26,8 @@ def test_info_request_uses_router_with_web_search_without_success_reflection() -
     assert data["intent"] == "INFO_REQUEST"
     assert data["actionPlan"] == []
     assert RuntimeTool.WEB_SEARCH.value in data["loopMeta"]["usedTools"]
-    assert "action_selection" in data["loopMeta"]["loopTrace"]
+    assert "classification_gate" in data["loopMeta"]["loopTrace"]
+    assert "action_selection" not in data["loopMeta"]["loopTrace"]
     assert "planning" not in data["loopMeta"]["loopTrace"]
     assert "reflection" not in data["loopMeta"]["loopTrace"]
 
@@ -50,8 +51,9 @@ def test_context_reference_delivery_uses_context_and_reference_resolution() -> N
     assert RuntimeTool.GET_RECENT_CONTEXT.value in data["loopMeta"]["usedTools"]
     assert RuntimeTool.GET_OBJECT_POLICY.value in data["loopMeta"]["usedTools"]
     assert "reference_resolution" in data["loopMeta"]["loopTrace"]
-    assert "planning" in data["loopMeta"]["loopTrace"]
-    assert "action_selection" in data["loopMeta"]["loopTrace"]
+    assert "classification_finalize" in data["loopMeta"]["loopTrace"]
+    assert "planning" not in data["loopMeta"]["loopTrace"]
+    assert "action_selection" not in data["loopMeta"]["loopTrace"]
     assert data["taskType"] == "ROBOT_ACTION"
     assert data["intent"] == "DELIVER_OBJECT"
     assert {item["actionType"] for item in data["actionPlan"]} == {
@@ -78,7 +80,8 @@ def test_context_reference_delivery_falls_back_when_reference_cannot_be_resolved
     assert data["taskType"] == "FALLBACK"
     assert data["actionPlan"] == []
     assert data["error"]["code"] == "REFERENCE_RESOLUTION_FAILED"
-    assert "reflection" in data["loopMeta"]["loopTrace"]
+    assert "reflection" not in data["loopMeta"]["loopTrace"]
+    assert data["loopMeta"]["loopTrace"][-1] == "finalization"
 
 
 def test_router_path_latency_keys_are_present() -> None:

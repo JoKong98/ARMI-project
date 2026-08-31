@@ -25,7 +25,7 @@ def test_medication_delivery_is_policy_blocked() -> None:
     assert "GET_OBJECT_POLICY" in data["loopMeta"]["usedTools"]
     assert data["loopMeta"]["loopTrace"] == [
         "state_init",
-        "router",
+        "classification_gate",
         "fetch_object_policy",
         "finalization",
     ]

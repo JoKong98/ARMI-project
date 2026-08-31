@@ -123,6 +123,7 @@ class AgentState(TypedDict, total=False):
     search_decision: dict[str, Any] | None
     long_term_memories: list[dict[str, Any]]
     context_required: bool
+    classification_gate_completed: bool
     slot_fill_completed: bool
     planning_required: bool
     candidate_next_actions: list[str]
@@ -249,6 +250,7 @@ def initial_agent_state(request: AgentPlanRequest) -> AgentState:
         search_decision=None,
         long_term_memories=[],
         context_required=True,
+        classification_gate_completed=False,
         slot_fill_completed=False,
         planning_required=False,
         candidate_next_actions=[],

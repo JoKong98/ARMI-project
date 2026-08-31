@@ -16,7 +16,7 @@ from tests.test_agent_plan_delivery import AGENT_PLAN_PATH, base_request
 client = TestClient(app)
 
 
-def test_router_path_keeps_api_contract_shape() -> None:
+def test_classification_gate_path_keeps_api_contract_shape() -> None:
     for utterance in [
         "휴대폰 좀 줘",
         "오른쪽 팔이 불편한데 기록해줘",
@@ -32,13 +32,13 @@ def test_router_path_keeps_api_contract_shape() -> None:
         assert isinstance(data["payload"], dict)
         assert isinstance(data["actionPlan"], list)
         assert data["loopMeta"]["fastPathUsed"] is False
-        assert "router" in data["loopMeta"]["loopTrace"]
+        assert "classification_gate" in data["loopMeta"]["loopTrace"]
         if data["agentState"] == "POLICY_BLOCKED":
             assert "reflection" not in data["loopMeta"]["loopTrace"]
             assert data["loopMeta"]["llmCallCount"] == 0
         else:
             assert "reflection" not in data["loopMeta"]["loopTrace"]
-            assert data["loopMeta"]["llmCallCount"] >= 1
+            assert data["loopMeta"]["llmCallCount"] <= 1
 
 
 def test_router_path_delivery_payload_contract_matches_builder_shape() -> None:
@@ -70,13 +70,13 @@ def test_policy_blocked_short_circuits_to_finalization() -> None:
     assert "GET_OBJECT_POLICY" in data["loopMeta"]["usedTools"]
     assert data["loopMeta"]["loopTrace"] == [
         "state_init",
-        "router",
+        "classification_gate",
         "fetch_object_policy",
         "finalization",
     ]
 
 
-def test_router_path_still_passes_existing_finalization_node() -> None:
+def test_classification_gate_path_still_passes_existing_finalization_node() -> None:
     graph = compile_graph(
         AgentDependencies(
             settings=Settings(),
@@ -91,7 +91,7 @@ def test_router_path_still_passes_existing_finalization_node() -> None:
     response = response_from_state(state).model_dump(by_alias=True)["data"]
 
     assert state["fast_path_used"] is False
-    assert "router" in state["loop_trace"]
+    assert "classification_gate" in state["loop_trace"]
     assert "reflection" not in state["loop_trace"]
     assert "finalization" in state["loop_trace"]
     assert response["agentState"] == "SUCCESS"
