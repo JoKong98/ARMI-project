@@ -4,9 +4,6 @@ from app.core.node_support import (
     DELIVERY_SLOT_PROMPT,
     INFO_SLOT_PROMPT,
     INTENT_ROUTER_PROMPT,
-    LIGHT_PATH_CLEAR_INFO_REQUEST,
-    LIGHT_PATH_CLEAR_SMALL_TALK,
-    LIGHT_PATH_CONTEXT_REFERENCE_DELIVERY,
     NURSE_CALL_SLOT_PROMPT,
     RETURN_HOME_SLOT_PROMPT,
     SLOT_FILL_ACTIVE_NURSE_CALL_KEYS,
@@ -33,14 +30,8 @@ from app.core.node_support import (
     _camel_to_snake,
     _enum_text,
     _graph_nodes_type,
-    build_emergency_stop_response,
     build_json_messages,
-    build_nurse_call_response,
-    build_policy_blocked_response,
-    build_response_text,
-    build_robot_delivery_response,
     build_router_input,
-    build_staff_message_response,
     extract_direct_dangerous_object,
     extract_finance_symbol,
     extract_staff_target_role,
@@ -50,15 +41,13 @@ from app.core.node_support import (
     infer_body_part,
     infer_symptom_message_type,
     infer_symptom_urgency,
-    is_context_reference_delivery_text,
     is_current_date_request,
     is_current_time_request,
     is_direct_medical_request,
     is_finance_quote_request,
-    is_info_request_text,
+    is_opinion_or_recommendation_chat,
     is_personal_memory_recall,
     is_service_complaint_text,
-    is_small_talk_text,
     is_symptom_report_text,
     needs_recent_context,
     re,
@@ -285,15 +274,35 @@ class RoutingNodes:
 
     def _classification_gate_override(self, state: dict[str, Any]) -> dict[str, Any] | None:
         text = str(state.get("normalized_text") or state.get("utterance") or "").strip()
-        if text not in {"답답해", "그냥 답답해", "마음이 답답해"}:
+        emotional_expressions = {
+            "답답해": "환자가 짧게 정서적 답답함을 표현했다.",
+            "그냥 답답해": "환자가 짧게 정서적 답답함을 표현했다.",
+            "마음이 답답해": "환자가 마음의 답답함을 표현했다.",
+            "심심해": "환자가 심심함을 표현하며 대화를 원한다.",
+            "너무 심심해": "환자가 심심함을 표현하며 대화를 원한다.",
+        }
+        conversation_requests = {
+            "말동무 해줘",
+            "말동무해줘",
+            "이야기하자",
+            "얘기하자",
+            "대화하자",
+        }
+        if text in emotional_expressions:
+            problem_definition = emotional_expressions[text]
+            required_outcome = "감정을 짧게 공감하고 자연스럽게 대화를 이어간다."
+        elif text in conversation_requests:
+            problem_definition = "환자가 가벼운 대화를 요청했다."
+            required_outcome = "짧고 자연스럽게 대화를 시작한다."
+        else:
             return None
         decision = RouteDecision(
             task_type=TaskType.SMALL_TALK.value,
             intent=Intent.SMALL_TALK.value,
             entities={},
-            problem_definition="환자가 짧게 정서적 답답함을 표현했다.",
-            required_outcome="감정을 짧게 공감하고 자연스럽게 대화를 이어간다.",
-            reason="classification_gate:bare_emotional_expression",
+            problem_definition=problem_definition,
+            required_outcome=required_outcome,
+            reason="classification_gate:simple_small_talk",
         )
         return {
             **self._route_decision_router_update(
@@ -585,188 +594,6 @@ class RoutingNodes:
             node_start,
         )
 
-    @staticmethod
-    def _light_path_candidate_update(text: str) -> dict[str, Any]:
-        if is_context_reference_delivery_text(text):
-            return {
-                "light_path_used": True,
-                "light_path_reason": LIGHT_PATH_CONTEXT_REFERENCE_DELIVERY,
-                "context_required": True,
-            }
-        if is_info_request_text(text):
-            return {
-                "light_path_used": True,
-                "light_path_reason": LIGHT_PATH_CLEAR_INFO_REQUEST,
-                "context_required": False,
-            }
-        if is_small_talk_text(text):
-            return {
-                "light_path_used": True,
-                "light_path_reason": LIGHT_PATH_CLEAR_SMALL_TALK,
-                "context_required": needs_recent_context(text),
-            }
-        return {}
-
-    def _fast_path_update(self, state: dict[str, Any]) -> dict[str, Any] | None:
-        if not self._route_override_enabled():
-            return None
-        normalized_text = state["normalized_text"]
-        blocked_object = extract_direct_dangerous_object(normalized_text)
-        if blocked_object:
-            return {
-                **build_policy_blocked_response(state, target_object=blocked_object),
-                "fast_path_reason": "policy_blocked_direct_dangerous_object",
-                "detected_intent": Intent.DELIVER_OBJECT.value,
-                "target_object_validation": "DANGEROUS",
-            }
-
-        decision = route_override_for_text(normalized_text, state.get("entities", {}))
-        if self._should_defer_for_context_reference(
-            normalized_text,
-            state.get("entities") if isinstance(state.get("entities"), dict) else {},
-            decision,
-        ):
-            return None
-        if decision is None:
-            return None
-
-        if decision.intent == Intent.EMERGENCY_STOP.value:
-            return {
-                **build_emergency_stop_response(state),
-                "fast_path_reason": "emergency_stop_keyword",
-            }
-
-        if decision.intent == Intent.CALL_NURSE.value:
-            return {
-                **build_nurse_call_response(state),
-                "fast_path_reason": "nurse_call_keyword",
-            }
-
-        if decision.intent == Intent.SAVE_STAFF_MESSAGE.value:
-            return {
-                **build_staff_message_response(state),
-                "fast_path_reason": "staff_message_keyword",
-            }
-
-        if decision.intent != Intent.DELIVER_OBJECT.value:
-            return None
-
-        target_object = decision.entities.get("target_object") or extract_target_object(
-            normalized_text
-        )
-        if not target_object:
-            return None
-
-        policy_start = time.perf_counter()
-        policy_update = self._lookup_object_policy(state, target_object)
-        policy_ms = self._elapsed_ms(policy_start)
-        if policy_update.get("target_object_validation") == "ALLOWED":
-            return {
-                **build_robot_delivery_response(
-                    {**state, **policy_update},
-                    target_object=target_object,
-                    object_policy=policy_update["object_policy"],
-                ),
-                **self._used_tool_update(state, RuntimeTool.GET_OBJECT_POLICY.value),
-                "tool_results": policy_update.get("tool_results", state.get("tool_results", {})),
-                "object_policy": policy_update["object_policy"],
-                "object_policy_loaded": True,
-                "allowed_objects": policy_update.get("allowed_objects", []),
-                "dangerous_objects": policy_update.get("dangerous_objects", []),
-                "object_aliases": policy_update.get("object_aliases", []),
-                "target_object_validation": "ALLOWED",
-                "fast_path_reason": "object_delivery_keyword_allowed",
-                "detected_intent": Intent.DELIVER_OBJECT.value,
-                "latency": {"objectPolicyMs": policy_ms},
-            }
-
-        common_update = {
-            **self._used_tool_update(state, RuntimeTool.GET_OBJECT_POLICY.value),
-            "tool_results": policy_update.get("tool_results", state.get("tool_results", {})),
-            "object_policy": policy_update.get("object_policy"),
-            "object_policy_loaded": policy_update.get("object_policy_loaded", False),
-            "allowed_objects": policy_update.get("allowed_objects", []),
-            "dangerous_objects": policy_update.get("dangerous_objects", []),
-            "object_aliases": policy_update.get("object_aliases", []),
-            "target_object_validation": policy_update.get("target_object_validation"),
-            "detected_intent": Intent.DELIVER_OBJECT.value,
-            "latency": {"objectPolicyMs": policy_ms},
-        }
-        if policy_update.get("target_object_validation") == "DANGEROUS":
-            return {
-                **build_policy_blocked_response(state, target_object=target_object),
-                **common_update,
-                "fast_path_reason": "object_delivery_policy_dangerous",
-            }
-        if policy_update.get("target_object_validation") == "NOT_REGISTERED":
-            return None
-        return {
-            **self._fallback_update(
-                state,
-                policy_update.get("error_code") or "OBJECT_POLICY_LOOKUP_FAILED",
-                policy_update.get("error_message") or "물품 정책을 확인하지 못했습니다.",
-                validation=policy_update.get("target_object_validation") or "ERROR",
-            ),
-            **common_update,
-            "agent_state": AgentStateStatus.ERROR.value,
-            "task_type": TaskType.ROBOT_ACTION.value,
-            "intent": Intent.DELIVER_OBJECT.value,
-            "response_text": build_response_text(
-                {
-                    **state,
-                    "agent_state": AgentStateStatus.ERROR.value,
-                    "error_code": policy_update.get("error_code")
-                    or "OBJECT_POLICY_LOOKUP_FAILED",
-                }
-            ),
-            "fast_path_reason": "object_delivery_policy_error",
-        }
-
-    def planning(self, state: dict[str, Any]) -> dict[str, Any]:
-        node_start = time.perf_counter()
-        update = self._trace_update(state, "planning")
-        if not state.get("planning_required"):
-            return self._with_latency(
-                state,
-                {**update, "plan": state.get("plan", []), "latency": {"planningLlmMs": 0}},
-                "planningLlmMs",
-                node_start,
-            )
-        if (
-            state.get("fast_path_used")
-            or state.get("light_path_used")
-            or state.get("agent_state") == AgentStateStatus.POLICY_BLOCKED.value
-        ):
-            return self._with_latency(
-                state,
-                {**update, "plan": []},
-                "planningLlmMs",
-                node_start,
-            )
-
-        if is_direct_medical_request(state["normalized_text"]):
-            return self._with_latency(
-                state,
-                {
-                    **update,
-                    **self._policy_block_update(state, "POLICY_BLOCKED"),
-                },
-                "planningLlmMs",
-                node_start,
-            )
-
-        deterministic_plan = self._deterministic_plan(state)
-        return self._with_latency(
-            state,
-            {
-                **update,
-                "plan": deterministic_plan,
-                "latency": {"planningLlmMs": 0},
-            },
-            "planningLlmMs",
-            node_start,
-        )
-
     def _deterministic_plan(self, state: dict[str, Any]) -> list[str]:
         task_type = state.get("task_type")
         intent = state.get("intent")
@@ -792,27 +619,6 @@ class RoutingNodes:
             # TODO: 응급 키워드 목록 확정 후 EMERGENCY_STOP 분류 기준을 보강한다.
             return ["system control payload build"]
         return ["fallback response"]
-
-    def _normalize_router_output(
-        self,
-        state: dict[str, Any],
-        raw_result: dict[str, Any],
-    ) -> RouterOutput:
-        data = dict(raw_result)
-        inferred_tools = self._required_tools_for_router_result(state, data)
-        existing_tools = list(data.get("requiredTools") or data.get("required_tools") or [])
-        data["requiredTools"] = list(set(existing_tools) | set(inferred_tools))
-        if "requiredActions" not in data and "required_actions" not in data:
-            data["requiredActions"] = self._required_actions_for_intent(
-                data.get("intent") or Intent.UNKNOWN.value
-            )
-        if "urgency" not in data:
-            data["urgency"] = self._urgency_for_router_result(data)
-        if "requiresSpringAction" not in data and "requires_spring_action" not in data:
-            data["requiresSpringAction"] = bool(data.get("requiredActions"))
-        if "reason" not in data:
-            data["reason"] = "router structured output"
-        return router_output_from_raw(data)
 
     def _normalize_intent_router_output(
         self,
@@ -894,7 +700,7 @@ class RoutingNodes:
         entities = router_output.entities.model_dump(mode="json", exclude_none=True)
         intent = _enum_text(router_output.intent)
         task_type = _enum_text(router_output.task_type)
-        normalized_entities = self._legacy_entities(intent, entities)
+        normalized_entities = self._normalize_entities_for_state(intent, entities)
         required_tools = [_enum_text(item) for item in router_output.required_tools]
         problem_definition = router_output.problem_definition
         required_outcome = self._required_outcome_for_slot(intent, task_type)
@@ -1103,6 +909,7 @@ class RoutingNodes:
             TaskType.ROBOT_ACTION.value,
             TaskType.NURSE_CALL.value,
             TaskType.STAFF_MESSAGE.value,
+            TaskType.SMALL_TALK.value,
         }:
             return self._route_decision_router_update(
                 state,
@@ -1246,7 +1053,10 @@ class RoutingNodes:
         return update
 
     @staticmethod
-    def _legacy_entities(intent: str, entities: dict[str, Any]) -> dict[str, Any]:
+    def _normalize_entities_for_state(
+        intent: str,
+        entities: dict[str, Any],
+    ) -> dict[str, Any]:
         normalized = {
             _camel_to_snake(key): value
             for key, value in entities.items()
@@ -1263,14 +1073,6 @@ class RoutingNodes:
         if intent == Intent.INFO_REQUEST.value and "query" not in normalized:
             normalized["query"] = normalized.get("staff_message")
         return normalized
-
-    @staticmethod
-    def _router_result_needs_analyze_fallback(data: dict[str, Any]) -> bool:
-        if not data:
-            return True
-        task_type = data.get("taskType") or data.get("task_type") or data.get("problem_type")
-        intent = data.get("intent")
-        return not task_type or not intent
 
     @staticmethod
     def _slot_fill_config(intent: Any) -> tuple[str, str] | None:
@@ -1523,7 +1325,7 @@ class RoutingNodes:
     ) -> dict[str, Any]:
         intent = state.get("intent")
         task_type = state.get("task_type")
-        slot_entities = self._legacy_entities(intent, raw_slots)
+        slot_entities = self._normalize_entities_for_state(intent, raw_slots)
         entities = {
             **state.get("entities", {}),
             **{
@@ -1606,7 +1408,7 @@ class RoutingNodes:
             ),
             "context_required": RuntimeTool.GET_RECENT_CONTEXT.value in required_tools,
         }
-        update["planning_required"] = self._should_use_planning({**state, **update})
+        update["planning_required"] = False
         return update
 
     @staticmethod
@@ -1647,55 +1449,11 @@ class RoutingNodes:
             return "Generate a conversational response."
         return "Produce a safe final response without Spring actionPlan."
 
-    def _should_use_planning(self, state: dict[str, Any]) -> bool:
-        if state.get("agent_state") in {
-            AgentStateStatus.POLICY_BLOCKED.value,
-            AgentStateStatus.FALLBACK.value,
-            AgentStateStatus.ERROR.value,
-        }:
-            return False
-        if state.get("fast_path_used") or state.get("light_path_used"):
-            return False
-        if state.get("pre_policy_guard_applied"):
-            return False
-
-        normalized_text = str(state.get("normalized_text") or state.get("utterance") or "")
-        entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
-        if self._should_defer_for_context_reference(
-            normalized_text,
-            entities if isinstance(entities, dict) else {},
-        ):
-            return True
-        if state.get("reference_resolution_mode"):
-            return True
-
-        task_type = state.get("task_type")
-        intent = state.get("intent")
-        confidence = self._coerce_float(state.get("intent_confidence"), default=0.0)
-
-        if task_type == TaskType.FALLBACK.value or intent == Intent.UNKNOWN.value:
-            return True
-        if intent == Intent.DELIVER_OBJECT.value and not entities.get("target_object"):
-            return True
-        if task_type == TaskType.INFO_REQUEST.value:
-            query = str(entities.get("query") or state.get("utterance") or "").strip()
-            if len(query) < 2:
-                return True
-        if task_type in {
-            TaskType.ROBOT_ACTION.value,
-            TaskType.NURSE_CALL.value,
-            TaskType.STAFF_MESSAGE.value,
-            TaskType.SYSTEM_CONTROL.value,
-        }:
-            return confidence < 0.85 and not state.get("route_override_applied")
-        return confidence < 0.6 and not state.get("route_override_applied")
-
     @staticmethod
     def _candidate_next_actions(state: dict[str, Any]) -> list[str]:
         task_type = state.get("task_type")
         intent = state.get("intent")
         entities = state.get("entities") if isinstance(state.get("entities"), dict) else {}
-        planning_required = bool(state.get("planning_required"))
         required_tools = set(state.get("required_tools", []))
         search_decision = (
             state.get("search_decision") if isinstance(state.get("search_decision"), dict) else {}
@@ -1714,16 +1472,12 @@ class RoutingNodes:
                 return [NextAction.GENERATE_ANSWER.value]
             if not should_search:
                 return [NextAction.GENERATE_ANSWER.value]
-            if planning_required:
-                return [NextAction.WEB_SEARCH.value, NextAction.FALLBACK.value]
             return [NextAction.WEB_SEARCH.value]
         if task_type == TaskType.SMALL_TALK.value:
             return [NextAction.GENERATE_ANSWER.value]
         if intent == Intent.DELIVER_OBJECT.value:
             if not entities.get("target_object"):
                 return [NextAction.FALLBACK.value]
-            if planning_required:
-                return [NextAction.BUILD_PAYLOAD.value, NextAction.FALLBACK.value]
             return [NextAction.BUILD_PAYLOAD.value]
         if intent in {
             Intent.SAVE_STAFF_MESSAGE.value,
@@ -1731,8 +1485,6 @@ class RoutingNodes:
             Intent.EMERGENCY_STOP.value,
             Intent.RETURN_HOME.value,
         }:
-            if planning_required:
-                return [NextAction.BUILD_PAYLOAD.value, NextAction.FALLBACK.value]
             return [NextAction.BUILD_PAYLOAD.value]
         return [NextAction.FALLBACK.value]
 
@@ -1804,6 +1556,10 @@ class RoutingNodes:
             return "CONVERSATION_REPAIR"
         if is_service_complaint_text(utterance):
             return "LIGHT_COMPLAINT"
+        if is_opinion_or_recommendation_chat(utterance):
+            return "TOPIC_SUGGESTION_REQUEST"
+        if any(keyword in utterance for keyword in ("심심", "답답")):
+            return "EMOTION_EXPRESSION"
         if task_type == TaskType.SMALL_TALK.value:
             return "GENERAL_SMALL_TALK"
         return "GENERAL_SMALL_TALK"
@@ -2023,16 +1779,6 @@ class RoutingNodes:
         return "NORMAL"
 
     @staticmethod
-    def _required_outcome_for_router(router_output: RouterOutput) -> str:
-        if router_output.required_actions:
-            actions = ", ".join(_enum_text(item) for item in router_output.required_actions)
-            return f"Build deterministic payload/actionPlan for Spring actions: {actions}."
-        if router_output.required_tools:
-            tools = ", ".join(_enum_text(item) for item in router_output.required_tools)
-            return f"Use runtime tools if needed, then produce a safe response: {tools}."
-        return "Produce a safe final response without Spring actionPlan."
-
-    @staticmethod
     def _router_policy_block_required(update: dict[str, Any]) -> bool:
         text = str(update.get("normalized_text") or "")
         if update.get("intent") == Intent.DELIVER_OBJECT.value:
@@ -2070,66 +1816,6 @@ class RoutingNodes:
     def _route_override_enabled() -> bool:
         return True
 
-    def action_selection(self, state: dict[str, Any]) -> dict[str, Any]:
-        node_start = time.perf_counter()
-        update = self._trace_update(state, "action_selection")
-        if state.get("fast_path_used"):
-            return self._with_latency(
-                state,
-                {**update, "next_action": NextAction.FINAL.value},
-                "actionSelectionLlmMs",
-                node_start,
-            )
-        if state.get("light_path_used"):
-            return self._with_latency(
-                state,
-                {**update, **self._light_path_action_selection(state)},
-                "actionSelectionLlmMs",
-                node_start,
-            )
-        if state.get("agent_state") == AgentStateStatus.POLICY_BLOCKED.value:
-            return self._with_latency(
-                state,
-                {**update, "next_action": NextAction.FINAL.value},
-                "actionSelectionLlmMs",
-                node_start,
-            )
-
-        deterministic_update = self._deterministic_action_selection(state)
-        preferred_next_action = deterministic_update["next_action"]
-        return self._with_latency(
-            state,
-            {
-                **update,
-                **deterministic_update,
-                "next_action": preferred_next_action,
-                "llm_action_selection_required": False,
-                "latency": {"actionSelectionLlmMs": 0},
-            },
-            "actionSelectionLlmMs",
-            node_start,
-        )
-
-    @staticmethod
-    def _light_path_action_selection(state: dict[str, Any]) -> dict[str, Any]:
-        if state.get("agent_state") in {
-            AgentStateStatus.FALLBACK.value,
-            AgentStateStatus.POLICY_BLOCKED.value,
-            AgentStateStatus.ERROR.value,
-        }:
-            return {"next_action": NextAction.FINAL.value}
-        if state.get("next_action") == NextAction.GENERATE_ANSWER.value:
-            return {"next_action": NextAction.GENERATE_ANSWER.value}
-        if state.get("task_type") == TaskType.INFO_REQUEST.value:
-            if state.get("search_results"):
-                return {"next_action": NextAction.GENERATE_ANSWER.value}
-            return {"next_action": NextAction.WEB_SEARCH.value}
-        if state.get("task_type") == TaskType.SMALL_TALK.value:
-            return {"next_action": NextAction.GENERATE_ANSWER.value}
-        if state.get("intent") == Intent.DELIVER_OBJECT.value:
-            return {"next_action": NextAction.BUILD_PAYLOAD.value}
-        return {"next_action": NextAction.FALLBACK.value}
-
     def _deterministic_action_selection(self, state: dict[str, Any]) -> dict[str, Any]:
         confidence = state.get("intent_confidence", 0.0)
         task_type = state.get("task_type")
@@ -2141,20 +1827,11 @@ class RoutingNodes:
             TaskType.STAFF_MESSAGE.value,
             TaskType.SYSTEM_CONTROL.value,
         }
-        planning_required = bool(state.get("planning_required"))
         candidate_next_actions = self._candidate_next_actions(state)
 
         if not state.get("route_override_applied") and (
             confidence < 0.5 or (task_type in execution_tasks and confidence < 0.8)
         ):
-            if planning_required and len(candidate_next_actions) > 1:
-                return {
-                    "next_action": NextAction.FALLBACK.value,
-                    "candidate_next_actions": candidate_next_actions,
-                    "llm_action_selection_required": True,
-                    "error_code": state.get("error_code") or "LOW_CONFIDENCE",
-                    "error_message": state.get("error_message") or "의도 신뢰도가 낮습니다.",
-                }
             return {
                 "next_action": NextAction.FALLBACK.value,
                 "candidate_next_actions": [NextAction.FALLBACK.value],
@@ -2164,15 +1841,12 @@ class RoutingNodes:
             }
 
         next_action = candidate_next_actions[0] if candidate_next_actions else NextAction.FALLBACK.value
-        llm_action_selection_required = planning_required and len(candidate_next_actions) > 1
-
         if intent == Intent.DELIVER_OBJECT.value and not entities.get("target_object"):
             next_action = NextAction.FALLBACK.value
             candidate_next_actions = [NextAction.FALLBACK.value]
-            llm_action_selection_required = False
 
         return {
             "next_action": next_action,
             "candidate_next_actions": candidate_next_actions,
-            "llm_action_selection_required": llm_action_selection_required,
+            "llm_action_selection_required": False,
         }

@@ -1473,25 +1473,6 @@ class InfoNodes:
         return recovery_plan.model_dump()
 
     @staticmethod
-    def _extend_concept_groups(
-        groups: list[list[str]],
-        additions: list[str],
-    ) -> list[list[str]]:
-        normalized = [_graph_nodes_type()._normalize_string_list(group) for group in groups]
-        normalized = [group for group in normalized if group]
-        existing = {tuple(term.lower() for term in group) for group in normalized}
-        for item in additions:
-            text = item.strip()
-            if not text:
-                continue
-            key = (text.lower(),)
-            if key in existing:
-                continue
-            existing.add(key)
-            normalized.append([text])
-        return normalized
-
-    @staticmethod
     def _info_search_result_is_usable(validation: dict[str, Any]) -> bool:
         return bool(
             validation.get("is_relevant")
@@ -1677,52 +1658,6 @@ class InfoNodes:
                 best_category = category
                 best_score = score
         return best_category
-
-    def _apply_source_policy_to_payload(
-        self,
-        payload: dict[str, Any],
-        *,
-        retry_source: str,
-        base_tier: Any,
-    ) -> None:
-        expected_answer_type = self._coerce_optional_string(
-            payload.get("expectedAnswerType") or payload.get("expected_answer_type")
-        )
-        policy = select_source_policy(
-            domain_category=self._coerce_optional_string(
-                payload.get("domainCategory") or payload.get("domain_category")
-            ),
-            expected_answer_type=expected_answer_type,
-            language=self._coerce_optional_string(payload.get("language")),
-            country=self._coerce_optional_string(payload.get("country")),
-            topic=self._coerce_optional_string(payload.get("topic")),
-        )
-        tier = self._source_policy_tier_for_retry(
-            retry_source=retry_source,
-            base_tier=base_tier,
-        )
-        policy_request = source_policy_payload(
-            policy,
-            tier=tier,
-            expected_answer_type=expected_answer_type,
-        )
-        include_domains = policy_request["includeDomains"]
-        if include_domains:
-            payload["includeDomains"] = include_domains
-        else:
-            payload.pop("includeDomains", None)
-        payload["excludeDomains"] = policy_request["excludeDomains"]
-        payload["selectedSourcePolicy"] = policy_request["selectedSourcePolicy"]
-        payload["sourcePolicyCategory"] = policy_request["sourcePolicyCategory"]
-        payload["sourcePolicyTier"] = policy_request["sourcePolicyTier"]
-        payload["searchDomain"] = policy_request["searchDomain"]
-        payload["includeDomainsApplied"] = policy_request["includeDomainsApplied"]
-        payload["excludeDomainsApplied"] = policy_request["excludeDomainsApplied"]
-        payload["includeAnswer"] = False
-        payload["includeRawContent"] = False
-        payload["deterministicExtractionPreferred"] = policy_request[
-            "deterministicExtractionPreferred"
-        ]
 
     @staticmethod
     def _source_policy_tier_for_retry(*, retry_source: str, base_tier: Any) -> int:
@@ -2140,26 +2075,6 @@ class InfoNodes:
                     if term and term in text:
                         terms.add(term)
         return {term for term in terms if term.strip()}
-
-    @staticmethod
-    def _next_retry_query(
-        *,
-        original_query: str,
-        current_query: str,
-        validation: dict[str, Any],
-        attempt: int,
-    ) -> str | None:
-        if attempt >= SEARCH_PLAN_MAX_CANDIDATES:
-            return None
-        if validation.get("needs_context"):
-            return None
-        rewrite_query = validation.get("rewrite_query")
-        if not isinstance(rewrite_query, str):
-            return None
-        rewrite_query = rewrite_query.strip()
-        if not rewrite_query or rewrite_query == current_query or rewrite_query == original_query:
-            return None
-        return rewrite_query
 
     def _info_search_fallback_update(
         self,

@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import os
 
-
 LOG_PROFILE_DEV = "dev"
 LOG_PROFILE_PROD = "prod"
 LOG_PROFILE_OFF = "off"
 _VALID_LOG_PROFILES = {LOG_PROFILE_DEV, LOG_PROFILE_PROD, LOG_PROFILE_OFF}
+_LEGACY_LOOP_LOGGING_ENV = "AGENT_LOOP_MONITORING"
 
 
 def log_profile() -> str:
@@ -21,9 +21,9 @@ def log_profile() -> str:
 
 
 def logging_enabled() -> bool:
-    legacy = _optional_bool("AGENT_LOOP_MONITORING")
-    if legacy is not None:
-        return legacy
+    legacy_override = _legacy_loop_logging_override()
+    if legacy_override is not None:
+        return legacy_override
     return log_profile() != LOG_PROFILE_OFF
 
 
@@ -31,9 +31,9 @@ def detailed_node_logging_enabled() -> bool:
     explicit = _optional_bool("AGENT_LOG_NODE_EVENTS")
     if explicit is not None:
         return explicit
-    legacy = _optional_bool("AGENT_LOOP_MONITORING")
-    if legacy is not None:
-        return legacy
+    legacy_override = _legacy_loop_logging_override()
+    if legacy_override is not None:
+        return legacy_override
     return log_profile() == LOG_PROFILE_DEV
 
 
@@ -61,6 +61,12 @@ def slow_request_ms() -> int:
         return max(0, int(raw))
     except ValueError:
         return 3000
+
+
+def _legacy_loop_logging_override() -> bool | None:
+    """Keep the former switch at one explicit compatibility boundary."""
+
+    return _optional_bool(_LEGACY_LOOP_LOGGING_ENV)
 
 
 def _optional_bool(name: str) -> bool | None:

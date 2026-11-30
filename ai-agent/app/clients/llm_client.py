@@ -12,7 +12,7 @@ from app.monitoring.httpx_client_logging import build_httpx_hooks, log_httpx_err
 from app.prompting.token_budget import take_recent, truncate_text
 from app.prompts.router import INTENT_ROUTER_PROMPT
 from app.prompts.system import COMMON_SYSTEM_INSTRUCTION, JSON_ONLY_SYSTEM_INSTRUCTION
-from app.schemas.enums import ActionType, Intent, NextAction, RuntimeTool, TaskType
+from app.schemas.enums import ActionType, Intent, RuntimeTool, TaskType
 from app.validators.route_guard import has_context_reference, route_override_for_text
 
 OLLAMA_CHAT_PATH = "/api/chat"
@@ -151,10 +151,6 @@ class MockLLMClient:
             return self._mock_slots(messages, schema_name)
         if schema_name == "reference_resolution":
             return self._mock_reference_resolution(messages)
-        if schema_name == "reflection":
-            return self._mock_reflection(messages)
-        if schema_name in {"planning", "action_selection", "payload_builder"}:
-            return {}
         del schema_name
         return {
             "problem_type": TaskType.FALLBACK.value,
@@ -232,7 +228,10 @@ class MockLLMClient:
 
     async def complete_text(self, messages: list[dict[str, str]]) -> str:
         system_prompt = messages[0].get("content", "") if messages else ""
-        if "hospital care robot conversation" in system_prompt:
+        if (
+            "hospital care robot conversation" in system_prompt
+            or "환자에게 직접 보여줄 자연스러운 한국어 답변" in system_prompt
+        ):
             return "네, 잠깐 이야기 나눠요. 어떤 이야기를 해볼까요?"
         if "structured facts" in system_prompt:
             payload = self._message_payload(messages)
@@ -320,75 +319,6 @@ class MockLLMClient:
             required_actions=[],
             reason="no bounded route matched",
         )
-
-    @staticmethod
-    def _mock_reflection(messages: list[dict[str, str]]) -> dict[str, Any]:
-        payload = MockLLMClient._message_payload(messages)
-        response_draft = str(payload.get("responseDraft") or "").strip()
-        action_summary = payload.get("actionPlanSummary")
-        action_count = 0
-        if isinstance(action_summary, dict):
-            action_count = int(action_summary.get("count") or 0)
-        tool_summary = payload.get("toolResultsSummary")
-        has_search = (
-            isinstance(tool_summary, dict)
-            and isinstance(tool_summary.get("webSearch"), dict)
-            and tool_summary["webSearch"].get("hasResults")
-        )
-        missing = payload.get("missingInformation")
-        if not isinstance(missing, list):
-            missing = []
-        payload_validation = payload.get("payloadValidationSummary")
-        if isinstance(payload_validation, dict) and payload_validation.get("errorCode"):
-            return {
-                "isProblemSolved": True,
-                "policyRiskFound": payload_validation.get("errorCode") == "POLICY_BLOCKED",
-                "contractValid": True,
-                "missingInformation": [],
-                "shouldRetry": False,
-                "nextAction": NextAction.FINAL.value,
-                "reason": "terminal policy or fallback result is ready",
-            }
-
-        if response_draft:
-            return {
-                "isProblemSolved": True,
-                "policyRiskFound": False,
-                "contractValid": True,
-                "missingInformation": [],
-                "shouldRetry": False,
-                "nextAction": NextAction.FINAL.value,
-                "reason": "response draft is ready",
-            }
-        if action_count > 0:
-            return {
-                "isProblemSolved": False,
-                "policyRiskFound": False,
-                "contractValid": True,
-                "missingInformation": ["responseDraft"],
-                "shouldRetry": True,
-                "nextAction": NextAction.GENERATE_ANSWER.value,
-                "reason": "action plan exists but response draft is missing",
-            }
-        if has_search:
-            return {
-                "isProblemSolved": False,
-                "policyRiskFound": False,
-                "contractValid": True,
-                "missingInformation": ["responseDraft"],
-                "shouldRetry": True,
-                "nextAction": NextAction.GENERATE_ANSWER.value,
-                "reason": "search result exists but answer is missing",
-            }
-        return {
-            "isProblemSolved": False,
-            "policyRiskFound": False,
-            "contractValid": False,
-            "missingInformation": missing or ["responseDraft"],
-            "shouldRetry": False,
-            "nextAction": NextAction.FALLBACK.value,
-            "reason": "missing executable plan or response",
-        }
 
     @staticmethod
     def _router_result(
@@ -715,6 +645,14 @@ class BaseOllamaLLMClient:
         return self._model
 
     @property
+    def num_ctx(self) -> int:
+        return self._num_ctx
+
+    @property
+    def num_predict(self) -> int:
+        return self._num_predict
+
+    @property
     def provider(self) -> str:
         return self.provider_name
 
@@ -804,16 +742,29 @@ class BaseOllamaLLMClient:
     async def aclose(self) -> None:
         await self._http.aclose()
 
-    @staticmethod
     def _with_system_instruction(
+        self,
         messages: list[dict[str, str]],
         *,
         json_mode: bool,
     ) -> list[dict[str, str]]:
         system_content = COMMON_SYSTEM_INSTRUCTION
+        prepared_messages = [dict(message) for message in messages]
+        if not self._think and self.provider_name == "ollama_qwen":
+            # Older Qwen3 Ollama templates ignore the API's `think: false` flag
+            # and always open a <think> block. The model-level switch keeps those
+            # templates in non-thinking mode while remaining harmless for newer ones.
+            system_content = f"/no_think\n{system_content}"
+            for message in reversed(prepared_messages):
+                if message.get("role") != "user":
+                    continue
+                content = str(message.get("content") or "").rstrip()
+                if not content.endswith("/no_think"):
+                    message["content"] = f"{content}\n/no_think"
+                break
         if json_mode:
             system_content = f"{system_content}\n{JSON_ONLY_SYSTEM_INSTRUCTION}"
-        return [{"role": "system", "content": system_content}, *messages]
+        return [{"role": "system", "content": system_content}, *prepared_messages]
 
 
 class QwenOllamaLLMClient(BaseOllamaLLMClient):
@@ -824,7 +775,13 @@ class GemmaOllamaLLMClient(BaseOllamaLLMClient):
     provider_name = "ollama_gemma"
 
 
-def get_llm_client(settings: Any, *, model_override: str | None = None) -> BaseLLMClient:
+def get_llm_client(
+    settings: Any,
+    *,
+    model_override: str | None = None,
+    num_ctx_override: int | None = None,
+    num_predict_override: int | None = None,
+) -> BaseLLMClient:
     provider = (settings.llm_provider or "").strip().lower()
     if not provider:
         raise ValueError("LLM_PROVIDER must be set.")
@@ -840,8 +797,14 @@ def get_llm_client(settings: Any, *, model_override: str | None = None) -> BaseL
             temperature=settings.ollama_temperature,
             top_p=settings.ollama_top_p,
             think=settings.ollama_think,
-            num_ctx=settings.ollama_num_ctx,
-            num_predict=settings.ollama_num_predict,
+            num_ctx=(
+                num_ctx_override if num_ctx_override is not None else settings.ollama_num_ctx
+            ),
+            num_predict=(
+                num_predict_override
+                if num_predict_override is not None
+                else settings.ollama_num_predict
+            ),
             keep_alive=settings.ollama_keep_alive,
         )
     if provider == "ollama_gemma":
@@ -854,8 +817,14 @@ def get_llm_client(settings: Any, *, model_override: str | None = None) -> BaseL
             temperature=settings.ollama_temperature,
             top_p=settings.ollama_top_p,
             think=settings.ollama_think,
-            num_ctx=settings.ollama_num_ctx,
-            num_predict=settings.ollama_num_predict,
+            num_ctx=(
+                num_ctx_override if num_ctx_override is not None else settings.ollama_num_ctx
+            ),
+            num_predict=(
+                num_predict_override
+                if num_predict_override is not None
+                else settings.ollama_num_predict
+            ),
             keep_alive=settings.ollama_keep_alive,
         )
     raise ValueError(f"Unsupported LLM_PROVIDER: {settings.llm_provider}")

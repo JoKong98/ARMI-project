@@ -10,15 +10,12 @@ from app.core.node_support import (
     Callable,
     FinalReason,
     Intent,
-    NextAction,
     RuntimeBudget,
     T,
     TaskType,
     _graph_nodes_type,
-    build_json_messages,
     build_response_text,
     log_llm_call,
-    route_override_for_text,
     time,
 )
 
@@ -43,43 +40,6 @@ class NodeRuntime:
 
     def _reference_resolution_client(self) -> Any:
         return self.dependencies.reference_resolution_client or self._reasoning_client()
-
-    def _llm_messages(
-        self,
-        prompt: str,
-        state: dict[str, Any],
-        extra: dict[str, Any] | None = None,
-        node_name: str | None = None,
-    ) -> list[dict[str, str]]:
-        """Deprecated compatibility wrapper; prefer node input builders."""
-        payload = {
-            "utterance": state.get("utterance"),
-            "normalized_text": state.get("normalized_text"),
-            "context_summary": state.get("context_summary"),
-            "problem_definition": state.get("problem_definition"),
-            "task_type": state.get("task_type"),
-            "intent": state.get("intent"),
-            "intent_confidence": state.get("intent_confidence"),
-            "entities": state.get("entities", {}),
-            "plan": state.get("plan", []),
-            "next_action": state.get("next_action"),
-            "agent_state": state.get("agent_state"),
-            "search_summary": state.get("search_summary"),
-            "action_plan_summary": state.get("action_plan_summary"),
-            "error_code": state.get("error_code"),
-            "error_message": state.get("error_message"),
-        }
-        if extra:
-            payload.update(extra)
-        return build_json_messages(prompt, payload, node_name=node_name)
-
-    def _call_async(
-        self,
-        method: Callable[..., Awaitable[T]],
-        *args: Any,
-        **kwargs: Any,
-    ) -> T:
-        return self._async_runtime.run(method(*args, **kwargs))
 
     def _call_llm_json_with_trace(
         self,
@@ -202,49 +162,6 @@ class NodeRuntime:
             )
             return None, trace, exc
 
-    def _call_analyze_with_trace(
-        self,
-        state: dict[str, Any],
-        *,
-        node_name: str,
-        schema_name: str,
-        client: Any,
-    ) -> tuple[dict[str, Any] | None, dict[str, Any], Exception | None]:
-        started_at = time.perf_counter()
-        try:
-            self._ensure_llm_call_available(state)
-            result = self._call_async_with_timeout(
-                client.analyze,
-                self._effective_timeout_seconds(
-                    state,
-                    self.dependencies.settings.llm_timeout_seconds,
-                ),
-                state,
-            )
-            trace = self._llm_trace_entry(
-                state,
-                node_name=node_name,
-                schema_name=schema_name,
-                client=client,
-                started_at=started_at,
-                success=True,
-                messages=[],
-                output=result,
-            )
-            return result, trace, None
-        except Exception as exc:
-            trace = self._llm_trace_entry(
-                state,
-                node_name=node_name,
-                schema_name=schema_name,
-                client=client,
-                started_at=started_at,
-                success=False,
-                messages=[],
-                error=exc,
-            )
-            return None, trace, exc
-
     def _call_async_with_timeout(
         self,
         method: Callable[..., Awaitable[T]],
@@ -287,22 +204,6 @@ class NodeRuntime:
             return default
         result = [str(item).strip() for item in value if str(item).strip()]
         return result or default
-
-    @staticmethod
-    def _coerce_next_action(
-        value: Any,
-        allowed_next_actions: list[str],
-        default_next_action: str,
-    ) -> str:
-        if not isinstance(value, str):
-            return default_next_action
-        try:
-            candidate = NextAction(value).value
-        except ValueError:
-            return default_next_action
-        if candidate not in allowed_next_actions:
-            return default_next_action
-        return candidate
 
     @staticmethod
     def _coerce_bool(value: Any, default: bool) -> bool:
@@ -357,45 +258,6 @@ class NodeRuntime:
         if intent == Intent.SMALL_TALK.value:
             return 0.9
         return 0.3
-
-    @staticmethod
-    def _route_guard_update(state: dict[str, Any], analysis: dict[str, Any]) -> dict[str, Any]:
-        if not _graph_nodes_type()._route_override_enabled():
-            return analysis
-        normalized_text = state.get("normalized_text", state.get("utterance", ""))
-        decision = route_override_for_text(
-            normalized_text,
-            analysis.get("entities") if isinstance(analysis.get("entities"), dict) else {},
-        )
-        if _graph_nodes_type()._should_defer_for_context_reference(
-            normalized_text,
-            analysis.get("entities") if isinstance(analysis.get("entities"), dict) else {},
-            decision,
-        ):
-            return analysis
-        if decision is None:
-            return analysis
-
-        confidence = analysis.get("intent_confidence", 0.0)
-        try:
-            confidence = max(
-                float(confidence),
-                _graph_nodes_type()._route_confidence(decision.intent, decision.entities),
-            )
-        except (TypeError, ValueError):
-            confidence = _graph_nodes_type()._route_confidence(decision.intent, decision.entities)
-        return {
-            **analysis,
-            "problem_type": decision.task_type,
-            "problem_definition": decision.problem_definition,
-            "task_type": decision.task_type,
-            "intent": decision.intent,
-            "intent_confidence": confidence,
-            "entities": decision.entities,
-            "required_outcome": decision.required_outcome,
-            "route_override_applied": True,
-            "route_override_reason": decision.reason,
-        }
 
     @staticmethod
     def _ignore_llm_error(exc: Exception) -> None:

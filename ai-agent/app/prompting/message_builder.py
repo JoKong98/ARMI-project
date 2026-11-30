@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
 import json
+from collections.abc import Mapping
 from typing import Any
 
 from pydantic import BaseModel
@@ -10,8 +10,8 @@ from app.prompting.token_budget import truncate_text
 from app.schemas.node_inputs import (
     FinalAnswerInput,
     ReferenceResolutionInput,
-    RouterInput,
     ReflectionInput,
+    RouterInput,
 )
 
 
@@ -66,18 +66,13 @@ def _node_budget_by_name(node_name: str | None) -> int | None:
         "router": 6000,
         "slot_fill": 4200,
         "reference_resolution": 2500,
-        "planning": 3600,
-        "action_selection": 4200,
         "fetch_object_policy": 6000,
         "internal_tool_execution": 10000,
         "payload_build": 7000,
-        "reflection": 5600,
         "final_answer": 5600,
         "small_talk_final_answer": 3600,
         "info_final_answer": 3600,
-        "payload_builder": 14000,
         "info_search_validation": 4200,
-        "reflection_legacy": 3200,
     }
     return budgets.get(node_name)
 
@@ -89,18 +84,13 @@ def _node_compact_policy_by_name(node_name: str | None) -> tuple[int, int, int]:
         "router": (420, 14, 6),
         "slot_fill": (320, 12, 8),
         "reference_resolution": (280, 12, 7),
-        "planning": (300, 12, 6),
-        "action_selection": (280, 10, 5),
         "fetch_object_policy": (340, 14, 6),
         "internal_tool_execution": (340, 12, 8),
         "payload_build": (340, 12, 8),
-        "reflection": (300, 10, 7),
         "final_answer": (360, 30, 8),
         "small_talk_final_answer": (320, 12, 8),
         "info_final_answer": (320, 12, 8),
-        "payload_builder": (320, 12, 8),
         "info_search_validation": (260, 10, 6),
-        "reflection_legacy": (260, 10, 6),
     }
     return compact_policies.get(node_name, (512, 30, 4))
 

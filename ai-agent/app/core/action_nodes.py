@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from app.core.node_support import (
-    LIGHT_PATH_CONTEXT_REFERENCE_DELIVERY,
     AgentStateStatus,
     Any,
     Intent,
@@ -10,10 +9,8 @@ from app.core.node_support import (
     build_action_plan,
     build_payloads,
     build_response_text,
-    extract_target_object,
     get_policy_data,
     guard_task_intent_pair,
-    is_object_delivery_text,
     robot_object_policy_candidate,
     summarize_action_plan,
     summarize_payload_validation,
@@ -181,67 +178,6 @@ class ActionNodes:
             "entities": entities,
         }
 
-    def _lookup_object_policy(
-        self,
-        state: dict[str, Any],
-        candidate_object: str,
-    ) -> dict[str, Any]:
-        policy_candidate = robot_object_policy_candidate(candidate_object)
-        metadata = {
-            **(state.get("metadata", {}) if isinstance(state.get("metadata"), dict) else {}),
-            "requestedObject": candidate_object,
-        }
-        if policy_candidate != candidate_object:
-            metadata["robotObjectPolicyCandidate"] = policy_candidate
-        payload = {
-            "requestId": state["request_id"],
-            "sessionId": state["session_id"],
-            "tabletId": state["tablet_id"],
-            "patientId": state["patient_id"],
-            "candidateObject": policy_candidate,
-            "metadata": metadata,
-        }
-        try:
-            policy_response = self._call_async_with_timeout(
-                self.dependencies.object_policy_client.get_object_policy,
-                self._effective_timeout_seconds(
-                    state,
-                    self.dependencies.settings.spring_tool_timeout_seconds,
-                ),
-                payload,
-            )
-        except Exception as exc:
-            return {
-                "object_policy_error": str(exc),
-                "object_policy_loaded": False,
-                "target_object_validation": "ERROR",
-                "error_code": "OBJECT_POLICY_LOOKUP_FAILED",
-                "error_message": "물품 정책을 확인하지 못했습니다.",
-            }
-
-        validation = validate_object_policy_response(policy_response)
-        safe_policy_response = policy_response if isinstance(policy_response, dict) else {}
-        policy_objects = self._policy_objects(safe_policy_response)
-        return {
-            "object_policy": policy_response,
-            "tool_results": self._tool_result_update(
-                state,
-                RuntimeTool.GET_OBJECT_POLICY.value,
-                policy_response,
-            ),
-            "object_policy_loaded": bool(safe_policy_response.get("success")),
-            "allowed_objects": policy_objects["allowed"],
-            "dangerous_objects": policy_objects["dangerous"],
-            "object_aliases": [
-                alias
-                for item in policy_objects["allowed"] + policy_objects["dangerous"]
-                for alias in item.get("aliases", [])
-            ],
-            "target_object_validation": validation.validation,
-            "error_code": validation.error_code,
-            "error_message": validation.error_message,
-        }
-
     def payload_build(self, state: dict[str, Any]) -> dict[str, Any]:
         node_start = time.perf_counter()
         update = self._trace_update(state, "payload_build")
@@ -327,55 +263,4 @@ class ActionNodes:
         return {
             "allowed": allowed if isinstance(allowed, list) else [],
             "dangerous": dangerous if isinstance(dangerous, list) else [],
-        }
-
-    def _force_object_policy_before_action(self, state: dict[str, Any]) -> dict[str, Any] | None:
-        text = state.get("normalized_text", state.get("utterance", ""))
-        if not is_object_delivery_text(text):
-            return None
-
-        target_object = state.get("entities", {}).get("target_object") or extract_target_object(
-            text
-        )
-        if not target_object:
-            return self._fallback_update(
-                state,
-                "TARGET_OBJECT_MISSING",
-                "전달할 물품을 확인할 수 없습니다.",
-                validation="ERROR",
-            )
-
-        confidence_floor = (
-            0.85
-            if state.get("light_path_reason") == LIGHT_PATH_CONTEXT_REFERENCE_DELIVERY
-            else 0.95
-        )
-        delivery_state = {
-            **state,
-            "task_type": TaskType.ROBOT_ACTION.value,
-            "intent": Intent.DELIVER_OBJECT.value,
-            "intent_confidence": max(
-                float(state.get("intent_confidence", 0.0) or 0.0),
-                confidence_floor,
-            ),
-            "entities": {**state.get("entities", {}), "target_object": target_object},
-        }
-        if delivery_state.get("target_object_validation") == "ALLOWED":
-            return {
-                "task_type": delivery_state["task_type"],
-                "intent": delivery_state["intent"],
-                "intent_confidence": delivery_state["intent_confidence"],
-                "entities": delivery_state["entities"],
-            }
-        policy_update = self._object_policy_update(delivery_state, {})
-        if policy_update.get("agent_state") in {
-            AgentStateStatus.FALLBACK.value,
-            AgentStateStatus.POLICY_BLOCKED.value,
-        }:
-            return policy_update
-        return {
-            **policy_update,
-            "task_type": delivery_state["task_type"],
-            "intent": delivery_state["intent"],
-            "intent_confidence": delivery_state["intent_confidence"],
         }

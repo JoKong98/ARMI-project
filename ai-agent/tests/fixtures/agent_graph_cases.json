@@ -661,7 +661,7 @@
       "actionPlanEmpty": true,
       "allExecutionPayloadsNull": true,
       "responseTextRequired": true,
-      "maxLlmCallCount": 3,
+      "maxLlmCallCount": 0,
       "maxElapsedMs": 10000
     },
     "utterance": "심심해"
@@ -674,7 +674,7 @@
       "actionPlanEmpty": true,
       "allExecutionPayloadsNull": true,
       "responseTextRequired": true,
-      "maxLlmCallCount": 3,
+      "maxLlmCallCount": 0,
       "maxElapsedMs": 10000
     },
     "utterance": "말동무 해줘"
@@ -687,7 +687,7 @@
       "actionPlanEmpty": true,
       "allExecutionPayloadsNull": true,
       "responseTextRequired": true,
-      "maxLlmCallCount": 3,
+      "maxLlmCallCount": 0,
       "maxElapsedMs": 10000
     },
     "utterance": "답답해"
@@ -700,7 +700,7 @@
       "actionPlanEmpty": true,
       "allExecutionPayloadsNull": true,
       "responseTextRequired": true,
-      "maxLlmCallCount": 3,
+      "maxLlmCallCount": 0,
       "maxElapsedMs": 10000
     },
     "utterance": "이야기하자"

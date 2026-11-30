@@ -6,7 +6,6 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-
 ROBOT_OBJECT_CATALOG_PATH = Path(__file__).resolve().parent / "data" / "robot_objects.yaml"
 
 

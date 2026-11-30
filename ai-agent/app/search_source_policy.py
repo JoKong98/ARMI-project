@@ -4,7 +4,6 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlparse
 
-
 DEFAULT_EXCLUDE_DOMAINS = (
     "namu.wiki",
     "blog.naver.com",

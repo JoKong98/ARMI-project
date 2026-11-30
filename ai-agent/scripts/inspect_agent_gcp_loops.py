@@ -333,7 +333,10 @@ def main() -> None:
         return
 
     if args.group_by_request:
-        grouped_events: dict[tuple[str, str], list[tuple[str, Any, dict[str, Any]]] = defaultdict(list)
+        grouped_events: dict[
+            tuple[str, str],
+            list[tuple[str, Any, dict[str, Any]]],
+        ] = defaultdict(list)
         for entry, payload in payload_events:
             request_key = _request_signature(payload)
             grouped_events[request_key].append((timestamp_utc(entry), entry, payload))

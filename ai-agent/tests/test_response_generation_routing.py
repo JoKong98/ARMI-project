@@ -5,6 +5,8 @@ import json
 import re
 from typing import Any
 
+import pytest
+
 from app.clients.context_client import MockContextClient
 from app.clients.llm_client import MockLLMClient
 from app.clients.object_policy_client import MockObjectPolicyClient
@@ -80,7 +82,7 @@ def test_small_talk_uses_response_client_not_reasoning_model() -> None:
     )
 
     data = _invoke(
-        "심심해",
+        "네 생각은 어때",
         reasoning_client=reasoning_client,
         response_client=response_client,
     )
@@ -93,6 +95,38 @@ def test_small_talk_uses_response_client_not_reasoning_model() -> None:
     assert data["loopMeta"]["responseModelUsed"] != "qwen3:30b"
 
 
+@pytest.mark.parametrize(
+    ("utterance", "expected_text"),
+    [
+        (
+            "답답해",
+            "답답하게 느껴지시는군요. 괜찮으시면 어떤 점이 그런지 천천히 말씀해주세요.",
+        ),
+        ("심심해", "심심하셨군요. 제가 잠깐 말동무가 되어드릴게요."),
+        ("말동무 해줘", "좋아요. 어떤 이야기든 편하게 말씀해주세요."),
+        ("이야기하자", "좋아요. 어떤 이야기든 편하게 말씀해주세요."),
+        (
+            "뭐 할까 추천해줘",
+            "가볍게 오늘 있었던 일이나 좋아하는 것부터 이야기해볼까요?",
+        ),
+    ],
+)
+def test_simple_small_talk_uses_deterministic_response_without_llm(
+    utterance: str,
+    expected_text: str,
+) -> None:
+    response_client = RecordingLLMClient(model="qwen3:8b", fail_text=True)
+
+    data = _invoke(utterance, response_client=response_client)
+
+    assert data["responseText"] == expected_text
+    assert data["loopMeta"]["responseGenerationMode"] == "DETERMINISTIC"
+    assert data["loopMeta"]["responseModelUsed"] is None
+    assert data["loopMeta"]["responseModelElapsedMs"] == 0
+    assert data["loopMeta"]["llmCallCount"] == 0
+    assert response_client.complete_text_calls == []
+
+
 def test_small_talk_response_client_timeout_returns_fallback_template() -> None:
     response_client = RecordingLLMClient(
         model="qwen3:8b",
@@ -101,7 +135,7 @@ def test_small_talk_response_client_timeout_returns_fallback_template() -> None:
     )
 
     data = _invoke(
-        "심심해",
+        "네 생각은 어때",
         response_client=response_client,
         settings=Settings(llm_provider="mock", response_model_timeout_seconds=0.001),
     )
@@ -110,19 +144,51 @@ def test_small_talk_response_client_timeout_returns_fallback_template() -> None:
     assert data["responseText"]
     assert data["loopMeta"]["responseGenerationMode"] == "FALLBACK_TEMPLATE"
     assert data["loopMeta"]["responseTimeoutFallbackUsed"] is True
+    assert data["loopMeta"]["responseFallbackReason"] == "RESPONSE_MODEL_ERROR_OR_TIMEOUT"
     assert len(response_client.complete_text_calls) == 1
 
 
 def test_small_talk_response_is_limited_to_two_sentences() -> None:
     response_client = RecordingLLMClient(
         model="qwen3:8b",
-        text_response="one. two. three. four.",
+        text_response="첫 번째예요. 두 번째예요. 세 번째예요. 네 번째예요.",
     )
 
-    data = _invoke("심심해", response_client=response_client)
+    data = _invoke("네 생각은 어때", response_client=response_client)
 
     assert _sentence_count(data["responseText"]) <= 2
-    assert data["responseText"] == "one. two."
+    assert data["responseText"] == "첫 번째예요. 두 번째예요."
+
+
+def test_small_talk_rejects_meta_reasoning_output() -> None:
+    response_client = RecordingLLMClient(
+        model="qwen3:8b",
+        text_response=(
+            'Okay, let\'s tackle this. The user said "답답해", so we should empathize.'
+        ),
+    )
+
+    data = _invoke("네 생각은 어때", response_client=response_client)
+
+    assert data["loopMeta"]["responseGenerationMode"] == "FALLBACK_TEMPLATE"
+    assert data["loopMeta"]["responseTimeoutFallbackUsed"] is False
+    assert data["loopMeta"]["responseFallbackReason"] == "META_RESPONSE"
+    assert "The user" not in data["responseText"]
+
+
+def test_small_talk_rejects_predominantly_non_korean_output() -> None:
+    response_client = RecordingLLMClient(
+        model="qwen3:8b",
+        text_response="I can chat with you about anything you would like today.",
+    )
+
+    data = _invoke("네 생각은 어때", response_client=response_client)
+
+    assert data["loopMeta"]["responseGenerationMode"] == "FALLBACK_TEMPLATE"
+    assert data["loopMeta"]["responseFallbackReason"] == "NON_KOREAN_RESPONSE"
+    assert data["responseText"] == (
+        "어떤 주제에 대한 제 생각이 궁금하신가요? 편하게 말씀해주세요."
+    )
 
 
 def test_small_talk_complaint_with_world_knowledge_nouns_skips_web_search() -> None:

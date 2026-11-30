@@ -255,18 +255,6 @@ def _replace_active_robot_mission(state: dict[str, Any]) -> bool:
     return bool(isinstance(active_mission, dict) and active_mission.get("hasActiveMission"))
 
 
-def _object_policy_result(state: dict[str, Any]) -> dict[str, Any] | None:
-    object_policy = state.get("object_policy")
-    if not isinstance(object_policy, dict):
-        return None
-    return {
-        "success": object_policy.get("success"),
-        "policyVersion": object_policy.get("policyVersion"),
-        "matchedObject": object_policy.get("matchedObject"),
-        "targetObjectValidation": state.get("target_object_validation"),
-    }
-
-
 def _policy_decision(state: dict[str, Any]) -> str | None:
     validation = state.get("target_object_validation")
     object_policy = state.get("object_policy")

@@ -15,7 +15,7 @@ from app.clients.llm_client import (
     extract_json_from_text,
     get_llm_client,
 )
-from app.config import Settings
+from app.config import Settings, build_dependencies
 
 
 def test_provider_mock_selects_mock_client() -> None:
@@ -32,6 +32,27 @@ def test_provider_qwen_selects_qwen_client() -> None:
     assert isinstance(client, QwenOllamaLLMClient)
     assert client.model == "custom-qwen"
     assert client.provider == "ollama_qwen"
+
+
+def test_response_role_uses_shorter_ollama_generation_options() -> None:
+    dependencies = build_dependencies(
+        Settings(
+            llm_provider="ollama_qwen",
+            ollama_model="qwen-test",
+            ollama_num_ctx=16384,
+            ollama_num_predict=2048,
+            response_ollama_num_ctx=4096,
+            response_ollama_num_predict=64,
+        )
+    )
+
+    assert isinstance(dependencies.reasoning_client, QwenOllamaLLMClient)
+    assert isinstance(dependencies.response_client, QwenOllamaLLMClient)
+    assert dependencies.reasoning_client is not dependencies.response_client
+    assert dependencies.reasoning_client.num_ctx == 16384
+    assert dependencies.reasoning_client.num_predict == 2048
+    assert dependencies.response_client.num_ctx == 4096
+    assert dependencies.response_client.num_predict == 64
 
 
 def test_ollama_model_env_is_used(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -117,6 +138,8 @@ def test_complete_json_sends_ollama_chat_options_and_parses_response() -> None:
     assert captured["body"]["stream"] is False
     assert captured["body"]["think"] is False
     assert captured["body"]["format"] == "json"
+    assert captured["body"]["messages"][0]["content"].startswith("/no_think\n")
+    assert captured["body"]["messages"][-1]["content"].endswith("\n/no_think")
     assert captured["body"]["keep_alive"] == "30m"
     assert captured["body"]["options"] == {
         "temperature": 0.2,

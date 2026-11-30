@@ -12,7 +12,6 @@ from app.schemas.payloads import (
 from app.validators.object_policy_validator import get_matched_object
 from app.validators.task_intent_validator import guard_task_intent_pair
 
-
 ALLOWED_URGENCY_VALUES = frozenset({"NORMAL", "HIGH", "EMERGENCY"})
 
 

@@ -194,6 +194,7 @@ def _internal_error_response(request_body: AgentPlanRequest, request: Request) -
         headers=_internal_response_headers(request),
     )
 
+
 def _internal_response_headers(request: Request) -> dict[str, str]:
     path = str(getattr(getattr(request, "url", None), "path", ""))
     if not path.startswith("/internal/api/v1/agent"):

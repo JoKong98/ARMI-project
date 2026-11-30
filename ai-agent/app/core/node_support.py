@@ -57,7 +57,6 @@ from app.prompting.token_budget import truncate_text
 from app.prompts.final_answer import FINAL_ANSWER_PROMPT
 from app.prompts.info_search import INFO_SEARCH_VALIDATION_PROMPT
 from app.prompts.reference_resolution import REFERENCE_RESOLUTION_PROMPT
-from app.prompts.reflection import REFLECTION_PROMPT
 from app.prompts.response_generation import (
     INFO_ANSWER_POLISH_PROMPT,
     SMALL_TALK_RESPONSE_PROMPT,
@@ -86,7 +85,6 @@ from app.schemas.enums import (
 from app.schemas.node_outputs import (
     ReflectionOutput,
     RouterOutput,
-    reflection_output_from_raw,
     router_output_from_raw,
 )
 from app.schemas.search_plan import SearchPlan, SearchValidation
@@ -117,6 +115,7 @@ from app.validators.route_guard import (
     is_finance_quote_request,
     is_info_request_text,
     is_object_delivery_text,
+    is_opinion_or_recommendation_chat,
     is_personal_memory_recall,
     is_service_complaint_text,
     is_small_talk_text,
@@ -184,6 +183,8 @@ RESPONSE_MODE_FALLBACK_TEMPLATE = "FALLBACK_TEMPLATE"
 RESPONSE_FALLBACK_EMPTY = "EMPTY_RESPONSE"
 RESPONSE_FALLBACK_BANNED_PHRASE = "BANNED_PHRASE_IN_RESPONSE"
 RESPONSE_FALLBACK_MODEL_ERROR = "RESPONSE_MODEL_ERROR_OR_TIMEOUT"
+RESPONSE_FALLBACK_NON_KOREAN = "NON_KOREAN_RESPONSE"
+RESPONSE_FALLBACK_META = "META_RESPONSE"
 INFO_REQUEST_SEARCH_STOPWORDS = {
     "오늘",
     "내일",

@@ -640,62 +640,6 @@ def _should_omit_time_range_for_event_schedule(
     return any(hint in lowered for hint in schedule_hints)
 
 
-def _is_numeric_finance_request(
-    query: str,
-    domain_category: str,
-    expected_answer_type: str,
-) -> bool:
-    if expected_answer_type != "numeric_value":
-        return False
-    if domain_category == "finance":
-        return True
-    lowered = query.lower()
-    numeric_hints = {
-        "stock price",
-        "share price",
-        "quote",
-        "current price",
-        "exchange rate",
-        "kospi",
-        "kosdaq",
-        "주가",
-        "현재가",
-        "시세",
-        "코스피",
-        "코스닥",
-        "환율",
-        "지수",
-    }
-    return any(hint in lowered for hint in numeric_hints)
-
-
-def _looks_like_finance_news_request(
-    query: str,
-    topic: str,
-    domain_category: str,
-    search_intent: str,
-) -> bool:
-    if not _looks_like_finance_request(query, topic, domain_category, search_intent):
-        return False
-    lowered = " ".join(part for part in (query.lower(), search_intent) if part)
-    news_or_analysis_hints = {
-        "news",
-        "headline",
-        "trend",
-        "trends",
-        "analysis",
-        "market analysis",
-        "earnings",
-        "issue",
-        "뉴스",
-        "동향",
-        "이슈",
-        "시장 분석",
-        "실적",
-    }
-    return any(hint in lowered for hint in news_or_analysis_hints)
-
-
 def _looks_like_global_news_request(query: str) -> bool:
     lowered = query.lower()
     return any(hint in lowered for hint in TAVILY_GLOBAL_NEWS_HINTS)
@@ -719,13 +663,6 @@ def _normalize_tavily_search_depth(value: Any) -> str:
     if normalized in TAVILY_ALLOWED_SEARCH_DEPTHS:
         return normalized
     return "basic"
-
-
-def _normalize_tavily_chunks_per_source(value: Any) -> int:
-    numeric = _coerce_int(value)
-    if numeric is None or numeric <= 0:
-        return 3
-    return max(1, min(numeric, 5))
 
 
 def _normalize_tavily_max_results(value: Any) -> int:

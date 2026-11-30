@@ -330,7 +330,7 @@ def test_final_answer_unwraps_nested_response_text_json(
     monkeypatch.setattr(QwenOllamaLLMClient, "complete_text", complete_text)
 
     client = TestClient(create_app())
-    response = client.post(AGENT_PLAN_PATH, json=base_request("이야기하자"))
+    response = client.post(AGENT_PLAN_PATH, json=base_request("네 생각은 어때"))
 
     assert response.status_code == 200
     response_text = response.json()["data"]["responseText"]

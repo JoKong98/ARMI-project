@@ -14,12 +14,8 @@ from app.core.node_support import (
     extract_target_object,
     info_search_follow_up_decision,
     is_context_reference_delivery_text,
-    is_info_request_text,
-    is_small_talk_text,
     logger,
-    needs_recent_context,
     robot_object_alias_map,
-    route_override_for_text,
     summarize_context,
     time,
 )
@@ -426,30 +422,3 @@ class ContextNodes:
                     if alias_text:
                         alias_map[alias_text] = display_name
         return alias_map
-
-    @staticmethod
-    def _should_fetch_context(text: str) -> bool:
-        if not _graph_nodes_type()._route_override_enabled():
-            if needs_recent_context(text):
-                return True
-            if is_small_talk_text(text):
-                return True
-            if is_info_request_text(text):
-                return False
-            return True
-        if needs_recent_context(text):
-            decision = route_override_for_text(text, {})
-            if decision is not None and decision.intent in {
-                Intent.SAVE_STAFF_MESSAGE.value,
-                Intent.CALL_NURSE.value,
-                Intent.EMERGENCY_STOP.value,
-            }:
-                return False
-            return True
-        if is_small_talk_text(text):
-            return True
-        if is_info_request_text(text):
-            return False
-        if route_override_for_text(text, {}) is not None:
-            return False
-        return True

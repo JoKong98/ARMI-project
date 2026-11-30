@@ -1,11 +1,10 @@
 ﻿from __future__ import annotations
 
-from dataclasses import dataclass
 import re
+from dataclasses import dataclass
 from typing import Any
 
 from app.schemas.enums import Intent, TaskType
-
 
 _PERSONAL_MEMORY_RECALL_RE = re.compile(
     r"내가\s+(?:\S+\s+){0,4}(갔던|했던|였던|먹었던|봤던|살았던|다녔던|다니던|다녀온|좋아했던|싫어했던|말했던|얘기했던|해봤던|가봤던|즐기던|경험했던)"

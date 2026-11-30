@@ -1,2 +1,1 @@
-"""Prompt placeholders for future non-mock LLM integrations."""
-
+"""Prompts used by active LLM-backed graph nodes."""

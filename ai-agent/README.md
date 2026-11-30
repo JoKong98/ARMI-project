@@ -63,6 +63,8 @@ ai-agent가 하지 않는 일:
 | `OLLAMA_MODEL` | Ollama 모델명 | 없음 |
 | `REASONING_MODEL` | reasoning 전용 모델 override | `OLLAMA_MODEL` |
 | `RESPONSE_MODEL` | 응답 polish 전용 모델 override | 없음 |
+| `RESPONSE_OLLAMA_NUM_CTX` | 환자 응답 생성 전용 context 크기 | `4096` |
+| `RESPONSE_OLLAMA_NUM_PREDICT` | 환자 응답 생성 전용 최대 출력 토큰 | `64` |
 | `INFO_MODEL` | 정보 답변 전용 모델 override | 없음 |
 | `REFERENCE_MODEL` | 참조 해소 전용 모델 override | 없음 |
 | `USE_MOCK_CLIENTS` | Spring/Web Search mock client 사용 | `false` |
@@ -181,8 +183,9 @@ START
 2. 필요하면 최근 대화 맥락을 조회합니다. 명확한 단발성 small talk는 light path를 사용할 수 있습니다.
 3. `slot_fill`은 별도 실행 payload 없이 대화 전략을 정리합니다.
 4. `action_selection`은 `GENERATE_ANSWER`를 선택합니다.
-5. `final_answer`의 `_small_talk_final_answer()`가 `SMALL_TALK_RESPONSE_PROMPT` 또는 fallback template으로 짧고 자연스러운 답변을 만듭니다.
-6. `actionPlan`은 비어 있고 모든 실행 payload는 `null`입니다.
+5. `final_answer`의 `_small_talk_final_answer()`가 자주 쓰는 짧은 감정 표현과 대화 요청은 LLM 없이 응답합니다.
+6. 문맥이 필요한 대화만 `SMALL_TALK_RESPONSE_PROMPT`를 사용하며, 메타 설명이나 비한국어 출력은 대화 행위별 fallback으로 교체합니다.
+7. `actionPlan`은 비어 있고 모든 실행 payload는 `null`입니다.
 
 ### 정보 대화 처리
 
@@ -396,13 +399,9 @@ ai-agent/
 | `system.py` | 공통 system prompt |
 | `router.py` | intent router prompt와 intent별 slot fill prompt |
 | `reference_resolution.py` | 참조 해소 prompt |
-| `planning.py` | 선택적 planning prompt |
-| `action_selection.py` | next action 선택 prompt |
-| `payload_builder.py` | payload builder prompt placeholder/호환 파일 |
 | `info_search.py` | 검색 결과 관련성/충분성 검증 prompt |
 | `response_generation.py` | small talk, 정보 답변 polish prompt |
 | `final_answer.py` | 실행 요청 최종 응답 polish prompt |
-| `reflection.py` | 결과 검토 및 loop 지속 판단 prompt |
 | `__init__.py` | prompts package marker |
 
 ### `app/schemas/`

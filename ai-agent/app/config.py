@@ -163,6 +163,12 @@ class Settings:
     response_model_timeout_seconds: float = field(
         default_factory=lambda: _env_float("RESPONSE_MODEL_TIMEOUT_SECONDS", 2.5)
     )
+    response_ollama_num_ctx: int = field(
+        default_factory=lambda: _env_int("RESPONSE_OLLAMA_NUM_CTX", 4096)
+    )
+    response_ollama_num_predict: int = field(
+        default_factory=lambda: _env_int("RESPONSE_OLLAMA_NUM_PREDICT", 64)
+    )
     info_model_timeout_seconds: float = field(
         default_factory=lambda: _env_float("INFO_MODEL_TIMEOUT_SECONDS", 2.0)
     )
@@ -218,18 +224,40 @@ class AgentDependencies:
 def build_dependencies(settings: Settings | None = None) -> AgentDependencies:
     settings = settings or Settings()
 
-    llm_clients: dict[str, LLMClient] = {}
+    llm_clients: dict[tuple[str, int, int], LLMClient] = {}
 
-    def _llm_for_model(model_override: str | None) -> LLMClient:
-        cache_key = model_override or settings.ollama_model or "__provider_default__"
+    def _llm_for_model(
+        model_override: str | None,
+        *,
+        num_ctx: int | None = None,
+        num_predict: int | None = None,
+    ) -> LLMClient:
+        effective_num_ctx = num_ctx if num_ctx is not None else settings.ollama_num_ctx
+        effective_num_predict = (
+            num_predict if num_predict is not None else settings.ollama_num_predict
+        )
+        cache_key = (
+            model_override or settings.ollama_model or "__provider_default__",
+            effective_num_ctx,
+            effective_num_predict,
+        )
         client = llm_clients.get(cache_key)
         if client is None:
-            client = get_llm_client(settings, model_override=model_override)
+            client = get_llm_client(
+                settings,
+                model_override=model_override,
+                num_ctx_override=effective_num_ctx,
+                num_predict_override=effective_num_predict,
+            )
             llm_clients[cache_key] = client
         return client
 
     reasoning_client = _llm_for_model(settings.reasoning_model)
-    response_client = _llm_for_model(settings.response_model or settings.reasoning_model)
+    response_client = _llm_for_model(
+        settings.response_model or settings.reasoning_model,
+        num_ctx=settings.response_ollama_num_ctx,
+        num_predict=settings.response_ollama_num_predict,
+    )
     info_answer_client = _llm_for_model(
         settings.info_model or settings.response_model or settings.reasoning_model
     )

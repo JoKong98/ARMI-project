@@ -114,23 +114,6 @@ def router_output_from_raw(raw: dict[str, Any]) -> RouterOutput:
     return RouterOutput.model_validate(data)
 
 
-def reflection_output_from_raw(raw: dict[str, Any]) -> ReflectionOutput:
-    data = dict(raw)
-    if "isProblemSolved" not in data and "is_problem_solved" in data:
-        data["isProblemSolved"] = data["is_problem_solved"]
-    if "policyRiskFound" not in data and "policy_risk_found" in data:
-        data["policyRiskFound"] = data["policy_risk_found"]
-    if "contractValid" not in data and "contract_valid" in data:
-        data["contractValid"] = data["contract_valid"]
-    if "missingInformation" not in data and "missing_information" in data:
-        data["missingInformation"] = data["missing_information"]
-    if "shouldRetry" not in data and "should_retry" in data:
-        data["shouldRetry"] = data["should_retry"]
-    if "nextAction" not in data and "next_action" in data:
-        data["nextAction"] = data["next_action"]
-    return ReflectionOutput.model_validate(data)
-
-
 def _normalize_entities(value: Any) -> dict[str, Any]:
     if not isinstance(value, dict):
         return {}

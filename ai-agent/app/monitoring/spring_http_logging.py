@@ -10,7 +10,6 @@ from fastapi.responses import JSONResponse
 
 from app.monitoring.log_config import body_logging_enabled, http_detail_logging_enabled
 
-
 logger = logging.getLogger(__name__)
 
 _ENV_LOGGING_ENABLED: bool | None = None

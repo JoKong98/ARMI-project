@@ -7,11 +7,11 @@ from app.core.node_support import (
     FINAL_ANSWER_PROMPT,
     FINAL_ANSWER_PROMPT_PREVIEW_MAX_CHARS,
     INFO_ANSWER_POLISH_PROMPT,
-    LIGHT_PATH_CLEAR_INFO_REQUEST,
-    REFLECTION_PROMPT,
     RESPONSE_FALLBACK_BANNED_PHRASE,
     RESPONSE_FALLBACK_EMPTY,
+    RESPONSE_FALLBACK_META,
     RESPONSE_FALLBACK_MODEL_ERROR,
+    RESPONSE_FALLBACK_NON_KOREAN,
     RESPONSE_MODE_DETERMINISTIC,
     RESPONSE_MODE_FALLBACK_TEMPLATE,
     RESPONSE_MODE_RESPONSE_MODEL,
@@ -20,7 +20,6 @@ from app.core.node_support import (
     Any,
     Intent,
     NextAction,
-    ReflectionOutput,
     RuntimeTool,
     TaskType,
     _enum_text,
@@ -31,7 +30,6 @@ from app.core.node_support import (
     json,
     normalize_expected_answer_type,
     re,
-    reflection_output_from_raw,
     safe_info_answer_fallback,
     safe_response_text,
     sanitize_info_response_text,
@@ -45,261 +43,6 @@ from app.core.node_support import (
 
 
 class ResponseNodes:
-    def reflection(self, state: dict[str, Any]) -> dict[str, Any]:
-        node_start = time.perf_counter()
-        update = self._trace_update(state, "reflection")
-        max_loop_count = self.dependencies.settings.max_loop_count
-        loop_count = min(state.get("loop_count", 0) + 1, max_loop_count)
-        deterministic = self._deterministic_reflection(state, loop_count, max_loop_count)
-
-        if deterministic.is_problem_solved and deterministic.next_action == NextAction.FINAL:
-            reflection = deterministic.model_dump(
-                mode="json",
-                by_alias=True,
-                exclude_none=True,
-            )
-            reflection["isProblemSolved"] = True
-            reflection["shouldRetry"] = False
-            reflection["nextAction"] = NextAction.FINAL.value
-            return self._with_latency(
-                state,
-                {
-                    **update,
-                    "loop_count": loop_count,
-                    "continue_loop": False,
-                    "next_action": NextAction.FINAL.value,
-                    "reflections": [*state.get("reflections", []), reflection],
-                    "latency": {"reflectionLlmMs": 0},
-                },
-                "reflectionLlmMs",
-                node_start,
-            )
-
-        reflection_output = deterministic
-
-        if loop_count >= max_loop_count:
-            reflection_output.should_retry = False
-            if reflection_output.next_action != NextAction.FINAL:
-                reflection_output.next_action = NextAction.FALLBACK
-
-        solved = reflection_output.is_problem_solved
-        should_retry = reflection_output.should_retry
-        next_action = _enum_text(reflection_output.next_action)
-        if solved:
-            next_action = NextAction.FINAL.value
-            should_retry = False
-        elif not should_retry:
-            next_action = NextAction.FALLBACK.value
-
-        reflection = reflection_output.model_dump(
-            mode="json",
-            by_alias=True,
-            exclude_none=True,
-        )
-        reflection["isProblemSolved"] = solved
-        reflection["shouldRetry"] = should_retry
-        reflection["nextAction"] = next_action
-        reflections = [*state.get("reflections", []), reflection]
-
-        return self._with_latency(
-            state,
-            {
-                **update,
-                "loop_count": loop_count,
-                "continue_loop": should_retry and next_action != NextAction.FINAL.value,
-                "next_action": next_action,
-                "reflections": reflections,
-                "latency": {"reflectionLlmMs": 0},
-            },
-            "reflectionLlmMs",
-            node_start,
-        )
-
-    def _legacy_reflection(self, state: dict[str, Any]) -> dict[str, Any]:
-        node_start = time.perf_counter()
-        update = self._trace_update(state, "reflection")
-        max_loop_count = self.dependencies.settings.max_loop_count
-        loop_count = min(state.get("loop_count", 0) + 1, max_loop_count)
-        deterministic_solved = bool(state.get("response_text")) or state.get("agent_state") in {
-            AgentStateStatus.POLICY_BLOCKED.value,
-            AgentStateStatus.FALLBACK.value,
-            AgentStateStatus.ERROR.value,
-        }
-        deterministic_should_retry = not deterministic_solved and loop_count < max_loop_count
-        if (
-            state.get("light_path_reason") == LIGHT_PATH_CLEAR_INFO_REQUEST
-            and state.get("search_results")
-            and not state.get("response_text")
-        ):
-            reflection = {"isProblemSolved": False, "shouldRetry": True}
-            return self._with_latency(
-                state,
-                {
-                    **update,
-                    "loop_count": loop_count,
-                    "continue_loop": True,
-                    "next_action": NextAction.GENERATE_ANSWER.value,
-                    "reflections": [*state.get("reflections", []), reflection],
-                },
-                "reflectionLlmMs",
-                node_start,
-            )
-        if deterministic_solved:
-            reflection = {"isProblemSolved": True, "shouldRetry": False}
-            return self._with_latency(
-                state,
-                {
-                    **update,
-                    "loop_count": loop_count,
-                    "continue_loop": False,
-                    "next_action": NextAction.FINAL.value,
-                    "reflections": [*state.get("reflections", []), reflection],
-                },
-                "reflectionLlmMs",
-                node_start,
-            )
-
-        try:
-            llm_start = time.perf_counter()
-            self._ensure_llm_call_available(state)
-            reflection_result = self._call_async_with_timeout(
-                self._reasoning_client().complete_json,
-                self._effective_timeout_seconds(
-                    state,
-                    self.dependencies.settings.llm_timeout_seconds,
-                ),
-                self._llm_messages(
-                    REFLECTION_PROMPT,
-                    state,
-                    {
-                        "deterministic_is_problem_solved": deterministic_solved,
-                        "deterministic_should_retry": deterministic_should_retry,
-                        "loop_count": loop_count,
-                        "max_loop_count": max_loop_count,
-                    },
-                    node_name="reflection_legacy",
-                ),
-                schema_name="reflection",
-            )
-            solved = self._coerce_bool(
-                reflection_result.get("isProblemSolved"),
-                deterministic_solved,
-            )
-            should_retry = self._coerce_bool(
-                reflection_result.get("shouldRetry"),
-                deterministic_should_retry,
-            )
-            llm_update = self._llm_count_update(state)
-            llm_latency = self._elapsed_ms(llm_start)
-        except Exception:
-            solved = deterministic_solved
-            should_retry = deterministic_should_retry
-            llm_update = self._llm_count_update(state)
-            llm_latency = self._elapsed_ms(llm_start)
-
-        if loop_count >= max_loop_count:
-            should_retry = False
-
-        reflection = {"isProblemSolved": solved, "shouldRetry": should_retry}
-        reflections = [*state.get("reflections", []), reflection]
-
-        # TODO: 동일 action/query 반복 방지 로직을 추가한다.
-        if solved:
-            next_action = NextAction.FINAL.value
-            continue_loop = False
-        elif should_retry:
-            next_action = state.get("next_action", NextAction.REFLECT.value)
-            continue_loop = True
-        else:
-            next_action = NextAction.FALLBACK.value
-            continue_loop = False
-
-        return self._with_latency(
-            state,
-            {
-                **update,
-                **llm_update,
-                "loop_count": loop_count,
-                "continue_loop": continue_loop,
-                "next_action": next_action,
-                "reflections": reflections,
-                "latency": {"reflectionLlmMs": llm_latency},
-            },
-            "reflectionLlmMs",
-            node_start,
-        )
-
-    def _deterministic_reflection(
-        self,
-        state: dict[str, Any],
-        loop_count: int,
-        max_loop_count: int,
-    ) -> ReflectionOutput:
-        del loop_count
-        has_response = bool(state.get("response_text"))
-        terminal_state = state.get("agent_state") in {
-            AgentStateStatus.POLICY_BLOCKED.value,
-            AgentStateStatus.FALLBACK.value,
-            AgentStateStatus.ERROR.value,
-        }
-        if has_response or terminal_state:
-            return ReflectionOutput(
-                isProblemSolved=True,
-                policyRiskFound=state.get("agent_state") == AgentStateStatus.POLICY_BLOCKED.value,
-                contractValid=state.get("error_code") is None or terminal_state,
-                shouldRetry=False,
-                nextAction=NextAction.FINAL,
-                reason="Terminal response is ready.",
-            )
-
-        if state.get("intent") == Intent.INFO_REQUEST.value and state.get("search_results"):
-            return ReflectionOutput(
-                isProblemSolved=False,
-                contractValid=True,
-                shouldRetry=True,
-                nextAction=NextAction.GENERATE_ANSWER,
-                reason="Search result exists but final answer is missing.",
-            )
-
-        if state.get("required_actions") and not state.get("action_plan"):
-            return ReflectionOutput(
-                isProblemSolved=False,
-                contractValid=False,
-                missingInformation=["actionPlan"],
-                shouldRetry=max_loop_count > 1,
-                nextAction=NextAction.BUILD_PAYLOAD,
-                reason="Spring action payload/actionPlan is missing.",
-            )
-
-        return ReflectionOutput(
-            isProblemSolved=False,
-            contractValid=False,
-            missingInformation=["responseText"],
-            shouldRetry=False,
-            nextAction=NextAction.FALLBACK,
-            reason="No response or executable plan is ready.",
-        )
-
-    @staticmethod
-    def _normalize_reflection_output(
-        raw_result: dict[str, Any],
-        deterministic: ReflectionOutput,
-    ) -> ReflectionOutput:
-        if not raw_result:
-            return deterministic
-        data = dict(raw_result)
-        data.setdefault("isProblemSolved", deterministic.is_problem_solved)
-        data.setdefault("policyRiskFound", deterministic.policy_risk_found)
-        data.setdefault("contractValid", deterministic.contract_valid)
-        data.setdefault("missingInformation", deterministic.missing_information)
-        data.setdefault("shouldRetry", deterministic.should_retry)
-        data.setdefault("nextAction", _enum_text(deterministic.next_action))
-        data.setdefault("reason", deterministic.reason)
-        try:
-            return reflection_output_from_raw(data)
-        except Exception:
-            return deterministic
-
     def final_answer(self, state: dict[str, Any]) -> dict[str, Any]:
         node_start = time.perf_counter()
         update = self._trace_update(state, "final_answer")
@@ -483,14 +226,11 @@ class ResponseNodes:
         fallback_response_text: str,
         agent_state: str,
     ) -> dict[str, Any]:
+        fallback_response_text = self._small_talk_fallback_response(
+            state,
+            fallback_response_text,
+        )
         response_text = fallback_response_text
-        response_client = self._response_client()
-        response_model_used = self._client_model_name(response_client)
-        response_mode = RESPONSE_MODE_RESPONSE_MODEL
-        timeout_fallback_used = False
-        llm_latency = 0
-        llm_update: dict[str, int] = {}
-        raw_response_text: str | None = None
         final_answer_input = build_final_answer_input(state)
         final_answer_payload = {
             **final_answer_input.model_dump(
@@ -500,6 +240,42 @@ class ResponseNodes:
             ),
             "fallbackResponseText": fallback_response_text,
         }
+
+        deterministic_response = self._deterministic_small_talk_response(state)
+        if deterministic_response is not None:
+            return self._with_latency(
+                state,
+                {
+                    **update,
+                    "response_text": deterministic_response,
+                    "agent_state": agent_state,
+                    "response_model_used": None,
+                    "response_generation_mode": RESPONSE_MODE_DETERMINISTIC,
+                    "response_model_elapsed_ms": 0,
+                    "response_timeout_fallback_used": False,
+                    "response_fallback_reason": None,
+                    "final_answer_input": final_answer_payload,
+                    "final_answer_prompt": None,
+                    "final_answer_raw_output": None,
+                    "post_processed_response_text": deterministic_response,
+                    "latency": {
+                        "finalAnswerLlmMs": 0,
+                        "smallTalkFinalAnswerLlmMs": 0,
+                        "responseModelElapsedMs": 0,
+                    },
+                },
+                "finalAnswerLlmMs",
+                node_start,
+            )
+
+        response_client = self._response_client()
+        response_model_used = self._client_model_name(response_client)
+        response_mode = RESPONSE_MODE_RESPONSE_MODEL
+        timeout_fallback_used = False
+        fallback_reason: str | None = None
+        llm_latency = 0
+        llm_update: dict[str, int] = {}
+        raw_response_text: str | None = None
 
         prompt_messages = build_json_messages(
             SMALL_TALK_RESPONSE_PROMPT,
@@ -518,17 +294,19 @@ class ResponseNodes:
         llm_trace_update = self._llm_trace_update(state, trace_entry)
         llm_latency = int(trace_entry.get("elapsedMs", 0) or 0)
         if llm_error is None and generated_text is not None:
-            response_text = generated_text
             raw_response_text = generated_text
+            response_text, fallback_reason = self._post_process_small_talk_model_output(
+                generated_text,
+                fallback_response_text,
+            )
+            if fallback_reason is not None:
+                response_mode = RESPONSE_MODE_FALLBACK_TEMPLATE
         else:
             response_text = fallback_response_text
             response_mode = RESPONSE_MODE_FALLBACK_TEMPLATE
             timeout_fallback_used = True
+            fallback_reason = RESPONSE_FALLBACK_MODEL_ERROR
 
-        response_text = self._limit_sentences(
-            self._safe_response_text(response_text, fallback_response_text),
-            max_sentences=2,
-        )
         latency_update = {
             "finalAnswerLlmMs": llm_latency,
             "smallTalkFinalAnswerLlmMs": llm_latency,
@@ -546,6 +324,7 @@ class ResponseNodes:
                 "response_generation_mode": response_mode,
                 "response_model_elapsed_ms": llm_latency,
                 "response_timeout_fallback_used": timeout_fallback_used,
+                "response_fallback_reason": fallback_reason,
                 "final_answer_input": final_answer_payload,
                 "final_answer_prompt": self._compact_debug_text(
                     self._prompt_debug_text(prompt_messages),
@@ -919,38 +698,6 @@ class ResponseNodes:
             node_start,
         )
 
-    def fallback(self, state: dict[str, Any]) -> dict[str, Any]:
-        update = self._trace_update(state, "fallback")
-        agent_state = state.get("agent_state")
-        if agent_state != AgentStateStatus.POLICY_BLOCKED.value:
-            agent_state = AgentStateStatus.FALLBACK.value
-
-        fallback_state = {
-            **state,
-            "agent_state": agent_state,
-            "task_type": TaskType.FALLBACK.value,
-            "intent": Intent.UNKNOWN.value,
-            "action_plan": [],
-            "robot_task_payload": None,
-            "request_record_payload": None,
-            "staff_payload": None,
-            "nurse_call_payload": None,
-            "system_control_payload": None,
-        }
-        return {
-            **update,
-            "agent_state": agent_state,
-            "task_type": TaskType.FALLBACK.value,
-            "intent": Intent.UNKNOWN.value,
-            "action_plan": [],
-            "robot_task_payload": None,
-            "request_record_payload": None,
-            "staff_payload": None,
-            "nurse_call_payload": None,
-            "system_control_payload": None,
-            "response_text": build_response_text(fallback_state),
-        }
-
     def finalization(self, state: dict[str, Any]) -> dict[str, Any]:
         node_start = time.perf_counter()
         update = self._trace_update(state, "finalization")
@@ -1025,6 +772,75 @@ class ResponseNodes:
             return fallback_response_text, RESPONSE_FALLBACK_BANNED_PHRASE
 
         return self._limit_sentences(cleaned, max_sentences=max_sentences), None
+
+    def _post_process_small_talk_model_output(
+        self,
+        response_text: Any,
+        fallback_response_text: str,
+    ) -> tuple[str, str | None]:
+        cleaned, fallback_reason = self._post_process_response_model_output(
+            response_text,
+            fallback_response_text,
+            max_sentences=2,
+        )
+        if fallback_reason is not None:
+            return cleaned, fallback_reason
+
+        lowered = cleaned.casefold()
+        meta_patterns = (
+            r"\bthe user\b",
+            r"\bthe patient\b",
+            r"\bwe need to\b",
+            r"^okay[,\s]",
+            r"^let['’]?s\s+(?:tackle|analyze|craft)",
+            r"사용자(?:는|가|의)\s",
+            r"환자가\s+.+(?:말했|표현했)",
+        )
+        if any(re.search(pattern, lowered, flags=re.IGNORECASE) for pattern in meta_patterns):
+            return fallback_response_text, RESPONSE_FALLBACK_META
+
+        hangul_count = len(re.findall(r"[가-힣]", cleaned))
+        latin_count = len(re.findall(r"[A-Za-z]", cleaned))
+        if latin_count > max(12, hangul_count * 2):
+            return fallback_response_text, RESPONSE_FALLBACK_NON_KOREAN
+        return cleaned, None
+
+    @staticmethod
+    def _small_talk_fallback_response(
+        state: dict[str, Any],
+        default_response: str,
+    ) -> str:
+        responses_by_dialogue_act = {
+            "TOPIC_SUGGESTION_REQUEST": (
+                "어떤 주제에 대한 제 생각이 궁금하신가요? 편하게 말씀해주세요."
+            ),
+        }
+        dialogue_act = str(state.get("dialogue_act") or "").strip().upper()
+        return responses_by_dialogue_act.get(dialogue_act, default_response)
+
+    @staticmethod
+    def _deterministic_small_talk_response(state: dict[str, Any]) -> str | None:
+        text = " ".join(
+            str(state.get("normalized_text") or state.get("utterance") or "").split()
+        )
+        responses = {
+            "답답해": "답답하게 느껴지시는군요. 괜찮으시면 어떤 점이 그런지 천천히 말씀해주세요.",
+            "그냥 답답해": (
+                "답답하게 느껴지시는군요. 괜찮으시면 어떤 점이 그런지 천천히 말씀해주세요."
+            ),
+            "마음이 답답해": "마음이 답답하셨군요. 괜찮으시면 천천히 이야기해주세요.",
+            "심심해": "심심하셨군요. 제가 잠깐 말동무가 되어드릴게요.",
+            "너무 심심해": "많이 심심하셨군요. 제가 잠깐 말동무가 되어드릴게요.",
+            "말동무 해줘": "좋아요. 어떤 이야기든 편하게 말씀해주세요.",
+            "말동무해줘": "좋아요. 어떤 이야기든 편하게 말씀해주세요.",
+            "이야기하자": "좋아요. 어떤 이야기든 편하게 말씀해주세요.",
+            "얘기하자": "좋아요. 어떤 이야기든 편하게 말씀해주세요.",
+            "대화하자": "좋아요. 어떤 이야기든 편하게 말씀해주세요.",
+            "뭐 할까": "가볍게 오늘 있었던 일이나 좋아하는 것부터 이야기해볼까요?",
+            "뭐 할까 추천해줘": "가볍게 오늘 있었던 일이나 좋아하는 것부터 이야기해볼까요?",
+            "뭐하지": "가볍게 오늘 있었던 일이나 좋아하는 것부터 이야기해볼까요?",
+        }
+        return responses.get(text)
 
     @staticmethod
     def _prompt_debug_text(messages: list[dict[str, str]]) -> str:
